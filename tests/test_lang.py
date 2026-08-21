@@ -1,0 +1,105 @@
+import pytest
+
+from monty.errors import MontyError
+from monty.values import MISSING, Duration
+
+
+def test_arithmetic(run):
+    assert run("1 + 2 * 3") == 7.0
+    assert run("(1 + 2) * 3") == 9.0
+    assert run("10 % 3") == 1.0
+    assert run("-4 + 1") == -3.0
+
+
+def test_division_by_zero(run):
+    with pytest.raises(MontyError, match="division by zero"):
+        run("1 / 0")
+
+
+def test_let_and_assign(run):
+    assert run("let x = 2\nx = x + 3\nx") == 5.0
+
+
+def test_strings(run):
+    assert run('"foo" + "bar"') == "foobar"
+    assert run('"hello"[1]') == "e"
+    assert run('"ell" in "hello"') is True
+
+
+def test_bools_and_comparison(run):
+    assert run("3 > 2 and 1 <= 1") is True
+    assert run("not (1 == 2)") is True
+    assert run("true or false") is True
+
+
+def test_missing(run):
+    assert run("missing") is MISSING
+    assert run("missing == missing") is True
+
+
+def test_lists(run):
+    assert run("[1, 2, 3][1]") == 2.0
+    assert run("len([1, 2] + [3])") == 3.0
+    assert run("[10, 20, 30][1:3]") == [20.0, 30.0]
+    assert run("2 in [1, 2]") is True
+
+
+def test_records(run):
+    assert run("let r = {a: 1, b: 2}\nr.a + r.b") == 3.0
+    assert run('let r = {a: 1}\nr.a = 5\nr["a"]') == 5.0
+
+
+def test_functions_and_closures(run):
+    src = """
+fn adder(n: num) {
+  fn add(x: num) { return x + n }
+  return add
+}
+let add2 = adder(2)
+add2(5)
+"""
+    assert run(src) == 7.0
+
+
+def test_recursion(run):
+    src = """
+fn fib(n: num) {
+  if n < 2 { return n }
+  return fib(n - 1) + fib(n - 2)
+}
+fib(10)
+"""
+    assert run(src) == 55.0
+
+
+def test_if_else_chain(run):
+    src = """
+fn grade(x: num) {
+  if x > 90 { return "a" }
+  else if x > 80 { return "b" }
+  else { return "c" }
+}
+grade(85)
+"""
+    assert run(src) == "b"
+
+
+def test_for_loop(run):
+    assert run("let t = 0\nfor x in range(5) { t = t + x }\nt") == 10.0
+
+
+def test_durations(run):
+    assert run("3.5s") == Duration(3.5)
+    assert run("1s + 2s") == Duration(3.0)
+    assert run("2s * 3") == Duration(6.0)
+    assert run("2s < 3s") is True
+
+
+
+
+def test_map_filter(run):
+    src = """
+fn double(x: num) { return x * 2 }
+[1, 2, 3].map(double)
+"""
+    assert run(src) == [2.0, 4.0, 6.0]

@@ -1,0 +1,60 @@
+{
+  "name": "monty-lang",
+  "displayName": "monty",
+  "description": "Syntax highlighting and language server for monty",
+  "version": "0.2.0",
+  "publisher": "tomhill",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:monty"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "monty",
+        "aliases": [
+          "monty"
+        ],
+        "extensions": [
+          ".monty"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./icons/monty-light.svg",
+          "dark": "./icons/monty-dark.svg"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "monty",
+        "scopeName": "source.monty",
+        "path": "./syntaxes/monty.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "monty",
+      "properties": {
+        "monty.server.command": {
+          "type": "string",
+          "default": "/Users/tomhill/Developer/rich-media-pl/.venv/bin/monty-lsp",
+          "description": "Path to the monty-lsp executable."
+        },
+        "monty.server.args": {
+          "type": "array",
+          "default": [],
+          "description": "Arguments passed to the language server."
+        }
+      }
+    }
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  }
+}

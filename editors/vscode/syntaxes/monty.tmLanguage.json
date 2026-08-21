@@ -1,0 +1,132 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "monty",
+  "scopeName": "source.monty",
+  "patterns": [
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#string"
+    },
+    {
+      "include": "#duration"
+    },
+    {
+      "include": "#number"
+    },
+    {
+      "include": "#keyword"
+    },
+    {
+      "include": "#type"
+    },
+    {
+      "include": "#constant"
+    },
+    {
+      "include": "#fndef"
+    },
+    {
+      "include": "#builtin"
+    },
+    {
+      "include": "#method"
+    },
+    {
+      "include": "#operator"
+    }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.line.number-sign.monty",
+      "match": "#.*$"
+    },
+    "string": {
+      "name": "string.quoted.double.monty",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.monty",
+          "match": "\\\\."
+        }
+      ]
+    },
+    "duration": {
+      "name": "constant.numeric.duration.monty",
+      "match": "\\b\\d+(\\.\\d+)?s\\b"
+    },
+    "number": {
+      "name": "constant.numeric.monty",
+      "match": "\\b\\d+(\\.\\d+)?\\b"
+    },
+    "keyword": {
+      "patterns": [
+        {
+          "name": "keyword.control.monty",
+          "match": "\\b(if|else|for|in|return)\\b"
+        },
+        {
+          "name": "storage.type.monty",
+          "match": "\\b(let|fn)\\b"
+        },
+        {
+          "name": "keyword.operator.logical.monty",
+          "match": "\\b(and|or|not)\\b"
+        }
+      ]
+    },
+    "constant": {
+      "name": "constant.language.monty",
+      "match": "\\b(true|false|missing)\\b"
+    },
+    "fndef": {
+      "match": "\\b(fn)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": {
+          "name": "storage.type.monty"
+        },
+        "2": {
+          "name": "entity.name.function.monty"
+        }
+      }
+    },
+    "builtin": {
+      "name": "support.function.builtin.monty",
+      "match": "\\b(print|len|range|files|image|audio|video|gauss|uniform|bernoulli|choice|sample|mean|sd|prob|given|hist|seed|sum|min|max|abs|round|floor|str|num)(?=\\s*\\()"
+    },
+    "method": {
+      "match": "\\.([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
+      "captures": {
+        "1": {
+          "name": "entity.name.function.method.monty"
+        }
+      }
+    },
+    "operator": {
+      "patterns": [
+        {
+          "name": "keyword.operator.arrow.monty",
+          "match": "->"
+        },
+        {
+          "name": "keyword.operator.evidence.monty",
+          "match": "[~@]"
+        },
+        {
+          "name": "keyword.operator.comparison.monty",
+          "match": "==|!=|<=|>=|<|>"
+        },
+        {
+          "name": "keyword.operator.arithmetic.monty",
+          "match": "[+\\-*/%]|="
+        }
+      ]
+    },
+    "type": {
+      "name": "support.type.monty",
+      "match": "\\b(num|str|bool|dur|nil|Image|Region|Audio|Transcript|Video|Clip|list|Dist)\\b"
+    }
+  }
+}

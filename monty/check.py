@@ -1,0 +1,841 @@
+"""Static checker. Two jobs in one walk, name resolution (definitions,
+uses, unknown names) and bottom-up type synthesis checked against
+annotations. Errors accumulate per statement so the LSP can show many."""
+
+from dataclasses import dataclass, field
+
+from . import ast as A
+from . import types as T
+from .types import (
+    AUDIO,
+    BOOL,
+    CLIP,
+    DUR,
+    IMAGE,
+    MISSING,
+    NIL,
+    NUM,
+    REGION,
+    STR,
+    TRANSCRIPT,
+    VIDEO,
+    DistT,
+    FnT,
+    ListT,
+    Media,
+    OptT,
+    RecordT,
+    Var,
+    assignable,
+    pretty_type,
+    resolve,
+)
+
+
+@dataclass
+class Diag:
+    line: int
+    col: int
+    end: int
+    message: str
+    hint: str | None = None
+
+
+@dataclass
+class Binding:
+    type: T.Type
+    line: int = 0
+    col: int = 0
+    end: int = 0
+
+
+@dataclass
+class Occ:
+    """One identifier occurrence, for hover and go-to-definition."""
+
+    line: int
+    col: int
+    end: int
+    name: str
+    type: T.Type
+    def_line: int
+    def_col: int
+    def_end: int
+
+
+@dataclass
+class CheckResult:
+    diags: list = field(default_factory=list)
+    occs: list = field(default_factory=list)
+
+
+class CheckAbort(Exception):
+    pass
+
+
+MEDIA_SIM = (IMAGE, REGION, AUDIO, TRANSCRIPT, VIDEO, CLIP)
+EVIDENCE_HINT = "if prob(d) > 0.9 { } or if (d) @ 0.9 { }"
+
+
+def _base_media(t: T.Type) -> T.Type:
+    return T.SUPERTYPE.get(t, t)
+
+
+class Checker:
+    def __init__(self):
+        self.module: dict[str, Binding] = {}
+
+    # public API
+
+    def check_program(self, stmts: list) -> CheckResult:
+        self.result = CheckResult()
+        self.subst: dict = {}
+        self.scopes: list[dict] = [self.module]
+        self.fn_stack: list[T.Type] = []
+        saved = dict(self.module)
+        for stmt in stmts:
+            try:
+                self.stmt(stmt)
+            except CheckAbort:
+                pass
+        if self.result.diags:
+            self.module.clear()
+            self.module.update(saved)
+        else:
+            for name, b in self.module.items():
+                self.module[name] = Binding(resolve(b.type, self.subst), b.line, b.col, b.end)
+        return self.result
+
+    # infrastructure
+
+    def error(self, node, message: str, hint: str | None = None):
+        end = node.col + (len(node.ident) if isinstance(node, A.Name) else 1)
+        self.result.diags.append(Diag(node.line, node.col, end, message, hint))
+        return Var()
+
+    def fatal(self, node, message: str, hint: str | None = None):
+        self.error(node, message, hint)
+        raise CheckAbort()
+
+    def lookup(self, name: str) -> Binding | None:
+        for scope in reversed(self.scopes):
+            if name in scope:
+                return scope[name]
+        return None
+
+    def declare(self, name: str, binding: Binding):
+        self.scopes[-1][name] = binding
+
+    def pretty(self, t: T.Type) -> str:
+        return pretty_type(t, self.subst)
+
+    def expect(self, node, src: T.Type, dst: T.Type, what: str):
+        if not assignable(src, dst, self.subst):
+            self.error(node, f"{what} wants {self.pretty(dst)}, got {self.pretty(src)}")
+
+    # statements
+
+    def stmt(self, s):
+        match s:
+            case A.Let(name=name, value=value, ann=ann):
+                vt = self.expr(value)
+                if ann is not None:
+                    self.expect(s, vt, ann, f"let {name}")
+                    vt = ann
+                b = Binding(vt, s.line, s.col, s.col + len(name))
+                self.declare(name, b)
+                self.result.occs.append(
+                    Occ(s.line, s.col, s.col + len(name), name, vt, s.line, s.col, s.col + len(name))
+                )
+            case A.Assign(target=target, value=value):
+                vt = self.expr(value)
+                self.assign(target, vt)
+            case A.FnDef():
+                self.fn_def(s)
+            case A.If():
+                self.if_stmt(s)
+            case A.For(var=var, iterable=iterable, body=body):
+                it = resolve(self.expr(iterable), self.subst)
+                if isinstance(it, ListT):
+                    elem = it.elem
+                elif it == STR:
+                    elem = STR
+                elif isinstance(it, Var):
+                    elem = Var()
+                else:
+                    elem = self.error(s, f"cannot loop over {self.pretty(it)}")
+                self.scopes.append({})
+                b = Binding(elem, s.line, s.var_col, s.var_col + len(var))
+                self.declare(var, b)
+                self.result.occs.append(
+                    Occ(s.line, s.var_col, b.end, var, elem, s.line, s.var_col, b.end)
+                )
+                for inner in body:
+                    self.stmt(inner)
+                self.scopes.pop()
+            case A.Return(value=value):
+                if not self.fn_stack:
+                    self.error(s, "return outside a function")
+                    return
+                rt = NIL if value is None else self.expr(value)
+                if not assignable(rt, self.fn_stack[-1], self.subst):
+                    self.error(
+                        s,
+                        f"return type mismatch, this function returns "
+                        f"{self.pretty(self.fn_stack[-1])}, got {self.pretty(rt)}",
+                    )
+            case A.ExprStmt(expr=expr):
+                self.expr(expr)
+
+    def fn_def(self, s: A.FnDef):
+        params = []
+        for p in s.params:
+            if p.ann is None:
+                self.error(
+                    s,
+                    f"parameter {p.name!r} of {s.name!r} needs a type annotation",
+                    hint=f"fn {s.name}({p.name}: num, ...)",
+                )
+                params.append(Var())
+            else:
+                params.append(p.ann)
+        ret = s.ret_ann if s.ret_ann is not None else Var()
+        fn_type = FnT(tuple(params), ret)
+        b = Binding(fn_type, s.line, s.col, s.col + len(s.name))
+        self.declare(s.name, b)
+        self.result.occs.append(
+            Occ(s.line, s.col, b.end, s.name, fn_type, s.line, s.col, b.end)
+        )
+        self.scopes.append({})
+        for p, pt in zip(s.params, params):
+            pb = Binding(pt, p.line, p.col, p.col + len(p.name))
+            self.declare(p.name, pb)
+            self.result.occs.append(
+                Occ(p.line, p.col, pb.end, p.name, pt, p.line, p.col, pb.end)
+            )
+        self.fn_stack.append(ret)
+        for inner in s.body:
+            self.stmt(inner)
+        self.fn_stack.pop()
+        self.scopes.pop()
+        if isinstance(ret, Var) and id(ret) not in self.subst:
+            self.subst[id(ret)] = NIL
+
+    def if_stmt(self, s: A.If):
+        ct = resolve(self.expr(s.cond), self.subst)
+        self.check_condition(s.cond, ct)
+        narrowed = self.narrowing(s.cond)
+        self.scopes.append(dict(narrowed.get("then", {})))
+        for inner in s.then:
+            self.stmt(inner)
+        self.scopes.pop()
+        if s.other is not None:
+            self.scopes.append(dict(narrowed.get("else", {})))
+            for inner in s.other:
+                self.stmt(inner)
+            self.scopes.pop()
+
+    def check_condition(self, node, ct: T.Type):
+        if ct == BOOL or isinstance(ct, Var):
+            return
+        if isinstance(ct, DistT):
+            self.error(
+                node,
+                f"branching on a distribution ({self.pretty(ct)}) without a confidence level",
+                hint=EVIDENCE_HINT,
+            )
+        elif ct in (REGION, CLIP):
+            self.error(
+                node,
+                "branching on perceptual evidence without a confidence level",
+                hint="if r @ 0.8 { }",
+            )
+        else:
+            self.error(node, f"condition must be a bool, got {self.pretty(ct)}")
+
+    def narrowing(self, cond) -> dict:
+        """`x == missing` and `x != missing` narrow x's Optional in the branches."""
+        if not isinstance(cond, A.Binary) or cond.op not in ("==", "!="):
+            return {}
+        name_node = None
+        if isinstance(cond.left, A.Name) and isinstance(cond.right, A.Missing):
+            name_node = cond.left
+        elif isinstance(cond.right, A.Name) and isinstance(cond.left, A.Missing):
+            name_node = cond.right
+        if name_node is None:
+            return {}
+        b = self.lookup(name_node.ident)
+        if b is None:
+            return {}
+        bt = resolve(b.type, self.subst)
+        if not isinstance(bt, OptT):
+            return {}
+        is_missing = Binding(MISSING, b.line, b.col, b.end)
+        is_present = Binding(bt.inner, b.line, b.col, b.end)
+        if cond.op == "==":
+            return {"then": {name_node.ident: is_missing}, "else": {name_node.ident: is_present}}
+        return {"then": {name_node.ident: is_present}, "else": {name_node.ident: is_missing}}
+
+    def assign(self, target, vt: T.Type):
+        match target:
+            case A.Name(ident=ident):
+                b = self.lookup(ident)
+                if b is None:
+                    self.error(target, f"unknown name {ident!r}", hint=f"let {ident} = ...")
+                    return
+                self.expect(target, vt, b.type, ident)
+                self.result.occs.append(
+                    Occ(target.line, target.col, target.col + len(ident), ident,
+                        b.type, b.line, b.col, b.end)
+                )
+            case A.Index(obj=obj, index=index):
+                ot = resolve(self.expr(obj), self.subst)
+                if isinstance(ot, ListT):
+                    self.expect(index, self.expr(index), NUM, "list index")
+                    self.expect(target, vt, ot.elem, "list element")
+                elif isinstance(ot, RecordT):
+                    self.record_key_assign(ot, index, vt, target)
+                else:
+                    self.error(target, f"cannot assign into {self.pretty(ot)}")
+            case A.Attr(obj=obj, name=name):
+                ot = resolve(self.expr(obj), self.subst)
+                if isinstance(ot, RecordT):
+                    ft = dict(ot.fields).get(name)
+                    if ft is None:
+                        self.error(target, f"record has no field {name!r}")
+                    else:
+                        self.expect(target, vt, ft, name)
+                else:
+                    self.error(target, f"cannot assign into {self.pretty(ot)}")
+
+    def record_key_assign(self, ot: RecordT, index, vt, target):
+        if not isinstance(index, A.Str):
+            self.error(index, "record keys must be string literals")
+            return
+        ft = dict(ot.fields).get(index.value)
+        if ft is None:
+            self.error(target, f"record has no field {index.value!r}")
+        else:
+            self.expect(target, vt, ft, index.value)
+
+    # expressions
+
+    def expr(self, node) -> T.Type:
+        t = self._expr(node)
+        return t
+
+    def _expr(self, node) -> T.Type:
+        match node:
+            case A.Num():
+                return NUM
+            case A.Dur():
+                return DUR
+            case A.Str():
+                return STR
+            case A.Bool():
+                return BOOL
+            case A.Missing():
+                return MISSING
+            case A.Name(ident=ident):
+                b = self.lookup(ident)
+                if b is not None:
+                    self.result.occs.append(
+                        Occ(node.line, node.col, node.col + len(ident), ident,
+                            b.type, b.line, b.col, b.end)
+                    )
+                    return b.type
+                if ident in BUILTIN_DOCS:
+                    return Var()
+                return self.error(node, f"unknown name {ident!r}")
+            case A.ListLit(items=items):
+                elem = Var()
+                for item in items:
+                    it = self.expr(item)
+                    if not assignable(it, elem, self.subst):
+                        self.error(
+                            item,
+                            f"list elements must share a type, got {self.pretty(it)} "
+                            f"in a list[{self.pretty(elem)}]",
+                        )
+                return ListT(elem)
+            case A.RecordLit(fields=fields):
+                return T.record({name: self.expr(v) for name, v in fields})
+            case A.Unary(op=op, operand=operand):
+                return self.unary(node, op, resolve(self.expr(operand), self.subst))
+            case A.Binary(op=op, left=left, right=right):
+                lt = resolve(self.expr(left), self.subst)
+                rt = resolve(self.expr(right), self.subst)
+                return self.binary(node, op, lt, rt)
+            case A.Call(fn=fn, args=args, named=named):
+                return self.call(node, fn, args, named)
+            case A.Method(obj=obj, name=name, args=args, named=named):
+                return self.method(node, obj, name, args, named)
+            case A.Attr(obj=obj, name=name):
+                ot = resolve(self.expr(obj), self.subst)
+                if isinstance(ot, RecordT):
+                    ft = dict(ot.fields).get(name)
+                    if ft is None:
+                        return self.error(node, f"record has no field {name!r}")
+                    return ft
+                if isinstance(ot, Var):
+                    return Var()
+                return self.error(node, f"{self.pretty(ot)} has no field {name!r}")
+            case A.Index(obj=obj, index=index):
+                return self.index(node, obj, index)
+            case A.Slice(obj=obj, start=start, stop=stop):
+                return self.slice(node, obj, start, stop)
+        return self.error(node, f"cannot type {type(node).__name__}")
+
+    def unary(self, node, op: str, vt: T.Type) -> T.Type:
+        if op == "-":
+            if vt == NUM or vt == DistT(NUM) or isinstance(vt, Var):
+                return vt if not isinstance(vt, Var) else NUM
+            return self.error(node, f"cannot negate {self.pretty(vt)}")
+        if vt == BOOL or isinstance(vt, Var):
+            return BOOL
+        if vt == DistT(BOOL):
+            return DistT(BOOL)
+        return self.error(node, f"'not' wants a bool, got {self.pretty(vt)}")
+
+    def binary(self, node, op: str, lt: T.Type, rt: T.Type) -> T.Type:
+        if isinstance(lt, Var) or isinstance(rt, Var):
+            return Var()
+        if op == "@":
+            return self.at_op(node, lt, rt)
+        if op == "~":
+            return self.similarity(node, lt, rt)
+        if op == "in":
+            return self.contains(node, lt, rt)
+        if op in ("and", "or"):
+            for side in (lt, rt):
+                self.check_condition(node, side)
+            return BOOL
+        if op in ("+", "-", "*", "/", "%"):
+            return self.arith(node, op, lt, rt)
+        if op in ("==", "!="):
+            return self.equality(node, lt, rt)
+        if op in ("<", "<=", ">", ">="):
+            return self.ordering(node, lt, rt)
+        return self.error(node, f"unknown operator {op!r}")
+
+    def arith(self, node, op, lt, rt) -> T.Type:
+        def num_dist(t):
+            return t == NUM or t == DistT(NUM)
+
+        if num_dist(lt) and num_dist(rt):
+            return DistT(NUM) if DistT(NUM) in (lt, rt) else NUM
+        if lt == STR and rt == STR and op == "+":
+            return STR
+        if (
+            isinstance(lt, ListT) and isinstance(rt, ListT) and op == "+"
+            and (assignable(rt.elem, lt.elem, self.subst) or assignable(lt.elem, rt.elem, self.subst))
+        ):
+            return lt
+        if DUR in (lt, rt):
+            allowed = {
+                ("+", DUR, DUR): DUR, ("-", DUR, DUR): DUR,
+                ("*", DUR, NUM): DUR, ("*", NUM, DUR): DUR,
+                ("/", DUR, NUM): DUR, ("/", DUR, DUR): NUM,
+            }
+            out = allowed.get((op, lt, rt))
+            if out is not None:
+                return out
+        return self.error(node, f"cannot {op} {self.pretty(lt)} and {self.pretty(rt)}")
+
+    def equality(self, node, lt, rt) -> T.Type:
+        if isinstance(lt, DistT) or isinstance(rt, DistT):
+            lp = lt.payload if isinstance(lt, DistT) else lt
+            rp = rt.payload if isinstance(rt, DistT) else rt
+            if lp in (MISSING,) or rp in (MISSING,):
+                return self.error(node, "cannot compare a distribution with missing")
+            if assignable(lp, rp, self.subst) or assignable(rp, lp, self.subst):
+                return DistT(BOOL)
+            return self.error(node, f"cannot compare {self.pretty(lt)} and {self.pretty(rt)}")
+        if MISSING in (lt, rt):
+            other = rt if lt == MISSING else lt
+            if isinstance(other, OptT) or other == MISSING:
+                return BOOL
+            return self.error(
+                node,
+                f"{self.pretty(other)} can never be missing",
+            )
+        if assignable(lt, rt, self.subst) or assignable(rt, lt, self.subst):
+            return BOOL
+        return self.error(node, f"cannot compare {self.pretty(lt)} and {self.pretty(rt)}")
+
+    def ordering(self, node, lt, rt) -> T.Type:
+        def num_dist(t):
+            return t == NUM or t == DistT(NUM)
+
+        if num_dist(lt) and num_dist(rt):
+            return DistT(BOOL) if DistT(NUM) in (lt, rt) else BOOL
+        if lt == rt and lt in (STR, DUR):
+            return BOOL
+        return self.error(node, f"cannot compare {self.pretty(lt)} and {self.pretty(rt)}")
+
+    def at_op(self, node, lt, rt) -> T.Type:
+        if rt != NUM:
+            return self.error(node, "the right side of @ must be a number between 0 and 1")
+        if lt in (BOOL, REGION, CLIP):
+            return BOOL
+        if lt == DistT(BOOL):
+            return BOOL
+        if isinstance(lt, ListT) and lt.elem in (REGION, CLIP):
+            return lt
+        if isinstance(lt, DistT):
+            return self.error(
+                node,
+                f"@ wants evidence, got {self.pretty(lt)}",
+                hint="compare first, (d > 3) @ 0.9",
+            )
+        return self.error(node, f"@ wants evidence on its left, got {self.pretty(lt)}")
+
+    def similarity(self, node, lt, rt) -> T.Type:
+        if lt in MEDIA_SIM and rt == STR:
+            return NUM
+        if rt in MEDIA_SIM and lt == STR:
+            return NUM
+        if lt == STR and rt == STR:
+            return NUM
+        return self.error(node, f"cannot take ~ of {self.pretty(lt)} and {self.pretty(rt)}")
+
+    def contains(self, node, lt, rt) -> T.Type:
+        if isinstance(rt, ListT):
+            self.expect(node, lt, rt.elem, "'in'")
+            return BOOL
+        if rt == STR or isinstance(rt, RecordT):
+            self.expect(node, lt, STR, "'in'")
+            return BOOL
+        if rt in (IMAGE, REGION, VIDEO, CLIP):
+            self.expect(node, lt, STR, "'in'")
+            return DistT(BOOL)
+        # Audio and transcript search is an exact word match, a plain bool.
+        if rt in (AUDIO, TRANSCRIPT):
+            self.expect(node, lt, STR, "'in'")
+            return BOOL
+        return self.error(node, f"'in' cannot search {self.pretty(rt)}")
+
+    def index(self, node, obj, index) -> T.Type:
+        ot = resolve(self.expr(obj), self.subst)
+        if isinstance(ot, ListT):
+            self.expect(index, self.expr(index), NUM, "list index")
+            return ot.elem
+        if ot == STR:
+            self.expect(index, self.expr(index), NUM, "string index")
+            return STR
+        if isinstance(ot, RecordT):
+            if not isinstance(index, A.Str):
+                return self.error(index, "record keys must be string literals")
+            ft = dict(ot.fields).get(index.value)
+            if ft is None:
+                return self.error(node, f"record has no field {index.value!r}")
+            return ft
+        if ot in (IMAGE, REGION):
+            self.expect(index, self.expr(index), REGION, "image index")
+            return IMAGE
+        if isinstance(ot, Var):
+            return Var()
+        return self.error(node, f"cannot index {self.pretty(ot)}")
+
+    def slice(self, node, obj, start, stop) -> T.Type:
+        ot = resolve(self.expr(obj), self.subst)
+        if isinstance(ot, ListT) or ot == STR:
+            for bound in (start, stop):
+                if bound is not None:
+                    self.expect(bound, self.expr(bound), NUM, "slice bound")
+            return ot
+        if ot in (AUDIO, VIDEO, CLIP):
+            for bound in (start, stop):
+                if bound is not None:
+                    bt = resolve(self.expr(bound), self.subst)
+                    if bt not in (NUM, DUR) and not isinstance(bt, Var):
+                        self.error(bound, f"slice bound wants num or dur, got {self.pretty(bt)}")
+            return AUDIO if ot == AUDIO else VIDEO
+        return self.error(node, f"cannot slice {self.pretty(ot)}")
+
+    # calls
+
+    def call(self, node, fn, args, named) -> T.Type:
+        if isinstance(fn, A.Name) and self.lookup(fn.ident) is None and fn.ident in BUILTINS:
+            arg_types = [resolve(self.expr(a), self.subst) for a in args]
+            if named:
+                self.error(node, f"{fn.ident} does not take named arguments")
+            return BUILTINS[fn.ident](self, node, args, arg_types)
+        ft = resolve(self.expr(fn), self.subst)
+        if isinstance(ft, Var):
+            for a in args:
+                self.expr(a)
+            return Var()
+        if not isinstance(ft, FnT):
+            return self.error(node, f"{self.pretty(ft)} is not callable")
+        if named:
+            self.error(node, "functions do not take named arguments")
+        if len(args) != len(ft.params):
+            return self.error(
+                node, f"this function wants {len(ft.params)} arguments, got {len(args)}"
+            )
+        for a, pt in zip(args, ft.params):
+            self.expect(a, self.expr(a), pt, "argument")
+        return ft.ret
+
+    def method(self, node, obj, name, args, named) -> T.Type:
+        ot = resolve(self.expr(obj), self.subst)
+        if isinstance(ot, Var):
+            for a in args:
+                self.expr(a)
+            return Var()
+        handler = None
+        if isinstance(ot, ListT):
+            handler = LIST_METHODS.get(name)
+        elif isinstance(ot, Media):
+            handler = MEDIA_METHODS.get((ot, name)) or MEDIA_METHODS.get((_base_media(ot), name))
+        if handler is None:
+            return self.error(node, f"{self.pretty(ot)} has no method {name!r}")
+        return handler(self, node, ot, args, named)
+
+
+# builtin signatures. Each handler returns the result type and records
+# its own diagnostics. They mirror install_builtins in interp.py.
+
+def _simple(param_types, ret):
+    def handler(c: Checker, node, args, arg_types):
+        if len(arg_types) != len(param_types):
+            return c.error(node, f"wanted {len(param_types)} arguments, got {len(arg_types)}")
+        for a, at, pt in zip(args, arg_types, param_types):
+            c.expect(a, at, pt, "argument")
+        return ret
+
+    return handler
+
+
+def _numeric_lift(c: Checker, node, args, arg_types):
+    if len(arg_types) != 1:
+        return c.error(node, "wanted 1 argument")
+    at = arg_types[0]
+    if at in (NUM, DistT(NUM)):
+        return at
+    return c.error(node, f"wanted num or Dist[num], got {c.pretty(at)}")
+
+
+def _choice(c: Checker, node, args, arg_types):
+    if len(arg_types) != 1 or not isinstance(arg_types[0], ListT):
+        return c.error(node, "choice wants a list")
+    return DistT(arg_types[0].elem)
+
+
+def _sample(c: Checker, node, args, arg_types):
+    if len(arg_types) != 1 or not isinstance(arg_types[0], DistT):
+        return c.error(node, "sample wants a distribution")
+    return arg_types[0].payload
+
+
+def _mean(name):
+    def handler(c: Checker, node, args, arg_types):
+        if len(arg_types) != 1 or arg_types[0] != DistT(NUM):
+            got = c.pretty(arg_types[0]) if arg_types else "nothing"
+            return c.error(node, f"{name} wants a numeric distribution, got {got}")
+        return NUM
+
+    return handler
+
+
+def _prob(c: Checker, node, args, arg_types):
+    if len(arg_types) == 1 and arg_types[0] in (DistT(BOOL), BOOL):
+        return NUM
+    return c.error(node, "prob wants a boolean-valued distribution, like prob(d > 3)")
+
+
+def _given(c: Checker, node, args, arg_types):
+    if len(arg_types) != 2 or not isinstance(arg_types[0], DistT):
+        return c.error(node, "given wants (distribution, condition)")
+    c.expect(args[1], arg_types[1], DistT(BOOL), "given's condition")
+    return arg_types[0]
+
+
+def _hist(c: Checker, node, args, arg_types):
+    if len(arg_types) != 1 or not isinstance(arg_types[0], DistT):
+        return c.error(node, "hist wants a distribution")
+    return NIL
+
+
+def _print(c: Checker, node, args, arg_types):
+    return NIL
+
+
+def _len(c: Checker, node, args, arg_types):
+    if len(arg_types) == 1 and (isinstance(arg_types[0], (ListT, RecordT)) or arg_types[0] == STR):
+        return NUM
+    return c.error(node, "len wants a list, string or record")
+
+
+def _range(c: Checker, node, args, arg_types):
+    if len(arg_types) not in (1, 2) or any(t != NUM for t in arg_types):
+        return c.error(node, "range wants one or two numbers")
+    return ListT(NUM)
+
+
+def _minmax(name):
+    def handler(c: Checker, node, args, arg_types):
+        if len(arg_types) == 1 and isinstance(arg_types[0], ListT):
+            c.expect(args[0], arg_types[0], ListT(NUM), name)
+            return NUM
+        if arg_types and all(t == NUM for t in arg_types):
+            return NUM
+        return c.error(node, f"{name} wants a list of numbers or several numbers")
+
+    return handler
+
+
+def _str_of(c: Checker, node, args, arg_types):
+    if len(arg_types) != 1:
+        return c.error(node, "str wants 1 argument")
+    return STR
+
+
+def _num_of(c: Checker, node, args, arg_types):
+    if len(arg_types) == 1 and arg_types[0] in (NUM, STR):
+        return NUM
+    return c.error(node, "num wants a number or a string")
+
+
+BUILTINS = {
+    "print": _print,
+    "len": _len,
+    "range": _range,
+    "files": _simple([STR], ListT(STR)),
+    "image": _simple([STR], IMAGE),
+    "audio": _simple([STR], AUDIO),
+    "video": _simple([STR], VIDEO),
+    "gauss": _simple([NUM, NUM], DistT(NUM)),
+    "uniform": _simple([NUM, NUM], DistT(NUM)),
+    "bernoulli": _simple([NUM], DistT(BOOL)),
+    "choice": _choice,
+    "sample": _sample,
+    "mean": _mean("mean"),
+    "sd": _mean("sd"),
+    "prob": _prob,
+    "given": _given,
+    "hist": _hist,
+    "seed": _simple([NUM], NIL),
+    "sum": _simple([ListT(NUM)], NUM),
+    "min": _minmax("min"),
+    "max": _minmax("max"),
+    "abs": _numeric_lift,
+    "round": _numeric_lift,
+    "floor": _numeric_lift,
+    "str": _str_of,
+    "num": _num_of,
+}
+
+BUILTIN_DOCS = set(BUILTINS)
+
+
+# media methods. Keyed by (receiver, name); Region and Clip fall back to
+# their supertypes.
+
+def _no_args(ret):
+    def handler(c: Checker, node, ot, args, named):
+        if args or named:
+            c.error(node, f"{node.name} takes no arguments")
+        return ret
+
+    return handler
+
+
+def _one_str(ret_for):
+    def handler(c: Checker, node, ot, args, named):
+        if named:
+            c.error(node, f"{node.name} does not take named arguments")
+        if len(args) != 1:
+            return c.error(node, f"{node.name} wants one text query")
+        c.expect(args[0], c.expr(args[0]), STR, node.name)
+        return ret_for
+
+    return handler
+
+
+def _every_named(c: Checker, node, named):
+    for name, value in named:
+        if name != "every":
+            c.error(node, f"{node.name} only takes the named argument 'every'")
+            continue
+        vt = resolve(c.expr(value), c.subst)
+        if vt not in (NUM, DUR) and not isinstance(vt, Var):
+            c.error(node, f"every wants num or dur, got {c.pretty(vt)}")
+
+
+def _video_find(c: Checker, node, ot, args, named):
+    if len(args) != 1:
+        return c.error(node, "find wants one text query")
+    c.expect(args[0], c.expr(args[0]), STR, "find")
+    _every_named(c, node, named)
+    return ListT(CLIP)
+
+
+def _frames(c: Checker, node, ot, args, named):
+    if args:
+        c.error(node, "frames takes only the named argument 'every'")
+    _every_named(c, node, named)
+    return ListT(IMAGE)
+
+
+def _ask(c: Checker, node, ot, args, named):
+    if named or len(args) != 1:
+        return c.error(node, "ask wants one question or one schema record")
+    arg = args[0]
+    if isinstance(arg, A.RecordLit):
+        if ot not in (IMAGE, REGION):
+            return c.error(node, "schema extraction works on images only")
+        fields = {}
+        mapping = {"num": NUM, "str": STR, "bool": BOOL}
+        for fname, value in arg.fields:
+            if not isinstance(value, A.Str) or value.value not in mapping:
+                return c.error(
+                    arg,
+                    f'ask schema field {fname!r} must be "num", "str" or "bool"',
+                    hint='img.ask({total: "num", vendor: "str"})',
+                )
+            fields[fname] = OptT(mapping[value.value])
+        return T.record(fields)
+    at = resolve(c.expr(arg), c.subst)
+    if isinstance(at, RecordT):
+        return c.error(arg, "ask schemas must be record literals")
+    c.expect(arg, at, STR, "ask")
+    return STR
+
+
+MEDIA_METHODS = {
+    (IMAGE, "text"): _no_args(STR),
+    (IMAGE, "find"): _one_str(ListT(REGION)),
+    (IMAGE, "count"): _one_str(DistT(NUM)),
+    (IMAGE, "describe"): _no_args(STR),
+    (IMAGE, "ask"): _ask,
+    (AUDIO, "text"): _no_args(TRANSCRIPT),
+    (AUDIO, "find"): _one_str(ListT(DUR)),
+    (AUDIO, "describe"): _no_args(STR),
+    (AUDIO, "ask"): _ask,
+    (TRANSCRIPT, "find"): _one_str(ListT(DUR)),
+    (VIDEO, "text"): _no_args(TRANSCRIPT),
+    (VIDEO, "find"): _video_find,
+    (VIDEO, "frames"): _frames,
+    (VIDEO, "describe"): _no_args(STR),
+    (VIDEO, "ask"): _ask,
+}
+
+
+def _list_map(c: Checker, node, ot, args, named):
+    if named or len(args) != 1:
+        return c.error(node, "map wants one function")
+    u = Var()
+    c.expect(args[0], c.expr(args[0]), FnT((ot.elem,), u), "map")
+    return ListT(resolve(u, c.subst))
+
+
+def _list_filter(c: Checker, node, ot, args, named):
+    if named or len(args) != 1:
+        return c.error(node, "filter wants one function")
+    c.expect(args[0], c.expr(args[0]), FnT((ot.elem,), BOOL), "filter")
+    return ot
+
+
+LIST_METHODS = {"map": _list_map, "filter": _list_filter}

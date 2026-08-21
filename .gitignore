@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.pyright/
+.tox/
+.nox/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.venv/
+
+# JavaScript
+node_modules/
+editors/vscode/out/
+*.vsix
+
+# Build outputs
+build/
+dist/
+site/
+
+# Local model and runtime data
+weights/
+*.onnx
+*.pt
+*.safetensors
+*.sqlite
+*.sqlite3
+
+# Editors and operating systems
+.vscode/
+.idea/
+.DS_Store
+
+# Local configuration and logs
+.env
+.env.*
+!.env.example
+*.log
