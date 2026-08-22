@@ -33,6 +33,7 @@ weights/
 *.sqlite3
 
 # Editors and operating systems
+.delta/
 .vscode/
 .idea/
 .DS_Store
