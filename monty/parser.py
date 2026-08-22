@@ -184,7 +184,11 @@ class Parser:
     # expressions, lowest precedence first
 
     def expression(self) -> A.Node:
-        return self.or_expr()
+        left = self.or_expr()
+        while self.at_op("|"):
+            t = self.next()
+            left = A.Binary("|", left, self.or_expr(), line=t.line, col=t.col)
+        return left
 
     def or_expr(self) -> A.Node:
         left = self.and_expr()

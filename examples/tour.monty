@@ -57,7 +57,7 @@ print("d - d has sd", sd(height - height))
 
 # Comparing a distribution gives evidence, not a bool.
 let tall = height > 180
-print("p(tall):", prob(tall))
+print("p(tall):", p(tall))
 
 # So this is a TYPE error, caught before the program runs:
 #   if tall { ... }
@@ -69,8 +69,9 @@ if (height > 140) @ 0.99 {
   print("almost surely over 140")
 }
 
-# Condition a distribution on evidence with given().
-print("mean height given tall:", mean(given(height, tall)))
+# Condition a distribution with |, and write conditional probability as p(x | y).
+print("mean height given tall:", mean(height | tall))
+print("p(very tall | tall):", p(height > 190 | tall))
 
 
 # ---- Part 3: media are native values -------------------------------

@@ -30,7 +30,7 @@ def test_comparison_gives_evidence(run):
 
 
 def test_prob_and_at(run):
-    assert run("prob(bernoulli(0.8))") == pytest.approx(0.8, abs=0.05)
+    assert run("p(bernoulli(0.8))") == pytest.approx(0.8, abs=0.05)
     assert run("(gauss(10, 1) > 5) @ 0.9") is True
     assert run("(gauss(10, 1) > 50) @ 0.9") is False
 
@@ -41,7 +41,7 @@ def test_branching_on_dist_is_an_error(run):
 
 
 def test_blessed_conditional_forms(run):
-    assert run('let d = gauss(10, 1)\nif prob(d > 5) > 0.9 { "yes" } else { "no" }') is None
+    assert run('let d = gauss(10, 1)\nif p(d > 5) > 0.9 { "yes" } else { "no" }') is None
     assert run('fn f(d: Dist[num]) { if (d > 5) @ 0.9 { return "yes" } return "no" }\nf(gauss(10, 1))') == "yes"
 
 
@@ -52,9 +52,21 @@ def test_uniform_choice_sample(run):
     assert D.sample(d) in ("a", "b")
 
 
-def test_given(run):
-    d = run("let d = gauss(0, 1)\ngiven(d, d > 0)")
+def test_conditioning_pipe(run):
+    d = run("let d = gauss(0, 1)\nd | d > 0")
     assert D.mean(d) > 0.5
+
+
+def test_conditional_probability(run):
+    probability = run("let d = uniform(0, 1)\np(d > 0.75 | d > 0.5)")
+    assert probability == pytest.approx(0.5, abs=0.05)
+
+
+def test_conditioning_pipe_requires_distribution_and_evidence(run):
+    with pytest.raises(MontyError, match=r"left side of \| must be a distribution"):
+        run("p(true | bernoulli(0.5))")
+    with pytest.raises(MontyError, match=r"right side of \| must be evidence"):
+        run("gauss(0, 1) | gauss(0, 1)")
 
 
 def test_hist_renders(run):

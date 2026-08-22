@@ -74,7 +74,7 @@ class CheckAbort(Exception):
 
 
 MEDIA_SIM = (IMAGE, REGION, AUDIO, TRANSCRIPT, VIDEO, CLIP)
-EVIDENCE_HINT = "if prob(d) > 0.9 { } or if (d) @ 0.9 { }"
+EVIDENCE_HINT = "if p(d) > 0.9 { } or if (d) @ 0.9 { }"
 
 
 def _base_media(t: T.Type) -> T.Type:
@@ -402,6 +402,8 @@ class Checker:
             return Var()
         if op == "@":
             return self.at_op(node, lt, rt)
+        if op == "|":
+            return self.condition(node, lt, rt)
         if op == "~":
             return self.similarity(node, lt, rt)
         if op == "in":
@@ -417,6 +419,17 @@ class Checker:
         if op in ("<", "<=", ">", ">="):
             return self.ordering(node, lt, rt)
         return self.error(node, f"unknown operator {op!r}")
+
+    def condition(self, node, lt: T.Type, rt: T.Type) -> T.Type:
+        if not isinstance(lt, DistT):
+            return self.error(node, f"the left side of | must be a distribution, got {self.pretty(lt)}")
+        if rt != DistT(BOOL):
+            return self.error(
+                node,
+                f"the right side of | must be evidence, got {self.pretty(rt)}",
+                hint="write a condition such as d > 3 on the right side of |",
+            )
+        return lt
 
     def arith(self, node, op, lt, rt) -> T.Type:
         def num_dist(t):
@@ -642,7 +655,7 @@ def _mean(name):
 def _prob(c: Checker, node, args, arg_types):
     if len(arg_types) == 1 and arg_types[0] in (DistT(BOOL), BOOL):
         return NUM
-    return c.error(node, "prob wants a boolean-valued distribution, like prob(d > 3)")
+    return c.error(node, "p wants a boolean-valued distribution, like p(d > 3)")
 
 
 def _given(c: Checker, node, args, arg_types):
@@ -713,6 +726,7 @@ BUILTINS = {
     "sample": _sample,
     "mean": _mean("mean"),
     "sd": _mean("sd"),
+    "p": _prob,
     "prob": _prob,
     "given": _given,
     "hist": _hist,

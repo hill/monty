@@ -54,7 +54,7 @@ def truthy(v, line: int) -> bool:
         raise MontyError(
             f"branching on a distribution ({v.monty_repr()}) without a confidence level",
             line,
-            hint="if prob(d) > 0.9 { } or if (d) @ 0.9 { }",
+            hint="if p(d) > 0.9 { } or if (d) @ 0.9 { }",
         )
     if isinstance(v, (M.Region, M.Clip)):
         raise MontyError(
@@ -113,6 +113,8 @@ def monty_eq(a, b) -> bool:
 def binary(op: str, left, right, line: int):
     if op == "@":
         return at_confidence(left, right, line)
+    if op == "|":
+        return D.given(left, right)
     if op == "~":
         return similarity(left, right, line)
     if op == "in":
@@ -391,6 +393,7 @@ def install_builtins(env: Env):
     reg("sample", D.sample)
     reg("mean", D.mean)
     reg("sd", D.sd)
+    reg("p", D.prob)
     reg("prob", D.prob)
     reg("given", D.given)
     reg("hist", lambda d: print(D.hist(d)))

@@ -8,7 +8,7 @@ hist(two)
 
 # Comparisons on distributions give evidence, not bools.
 let lucky = two >= 10
-print("p(>= 10):", prob(lucky))
+print("p(>= 10):", p(lucky))
 
 # Branching needs a confidence level. This is the whole experiment.
 if (two >= 2) @ 0.99 {

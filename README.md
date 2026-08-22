@@ -11,6 +11,9 @@ a small interpreter that tries it, with one addition. Perception is uncertain,
 so the language makes distributions a native value kind and refuses to let you
 branch on one without saying how sure you need to be.
 
+See [DESIGN.md](DESIGN.md) for the proposed boundary between media-native
+language features and ordinary libraries, including typed LLM extraction.
+
 ## Inspiration
 
 Linus Lee, [Media-native programming languages](https://stream.thesephist.com/updates/1634798898):
@@ -59,7 +62,7 @@ monty> photo ~ "a tidy desk"
 monty> let cars = image("street.jpg").count("car")
 monty> if cars > 2 { }
 error: branching on a distribution without a confidence level
-  try: if prob(d) > 0.9 { } or if (d) @ 0.9 { }
+  try: if p(d) > 0.9 { } or if (d) @ 0.9 { }
 monty> if (cars > 2) @ 0.9 { print("busy street") }
 ```
 
@@ -118,13 +121,17 @@ The payoff is that the evidence discipline is static. Branching on a
 ```
 let d = gauss(10, 2) + choice([1, 2, 3])
 mean(d)  sd(d)  sample(d)  hist(d)
-prob(d > 12)          # comparisons on distributions give evidence, not bools
-given(d, d > 10)      # crude rejection conditioning
+p(d > 12)             # probability
+p(d > 15 | d > 10)    # conditional probability
+d | d > 10            # the distribution of d conditioned on d > 10
 ```
 
 Reusing a variable stays correlated, so `d - d` is exactly 0. Branching on
 evidence needs a confidence level, written `@`. The form `(d > 12) @ 0.9`
 collapses evidence to a bool by asking whether the probability clears 0.9.
+Probability uses mathematical notation: `p(x)` is the probability of evidence
+`x`, while `p(x | y)` is the probability of `x` given `y`. The pipe by itself
+conditions any distribution, so `mean(d | d > 10)` computes a conditional mean.
 This idea comes from
 [Uncertain\<T\>](https://www.cs.utexas.edu/~bornholt/papers/uncertaint-asplos14.pdf).
 

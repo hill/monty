@@ -8,7 +8,7 @@ KEYWORDS = {
 }
 
 TWO_CHAR = {"==", "!=", "<=", ">=", "->"}
-ONE_CHAR = set("+-*/%<>=~@(){}[],:.?")
+ONE_CHAR = set("+-*/%<>=~@|(){}[],:.?")
 
 
 @dataclass
