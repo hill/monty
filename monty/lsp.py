@@ -1,7 +1,12 @@
 """Language server for monty. Diagnostics, hover types, completion and
-go-to-definition all come from the real parser and checker."""
+go-to-definition all come from the real parser and checker.
+
+Notebook cells are checked as one program in cell order, so a name defined in
+an earlier cell resolves in a later one, and positions map back to the cell
+they came from."""
 
 import re
+from dataclasses import dataclass
 
 from lsprotocol import types as lsp
 from pygls.server import LanguageServer
@@ -11,6 +16,8 @@ from .check import Checker
 from .errors import MontyError
 from .parser import parse
 from .types import pretty_type
+
+NOTEBOOK_TYPE = "monty-notebook"
 
 KEYWORDS = ["let", "fn", "if", "else", "for", "in", "return", "and", "or", "not",
             "true", "false", "missing"]
@@ -64,10 +71,67 @@ OPERATOR_DOCS = {
     "@": "confidence: evidence @ 0.9 -> bool, or regions @ 0.9 -> filtered list",
 }
 
-server = LanguageServer("monty-lsp", "0.1.0")
+server = LanguageServer(
+    "monty-lsp",
+    "0.1.0",
+    notebook_document_sync=lsp.NotebookDocumentSyncOptions(
+        notebook_selector=[
+            lsp.NotebookDocumentSyncOptionsNotebookSelectorType1(
+                notebook=lsp.NotebookDocumentFilter_Type1(notebook_type=NOTEBOOK_TYPE),
+                cells=[
+                    lsp.NotebookDocumentSyncOptionsNotebookSelectorType1CellsType(
+                        language="monty"
+                    )
+                ],
+            )
+        ]
+    ),
+)
 
 # Last good analysis per URI, so hover survives a mid-edit parse error.
 _last_good: dict[str, object] = {}
+# The assembled program per notebook URI.
+_programs: dict[str, "Program"] = {}
+
+
+@dataclass(frozen=True)
+class Span:
+    uri: str
+    start: int
+    lines: int
+
+
+@dataclass(frozen=True)
+class Program:
+    """Code cells joined into one source, with each cell's line range."""
+
+    source: str
+    spans: tuple[Span, ...]
+
+    @classmethod
+    def from_cells(cls, cells: list[tuple[str, str]]) -> "Program":
+        parts = []
+        spans = []
+        line = 0
+        for uri, text in cells:
+            if not text.endswith("\n"):
+                text += "\n"
+            count = text.count("\n")
+            spans.append(Span(uri, line, count))
+            parts.append(text)
+            line += count
+        return cls("".join(parts), tuple(spans))
+
+    def locate(self, line: int) -> tuple[str, int]:
+        """Map a zero-based program line to (cell uri, zero-based cell line)."""
+        for span in self.spans:
+            if span.start <= line < span.start + span.lines:
+                return span.uri, line - span.start
+        last = self.spans[-1]
+        return last.uri, max(0, min(line - last.start, last.lines - 1))
+
+    def offset(self, uri: str) -> int:
+        return next((span.start for span in self.spans if span.uri == uri), 0)
 
 
 def _analyze(text: str):
@@ -103,12 +167,65 @@ def _analyze(text: str):
     return diags, result
 
 
+def _analyze_program(program: Program):
+    """Returns (diagnostics per cell uri, CheckResult or None)."""
+    diags, result = _analyze(program.source)
+    per_cell = {span.uri: [] for span in program.spans}
+    for diag in diags:
+        uri, line = program.locate(diag.range.start.line)
+        height = diag.range.end.line - diag.range.start.line
+        per_cell[uri].append(
+            lsp.Diagnostic(
+                range=lsp.Range(
+                    start=lsp.Position(line=line, character=diag.range.start.character),
+                    end=lsp.Position(line=line + height, character=diag.range.end.character),
+                ),
+                message=diag.message,
+                severity=diag.severity,
+                source=diag.source,
+            )
+        )
+    return per_cell, result
+
+
 def _publish(ls: LanguageServer, uri: str):
     doc = ls.workspace.get_text_document(uri)
     diags, result = _analyze(doc.source)
     if result is not None:
         _last_good[uri] = result
     ls.publish_diagnostics(uri, diags)
+
+
+def _notebook_program(ls: LanguageServer, notebook: lsp.NotebookDocument) -> Program:
+    cells = []
+    for cell in notebook.cells:
+        doc = ls.workspace.text_documents.get(cell.document)
+        if cell.kind == lsp.NotebookCellKind.Code and doc is not None:
+            cells.append((cell.document, doc.source))
+    return Program.from_cells(cells)
+
+
+def _publish_notebook(ls: LanguageServer, notebook_uri: str):
+    notebook = ls.workspace.get_notebook_document(notebook_uri=notebook_uri)
+    if notebook is None:
+        return
+    program = _notebook_program(ls, notebook)
+    previous = _programs.get(notebook_uri)
+    _programs[notebook_uri] = program
+    if previous is None:
+        # The file may have been open as text a moment ago, and that text
+        # document lingers without a close, so its diagnostics go here.
+        ls.publish_diagnostics(notebook_uri, [])
+    if not program.spans:
+        return
+    per_cell, result = _analyze_program(program)
+    if result is not None:
+        _last_good[notebook_uri] = result
+    for uri, diags in per_cell.items():
+        ls.publish_diagnostics(uri, diags)
+    for span in previous.spans if previous else ():
+        if span.uri not in per_cell:
+            ls.publish_diagnostics(span.uri, [])
 
 
 @server.feature(lsp.TEXT_DOCUMENT_DID_OPEN)
@@ -121,11 +238,50 @@ def did_change(ls: LanguageServer, params: lsp.DidChangeTextDocumentParams):
     _publish(ls, params.text_document.uri)
 
 
-def _occ_at(uri: str, position: lsp.Position):
-    result = _last_good.get(uri)
+@server.feature(lsp.TEXT_DOCUMENT_DID_CLOSE)
+def did_close(ls: LanguageServer, params: lsp.DidCloseTextDocumentParams):
+    _last_good.pop(params.text_document.uri, None)
+    ls.publish_diagnostics(params.text_document.uri, [])
+
+
+@server.feature(lsp.NOTEBOOK_DOCUMENT_DID_OPEN)
+def notebook_did_open(ls: LanguageServer, params: lsp.DidOpenNotebookDocumentParams):
+    _publish_notebook(ls, params.notebook_document.uri)
+
+
+@server.feature(lsp.NOTEBOOK_DOCUMENT_DID_CHANGE)
+def notebook_did_change(ls: LanguageServer, params: lsp.DidChangeNotebookDocumentParams):
+    _publish_notebook(ls, params.notebook_document.uri)
+
+
+@server.feature(lsp.NOTEBOOK_DOCUMENT_DID_CLOSE)
+def notebook_did_close(ls: LanguageServer, params: lsp.DidCloseNotebookDocumentParams):
+    uri = params.notebook_document.uri
+    program = _programs.pop(uri, None)
+    _last_good.pop(uri, None)
+    closed = {cell.uri for cell in params.cell_text_documents}
+    closed.update(span.uri for span in program.spans) if program else None
+    for cell_uri in closed:
+        ls.publish_diagnostics(cell_uri, [])
+
+
+def _context(ls: LanguageServer, uri: str):
+    """Return (analysis result, program or None, line offset) for a document.
+
+    A notebook cell reads through its notebook's assembled program, so
+    occurrence lines are program lines and the offset converts between them.
+    """
+    notebook = ls.workspace.get_notebook_document(cell_uri=uri)
+    if notebook is None or notebook.uri not in _programs:
+        return _last_good.get(uri), None, 0
+    program = _programs[notebook.uri]
+    return _last_good.get(notebook.uri), program, program.offset(uri)
+
+
+def _occ_at(result, position: lsp.Position, offset: int = 0):
     if result is None:
         return None
-    line, col = position.line + 1, position.character + 1
+    line, col = position.line + offset + 1, position.character + 1
     for occ in result.occs:
         if occ.line == line and occ.col <= col <= occ.end:
             return occ
@@ -143,7 +299,8 @@ def _word_at(line: str, character: int) -> str:
 @server.feature(lsp.TEXT_DOCUMENT_HOVER)
 def hover(ls: LanguageServer, params: lsp.HoverParams):
     doc = ls.workspace.get_text_document(params.text_document.uri)
-    occ = _occ_at(params.text_document.uri, params.position)
+    result, _, offset = _context(ls, params.text_document.uri)
+    occ = _occ_at(result, params.position, offset)
     if occ is not None:
         value = f"```monty\n{occ.name}: {pretty_type(occ.type)}\n```"
         return lsp.Hover(
@@ -163,16 +320,24 @@ def hover(ls: LanguageServer, params: lsp.HoverParams):
     )
 
 
+def _definition_location(uri: str, program: Program | None, occ) -> lsp.Location:
+    line = occ.def_line - 1
+    if program is not None:
+        uri, line = program.locate(line)
+    rng = lsp.Range(
+        start=lsp.Position(line=line, character=max(0, occ.def_col - 1)),
+        end=lsp.Position(line=line, character=max(1, occ.def_end - 1)),
+    )
+    return lsp.Location(uri=uri, range=rng)
+
+
 @server.feature(lsp.TEXT_DOCUMENT_DEFINITION)
 def definition(ls: LanguageServer, params: lsp.DefinitionParams):
-    occ = _occ_at(params.text_document.uri, params.position)
+    result, program, offset = _context(ls, params.text_document.uri)
+    occ = _occ_at(result, params.position, offset)
     if occ is None:
         return None
-    rng = lsp.Range(
-        start=lsp.Position(line=occ.def_line - 1, character=max(0, occ.def_col - 1)),
-        end=lsp.Position(line=occ.def_line - 1, character=max(1, occ.def_end - 1)),
-    )
-    return lsp.Location(uri=params.text_document.uri, range=rng)
+    return _definition_location(params.text_document.uri, program, occ)
 
 
 def _declared_names(text: str):
@@ -217,14 +382,15 @@ def completion(ls: LanguageServer, params: lsp.CompletionParams):
         )
         for name, doc_ in BUILTINS.items()
     ]
-    result = _last_good.get(params.text_document.uri)
+    result, program, _ = _context(ls, params.text_document.uri)
     types_by_name = {}
     if result is not None:
         for occ in result.occs:
             types_by_name.setdefault(occ.name, pretty_type(occ.type))
+    source = program.source if program is not None else doc.source
     items += [
         lsp.CompletionItem(label=name, kind=kind, detail=types_by_name.get(name))
-        for name, kind in _declared_names(doc.source)
+        for name, kind in _declared_names(source)
     ]
     return items
 

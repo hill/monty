@@ -205,19 +205,21 @@ it and with what evidence.
 
 ## Editor support
 
-`editors/vscode` holds a VS Code extension with a TextMate grammar, a
-bell-curve file icon, commands to open/export the active Monty notebook, and a
-language client. The server is `monty-lsp`
-(installed by `uv sync --extra lsp`), which runs the real parser and
-checker, so you get typed hover (`crowd: Dist[num]`), go-to-definition,
-unknown-name and type diagnostics with column ranges, and completion.
-Install by symlinking the folder into
-`~/.vscode/extensions/tomhill.monty-lang-0.2.0` and running `bun install`
-inside it.
+`editors/vscode` holds a VS Code extension. A `.monty` file with `# %%` cells
+opens as a native notebook, with Markdown cells, run buttons, execution
+counts, rich outputs and a Monty kernel, and a plain script opens as text.
+The extension also contributes a TextMate grammar, a bell-curve file icon,
+**Export Notebook to HTML** and **Open in Browser Notebook** commands, and a
+language client. The server is `monty-lsp` (installed by
+`uv sync --extra lsp`), which runs the real parser and checker, so you get
+typed hover (`crowd: Dist[num]`), go-to-definition, unknown-name and type
+diagnostics with column ranges, and completion. The server checks notebook cells as
+one program, so names defined in earlier cells resolve in later ones.
 
-The rich, reactive notebook's design and Git-storage rules are documented in
-[`docs/notebook.md`](docs/notebook.md). Its primary constraint is that a
-notebook remains a normal, executable, Git-diffable `.monty` source file.
+Install by symlinking the folder into `~/.vscode/extensions/tomhill.monty-lang`
+and running `bun install` inside it. The notebook kernel runs the `monty`
+executable from `monty.command`, which expands `${workspaceFolder}`, so a
+checkout of this repo can point it at `${workspaceFolder}/.venv/bin/monty`.
 
 ## Single binary
 

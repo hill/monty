@@ -61,7 +61,10 @@ class NotebookSession:
         self.reload()
 
     def reload(self) -> None:
-        source = _read_source(self.path)
+        self.load_source(_read_source(self.path))
+
+    def load_source(self, source: str) -> None:
+        """Adopt a new notebook source, such as an editor's unsaved text."""
         self.document = parse_notebook(source)
         self.analyses = []
         parse_errors = {}
@@ -146,7 +149,19 @@ class NotebookSession:
             result = sliders[0] if len(sliders) == 1 else sliders
         return result
 
-    def run(self, cell_index: int | None = None, requested: set[int] | None = None) -> None:
+    def run(
+        self,
+        cell_index: int | None = None,
+        requested: set[int] | None = None,
+        on_plan=None,
+        on_cell=None,
+    ) -> list[int]:
+        """Execute cells and return the indexes that ran, in source order.
+
+        on_plan receives the ordered indexes before execution starts, and
+        on_cell receives each index as its state settles, so a frontend can
+        show progress while the rest of the closure is still running.
+        """
         with self.lock:
             if cell_index is not None and (
                 not isinstance(cell_index, int)
@@ -158,7 +173,11 @@ class NotebookSession:
                     status="error",
                     error="\n".join(self.structure_errors),
                 )
-                return
+                if on_plan:
+                    on_plan([0])
+                if on_cell:
+                    on_cell(0)
+                return [0]
             if requested is None:
                 requested = (
                     {cell.index for cell in self.document.cells if cell.kind == "code"}
@@ -166,16 +185,25 @@ class NotebookSession:
                     else {cell_index}
                 )
             required = self._closure(requested)
+            planned = [
+                cell.index
+                for cell in self.document.cells
+                if cell.kind != "markdown" and cell.index in required
+            ]
+            if on_plan:
+                on_plan(planned)
             self.interpreter = Interpreter()
             failed = False
             for cell in self.document.cells:
-                if cell.kind == "markdown" or cell.index not in required:
+                if cell.index not in planned:
                     continue
                 if failed:
                     self.states[cell.index] = CellState(
                         status="blocked",
                         error="blocked by an earlier cell error",
                     )
+                    if on_cell:
+                        on_cell(cell.index)
                     continue
                 output = StringIO()
                 runtime().take_events()
@@ -218,8 +246,11 @@ class NotebookSession:
                         operations=runtime().take_events(),
                     )
                     failed = True
+                if on_cell:
+                    on_cell(cell.index)
+            return planned
 
-    def set_input(self, binding: str, value: float) -> None:
+    def set_input(self, binding: str, value: float, on_plan=None, on_cell=None) -> list[int]:
         with self.lock:
             owner = next(
                 (
@@ -247,7 +278,7 @@ class NotebookSession:
                     safe.update(closure)
                 else:
                     self.states[index].status = "stale"
-            self.run(requested=safe)
+            return self.run(requested=safe, on_plan=on_plan, on_cell=on_cell)
 
     def save_cell(self, index: int, source: str, revision: str) -> None:
         self.save_cells({index: source}, revision)
@@ -280,29 +311,31 @@ class NotebookSession:
             temporary_path.replace(self.path)
             self.reload()
 
+    def cell_payload(self, index: int, artifact_url) -> dict:
+        with self.lock:
+            cell = self.document.cells[index]
+            analysis = self.analyses[index]
+            state = self.states[index]
+            return {
+                "index": cell.index,
+                "kind": cell.kind,
+                "name": cell.name,
+                "source": cell.display_source,
+                "start_line": cell.start_line,
+                "definitions": sorted(analysis.definitions),
+                "references": sorted(analysis.references),
+                "effectful": analysis.effectful,
+                "status": state.status,
+                "error": state.error,
+                "operations": state.operations,
+                "outputs": [bundle.serializable(artifact_url) for bundle in state.outputs],
+            }
+
     def payload(self, artifact_url) -> dict:
         with self.lock:
-            cells = []
-            for cell, analysis, state in zip(self.document.cells, self.analyses, self.states):
-                cells.append(
-                    {
-                        "index": cell.index,
-                        "kind": cell.kind,
-                        "name": cell.name,
-                        "source": cell.display_source,
-                        "start_line": cell.start_line,
-                        "definitions": sorted(analysis.definitions),
-                        "references": sorted(analysis.references),
-                        "effectful": analysis.effectful,
-                        "status": state.status,
-                        "error": state.error,
-                        "operations": state.operations,
-                        "outputs": [
-                            bundle.serializable(artifact_url)
-                            for bundle in state.outputs
-                        ],
-                    }
-                )
+            cells = [
+                self.cell_payload(cell.index, artifact_url) for cell in self.document.cells
+            ]
             return {
                 "path": str(self.path),
                 "name": self.path.name,

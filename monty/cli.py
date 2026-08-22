@@ -20,6 +20,7 @@ def _print_help():
     print("  lint              check all monty files in the current project")
     print("  notebook <file>   open a reactive, local monty notebook")
     print("  export <file>     render a monty notebook to HTML")
+    print("  kernel <file>     serve a notebook kernel over stdio for editors")
     print("  setup             install optional media dependencies")
     print()
     print("For compatibility, `monty` starts the REPL and `monty <file.monty>` runs a file.")
@@ -103,7 +104,7 @@ def main(argv=None):
             sys.exit(2)
         command = _format_project if args[0] == "fmt" else _lint_project
         sys.exit(command())
-    if args[0] in ("notebook", "export"):
+    if args[0] in ("notebook", "export", "kernel"):
         if len(args) != 2:
             print(f"error: usage: monty {args[0]} <file.monty>", file=sys.stderr)
             sys.exit(2)
@@ -112,6 +113,10 @@ def main(argv=None):
                 from .notebook import serve_notebook
 
                 serve_notebook(args[1])
+            elif args[0] == "kernel":
+                from .kernel import serve_kernel
+
+                serve_kernel(args[1])
             else:
                 from .notebook import export_notebook
 

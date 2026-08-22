@@ -336,15 +336,38 @@ smallest affected source spans.
 
 ### VS Code integration
 
-Monty already has a VS Code language extension. It contributes **Open Monty
-Notebook** and **Export Monty Notebook** commands for the active `.monty` file,
-in addition to syntax, diagnostics, hover, completion, and go-to-definition.
-Those commands use the same local notebook rather than introducing a second
-file format or execution model.
+The VS Code extension opens a `.monty` file that contains `# %%` cells as a
+native notebook, through the VS Code Notebook API. A plain script without cell
+markers opens as text, and **Monty: Open as Notebook** and **Monty: Open as
+Text** switch either way. `monty.notebook.autoOpen` turns the automatic switch
+off.
 
-A future native VS Code Notebook API controller can consume the same render
-bundles. It must preserve the `.monty` source as the authority rather than
-serializing a parallel `.ipynb`-like document.
+The serializer is the cell format above and nothing more. Cell names live in
+the `# %%` marker, Markdown cells are comment lines, and a leading code cell
+with no marker stays unmarked so a script survives a round trip byte for byte.
+Outputs never go into the file. The formatter strips trailing blank
+lines from code cells, so the serializer writes the same layout and a save
+after `monty fmt` produces no diff.
+
+Execution goes through `monty kernel <file>`, one process per open notebook,
+speaking JSON lines over stdio. The editor sends its in-memory source with
+every request, so unsaved cells run as written. Running a cell runs its
+dependency closure in a fresh interpreter, and every cell in that closure
+shows an execution count and timing. Media outputs stream from the kernel's
+loopback artifact server with range requests, so video seeks without the
+notebook embedding files.
+
+Outputs use the same render bundles as the browser notebook and the HTML
+export. A notebook renderer draws distributions, images with region overlays,
+audio, video, transcripts, galleries, sliders and provenance chips with the
+editor's theme colours. Moving a slider sends its value back to the kernel,
+which reruns the pure descendants in place.
+
+Editing a cell after it ran marks it and its dependents **stale** in the cell
+status bar, derived from the dependency graph the kernel reported. The
+language server checks a notebook's code cells as one program in cell order,
+so a name defined in an earlier cell has a type in a later one, and
+go-to-definition jumps between cells.
 
 ### Compatibility: Jupyter
 
@@ -402,11 +425,12 @@ The first implementation includes:
 9. revision-checked minimal saves that preserve line endings and reject Git
    conflicts or unseen external edits;
 10. the local browser editor, static self-contained HTML export, and VS Code
-    commands that launch both.
+    commands that launch both;
+11. a native VS Code notebook: serializer, stdio kernel, output renderer,
+    stale tracking and notebook-aware language features.
 
 Typed plot/media selections, additional input types and forms, streaming task
-cancellation, and a native VS Code or Jupyter controller remain protocol-level
-extensions. They should build on the same source and render-bundle rules rather
+cancellation, and a Jupyter kernel remain protocol-level extensions. They should build on the same source and render-bundle rules rather
 than adding another notebook dialect.
 
 ## Research references

@@ -8,7 +8,7 @@
 let cutoff = slider(0, 1, value: 0.5, step: 0.05, label: "Cutoff")
 cutoff
 # %% distribution
-let measurements = gauss(0.6, 0.18)
+let measurements = gauss(0.6, cutoff)
 hist(measurements)
 # %% probability
 let above_cutoff = prob(measurements > cutoff)

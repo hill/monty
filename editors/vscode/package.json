@@ -1,8 +1,8 @@
 {
   "name": "monty-lang",
   "displayName": "monty",
-  "description": "Language server and Git-first rich notebooks for monty",
-  "version": "0.2.0",
+  "description": "Language server and Git-first notebooks for monty",
+  "version": "0.3.0",
   "publisher": "tomhill",
   "engines": {
     "vscode": "^1.85.0"
@@ -14,8 +14,7 @@
   "main": "./extension.js",
   "activationEvents": [
     "onLanguage:monty",
-    "onCommand:monty.openNotebook",
-    "onCommand:monty.exportNotebook"
+    "onNotebook:monty-notebook"
   ],
   "contributes": {
     "languages": [
@@ -41,22 +40,116 @@
         "path": "./syntaxes/monty.tmLanguage.json"
       }
     ],
+    "notebooks": [
+      {
+        "type": "monty-notebook",
+        "displayName": "Monty Notebook",
+        "selector": [
+          {
+            "filenamePattern": "*.monty"
+          }
+        ],
+        "priority": "option"
+      }
+    ],
+    "notebookRenderer": [
+      {
+        "id": "monty-renderer",
+        "displayName": "Monty",
+        "entrypoint": "./renderer.js",
+        "requiresMessaging": "optional",
+        "mimeTypes": [
+          "application/vnd.monty.distribution+json",
+          "application/vnd.monty.image+json",
+          "application/vnd.monty.video+json",
+          "application/vnd.monty.audio+json",
+          "application/vnd.monty.transcript+json",
+          "application/vnd.monty.gallery+json",
+          "application/vnd.monty.input+json",
+          "application/vnd.monty.provenance+json"
+        ]
+      }
+    ],
     "commands": [
       {
-        "command": "monty.openNotebook",
-        "title": "Monty: Open as Rich Notebook"
+        "command": "monty.openAsNotebook",
+        "title": "Open as Notebook",
+        "category": "Monty",
+        "icon": "$(notebook)"
+      },
+      {
+        "command": "monty.openAsText",
+        "title": "Open as Text",
+        "category": "Monty",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "monty.restartKernel",
+        "title": "Restart Kernel",
+        "category": "Monty",
+        "icon": "$(debug-restart)"
+      },
+      {
+        "command": "monty.nameCell",
+        "title": "Name Cell",
+        "category": "Monty"
       },
       {
         "command": "monty.exportNotebook",
-        "title": "Monty: Export Notebook to HTML"
+        "title": "Export Notebook to HTML",
+        "category": "Monty",
+        "icon": "$(export)"
+      },
+      {
+        "command": "monty.openNotebook",
+        "title": "Open in Browser Notebook",
+        "category": "Monty"
       }
     ],
     "menus": {
       "editor/title": [
         {
-          "command": "monty.openNotebook",
-          "when": "resourceExtname == .monty",
+          "command": "monty.openAsNotebook",
+          "when": "resourceExtname == .monty && !notebookEditorFocused",
           "group": "navigation"
+        }
+      ],
+      "notebook/toolbar": [
+        {
+          "command": "monty.restartKernel",
+          "when": "notebookType == monty-notebook",
+          "group": "navigation/execute@5"
+        },
+        {
+          "command": "monty.exportNotebook",
+          "when": "notebookType == monty-notebook",
+          "group": "navigation@9"
+        },
+        {
+          "command": "monty.openAsText",
+          "when": "notebookType == monty-notebook",
+          "group": "navigation@10"
+        }
+      ],
+      "notebook/cell/title": [
+        {
+          "command": "monty.nameCell",
+          "when": "notebookType == monty-notebook",
+          "group": "2_monty"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "monty.openAsText",
+          "when": "notebookType == monty-notebook"
+        },
+        {
+          "command": "monty.restartKernel",
+          "when": "notebookType == monty-notebook"
+        },
+        {
+          "command": "monty.nameCell",
+          "when": "notebookType == monty-notebook"
         }
       ]
     },
@@ -66,12 +159,17 @@
         "monty.command": {
           "type": "string",
           "default": "monty",
-          "description": "Path to the monty executable."
+          "description": "Path to the monty executable. ${workspaceFolder} is expanded."
+        },
+        "monty.notebook.autoOpen": {
+          "type": "boolean",
+          "default": true,
+          "description": "Open .monty files that contain # %% cells as notebooks."
         },
         "monty.server.command": {
           "type": "string",
           "default": "monty-lsp",
-          "description": "Path to the monty-lsp executable."
+          "description": "Path to the monty-lsp executable. ${workspaceFolder} is expanded."
         },
         "monty.server.args": {
           "type": "array",
