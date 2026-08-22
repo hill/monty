@@ -5,6 +5,7 @@ import operator
 from . import ast as A
 from . import dist as D
 from . import media as M
+from .display import Slider, View, render
 from .errors import MontyError
 from .parser import parse
 from .values import MISSING, Builtin, Closure, Duration, pretty
@@ -334,7 +335,7 @@ class Interpreter:
                 return fn.fn(*args, **kwargs)
             except MontyError:
                 raise
-            except TypeError as e:
+            except (TypeError, ValueError) as e:
                 raise MontyError(f"{fn.name}: {e}", line)
         if isinstance(fn, Closure):
             if kwargs:
@@ -360,7 +361,7 @@ class Interpreter:
                 return handler(*args, **kwargs)
             except MontyError:
                 raise
-            except TypeError as e:
+            except (TypeError, ValueError) as e:
                 raise MontyError(f"{name}: {e}", line)
         if isinstance(target, list):
             if name == "map" and len(args) == 1:
@@ -393,7 +394,10 @@ def install_builtins(env: Env):
     reg("sd", D.sd)
     reg("prob", D.prob)
     reg("given", D.given)
-    reg("hist", lambda d: print(D.hist(d)))
+    reg("hist", lambda d: View("histogram", d))
+    reg("boxplot", lambda d: View("boxplot", d))
+    reg("density", lambda d: View("density", d))
+    reg("slider", Slider)
     reg("seed", lambda n: D.set_seed(int(n)))
     reg("sum", lambda xs: float(sum(xs)))
     reg("min", lambda *a: min(a[0]) if len(a) == 1 and isinstance(a[0], list) else min(a))
@@ -407,4 +411,7 @@ def install_builtins(env: Env):
 
 def run_file(path: str):
     with open(path) as f:
-        Interpreter().run(f.read())
+        result = Interpreter().run(f.read())
+    if result is not None:
+        print(render(result).text)
+    return result

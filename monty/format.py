@@ -1,0 +1,255 @@
+"""The canonical formatter for Monty source code."""
+
+import json
+from dataclasses import fields, is_dataclass
+
+from . import ast as A
+from .cells import parse_notebook
+from .parser import parse
+from .types import pretty_type
+
+PRECEDENCE = {
+    "or": 1,
+    "and": 2,
+    "@": 3,
+    "not": 4,
+    "==": 5,
+    "!=": 5,
+    "<": 5,
+    "<=": 5,
+    ">": 5,
+    ">=": 5,
+    "in": 5,
+    "~": 6,
+    "+": 7,
+    "-": 7,
+    "*": 8,
+    "/": 8,
+    "%": 8,
+}
+
+
+def _number(value: float) -> str:
+    return str(int(value)) if value.is_integer() else repr(value)
+
+
+def _comments(src: str) -> list[tuple[int, str]]:
+    """Return comments outside strings, retaining their source line."""
+    comments = []
+    in_string = False
+    escaped = False
+    for line_number, line in enumerate(src.splitlines(), 1):
+        for index, char in enumerate(line):
+            if in_string:
+                if escaped:
+                    escaped = False
+                elif char == "\\":
+                    escaped = True
+                elif char == '"':
+                    in_string = False
+            elif char == '"':
+                in_string = True
+            elif char == "#":
+                comments.append((line_number, line[index:].rstrip()))
+                break
+    return comments
+
+
+def _last_line(node) -> int:
+    if not is_dataclass(node):
+        return 0
+    last = getattr(node, "line", 0)
+    for field in fields(node):
+        value = getattr(node, field.name)
+        values = value if isinstance(value, list) else [value]
+        for item in values:
+            if isinstance(item, tuple):
+                values = [*values, *item]
+            elif is_dataclass(item):
+                last = max(last, _last_line(item))
+    return last
+
+
+class Formatter:
+    def __init__(self, source: str):
+        self.comments = _comments(source)
+        self.blank_lines = {
+            line_number
+            for line_number, line in enumerate(source.splitlines(), 1)
+            if not line.strip()
+        }
+        self.comment_index = 0
+        self.lines: list[str] = []
+
+    def emit(self, text: str, indent: int) -> None:
+        self.lines.append("  " * indent + text)
+
+    def blank_before(self, line: int) -> None:
+        if line - 1 in self.blank_lines and self.lines and self.lines[-1]:
+            self.lines.append("")
+
+    def comments_before(self, line: int, indent: int) -> None:
+        while (
+            self.comment_index < len(self.comments)
+            and self.comments[self.comment_index][0] < line
+        ):
+            comment_line, comment = self.comments[self.comment_index]
+            self.blank_before(comment_line)
+            self.emit(comment, indent)
+            self.comment_index += 1
+
+    def comment_at(self, line: int) -> str:
+        if (
+            self.comment_index < len(self.comments)
+            and self.comments[self.comment_index][0] == line
+        ):
+            _, comment = self.comments[self.comment_index]
+            self.comment_index += 1
+            return f"  {comment}"
+        return ""
+
+    def program(self, statements: list) -> str:
+        for statement in statements:
+            self.statement(statement, 0)
+        self.comments_before(10**10, 0)
+        return "\n".join(self.lines).rstrip() + "\n"
+
+    def block(self, statements: list, indent: int) -> None:
+        for statement in statements:
+            self.statement(statement, indent)
+
+    def statement(self, node, indent: int) -> None:
+        self.comments_before(node.line, indent)
+        self.blank_before(node.line)
+        inline_comment = self.comment_at(node.line)
+
+        match node:
+            case A.Let(name=name, value=value, ann=ann):
+                annotation = f": {pretty_type(ann)}" if ann is not None else ""
+                self.emit(f"let {name}{annotation} = {self.expression(value)}{inline_comment}", indent)
+            case A.Assign(target=target, value=value):
+                self.emit(
+                    f"{self.expression(target)} = {self.expression(value)}{inline_comment}",
+                    indent,
+                )
+            case A.FnDef(name=name, params=params, body=body, ret_ann=ret_ann):
+                rendered_params = ", ".join(
+                    f"{param.name}: {pretty_type(param.ann)}"
+                    if param.ann is not None
+                    else param.name
+                    for param in params
+                )
+                returns = f" -> {pretty_type(ret_ann)}" if ret_ann is not None else ""
+                self.emit(f"fn {name}({rendered_params}){returns} {{{inline_comment}", indent)
+                self.block(body, indent + 1)
+                self.comments_before(_last_line(node) + 1, indent + 1)
+                self.emit("}", indent)
+            case A.If(cond=cond, then=then, other=other):
+                self.emit(f"if {self.expression(cond)} {{{inline_comment}", indent)
+                self.block(then, indent + 1)
+                if other is None:
+                    self.emit("}", indent)
+                elif len(other) == 1 and isinstance(other[0], A.If):
+                    nested = other[0]
+                    self.emit(f"}} else if {self.expression(nested.cond)} {{", indent)
+                    self.block(nested.then, indent + 1)
+                    self._else_tail(nested.other, indent)
+                else:
+                    self.emit("} else {", indent)
+                    self.block(other, indent + 1)
+                    self.emit("}", indent)
+            case A.For(var=var, iterable=iterable, body=body):
+                self.emit(f"for {var} in {self.expression(iterable)} {{{inline_comment}", indent)
+                self.block(body, indent + 1)
+                self.comments_before(_last_line(node) + 1, indent + 1)
+                self.emit("}", indent)
+            case A.Return(value=value):
+                suffix = f" {self.expression(value)}" if value is not None else ""
+                self.emit(f"return{suffix}{inline_comment}", indent)
+            case A.ExprStmt(expr=expr):
+                self.emit(f"{self.expression(expr)}{inline_comment}", indent)
+            case _:
+                raise TypeError(f"cannot format statement {type(node).__name__}")
+
+    def _else_tail(self, other: list | None, indent: int) -> None:
+        if other is None:
+            self.emit("}", indent)
+        elif len(other) == 1 and isinstance(other[0], A.If):
+            nested = other[0]
+            self.emit(f"}} else if {self.expression(nested.cond)} {{", indent)
+            self.block(nested.then, indent + 1)
+            self._else_tail(nested.other, indent)
+        else:
+            self.emit("} else {", indent)
+            self.block(other, indent + 1)
+            self.emit("}", indent)
+
+    def expression(self, node, parent_precedence: int = 0, right: bool = False) -> str:
+        if isinstance(node, A.Num):
+            return _number(node.value)
+        if isinstance(node, A.Dur):
+            return f"{_number(node.seconds)}s"
+        if isinstance(node, A.Str):
+            return json.dumps(node.value, ensure_ascii=False)
+        if isinstance(node, A.Bool):
+            return "true" if node.value else "false"
+        if isinstance(node, A.Missing):
+            return "missing"
+        if isinstance(node, A.Name):
+            return node.ident
+        if isinstance(node, A.ListLit):
+            return "[" + ", ".join(self.expression(item) for item in node.items) + "]"
+        if isinstance(node, A.RecordLit):
+            inner = ", ".join(f"{name}: {self.expression(value)}" for name, value in node.fields)
+            return "{" + inner + "}"
+        if isinstance(node, A.Unary):
+            precedence = 9 if node.op == "-" else PRECEDENCE["not"]
+            separator = " " if node.op == "not" else ""
+            text = f"{node.op}{separator}{self.expression(node.operand, precedence)}"
+            return f"({text})" if precedence < parent_precedence else text
+        if isinstance(node, A.Binary):
+            precedence = PRECEDENCE[node.op]
+            left = self.expression(node.left, precedence)
+            if node.op == "@" and isinstance(node.left, A.Binary):
+                left = f"({self.expression(node.left)})"
+            right_text = self.expression(node.right, precedence, right=True)
+            text = f"{left} {node.op} {right_text}"
+            needs_parens = precedence < parent_precedence or (right and precedence == parent_precedence)
+            return f"({text})" if needs_parens else text
+        if isinstance(node, A.Call):
+            return f"{self.expression(node.fn, 10)}({self.arguments(node.args, node.named)})"
+        if isinstance(node, A.Method):
+            return (
+                f"{self.expression(node.obj, 10)}.{node.name}"
+                f"({self.arguments(node.args, node.named)})"
+            )
+        if isinstance(node, A.Attr):
+            return f"{self.expression(node.obj, 10)}.{node.name}"
+        if isinstance(node, A.Index):
+            return f"{self.expression(node.obj, 10)}[{self.expression(node.index)}]"
+        if isinstance(node, A.Slice):
+            start = self.expression(node.start) if node.start is not None else ""
+            stop = self.expression(node.stop) if node.stop is not None else ""
+            return f"{self.expression(node.obj, 10)}[{start}:{stop}]"
+        raise TypeError(f"cannot format expression {type(node).__name__}")
+
+    def arguments(self, args: list, named: list) -> str:
+        rendered = [self.expression(arg) for arg in args]
+        rendered.extend(f"{name}: {self.expression(value)}" for name, value in named)
+        return ", ".join(rendered)
+
+
+def format_source(src: str) -> str:
+    """Format a Monty program using the language's only supported style."""
+    if any(line.lstrip().startswith("# %%") for line in src.splitlines()):
+        document = parse_notebook(src)
+        replacements = []
+        for cell in document.cells:
+            if cell.kind != "code":
+                continue
+            formatted = Formatter(cell.source).program(parse(cell.source))
+            replacements.append((cell.content_start, cell.content_end, formatted))
+        for start, end, formatted in reversed(replacements):
+            src = src[:start] + formatted + src[end:]
+        return src
+    return Formatter(src).program(parse(src))

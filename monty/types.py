@@ -19,6 +19,7 @@ BOOL = Prim("bool")
 DUR = Prim("dur")
 NIL = Prim("nil")
 MISSING = Prim("missing")
+VIEW = Prim("View")
 
 
 @dataclass(frozen=True)

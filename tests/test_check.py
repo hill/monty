@@ -102,6 +102,11 @@ def test_mean_of_bool_dist():
     assert any("numeric" in m for m in errors("mean(bernoulli(0.5))"))
 
 
+def test_boxplot_and_density_require_numeric_distributions():
+    assert any("numeric" in m for m in errors("boxplot(bernoulli(0.5))"))
+    assert any("numeric" in m for m in errors('density(choice(["a", "b"]))'))
+
+
 def test_at_on_raw_dist():
     assert any("evidence" in m for m in errors("gauss(0, 1) @ 0.9"))
 

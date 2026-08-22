@@ -1,18 +1,21 @@
 {
   "name": "monty-lang",
   "displayName": "monty",
-  "description": "Syntax highlighting and language server for monty",
+  "description": "Language server and Git-first rich notebooks for monty",
   "version": "0.2.0",
   "publisher": "tomhill",
   "engines": {
     "vscode": "^1.85.0"
   },
   "categories": [
-    "Programming Languages"
+    "Programming Languages",
+    "Notebooks"
   ],
   "main": "./extension.js",
   "activationEvents": [
-    "onLanguage:monty"
+    "onLanguage:monty",
+    "onCommand:monty.openNotebook",
+    "onCommand:monty.exportNotebook"
   ],
   "contributes": {
     "languages": [
@@ -38,12 +41,36 @@
         "path": "./syntaxes/monty.tmLanguage.json"
       }
     ],
+    "commands": [
+      {
+        "command": "monty.openNotebook",
+        "title": "Monty: Open as Rich Notebook"
+      },
+      {
+        "command": "monty.exportNotebook",
+        "title": "Monty: Export Notebook to HTML"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "monty.openNotebook",
+          "when": "resourceExtname == .monty",
+          "group": "navigation"
+        }
+      ]
+    },
     "configuration": {
       "title": "monty",
       "properties": {
+        "monty.command": {
+          "type": "string",
+          "default": "monty",
+          "description": "Path to the monty executable."
+        },
         "monty.server.command": {
           "type": "string",
-          "default": "/Users/tomhill/Developer/rich-media-pl/.venv/bin/monty-lsp",
+          "default": "monty-lsp",
           "description": "Path to the monty-lsp executable."
         },
         "monty.server.args": {

@@ -78,8 +78,36 @@ uv tool install .
 monty repl
 ```
 
-Run a file with `monty run examples/dice.monty`. The language and distribution
-core have no model dependencies.
+Run a file with `monty run examples/dice.monty`. A trailing value is displayed
+with Monty's canonical presentation, just as it is in the REPL. The language
+and distribution core have no model dependencies.
+
+Monty also includes its own formatter and linter. Both commands operate on all
+`.monty` files beneath the current directory and deliberately take no
+arguments, configuration, or style options:
+
+```sh
+monty fmt
+monty lint
+```
+
+There is one canonical Monty format. `monty fmt` rewrites files in place, while
+`monty lint` parses and statically checks them without running the programs.
+
+Open the Git-diffable example notebook or export it to standalone HTML:
+
+```sh
+monty notebook examples/interactive.monty
+monty export examples/interactive.monty
+```
+
+Notebook cells are ordinary comments and Monty code in the same `.monty` file;
+outputs and transient UI state are not written into source control. The local
+notebook derives dependencies from the Monty AST, marks invalid output stale,
+reacts to `slider` values without callback code, and leaves model-backed cells
+for an explicit run. Distribution, image, region, audio, video, transcript, and
+gallery values have rich renderers. Exports embed their media and need no
+running Monty server.
 
 Media support is optional. `monty setup` creates a separate runtime for OCR,
 detection, similarity and transcription; model weights download on first use.
@@ -96,6 +124,11 @@ ollama pull qwen3-vl:4b
 Values are numbers, strings, bools, lists, records, durations (`3.5s`),
 `missing`, media and distributions. `let`, `fn`, `if`, `for` behave as you
 would expect. `#` starts a comment.
+
+Every value has a canonical Monty presentation. The REPL, scripts, and
+notebooks display a trailing expression using it automatically; users never
+call a formatting or `pretty` function. `print` writes strings as text and uses
+the canonical presentation for other values.
 
 monty is strongly typed in the TypeScript style. `let` types are inferred,
 function parameters need annotations, return types are inferred, and the
@@ -117,7 +150,12 @@ The payoff is that the evidence discipline is static. Branching on a
 
 ```
 let d = gauss(10, 2) + choice([1, 2, 3])
-mean(d)  sd(d)  sample(d)  hist(d)
+mean(d)
+sd(d)
+sample(d)
+hist(d)                 # explicit histogram view
+boxplot(d)              # explicit box-plot view
+density(d)              # explicit density view
 prob(d > 12)          # comparisons on distributions give evidence, not bools
 given(d, d > 10)      # crude rejection conditioning
 ```
@@ -159,13 +197,18 @@ it and with what evidence.
 ## Editor support
 
 `editors/vscode` holds a VS Code extension with a TextMate grammar, a
-bell-curve file icon and a language client. The server is `monty-lsp`
+bell-curve file icon, commands to open/export the active Monty notebook, and a
+language client. The server is `monty-lsp`
 (installed by `uv sync --extra lsp`), which runs the real parser and
 checker, so you get typed hover (`crowd: Dist[num]`), go-to-definition,
 unknown-name and type diagnostics with column ranges, and completion.
 Install by symlinking the folder into
 `~/.vscode/extensions/tomhill.monty-lang-0.2.0` and running `bun install`
 inside it.
+
+The rich, reactive notebook's design and Git-storage rules are documented in
+[`docs/notebook.md`](docs/notebook.md). Its primary constraint is that a
+notebook remains a normal, executable, Git-diffable `.monty` source file.
 
 ## Single binary
 

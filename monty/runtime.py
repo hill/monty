@@ -12,6 +12,7 @@ class Runtime:
     def __init__(self, cache: Cache | None = None):
         self.cache = cache or Cache()
         self._providers: dict[str, base.Provider] = {}
+        self._events: list[dict[str, str]] = []
 
     def set_provider(self, capability: str, provider: base.Provider):
         self._providers[capability] = provider
@@ -94,10 +95,30 @@ class Runtime:
         chash = content_hash(path)
         hit = self.cache.get(provider.model_id, op, chash, request)
         if hit is not None:
+            self._events.append(
+                {
+                    "operation": op,
+                    "provider": provider.model_id,
+                    "input": chash[:12],
+                    "status": "cached",
+                }
+            )
             return hit
         result = compute(provider)
         self.cache.put(provider.model_id, op, chash, request, result)
+        self._events.append(
+            {
+                "operation": op,
+                "provider": provider.model_id,
+                "input": chash[:12],
+                "status": "computed",
+            }
+        )
         return result
+
+    def take_events(self) -> list[dict[str, str]]:
+        events, self._events = self._events, []
+        return events
 
 
 _runtime: Runtime | None = None
