@@ -178,10 +178,21 @@ class Region(MImage):
 class Transcript:
     """Time-indexed text. words is a list of {word, start, end}."""
 
-    def __init__(self, text: str, words: list, via: str = ""):
+    def __init__(
+        self,
+        text: str,
+        words: list,
+        via: str = "",
+        source: str | None = None,
+        start: float = 0.0,
+        end: float | None = None,
+    ):
         self.text = text.strip()
         self.words = words
         self.via = via
+        self.source = source
+        self.start = start
+        self.end = end
 
     def monty_repr(self) -> str:
         preview = self.text if len(self.text) <= 80 else self.text[:77] + "..."
@@ -238,7 +249,14 @@ class MAudio:
             {**w, "start": w["start"] + self.start, "end": w["end"] + self.start}
             for w in result["words"]
         ]
-        return Transcript(result["text"], words, via=runtime().provider(base.TRANSCRIBE).name)
+        return Transcript(
+            result["text"],
+            words,
+            via=runtime().provider(base.TRANSCRIBE).name,
+            source=self.path,
+            start=self.start,
+            end=self.end,
+        )
 
     def m_text(self) -> Transcript:
         return self.transcript()

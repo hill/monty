@@ -1,6 +1,6 @@
+from .display import render
 from .errors import MontyError
 from .interp import Interpreter
-from .values import pretty
 
 BANNER = "monty 0.1, a media-native probabilistic language. ctrl-d to leave."
 
@@ -33,7 +33,7 @@ def repl():
         try:
             result = interp.run(src)
             if result is not None:
-                print(pretty(result))
+                print(render(result).text)
         except MontyError as e:
             print(e.render())
 

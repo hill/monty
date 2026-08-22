@@ -19,6 +19,7 @@ from .types import (
     STR,
     TRANSCRIPT,
     VIDEO,
+    VIEW,
     DistT,
     FnT,
     ListT,
@@ -571,7 +572,7 @@ class Checker:
     def call(self, node, fn, args, named) -> T.Type:
         if isinstance(fn, A.Name) and self.lookup(fn.ident) is None and fn.ident in BUILTINS:
             arg_types = [resolve(self.expr(a), self.subst) for a in args]
-            if named:
+            if named and fn.ident not in NAMED_BUILTINS:
                 self.error(node, f"{fn.ident} does not take named arguments")
             return BUILTINS[fn.ident](self, node, args, arg_types)
         ft = resolve(self.expr(fn), self.subst)
@@ -665,10 +666,29 @@ def _given(c: Checker, node, args, arg_types):
     return arg_types[0]
 
 
-def _hist(c: Checker, node, args, arg_types):
-    if len(arg_types) != 1 or not isinstance(arg_types[0], DistT):
-        return c.error(node, "hist wants a distribution")
-    return NIL
+def _distribution_view(name, *, numeric=False):
+    def handler(c: Checker, node, args, arg_types):
+        if len(arg_types) != 1 or not isinstance(arg_types[0], DistT):
+            return c.error(node, f"{name} wants a distribution")
+        if numeric and arg_types[0] != DistT(NUM):
+            return c.error(node, f"{name} wants a numeric distribution")
+        return VIEW
+
+    return handler
+
+
+def _slider(c: Checker, node, args, arg_types):
+    if len(arg_types) != 2:
+        return c.error(node, "slider wants a minimum and maximum")
+    c.expect(args[0], arg_types[0], NUM, "slider minimum")
+    c.expect(args[1], arg_types[1], NUM, "slider maximum")
+    allowed = {"value": NUM, "step": NUM, "label": STR}
+    for name, value in node.named:
+        if name not in allowed:
+            c.error(value, f"slider has no argument {name!r}")
+        else:
+            c.expect(value, c.expr(value), allowed[name], f"slider {name}")
+    return NUM
 
 
 def _print(c: Checker, node, args, arg_types):
@@ -729,7 +749,10 @@ BUILTINS = {
     "p": _prob,
     "prob": _prob,
     "given": _given,
-    "hist": _hist,
+    "hist": _distribution_view("hist"),
+    "boxplot": _distribution_view("boxplot", numeric=True),
+    "density": _distribution_view("density", numeric=True),
+    "slider": _slider,
     "seed": _simple([NUM], NIL),
     "sum": _simple([ListT(NUM)], NUM),
     "min": _minmax("min"),
@@ -741,6 +764,7 @@ BUILTINS = {
     "num": _num_of,
 }
 
+NAMED_BUILTINS = {"slider"}
 BUILTIN_DOCS = set(BUILTINS)
 
 

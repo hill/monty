@@ -10,7 +10,6 @@
 # perception is uncertain, probability distributions are native values
 # with rules about how you may use them.
 
-
 # ---- Part 1: the ordinary bits -------------------------------------
 
 # Numbers, strings, bools, lists, records. `let` declares.
@@ -24,12 +23,16 @@ print(name, "has", len(xs), "items and user", user.name)
 # monty is statically typed. Parameters need annotations, everything
 # else is inferred, and the whole file is checked before it runs.
 # Functions close over their environment. `return` is explicit.
-fn double(x: num) { return x * 2 }
+fn double(x: num) {
+  return x * 2
+}
 print(xs.map(double))
 
 # Control flow is if/else and for. Conditions must be real bools.
 for x in xs {
-  if x > 1 { print("big:", x) }
+  if x > 1 {
+    print("big:", x)
+  }
 }
 
 # Durations are literal values, written with a trailing s.
@@ -39,7 +42,6 @@ print(clip_length + 30s)
 # `missing` is the failure value. No exceptions for absent data.
 let nothing = missing
 print(nothing == missing)
-
 
 # ---- Part 2: distributions, the heart of the language --------------
 
@@ -72,7 +74,6 @@ if (height > 140) @ 0.99 {
 # Condition a distribution with |, and write conditional probability as p(x | y).
 print("mean height given tall:", mean(height | tall))
 print("p(very tall | tall):", p(height > 190 | tall))
-
 
 # ---- Part 3: media are native values -------------------------------
 
@@ -131,7 +132,6 @@ for c in street.find("bus") {
 
 # Everything above hit a model at most once. Results are cached by
 # content hash, so running this file again is nearly instant.
-
 
 # ---- Part 4: with Ollama running (uncomment to try) ----------------
 

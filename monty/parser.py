@@ -5,6 +5,7 @@ from .lexer import Token, lex
 
 TYPE_NAMES = {
     "num": T.NUM, "str": T.STR, "bool": T.BOOL, "dur": T.DUR, "nil": T.NIL,
+    "View": T.VIEW,
     "Image": T.IMAGE, "Region": T.REGION, "Audio": T.AUDIO,
     "Transcript": T.TRANSCRIPT, "Video": T.VIDEO, "Clip": T.CLIP,
 }
