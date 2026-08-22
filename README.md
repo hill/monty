@@ -68,7 +68,9 @@ monty> if (cars > 2) @ 0.9 { print("busy street") }
 
 Everything runs locally. Detection is YOLO-World, OCR is Apple's Vision
 framework, similarity is MobileCLIP, transcription is mlx-whisper, and the
-describe, ask and extract operations go through a vision model in Ollama.
+describe, ask and extract operations go through any OpenAI-compatible server
+(llama.cpp, LM Studio or Ollama), found automatically or set with
+`MONTY_VLM_URL` and `MONTY_VLM`.
 Results are cached in SQLite keyed on model and content hash, so repeating a
 question on the same file is free.
 

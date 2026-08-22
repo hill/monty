@@ -36,9 +36,9 @@ class Runtime:
 
             return FakeProvider()
         if capability == base.VLM:
-            from .providers.ollama import OllamaVLM
+            from .providers.openai_compat import default_vlm
 
-            return OllamaVLM()
+            return default_vlm()
         if capability not in self._DIRECT_DEPS:
             raise MontyError(f"no provider for capability {capability!r}")
         if not self._has_module(self._DIRECT_DEPS[capability]):

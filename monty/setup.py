@@ -44,12 +44,14 @@ def _check(label: str, ok: bool, fix: str):
     return ok
 
 
-def _ollama_reachable() -> bool:
-    try:
-        urllib.request.urlopen("http://localhost:11434/api/version", timeout=2)
-        return True
-    except (urllib.error.URLError, OSError):
-        return False
+def _vlm_reachable() -> bool:
+    for url in ("http://localhost:11434/api/version", "http://localhost:8080/v1/models"):
+        try:
+            urllib.request.urlopen(url, timeout=2)
+            return True
+        except (urllib.error.URLError, OSError):
+            continue
+    return False
 
 
 def main() -> int:
@@ -74,6 +76,10 @@ def main() -> int:
     print("\nstatus")
     _check("worker venv", worker_available(), "monty setup")
     _check("ffmpeg", shutil.which("ffmpeg") is not None, "brew install ffmpeg")
-    _check("ollama", _ollama_reachable(), "brew install ollama, ollama pull qwen3-vl:4b")
+    _check(
+        "vlm server",
+        _vlm_reachable(),
+        "llama-server, LM Studio or ollama, or set MONTY_VLM_URL",
+    )
     print('\nmodel weights download on first use. try: monty repl, then image("x.jpg").text()')
     return 0
