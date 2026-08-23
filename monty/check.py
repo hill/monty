@@ -410,6 +410,8 @@ class Checker:
         if op == "in":
             return self.contains(node, lt, rt)
         if op in ("and", "or"):
+            if DistT(BOOL) in (lt, rt) and all(side in (BOOL, DistT(BOOL)) for side in (lt, rt)):
+                return DistT(BOOL)
             for side in (lt, rt):
                 self.check_condition(node, side)
             return BOOL
@@ -659,6 +661,24 @@ def _prob(c: Checker, node, args, arg_types):
     return c.error(node, "p wants a boolean-valued distribution, like p(d > 3)")
 
 
+def _observe(c: Checker, node, args, arg_types):
+    if len(args) != 2:
+        return c.error(node, "observe wants (distribution, value)", hint="observe(d, 0.3, sd: 0.1)")
+    c.expect(args[0], arg_types[0], DistT(NUM), "observe's distribution")
+    c.expect(args[1], arg_types[1], NUM, "observe's value")
+    for name, value in node.named:
+        if name != "sd":
+            return c.error(node, f"observe has no argument {name!r}", hint="observe(d, 0.3, sd: 0.1)")
+        c.expect(value, c.expr(value), NUM, "observe's sd")
+    return DistT(BOOL)
+
+
+def _ess(c: Checker, node, args, arg_types):
+    if len(args) != 1 or not isinstance(arg_types[0], DistT):
+        return c.error(node, "ess wants one distribution")
+    return NUM
+
+
 def _given(c: Checker, node, args, arg_types):
     if len(arg_types) != 2 or not isinstance(arg_types[0], DistT):
         return c.error(node, "given wants (distribution, condition)")
@@ -749,6 +769,8 @@ BUILTINS = {
     "p": _prob,
     "prob": _prob,
     "given": _given,
+    "observe": _observe,
+    "ess": _ess,
     "hist": _distribution_view("hist"),
     "boxplot": _distribution_view("boxplot", numeric=True),
     "density": _distribution_view("density", numeric=True),
@@ -764,7 +786,7 @@ BUILTINS = {
     "num": _num_of,
 }
 
-NAMED_BUILTINS = {"slider"}
+NAMED_BUILTINS = {"slider", "observe"}
 BUILTIN_DOCS = set(BUILTINS)
 
 

@@ -1,9 +1,24 @@
 import math
+import os
 import random
 
 from .errors import MontyError
 
-N_SAMPLES = 2000
+
+def _sample_count() -> int:
+    raw = os.environ.get("MONTY_SAMPLES", "2000")
+    try:
+        count = int(raw)
+    except ValueError:
+        raise MontyError(f"MONTY_SAMPLES must be a whole number, got {raw!r}") from None
+    if count < 2:
+        raise MontyError("MONTY_SAMPLES must be at least 2")
+    return count
+
+
+# Every distribution in a process shares one sample count, because lifted
+# operations and conditioning pair samples by index.
+N_SAMPLES = _sample_count()
 _rng = random.Random(1)
 
 
@@ -13,26 +28,37 @@ def set_seed(seed: int):
 
 
 class Dist:
-    """A random variable, represented by a memoised vector of samples.
+    """A random variable, represented by a memoised vector of weighted samples.
 
     Sharing the sample vector is what keeps reuse of one variable
-    correlated, so d - d is exactly 0 and d + d is 2 * d.
+    correlated, so d - d is exactly 0 and d + d is 2 * d. Conditioning
+    keeps the vector and changes the weights, so evidence accumulates
+    across `d | a | b` and the posterior stays correlated with the prior.
     """
 
-    def __init__(self, sampler=None, samples=None, label=None, via=None):
+    def __init__(self, sampler=None, samples=None, weights=None, label=None, via=None):
         self._sampler = sampler
         self._samples = samples
+        self._weights = weights
         self.label = label
         self.via = via
 
     @classmethod
-    def from_samples(cls, samples, label=None, via=None):
-        return cls(samples=list(samples), label=label, via=via)
+    def from_samples(cls, samples, weights=None, label=None, via=None):
+        return cls(samples=list(samples), weights=weights, label=label, via=via)
 
     def samples(self) -> list:
         if self._samples is None:
             self._samples = [self._sampler(_rng) for _ in range(N_SAMPLES)]
         return self._samples
+
+    def weights(self) -> list:
+        if self._weights is None:
+            return [1.0] * len(self.samples())
+        return self._weights
+
+    def weighted(self) -> bool:
+        return self._weights is not None
 
     def is_boolean(self) -> bool:
         return all(isinstance(s, bool) for s in self.samples()[:20])
@@ -74,12 +100,33 @@ def _broadcast(v):
     return v.samples() if isinstance(v, Dist) else [v] * N_SAMPLES
 
 
+def _joint_weights(*parts):
+    """Weights of a value built from several distributions, sample by sample."""
+    dists = [p for p in parts if isinstance(p, Dist) and p.weighted()]
+    if not dists:
+        return None
+    weights = list(dists[0].weights())
+    for d in dists[1:]:
+        weights = [w * x for w, x in zip(weights, d.weights())]
+    return weights
+
+
 def lift2(op, a, b) -> Dist:
-    return Dist.from_samples([op(x, y) for x, y in zip(_broadcast(a), _broadcast(b))])
+    return Dist.from_samples(
+        [op(x, y) for x, y in zip(_broadcast(a), _broadcast(b))],
+        weights=_joint_weights(a, b),
+    )
 
 
 def lift1(op, a: Dist) -> Dist:
-    return Dist.from_samples([op(x) for x in a.samples()])
+    return Dist.from_samples([op(x) for x in a.samples()], weights=_joint_weights(a))
+
+
+def _total(weights: list) -> float:
+    total = sum(weights)
+    if total <= 0:
+        raise MontyError("the evidence has zero weight in the sample set")
+    return total
 
 
 def prob(d) -> float:
@@ -87,8 +134,8 @@ def prob(d) -> float:
         return 1.0 if d else 0.0
     if not isinstance(d, Dist) or not d.is_boolean():
         raise MontyError("prob wants a boolean-valued distribution, like prob(d > 3)")
-    s = d.samples()
-    return sum(s) / len(s)
+    w = d.weights()
+    return sum(x for x, s in zip(w, d.samples()) if s) / _total(w)
 
 
 def _numeric(d: Dist, who: str) -> list:
@@ -100,27 +147,60 @@ def _numeric(d: Dist, who: str) -> list:
 
 def mean(d: Dist) -> float:
     s = _numeric(d, "mean")
-    return sum(s) / len(s)
+    w = d.weights()
+    return sum(x * y for x, y in zip(s, w)) / _total(w)
 
 
 def sd(d: Dist) -> float:
     s = _numeric(d, "sd")
-    m = sum(s) / len(s)
-    return math.sqrt(sum((x - m) ** 2 for x in s) / len(s))
+    w = d.weights()
+    total = _total(w)
+    m = sum(x * y for x, y in zip(s, w)) / total
+    return math.sqrt(sum(y * (x - m) ** 2 for x, y in zip(s, w)) / total)
 
 
 def sample(d: Dist):
-    return _rng.choice(d.samples())
+    if not d.weighted():
+        return _rng.choice(d.samples())
+    return _rng.choices(d.samples(), weights=d.weights())[0]
+
+
+def ess(d: Dist) -> float:
+    """Effective sample size. Falls as conditioning concentrates the weight."""
+    w = d.weights()
+    total = _total(w)
+    return total * total / sum(x * x for x in w)
 
 
 def given(d: Dist, cond: Dist) -> Dist:
-    """Crude rejection conditioning. Keeps d's samples where cond sampled true."""
+    """Conditioning by weighting. Samples stay aligned with the prior's."""
     if not isinstance(cond, Dist) or not cond.is_boolean():
         raise MontyError("given wants a boolean-valued distribution as its condition")
-    kept = [x for x, ok in zip(d.samples(), cond.samples()) if ok]
-    if not kept:
-        raise MontyError("given: the condition was never true in the sample set")
-    return Dist(lambda r, kept=kept: r.choice(kept))
+    weights = [
+        w * c * (1.0 if ok else 0.0)
+        for w, c, ok in zip(d.weights(), cond.weights(), cond.samples())
+    ]
+    _total(weights)
+    return Dist.from_samples(d.samples(), weights=weights, via=d.via)
+
+
+_spread = sd
+
+
+def observe(d: Dist, value: float, sd: float | None = None) -> Dist:
+    """Soft evidence that d was measured as value with Gaussian noise.
+
+    Returns boolean evidence whose weights are the likelihoods, so
+    `d | observe(d, 0.3)` is importance weighting rather than rejection.
+    """
+    s = _numeric(d, "observe")
+    noise = _spread(d) / 10 if sd is None else sd
+    if not noise > 0:
+        raise MontyError("observe needs a positive sd", hint="observe(d, 0.3, sd: 0.1)")
+    weights = [math.exp(-0.5 * ((x - value) / noise) ** 2) for x in s]
+    return Dist.from_samples(
+        [True] * len(s), weights=weights, label=f"observe({value:g}, sd: {noise:.3g})"
+    )
 
 
 def at_confidence(d, threshold: float) -> bool:
@@ -128,32 +208,48 @@ def at_confidence(d, threshold: float) -> bool:
     return prob(d) >= threshold
 
 
+def support(d: Dist) -> tuple[float, float]:
+    """The numeric range that carries the weight, so a posterior's histogram
+    is not spread over the prior's range with every bin but one empty."""
+    s = d.samples()
+    w = d.weights()
+    cutoff = max(w) * 1e-3
+    kept = [x for x, y in zip(s, w) if y > cutoff]
+    return min(kept), max(kept)
+
+
 def hist(d: Dist, width: int = 40) -> str:
     s = d.samples()
+    w = d.weights()
+    total = _total(w)
+
+    def mass(test):
+        return sum(y for x, y in zip(s, w) if test(x))
+
     if d.is_boolean():
-        pairs = [(False, s.count(False)), (True, s.count(True))]
+        pairs = [(False, mass(lambda x: not x)), (True, mass(bool))]
         labels = ["false", "true"]
     elif all(isinstance(x, (int, float)) for x in s[:20]):
         if all(float(x).is_integer() for x in s) and len({int(x) for x in s}) <= 15:
             keys = sorted({int(x) for x in s})
-            pairs = [(k, sum(1 for x in s if int(x) == k)) for k in keys]
+            pairs = [(k, mass(lambda x, k=k: int(x) == k)) for k in keys]
             labels = [str(k) for k in keys]
         else:
-            lo, hi = min(s), max(s)
+            lo, hi = support(d)
             span = (hi - lo) or 1.0
-            bins = [0] * 10
-            for x in s:
-                bins[min(9, int((x - lo) / span * 10))] += 1
+            bins = [0.0] * 10
+            for x, y in zip(s, w):
+                bins[min(9, max(0, int((x - lo) / span * 10)))] += y
             pairs = list(enumerate(bins))
             labels = [f"{lo + span * i / 10:.3g}" for i in range(10)]
     else:
         keys = sorted({repr(x) for x in s})[:15]
-        pairs = [(k, sum(1 for x in s if repr(x) == k)) for k in keys]
+        pairs = [(k, mass(lambda x, k=k: repr(x) == k)) for k in keys]
         labels = [str(k) for k in keys]
     top = max(c for _, c in pairs) or 1
     lw = max(len(x) for x in labels)
     lines = [
-        f"{lab.rjust(lw)} | {'█' * max(1 if c else 0, round(c / top * width))} {c / len(s):.2f}"
+        f"{lab.rjust(lw)} | {'█' * max(1 if c else 0, round(c / top * width))} {c / total:.2f}"
         for lab, (_, c) in zip(labels, pairs)
     ]
     return "\n".join(lines)

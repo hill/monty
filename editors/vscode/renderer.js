@@ -158,7 +158,10 @@ function distribution(view) {
   }
   if (modes.length > 1) select(preferred);
   else panels[modes[0]].classList.add("selected");
-  section.append(el("footer", { class: "muted" }, `${view.sample_count} samples`));
+  const effective = view.effective_samples != null && view.effective_samples < view.sample_count
+    ? ` (effective ${view.effective_samples})`
+    : "";
+  section.append(el("footer", { class: "muted" }, `${view.sample_count} samples${effective}`));
   return section;
 }
 

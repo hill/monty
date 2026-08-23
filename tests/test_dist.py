@@ -84,3 +84,54 @@ def test_negation_lifts(run):
 def test_mean_rejects_bools(run):
     with pytest.raises(MontyError, match="numeric"):
         run("mean(bernoulli(0.5))")
+
+
+def test_conditioning_keeps_samples_aligned_so_evidence_accumulates(run):
+    src = """let bias = uniform(0, 1)
+let flip1 = uniform(0, 1) < bias
+let flip2 = uniform(0, 1) < bias
+"""
+    out = run(
+        src
+        + "let one = mean(bias | flip1)\n"
+        + "let twice = mean(bias | flip1 | flip1)\n"
+        + "let two = mean(bias | flip1 | flip2)\n"
+        + "{one: one, twice: twice, two: two}"
+    )
+    assert abs(out["one"] - 2 / 3) < 0.04
+    assert out["twice"] == out["one"]
+    assert abs(out["two"] - 3 / 4) < 0.04
+
+
+def test_and_or_lift_over_boolean_distributions(run):
+    src = """let bias = uniform(0, 1)
+let flip1 = uniform(0, 1) < bias
+let flip2 = uniform(0, 1) < bias
+"""
+    assert abs(run(src + "mean(bias | (flip1 and flip2))") - 3 / 4) < 0.04
+    assert abs(run(src + "p(flip1 or not flip1)") - 1.0) < 1e-9
+    assert run(src + "true and flip1").is_boolean()
+
+
+def test_observe_weights_by_likelihood(run):
+    src = "let x = gauss(0, 1)\n"
+    posterior = run(src + "mean(x | observe(x, 0.3, sd: 0.1))")
+    assert abs(posterior - 0.3 / 1.01) < 0.05
+    default_noise = run(src + "observe(x, 0.3)")
+    assert default_noise.monty_repr().startswith("observe(0.3, sd: 0.")
+    assert run(src + "ess(x | observe(x, 0.3, sd: 0.1))") < run(src + "ess(x)")
+
+
+def test_zero_weight_evidence_is_an_error(run):
+    with pytest.raises(MontyError, match="zero weight"):
+        run("let x = gauss(0, 1)\nmean(x | x > 100)")
+
+
+def test_sample_count_comes_from_the_environment(monkeypatch):
+    monkeypatch.setenv("MONTY_SAMPLES", "50")
+    assert D._sample_count() == 50
+    monkeypatch.setenv("MONTY_SAMPLES", "1")
+    with pytest.raises(MontyError, match="at least 2"):
+        D._sample_count()
+    monkeypatch.setattr(D, "N_SAMPLES", 50)
+    assert len(D.gauss(0, 1).samples()) == 50

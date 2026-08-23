@@ -14,6 +14,8 @@ branch on one without saying how sure you need to be.
 See [DESIGN.md](DESIGN.md) for the proposed boundary between media-native
 language features and ordinary libraries, including typed LLM extraction.
 
+If Brendan Eich could do JavaScript in 10 days, watch me do monty in 3.
+
 ## Inspiration
 
 Linus Lee, [Media-native programming languages](https://stream.thesephist.com/updates/1634798898):
@@ -166,6 +168,15 @@ p(d > 15 | d > 10)    # conditional probability
 d | d > 10            # the distribution of d conditioned on d > 10
 ```
 
+Conditioning weights the shared sample vector rather than resampling, so
+`d | a | b` accumulates evidence and the posterior stays correlated with the
+prior. `and`, `or` and `not` lift over `Dist[bool]`, so `d | (a and b)`
+conditions on both. `observe(x, 0.3, sd: 0.1)` is soft evidence that `x` was
+measured as 0.3 with Gaussian noise, for conditioning on a continuous value.
+`ess(d)` reports the effective sample size, which falls as evidence
+concentrates the weight. Every distribution carries `MONTY_SAMPLES` samples
+(2000 by default), one count per process because samples pair by index.
+
 Reusing a variable stays correlated, so `d - d` is exactly 0. Branching on
 evidence needs a confidence level, written `@`. The form `(d > 12) @ 0.9`
 collapses evidence to a bool by asking whether the probability clears 0.9.
@@ -241,6 +252,9 @@ family and a `missing` value instead of exceptions. The LOTUS and Palimpzest
 line of work shows where this goes next, a lazy evaluator that batches and
 cascades model calls. That is future work, along with static evidence
 annotations and real conditioning.
+Design notes with sources for the next ideas, estimates, spatial relations,
+cell identity, the error model, pattern matching and schemas, live in
+[`docs/`](docs/).
 
 monty is an experiment, not a tool you should depend on. The fun is in what it
 feels like when `"car" in photo` is a sentence the computer can evaluate.

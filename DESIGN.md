@@ -610,6 +610,18 @@ Before adding a feature to Monty syntax or the standard media protocols, ask:
 
 If most answers are no, it should be a library.
 
+## Design notes with sources
+
+Each note states the rule, shows the code, and lists where the idea comes
+from.
+
+- [Estimates](docs/estimates.md), `a to b` as a stated 90% interval.
+- [Spatial and temporal relations](docs/spatial.md), evidence from geometry.
+- [Cell identity](docs/identity.md), content-addressed cells and a result cache.
+- [Errors and missing](docs/errors.md), absence, uncertainty and failure kept apart.
+- [Pattern matching](docs/patterns.md), shapes, bindings and exhaustiveness.
+- [Schemas](docs/schemas.md), types as schemas, one door for untyped data.
+
 ## Direction
 
 Monty should not be “Python with shorter model calls.” It should make media

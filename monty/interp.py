@@ -277,13 +277,28 @@ class Interpreter:
             case A.Binary(op=op, left=left, right=right):
                 if op in ("and", "or"):
                     lv = self.eval(left, env)
+                    if isinstance(lv, D.Dist):
+                        rv = self.eval(right, env)
+                        return D.lift2(
+                            (lambda x, y: bool(x) and bool(y))
+                            if op == "and"
+                            else (lambda x, y: bool(x) or bool(y)),
+                            lv,
+                            rv,
+                        )
                     if op == "and":
                         if not truthy(lv, node.line):
                             return False
-                        return truthy(self.eval(right, env), node.line)
+                        rv = self.eval(right, env)
+                        if isinstance(rv, D.Dist):
+                            return rv
+                        return truthy(rv, node.line)
                     if truthy(lv, node.line):
                         return True
-                    return truthy(self.eval(right, env), node.line)
+                    rv = self.eval(right, env)
+                    if isinstance(rv, D.Dist):
+                        return rv
+                    return truthy(rv, node.line)
                 return binary(op, self.eval(left, env), self.eval(right, env), node.line)
             case A.Call(fn=fn, args=args, named=named):
                 return self.call(
@@ -397,6 +412,8 @@ def install_builtins(env: Env):
     reg("p", D.prob)
     reg("prob", D.prob)
     reg("given", D.given)
+    reg("observe", D.observe)
+    reg("ess", D.ess)
     reg("hist", lambda d: View("histogram", d))
     reg("boxplot", lambda d: View("boxplot", d))
     reg("density", lambda d: View("density", d))

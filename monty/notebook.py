@@ -402,7 +402,7 @@ function distribution(view) {
     ? `<div class=view-tabs>${modes.map(mode => `<button class="${mode === preferred ? "selected" : ""}" onclick="selectDistribution('${id}','${mode}')">${mode === "boxplot" ? "Box plot" : mode[0].toUpperCase() + mode.slice(1)}</button>`).join("")}</div>`
     : "";
   const panel = (mode, content) => `<div class="distribution-panel ${mode === preferred ? "selected" : ""}" data-view="${mode}">${content}</div>`;
-  return `<section class=distribution id=${id}><header>${esc(view.label || "Distribution")}${view.via ? `<small> via ${esc(view.via)}</small>` : ""}</header>${summary}${controls}${panel("histogram", `<div class=bars>${bars}</div>`)}${box ? panel("boxplot", box) : ""}${density ? panel("density", density) : ""}<footer>${view.sample_count} samples</footer></section>`;
+  return `<section class=distribution id=${id}><header>${esc(view.label || "Distribution")}${view.via ? `<small> via ${esc(view.via)}</small>` : ""}</header>${summary}${controls}${panel("histogram", `<div class=bars>${bars}</div>`)}${box ? panel("boxplot", box) : ""}${density ? panel("density", density) : ""}<footer>${view.sample_count} samples${view.effective_samples != null && view.effective_samples < view.sample_count ? ` (effective ${view.effective_samples})` : ""}</footer></section>`;
 }
 
 function boxPlot(summary) {

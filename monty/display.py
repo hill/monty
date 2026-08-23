@@ -103,22 +103,28 @@ class Slider(float):
         return updated
 
 
-def _quantile(samples: list[float], probability: float) -> float:
-    ordered = sorted(float(value) for value in samples)
-    position = (len(ordered) - 1) * probability
-    lower = int(position)
-    upper = min(lower + 1, len(ordered) - 1)
-    weight = position - lower
-    return ordered[lower] * (1 - weight) + ordered[upper] * weight
+def _quantile(samples: list[float], weights: list[float], probability: float) -> float:
+    ordered = sorted(zip((float(value) for value in samples), weights))
+    total = sum(weights)
+    target = probability * total
+    cumulative = 0.0
+    for value, weight in ordered:
+        cumulative += weight
+        if cumulative >= target:
+            return value
+    return ordered[-1][0]
 
 
 def _distribution_data(distribution: D.Dist, preferred: str | None = None) -> dict:
     samples = distribution.samples()
+    weights = distribution.weights()
+    total = sum(weights)
     base = {
         "kind": "distribution",
         "label": distribution.label,
         "via": distribution.via,
         "sample_count": len(samples),
+        "effective_samples": round(D.ess(distribution)),
         "preferred": preferred,
     }
     if distribution.is_boolean():
@@ -140,13 +146,16 @@ def _distribution_data(distribution: D.Dist, preferred: str | None = None) -> di
             "min": min(numeric),
             "max": max(numeric),
             "quantiles": {
-                "0.05": _quantile(numeric, 0.05),
-                "0.25": _quantile(numeric, 0.25),
-                "0.5": _quantile(numeric, 0.5),
-                "0.75": _quantile(numeric, 0.75),
-                "0.95": _quantile(numeric, 0.95),
+                "0.05": _quantile(numeric, weights, 0.05),
+                "0.25": _quantile(numeric, weights, 0.25),
+                "0.5": _quantile(numeric, weights, 0.5),
+                "0.75": _quantile(numeric, weights, 0.75),
+                "0.95": _quantile(numeric, weights, 0.95),
             },
         }
+        mass = {}
+        for value, weight in zip(numeric, weights):
+            mass[value] = mass.get(value, 0.0) + weight
         if len(unique) <= 20:
             return {
                 **base,
@@ -155,16 +164,16 @@ def _distribution_data(distribution: D.Dist, preferred: str | None = None) -> di
                 "values": [
                     {
                         "value": int(value) if value.is_integer() else value,
-                        "probability": numeric.count(value) / len(numeric),
+                        "probability": mass[value] / total,
                     }
                     for value in unique
                 ],
             }
-        low, high = min(numeric), max(numeric)
+        low, high = D.support(distribution)
         width = (high - low) / 20 or 1.0
-        counts = [0] * 20
-        for value in numeric:
-            counts[min(19, int((value - low) / width))] += 1
+        counts = [0.0] * 20
+        for value, weight in zip(numeric, weights):
+            counts[min(19, max(0, int((value - low) / width)))] += weight
         return {
             **base,
             "domain": "continuous",
@@ -173,20 +182,20 @@ def _distribution_data(distribution: D.Dist, preferred: str | None = None) -> di
                 {
                     "start": low + index * width,
                     "end": low + (index + 1) * width,
-                    "probability": count / len(numeric),
+                    "probability": count / total,
                 }
                 for index, count in enumerate(counts)
             ],
         }
     counts = {}
-    for value in samples:
+    for value, weight in zip(samples, weights):
         label = pretty(value)
-        counts[label] = counts.get(label, 0) + 1
+        counts[label] = counts.get(label, 0.0) + weight
     return {
         **base,
         "domain": "categorical",
         "values": [
-            {"value": value, "probability": count / len(samples)}
+            {"value": value, "probability": count / total}
             for value, count in sorted(counts.items())
         ],
     }

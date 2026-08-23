@@ -86,14 +86,14 @@ or serialize the entire file because one cell changed.
 
 Opaque UUIDs should not be required in committed source.
 
-- A named cell uses its human-readable name as its durable identity.
-- An anonymous cell uses a content and dependency hash for disposable caches.
-- Local editor state may use generated IDs in an ignored sidecar directory.
-- Moving or editing an anonymous cell may discard local UI state; that is
-  preferable to polluting every Git diff.
-
-Long-running analyses that benefit from durable identity can use a meaningful
-cell name. Duplicate names are a lint error.
+A cell's identity is a hash of its formatted source and of the identities of
+the cells it depends on, so a rename, a comment or a move of an unrelated
+cell changes nothing, and an edit changes exactly the cell and its
+dependents. [`docs/identity.md`](identity.md) defines the hash, the seed it
+gives each cell, and the result cache it keys. Names stay the human-readable
+anchor for the UI and for export messages, and duplicate names are a lint
+error. Local editor state may use generated IDs in an ignored sidecar
+directory.
 
 ## What is committed
 
@@ -211,10 +211,10 @@ rerunning every descendant:
 The runtime will eventually need effect and cost metadata to make this policy
 principled. The notebook should not guess cost from function names.
 
-Stochastic cells also need deterministic behavior. A notebook run should use a
-document seed plus stable cell identity, or record an explicit user seed, so
-that unrelated execution order does not silently change a distribution's
-sample vector.
+Stochastic cells also need deterministic behavior. A notebook run should seed
+each cell from its content-addressed identity, or record an explicit user
+seed, so that neither execution order nor an unrelated edit changes a
+distribution's sample vector. See [`docs/identity.md`](identity.md).
 
 ## Interactivity
 
