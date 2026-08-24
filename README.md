@@ -262,7 +262,33 @@ fn rows(d: sqlite.Db) -> num { ... }
 Paths resolve relative to the importing file, everything top-level is
 exported except names starting with `_`, and a module is checked and run
 once. Checking never executes a module, so `monty lint` and the language
-server stay side-effect free. See [`docs/packages.md`](docs/packages.md).
+server stay side-effect free.
+
+A package may also have a native half. It declares its types in monty and
+implements them in a sibling `native.py`:
+
+```
+native type Db
+native fn open(path: str) -> Db
+```
+
+The declaration is what the checker reads, so linting never imports the
+Python; only `run` and `test` load it, and loading verifies that every
+declaration is answered. [`packages/sqlite`](packages/sqlite) is the
+worked example, a sqlite driver whose rows arrive as `Json` and convert
+at the call site:
+
+```
+use "packages/sqlite"
+
+let db = sqlite.open("shop.db")
+let orders, issues = sqlite.all(db, "select * from orders") as Order[]
+sqlite.query(db, "select * from orders where total > :min", {min: 100})
+for row in sqlite.rows(db, "select * from big", {}) { ... }
+```
+
+See [`docs/packages.md`](docs/packages.md) and
+[`examples/shop.mt`](examples/shop.mt).
 
 ### Text and streams
 

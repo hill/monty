@@ -61,6 +61,37 @@ def resolve(spec: str, importer: Path | None) -> Path:
     raise MontyError(f"no module at {spec!r}", hint="the path is relative to this file")
 
 
+def native_path(target: Path) -> Path | None:
+    """A module's Python half, if it has one. A package directory keeps it
+    in native.py; a single file uses its own name."""
+    candidates = (
+        [target / "native.py"]
+        if target.is_dir()
+        else [target.with_suffix(".py"), target.parent / "native.py"]
+    )
+    return next((c for c in candidates if c.exists()), None)
+
+
+def load_native(target: Path):
+    """Import a package's Python half. Only `load` reaches this, never
+    `check`, so linting a project never imports anything."""
+    source = native_path(target)
+    if source is None:
+        return None
+    import importlib.util
+
+    name = f"monty_native_{source.parent.name}_{source.stem}"
+    spec = importlib.util.spec_from_file_location(name, source)
+    if spec is None or spec.loader is None:
+        raise MontyError(f"cannot load the native module {source}")
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+    except Exception as error:
+        raise MontyError(f"{source.name} failed to load: {error}") from error
+    return module
+
+
 class ImportCycle(MontyError):
     """Raised through every enclosing module unwrapped, because the cycle
     is the whole story and each wrapper would bury it deeper."""

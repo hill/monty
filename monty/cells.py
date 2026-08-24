@@ -308,6 +308,14 @@ def _walk_statements(
                 _walk_statements(body, test_bound, references, set())
             case A.Use(alias=alias):
                 bound.add(alias)
+            case A.NativeType(name=name):
+                bound.add(name)
+            case A.NativeFn(name=name, params=params, ret_ann=ret_ann, tyvars=tyvars):
+                bound.add(name)
+                ann_bound = bound | set(tyvars)
+                for param in params:
+                    _annotation_refs(param.ann, ann_bound, references)
+                _annotation_refs(ret_ann, ann_bound, references)
             case A.Hook(body=body):
                 _walk_statements(body, set(bound), references, set())
             case A.Assert(expr=expr, body=body):
@@ -340,6 +348,10 @@ def analyze_cell(cell: Cell) -> CellAnalysis:
         for name in A.pattern_names(statement.pattern)
     } | {
         statement.alias for statement in statements if isinstance(statement, A.Use)
+    } | {
+        statement.name
+        for statement in statements
+        if isinstance(statement, (A.NativeType, A.NativeFn))
     }
     references: set[str] = set()
     mutations: set[str] = set()

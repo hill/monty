@@ -1,6 +1,6 @@
 # Packages
 
-> Design note. Modules implemented; native extensions in progress.
+> Design note. Implemented.
 
 > A package is a directory, reached through a namespace, and located
 > relative to the code that asks for it.
@@ -119,9 +119,40 @@ are both awkward and little used; Rust compiles native crates into the
 binary. Monty is written in Python, so a package's native half is an
 ordinary Python module and `import` does the work.
 
+Loading verifies the two halves agree: a `native fn` with no Python
+behind it is an error naming the file and the missing name, so a
+declaration is never a lie. A native function may take the interpreter
+as its first argument, by setting `wants_interpreter` on it, which is
+how `sqlite.transaction(db, fn() { ... })` runs a monty closure and
+rolls back if it fails. With no `try` in the language, a callback is the
+only place a rollback can live.
+
 `use` of a package with a sibling `.py` executes arbitrary Python when
 the program runs. That is the same trust you extend to any dependency,
 and it is stated here rather than hidden.
+
+## What building one found
+
+`packages/sqlite` is the first package, and writing it turned up four
+things worth recording.
+
+1. **Rows leave as `Json` and convert at the call site.** The driver
+   never hears about `Order`. `sqlite.all(db, sql) as Order[]` applies
+   `where` constraints, fills defaults and turns SQL NULL into `missing`
+   using machinery that already existed. This is not a workaround; it is
+   the design working.
+2. **Parameters bind through a record.** Monty lists are homogeneous, so
+   a positional `?` list of mixed types is inexpressible. Records are
+   the only heterogeneous container, so named binding is the only option
+   — and it is the safer one anyway.
+3. **A generic parameter is how a native takes "any record".** Records
+   are invariant, so `params: {}` would reject `{id: 1}`. Declaring
+   `native fn query[P](db: Db, sql: str, params: P) -> Json` accepts any
+   shape, which is the workaround for the missing width subtyping.
+4. **Keywords had to become legal field names.** `pragma table_info`
+   returns a column called `type`, which was a reserved word. A field
+   name cannot be anything else where it appears, so keywords are now
+   allowed after `{`, `,` and `.`.
 
 ## Sources
 

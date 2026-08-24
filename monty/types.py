@@ -26,16 +26,22 @@ JSONT = Prim("Json")
 
 
 @dataclass(frozen=True)
-class Media(Type):
-    name: str  # Image Region Audio Transcript Video Clip
+class Opaque(Type):
+    """A nominal type with no structure the language can see: a handle.
+    The media types are instances, and so is a package's native type."""
+
+    name: str
 
 
-IMAGE = Media("Image")
-REGION = Media("Region")
-AUDIO = Media("Audio")
-TRANSCRIPT = Media("Transcript")
-VIDEO = Media("Video")
-CLIP = Media("Clip")
+Media = Opaque  # the media types were the first opaque types
+
+
+IMAGE = Opaque("Image")
+REGION = Opaque("Region")
+AUDIO = Opaque("Audio")
+TRANSCRIPT = Opaque("Transcript")
+VIDEO = Opaque("Video")
+CLIP = Opaque("Clip")
 
 SUPERTYPE = {REGION: IMAGE, CLIP: VIDEO}
 
@@ -219,7 +225,9 @@ def merge_records(left: Type, right: Type) -> RecordT:
     """CUE-style unification for `&`. Shared fields must agree, or both
     refine one base, in which case both constraints apply."""
     if not isinstance(left, RecordT) or not isinstance(right, RecordT):
-        raise ValueError(
+        # ValueError is this module's signal for "malformed type expression";
+        # the checker and interpreter translate it into a MontyError.
+        raise ValueError(  # noqa: TRY004
             f"& composes records, got {pretty_type(left)} and {pretty_type(right)}"
         )
     fields = dict(left.fields)
@@ -321,7 +329,7 @@ def resolve_named(t: Type, names: dict, tyvars: dict | None = None) -> Type:
             raise ValueError(f"unknown type {t.name!r}")
         if isinstance(target, AliasScheme):
             count = len(target.tyvars)
-            raise ValueError(
+            raise ValueError(  # noqa: TRY004
                 f"{t.name} wants {count} type argument{'s' if count != 1 else ''}, "
                 f"as in {t.name}[{', '.join('num' for _ in target.tyvars)}]"
             )
@@ -331,7 +339,9 @@ def resolve_named(t: Type, names: dict, tyvars: dict | None = None) -> Type:
         if target is None:
             raise ValueError(f"unknown type {t.name!r}")
         if not isinstance(target, AliasScheme):
-            raise ValueError(f"{t.name} is not generic and takes no type arguments")
+            raise ValueError(  # noqa: TRY004
+                f"{t.name} is not generic and takes no type arguments"
+            )
         if len(t.args) != len(target.tyvars):
             raise ValueError(
                 f"{t.name} wants {len(target.tyvars)} type arguments, got {len(t.args)}"
@@ -423,7 +433,7 @@ def assignable(src: Type, dst: Type, subst: dict) -> bool:
         if isinstance(dst, UnionT):
             return all(m in dst.members for m in src.members)
         return assignable(src.base, dst, subst)
-    if isinstance(src, Media) and isinstance(dst, Media):
+    if isinstance(src, Opaque) and isinstance(dst, Opaque):
         return SUPERTYPE.get(src) == dst
     if isinstance(src, ListT) and isinstance(dst, ListT):
         return assignable(src.elem, dst.elem, subst)
@@ -452,14 +462,14 @@ def pretty_type(t: Type, subst: dict | None = None, names: dict | None = None) -
     declared names, so a hover says Order instead of the whole record."""
     if subst is not None:
         t = resolve(t, subst)
-    if names and not isinstance(t, (Prim, Media, Var)):
+    if names and not isinstance(t, (Prim, Opaque, Var)):
         try:
             name = names.get(t)
         except TypeError:
             name = None
         if name:
             return name
-    if isinstance(t, (Prim, Media)):
+    if isinstance(t, (Prim, Opaque)):
         return t.name
     if isinstance(t, ListT):
         elem = pretty_type(t.elem, subst, names)

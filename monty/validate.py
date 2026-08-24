@@ -130,7 +130,7 @@ def _convert_record(value, t: T.RecordT, path: str):
         if isinstance(ft, T.RefinedT):
             deferred.append((name, ft))
             checked = ft.base
-        if name not in value or value[name] is None:
+        if name not in value or value[name] is None or value[name] is MISSING:
             if name in defaults:
                 out[name] = defaults[name]
                 clean.add(name)

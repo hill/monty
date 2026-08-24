@@ -197,6 +197,16 @@ class Formatter:
                 self.block(body, indent + 1)
                 self.comments_before(_last_line(node) + 1, indent + 1)
                 self.emit("}", indent)
+            case A.NativeType(name=name):
+                self.emit(f"native type {name}{inline_comment}", indent)
+            case A.NativeFn(name=name, params=params, ret_ann=ret_ann, tyvars=tyvars):
+                rendered = ", ".join(self.param_source(param) for param in params)
+                generics = f"[{', '.join(tyvars)}]" if tyvars else ""
+                returns = f" -> {pretty_type(ret_ann)}" if ret_ann is not None else ""
+                self.emit(
+                    f"native fn {name}{generics}({rendered}){returns}{inline_comment}",
+                    indent,
+                )
             case A.Use(path=spec, alias=alias):
                 from .modules import default_alias
 

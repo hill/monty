@@ -435,6 +435,36 @@ class Checker:
                 for inner in body:
                     self.stmt(inner)
                 self.scopes.pop()
+            case A.NativeType(name=name):
+                self.type_sites[name] = (s.line, s.col, s.col + len(name))
+                opaque = T.Opaque(name)
+                self.type_defs[name] = opaque
+                self.result.occs.append(
+                    Occ(s.line, s.col, s.col + len(name), name, opaque,
+                        s.line, s.col, s.col + len(name), kind="type")
+                )
+            case A.NativeFn(name=name, params=params_ast, ret_ann=ret_ann, tyvars=tyvars):
+                if tyvars:
+                    self.tyvar_scopes.append({v: T.TVar(v) for v in tyvars})
+                params = []
+                for param in params_ast:
+                    if param.ann is None:
+                        self.error(
+                            s, f"native parameter {param.name!r} needs a type"
+                        )
+                        params.append(Var())
+                    else:
+                        params.append(self.resolve_ann(param.ann, s))
+                names, min_args = self.param_metadata(params_ast, params)
+                ret = self.resolve_ann(ret_ann, s) if ret_ann is not None else NIL
+                if tyvars:
+                    self.tyvar_scopes.pop()
+                fn_type = FnT(tuple(params), ret, tyvars, names, min_args)
+                end = s.col + len(name)
+                self.declare(name, Binding(fn_type, s.line, s.col, end))
+                self.result.occs.append(
+                    Occ(s.line, s.col, end, name, fn_type, s.line, s.col, end)
+                )
             case A.Use(path=spec, alias=alias):
                 from .modules import ImportCycle
 

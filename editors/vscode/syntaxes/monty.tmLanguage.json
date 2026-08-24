@@ -168,7 +168,7 @@
         },
         {
           "name": "storage.type.monty",
-          "match": "\\b(let|fn|type|test|use)\\b"
+          "match": "\\b(let|fn|type|test|use|native)\\b"
         },
         {
           "name": "keyword.operator.logical.monty",

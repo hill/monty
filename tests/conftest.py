@@ -40,6 +40,7 @@ AREAS = [
     ("format", "test_format", "formatter"),
     ("mttest", "test_mttest", "monty test"),
     ("modules", "test_modules", "modules"),
+    ("native", "test_native", "native packages"),
     ("cells", "test_cells", "notebook cells"),
     ("notebook", "test_notebook", "notebook"),
     ("kernel", "test_kernel", "kernel"),

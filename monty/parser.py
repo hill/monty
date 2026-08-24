@@ -47,6 +47,14 @@ class Parser:
             raise MontyError(f"expected {what}", t.line)
         return t
 
+    def expect_field(self, what: str) -> Token:
+        """A field or member name. Keywords are allowed: a name in this
+        position cannot be anything else, and `type` is a real column."""
+        t = self.next()
+        if t.kind not in ("NAME", "KW"):
+            raise MontyError(f"expected {what}", t.line)
+        return t
+
     # program / statements
 
     def program(self) -> list:
@@ -133,6 +141,34 @@ class Parser:
                     f"{t.value!r} belongs at the top level of a file", t.line
                 )
             return A.Hook(t.value, self.block(), line=t.line, col=t.col)
+        if self.at_kw("native"):
+            self.next()
+            if self.depth:
+                raise MontyError(
+                    "a native declaration belongs at the top level", t.line
+                )
+            if self.at_kw("type"):
+                self.next()
+                name = self.expect_name("a type name after 'native type'")
+                return A.NativeType(name.value, line=name.line, col=name.col)
+            if not self.at_kw("fn"):
+                raise MontyError(
+                    "native declares a type or a function", t.line,
+                    hint="native fn open(path: str) -> Db",
+                )
+            self.next()
+            name = self.expect_name("a function name")
+            tyvars = self.tyvar_list()
+            self.expect_op("(")
+            params = self.param_list()
+            ret_ann = None
+            if self.at_op("->"):
+                self.next()
+                ret_ann = self.type_expr()
+            return A.NativeFn(
+                name.value, params, ret_ann=ret_ann, tyvars=tyvars,
+                line=name.line, col=name.col,
+            )
         if self.at_kw("use"):
             self.next()
             if self.depth:
@@ -293,7 +329,7 @@ class Parser:
                     if not self.at_op("}"):
                         raise MontyError("'...' gathers the rest, so it comes last", dots.line)
                     break
-                name = self.expect_name("a field name")
+                name = self.expect_field("a field name")
                 if self.at_op(":"):
                     self.next()
                     fields.append((name.value, self.pattern()))
@@ -492,7 +528,7 @@ class Parser:
             fields = {}
             defaults = {}
             while not self.at_op("}"):
-                name = self.expect_name("a field name")
+                name = self.expect_field("a field name")
                 self.expect_op(":")
                 fields[name.value] = self.type_expr()
                 if self.at_op("="):
@@ -571,7 +607,7 @@ class Parser:
     def sift_type(self):
         """A list type after @ sifts rows; anything else is a confidence
         level. Speculative, because `x @ cutoff` is an ordinary name."""
-        if self.peek().kind != "NAME":
+        if self.peek().kind != "NAME" and not self.at_op("{"):
             return None
         save = self.pos
         try:
@@ -640,7 +676,7 @@ class Parser:
                 node = A.Call(node, args, named, line=paren.line, col=paren.col)
             elif self.at_op("."):
                 self.next()
-                name = self.expect_name("a name after '.'")
+                name = self.expect_field("a name after '.'")
                 if self.at_op("("):
                     args, named = self.call_args()
                     node = A.Method(node, name.value, args, named, line=name.line, col=name.col)
@@ -747,7 +783,7 @@ class Parser:
                     fields.append((None, self.expression()))
                 else:
                     name = self.next()
-                    if name.kind not in ("NAME", "STR"):
+                    if name.kind not in ("NAME", "KW", "STR"):
                         raise MontyError("expected a field name", name.line)
                     self.expect_op(":")
                     fields.append((name.value, self.expression()))

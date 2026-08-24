@@ -199,6 +199,21 @@ class TestDef(Node):
     cases: Node | None = None  # the list expression after `in`
 
 @dataclass
+class NativeType(Node):
+    """native type Db: an opaque handle a package's Python half supplies."""
+    name: str
+
+@dataclass
+class NativeFn(Node):
+    """native fn open(path: str) -> Db: a signature the checker trusts and
+    the Python half implements. The declaration is the source of truth, so
+    checking never has to import anything."""
+    name: str
+    params: list
+    ret_ann: object | None = None
+    tyvars: tuple = ()
+
+@dataclass
 class Use(Node):
     """use "packages/sqlite" as sqlite. The alias defaults to the last
     path segment, and is always required to reach the module's names."""

@@ -57,6 +57,7 @@ class Env:
 
 
 NUM_T = T.NUM
+_UNLOADED = object()  # the native half has not been looked for yet
 
 ARITH = {"+": operator.add, "-": operator.sub, "*": operator.mul,
          "/": operator.truediv, "%": operator.mod}
@@ -189,6 +190,7 @@ class Interpreter:
         # None means "skip test blocks"; monty test sets it to a list.
         self.collect_tests: list | None = None
         self.hooks: list = []  # (kind, body) for before/after, in source order
+        self._natives = _UNLOADED
         from .check import Checker
 
         self.checker = Checker(path=path, loader=loader)
@@ -198,6 +200,28 @@ class Interpreter:
         if self._loader is None:
             self._loader = self.checker.loader
         return self._loader
+
+    def native(self, kind: str, name: str, line: int):
+        """The Python object a native declaration names. Missing pieces are
+        an error at load time, so a declaration is never a lie."""
+        if self._natives is _UNLOADED:
+            from .modules import load_native
+
+            self._natives = (
+                None if self.path is None else load_native(Path(self.path))
+            )
+        if self._natives is None:
+            raise MontyError(
+                f"native {kind} {name!r} has no implementation", line,
+                hint="add a native.py beside this file",
+            )
+        found = getattr(self._natives, name, None)
+        if found is None:
+            raise MontyError(
+                f"{self._natives.__name__.split('_')[-1]}.py does not define {name!r}",
+                line,
+            )
+        return found
 
     def run(self, src: str):
         """Check then execute a program. Returns a trailing expression's value."""
@@ -231,6 +255,11 @@ class Interpreter:
                 # to a list and runs what lands in it.
                 if self.collect_tests is not None:
                     self.collect_tests.append(stmt)
+            case A.NativeType(name=name):
+                self.types[name] = T.Opaque(name)
+                self.native("type", name, stmt.line)
+            case A.NativeFn(name=name):
+                env.declare(name, Builtin(name, self.native("fn", name, stmt.line)))
             case A.Use(path=spec, alias=alias):
                 module = self.loader.load(spec, self.path)
                 env.declare(
@@ -628,6 +657,10 @@ class Interpreter:
     def call(self, fn, args: list, kwargs: dict, line: int):
         if isinstance(fn, Builtin):
             try:
+                if getattr(fn.fn, "wants_interpreter", False):
+                    # A native that calls back into monty, which is how a
+                    # package wraps a closure in a transaction.
+                    return fn.fn(self, line, *args, **kwargs)
                 return fn.fn(*args, **kwargs)
             except MontyError:
                 raise

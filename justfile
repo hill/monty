@@ -18,7 +18,7 @@ test-mt:
     uv run monty test
 
 lint:
-    uv run ruff check monty tests
+    uv run ruff check monty tests packages
 
 # Pull the local model weights the media providers use.
 models:
