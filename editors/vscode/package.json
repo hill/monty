@@ -24,7 +24,7 @@
           "monty"
         ],
         "extensions": [
-          ".monty"
+          ".mt"
         ],
         "configuration": "./language-configuration.json",
         "icon": {
@@ -46,7 +46,7 @@
         "displayName": "Monty Notebook",
         "selector": [
           {
-            "filenamePattern": "*.monty"
+            "filenamePattern": "*.mt"
           }
         ],
         "priority": "option"
@@ -110,7 +110,7 @@
       "editor/title": [
         {
           "command": "monty.openAsNotebook",
-          "when": "resourceExtname == .monty && !notebookEditorFocused",
+          "when": "resourceExtname == .mt && !notebookEditorFocused",
           "group": "navigation"
         }
       ],
@@ -164,7 +164,7 @@
         "monty.notebook.autoOpen": {
           "type": "boolean",
           "default": true,
-          "description": "Open .monty files that contain # %% cells as notebooks."
+          "description": "Open .mt files that contain # %% cells as notebooks."
         },
         "monty.server.command": {
           "type": "string",

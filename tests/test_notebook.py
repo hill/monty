@@ -26,7 +26,7 @@ picture
 
 
 def test_session_runs_dependencies_and_renders_inputs(tmp_path):
-    path = tmp_path / "analysis.monty"
+    path = tmp_path / "analysis.mt"
     path.write_text(NOTEBOOK)
     session = NotebookSession(path)
 
@@ -43,7 +43,7 @@ def test_session_runs_dependencies_and_renders_inputs(tmp_path):
 
 
 def test_session_opens_invalid_source_for_editing(tmp_path):
-    path = tmp_path / "broken.monty"
+    path = tmp_path / "broken.mt"
     path.write_text("# %% broken\nlet value =\n")
 
     session = NotebookSession(path)
@@ -55,7 +55,7 @@ def test_session_opens_invalid_source_for_editing(tmp_path):
 
 
 def test_input_updates_pure_descendants_but_not_effectful_ones(tmp_path):
-    path = tmp_path / "analysis.monty"
+    path = tmp_path / "analysis.mt"
     path.write_text(NOTEBOOK)
     session = NotebookSession(path)
     session.run(2)
@@ -72,7 +72,7 @@ def test_input_updates_pure_descendants_but_not_effectful_ones(tmp_path):
 def test_model_operations_report_computed_and_cached_provenance(tmp_path):
     image = tmp_path / "street.png"
     image.write_bytes(b"image")
-    path = tmp_path / "analysis.monty"
+    path = tmp_path / "analysis.mt"
     path.write_text(f'# %% detection\nimage("{image}").find("car")\n')
     session = NotebookSession(path)
 
@@ -88,7 +88,7 @@ def test_model_operations_report_computed_and_cached_provenance(tmp_path):
 
 
 def test_input_updates_a_pure_descendant_with_an_independent_dependency(tmp_path):
-    path = tmp_path / "analysis.monty"
+    path = tmp_path / "analysis.mt"
     path.write_text(
         """# %% input
 let cutoff = slider(0, 1, value: 0.5)
@@ -109,7 +109,7 @@ prob(measurements > cutoff)
 
 
 def test_stochastic_cell_is_independent_of_unrelated_execution_order(tmp_path):
-    path = tmp_path / "random.monty"
+    path = tmp_path / "random.mt"
     path.write_text(
         """# %% unrelated
 gauss(100, 20)
@@ -131,7 +131,7 @@ gauss(0, 1)
 
 
 def test_save_is_minimal_and_rejects_external_changes(tmp_path):
-    path = tmp_path / "analysis.monty"
+    path = tmp_path / "analysis.mt"
     path.write_text(NOTEBOOK)
     session = NotebookSession(path)
     revision = session.document.revision
@@ -147,7 +147,7 @@ def test_save_is_minimal_and_rejects_external_changes(tmp_path):
 
 
 def test_save_multiple_code_and_markdown_cells(tmp_path):
-    path = tmp_path / "analysis.monty"
+    path = tmp_path / "analysis.mt"
     path.write_text(NOTEBOOK)
     session = NotebookSession(path)
 
@@ -167,7 +167,7 @@ def test_save_multiple_code_and_markdown_cells(tmp_path):
 
 def test_export_is_plain_html_and_does_not_modify_source(tmp_path):
     source = "# %% value\nhist(bernoulli(0.8))\n"
-    path = tmp_path / "report.monty"
+    path = tmp_path / "report.mt"
     path.write_text(source)
 
     output = export_notebook(path)
@@ -179,7 +179,7 @@ def test_export_is_plain_html_and_does_not_modify_source(tmp_path):
 
 
 def test_export_fails_instead_of_publishing_cell_errors(tmp_path):
-    path = tmp_path / "broken.monty"
+    path = tmp_path / "broken.mt"
     path.write_text("# %% broken\nunknown_name\n")
 
     with pytest.raises(MontyError, match="cannot export"):
@@ -203,7 +203,7 @@ def test_artifact_store_uses_opaque_stable_tokens(tmp_path):
 def test_local_server_requires_a_token_and_supports_artifact_ranges(tmp_path):
     image = tmp_path / "frame.png"
     image.write_bytes(b"image-bytes")
-    source = tmp_path / "media.monty"
+    source = tmp_path / "media.mt"
     source.write_text(f'# %% image\nimage("{image}")\n')
     session = NotebookSession(source)
     session.run()

@@ -5,7 +5,7 @@ from .lexer import Token, lex
 
 TYPE_NAMES = {
     "num": T.NUM, "str": T.STR, "bool": T.BOOL, "dur": T.DUR, "nil": T.NIL,
-    "View": T.VIEW,
+    "View": T.VIEW, "Json": T.JSONT,
     "Image": T.IMAGE, "Region": T.REGION, "Audio": T.AUDIO,
     "Transcript": T.TRANSCRIPT, "Video": T.VIDEO, "Clip": T.CLIP,
 }
@@ -69,6 +69,21 @@ class Parser:
         if self.at_kw("let"):
             self.next()
             name = self.expect_name("a name after let")
+            if self.at_op(","):
+                self.next()
+                second = self.expect_name("a second name after ','")
+                self.expect_op("=")
+                value = self.expression()
+                if not isinstance(value, A.AsEach):
+                    raise MontyError(
+                        "a two-name let takes an 'as each' conversion",
+                        name.line,
+                        hint="let good, bad = raw as each Order",
+                    )
+                return A.LetPair(
+                    name.value, second.value, value,
+                    second_col=second.col, line=name.line, col=name.col,
+                )
             ann = None
             if self.at_op(":"):
                 self.next()
@@ -78,6 +93,7 @@ class Parser:
         if self.at_kw("fn"):
             self.next()
             name = self.expect_name("a function name")
+            tyvars = self.tyvar_list()
             self.expect_op("(")
             params = []
             while not self.at_op(")"):
@@ -95,8 +111,16 @@ class Parser:
                 self.next()
                 ret_ann = self.type_expr()
             return A.FnDef(
-                name.value, params, self.block(), ret_ann=ret_ann,
+                name.value, params, self.block(), ret_ann=ret_ann, tyvars=tyvars,
                 line=name.line, col=name.col,
+            )
+        if self.at_kw("type"):
+            self.next()
+            name = self.expect_name("a type name")
+            tyvars = self.tyvar_list()
+            self.expect_op("=")
+            return A.TypeDecl(
+                name.value, self.type_expr(), tyvars=tyvars, line=name.line, col=name.col
             )
         if self.at_kw("if"):
             return self.if_stmt()
@@ -111,6 +135,11 @@ class Parser:
                 var.value, iterable, self.block(),
                 var_col=var.col, line=var.line, col=t.col,
             )
+        if self.at_kw("yield"):
+            self.next()
+            if self.at_op("}") or self.peek().kind == "EOF":
+                raise MontyError("yield wants a value", t.line)
+            return A.Yield(self.expression(), line=t.line, col=t.col)
         if self.at_kw("return"):
             self.next()
             if self.at_op("}") or self.peek().kind == "EOF":
@@ -134,25 +163,143 @@ class Parser:
 
     # types
 
+    def tyvar_list(self) -> tuple:
+        """[T, U] after a fn or type name; empty when absent."""
+        if not self.at_op("["):
+            return ()
+        self.next()
+        names = []
+        while not self.at_op("]"):
+            names.append(self.expect_name("a type parameter name").value)
+            if self.at_op(","):
+                self.next()
+        self.next()
+        if not names:
+            raise MontyError("an empty type parameter list", self.peek().line)
+        return tuple(names)
+
     def type_expr(self) -> T.Type:
-        base = self.type_base()
-        while self.at_op("?"):
+        first = self.type_and()
+        if not self.at_kw("or"):
+            return first
+        members = [first]
+        while self.at_kw("or"):
             self.next()
-            base = T.OptT(base)
+            members.append(self.type_and())
+        line = self.peek().line
+        for m in members:
+            if not isinstance(m, T.LitT):
+                raise MontyError(
+                    "only literal types can form an 'or' union", line,
+                    hint='type Currency = "USD" or "AUD" or "EUR"',
+                )
+        if len({m.kind for m in members}) != 1:
+            raise MontyError("an 'or' union must mix one kind of literal", line)
+        return T.UnionT(tuple(members))
+
+    def type_and(self) -> T.Type:
+        left = self.type_where()
+        while self.at_op("&"):
+            self.next()
+            left = T.AndT(left, self.type_where())
+        return left
+
+    def type_where(self) -> T.Type:
+        base = self.type_postfix()
+        if self.at_kw("in"):
+            t = self.next()
+            if base not in (T.NUM, T.STR, T.BOOL):
+                raise MontyError(
+                    f"a membership type starts from num, str or bool, not {T.pretty_type(base)}",
+                    t.line,
+                )
+            self.expect_op("[")
+            members = []
+            while not self.at_op("]"):
+                members.append(self.type_literal())
+                if self.at_op(","):
+                    self.next()
+            self.next()
+            if not members:
+                raise MontyError("a membership type wants at least one value", t.line)
+            want = {T.NUM: "num", T.STR: "str", T.BOOL: "bool"}[base]
+            for m in members:
+                if m.kind != want:
+                    raise MontyError(
+                        f"{T.pretty_type(m)} is not a {want}, and the base type is {want}",
+                        t.line,
+                    )
+            base = T.UnionT(tuple(members))
+        if self.at_kw("where"):
+            t = self.next()
+            if not (isinstance(base, (T.ListT, T.NamedT)) or base in (T.NUM, T.STR, T.BOOL, T.DUR)):
+                raise MontyError(
+                    f"where constrains num, str, bool, dur or a list, not {T.pretty_type(base)}",
+                    t.line,
+                )
+            return T.RefinedT(base, self.expression())
         return base
+
+    def type_literal(self) -> T.LitT:
+        t = self.next()
+        if t.kind == "NUM":
+            return T.lit(t.value)
+        if t.kind == "STR":
+            return T.lit(t.value)
+        if t.kind == "KW" and t.value in ("true", "false"):
+            return T.lit(t.value == "true")
+        raise MontyError("a membership type lists literal values", t.line)
+
+    def type_postfix(self) -> T.Type:
+        base = self.type_base()
+        while True:
+            if self.at_op("?"):
+                self.next()
+                base = T.OptT(base)
+            elif self.at_op("[") and self.peek(1).kind == "OP" and self.peek(1).value == "]":
+                self.next()
+                self.next()
+                base = T.ListT(base)
+            else:
+                return base
 
     def type_base(self) -> T.Type:
         t = self.peek()
+        if t.kind == "NUM":
+            self.next()
+            return T.lit(t.value)
+        if t.kind == "STR":
+            self.next()
+            return T.lit(t.value)
+        if t.kind == "KW" and t.value in ("true", "false"):
+            self.next()
+            return T.lit(t.value == "true")
         if t.kind == "NAME":
             self.next()
-            if t.value in ("list", "Dist") and self.at_op("["):
+            if t.value in ("list", "Dist", "Stream") and self.at_op("["):
                 self.next()
                 inner = self.type_expr()
                 self.expect_op("]")
-                return T.ListT(inner) if t.value == "list" else T.DistT(inner)
+                wrappers = {"list": T.ListT, "Dist": T.DistT, "Stream": T.StreamT}
+                return wrappers[t.value](inner)
+            if (
+                self.at_op("[")
+                and not (self.peek(1).kind == "OP" and self.peek(1).value == "]")
+                and t.value not in TYPE_NAMES
+            ):
+                # An application of a generic alias, Pair[num].
+                self.next()
+                args = [self.type_expr()]
+                while self.at_op(","):
+                    self.next()
+                    args.append(self.type_expr())
+                self.expect_op("]")
+                return T.AppT(t.value, tuple(args), t.line, t.col)
             if t.value in TYPE_NAMES:
                 return TYPE_NAMES[t.value]
-            raise MontyError(f"unknown type {t.value!r}", t.line)
+            # A declared type; the checker resolves it, so notebook cells
+            # can use a type an earlier cell declares.
+            return T.NamedT(t.value, t.line, t.col)
         if t.kind == "KW" and t.value == "fn":
             self.next()
             self.expect_op("(")
@@ -167,20 +314,49 @@ class Parser:
         if t.kind == "OP" and t.value == "{":
             self.next()
             fields = {}
+            defaults = {}
             while not self.at_op("}"):
                 name = self.expect_name("a field name")
                 self.expect_op(":")
                 fields[name.value] = self.type_expr()
+                if self.at_op("="):
+                    eq = self.next()
+                    if isinstance(fields[name.value], T.OptT):
+                        raise MontyError(
+                            f"field {name.value!r} cannot be both optional and defaulted",
+                            eq.line,
+                            hint="a field with a default is never missing; drop the ?",
+                        )
+                    defaults[name.value] = self.literal_default(name.value)
                 if self.at_op(","):
                     self.next()
             self.next()
-            return T.record(fields)
+            return T.record(fields, defaults)
         if t.kind == "OP" and t.value == "(":
             self.next()
             inner = self.type_expr()
             self.expect_op(")")
             return inner
         raise MontyError(f"expected a type, found {t.value!r}", t.line)
+
+    def literal_default(self, field: str):
+        from .values import MISSING, Duration
+
+        t = self.next()
+        negate = False
+        if t.kind == "OP" and t.value == "-":
+            negate = True
+            t = self.next()
+        if t.kind == "NUM":
+            return -t.value if negate else t.value
+        if t.kind == "DUR" and not negate:
+            return Duration(t.value)
+        if not negate:
+            if t.kind == "STR":
+                return t.value
+            if t.kind == "KW" and t.value in ("true", "false"):
+                return t.value == "true"
+        raise MontyError(f"the default for {field!r} must be a literal", t.line)
 
     # expressions, lowest precedence first
 
@@ -219,10 +395,17 @@ class Parser:
         return self.comparison()
 
     def comparison(self) -> A.Node:
-        left = self.similarity()
+        left = self.coalesce()
         while self.at_op("==", "!=", "<", "<=", ">", ">=") or self.at_kw("in"):
             t = self.next()
-            left = A.Binary(t.value, left, self.similarity(), line=t.line, col=t.col)
+            left = A.Binary(t.value, left, self.coalesce(), line=t.line, col=t.col)
+        return left
+
+    def coalesce(self) -> A.Node:
+        left = self.similarity()
+        if self.at_op("??"):
+            t = self.next()
+            return A.Binary("??", left, self.coalesce(), line=t.line, col=t.col)
         return left
 
     def similarity(self) -> A.Node:
@@ -277,6 +460,17 @@ class Parser:
                 else:
                     node = A.Index(node, start, line=t.line, col=t.col)
                 self.expect_op("]")
+            elif self.at_kw("as"):
+                t = self.next()
+                if self.peek().kind == "NAME" and self.peek().value == "each":
+                    self.next()
+                    node = A.AsEach(node, self.type_expr(), line=t.line, col=t.col)
+                    continue
+                optional = False
+                if self.at_op("?"):
+                    self.next()
+                    optional = True
+                node = A.As(node, self.type_expr(), optional, line=t.line, col=t.col)
             else:
                 return node
 
@@ -307,6 +501,24 @@ class Parser:
             return A.Dur(t.value, line=t.line, col=t.col)
         if t.kind == "STR":
             return A.Str(t.value, line=t.line, col=t.col)
+        if t.kind == "FSTR":
+            parts = []
+            for part in t.value:
+                if part[0] == "text":
+                    parts.append(("text", A.Str(part[1], line=t.line, col=t.col)))
+                else:
+                    _, source, line, col = part
+                    toks = lex(source)
+                    for tok in toks:
+                        tok.line, tok.col = line, col + tok.col - 1
+                    sub = Parser(toks)
+                    expr = sub.expression()
+                    if sub.peek().kind != "EOF":
+                        raise MontyError(
+                            f"unexpected {sub.peek().value!r} in f-string interpolation", line
+                        )
+                    parts.append(("expr", expr))
+            return A.FString(parts, line=t.line, col=t.col)
         if t.kind == "NAME":
             return A.Name(t.value, line=t.line, col=t.col)
         if t.kind == "KW":
@@ -314,6 +526,24 @@ class Parser:
                 return A.Bool(t.value == "true", line=t.line, col=t.col)
             if t.value == "missing":
                 return A.Missing(line=t.line, col=t.col)
+            if t.value == "fn" and self.at_op("("):
+                self.next()
+                params = []
+                while not self.at_op(")"):
+                    p = self.expect_name("a parameter name")
+                    ann = None
+                    if self.at_op(":"):
+                        self.next()
+                        ann = self.type_expr()
+                    params.append(A.Param(p.value, ann, line=p.line, col=p.col))
+                    if self.at_op(","):
+                        self.next()
+                self.next()
+                ret_ann = None
+                if self.at_op("->"):
+                    self.next()
+                    ret_ann = self.type_expr()
+                return A.FnExpr(params, self.block(), ret_ann=ret_ann, line=t.line, col=t.col)
             raise MontyError(f"unexpected keyword {t.value!r}", t.line)
         if t.kind == "OP" and t.value == "(":
             expr = self.expression()
@@ -330,11 +560,15 @@ class Parser:
         if t.kind == "OP" and t.value == "{":
             fields = []
             while not self.at_op("}"):
-                name = self.next()
-                if name.kind not in ("NAME", "STR"):
-                    raise MontyError("expected a field name", name.line)
-                self.expect_op(":")
-                fields.append((name.value, self.expression()))
+                if self.at_op("..."):
+                    self.next()
+                    fields.append((None, self.expression()))
+                else:
+                    name = self.next()
+                    if name.kind not in ("NAME", "STR"):
+                        raise MontyError("expected a field name", name.line)
+                    self.expect_op(":")
+                    fields.append((name.value, self.expression()))
                 if self.at_op(","):
                     self.next()
             self.next()

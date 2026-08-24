@@ -90,3 +90,34 @@ def test_transcript_keeps_its_source_for_synchronized_playback(tmp_path):
     assert data["artifact"].path == str(path)
     assert data["words"][0]["start"] == 1.0
     assert data["via"] == "whisper"
+
+
+def test_short_records_stay_inline():
+    from monty.values import pretty_block
+
+    assert pretty_block({"a": 1.0, "b": 2.0}) == "{a: 1, b: 2}"
+    assert pretty_block([1.0, 2.0, 3.0]) == "[1, 2, 3]"
+
+
+def test_long_records_wrap():
+    from monty.values import pretty_block
+
+    value = [{"customer": "Nadia", "id": "A-1041", "items": [{"qty": 2.0, "sku": "MT-100"}], "total": 129.5}]
+    assert pretty_block(value) == (
+        "[\n"
+        "  {\n"
+        '    customer: "Nadia",\n'
+        '    id: "A-1041",\n'
+        '    items: [{qty: 2, sku: "MT-100"}],\n'
+        "    total: 129.5,\n"
+        "  },\n"
+        "]"
+    )
+
+
+def test_json_displays_its_data():
+    from monty.display import render
+    from monty.values import JsonValue
+
+    text = render(JsonValue({"n": [1, 2]})).text
+    assert '"n": [' in text

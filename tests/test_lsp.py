@@ -80,3 +80,73 @@ def test_definition_maps_back_to_the_defining_cell():
     assert occ.name == "street"
     assert location.uri == "cell:1"
     assert location.range.start.line == 0
+
+
+def test_type_occurrences_have_kind_and_definition():
+    src = 'type Order = {n: num}\nlet o = json_text("{}") as? Order'
+    _, result = _analyze(src)
+    types = [o for o in result.occs if o.kind == "type"]
+    assert [o.line for o in types] == [1, 2]
+    use = types[1]
+    assert use.name == "Order"
+    assert use.def_line == 1
+
+
+def test_type_hover_expands_the_declaration():
+    from monty.lsp import _type_decl_source
+
+    src = 'type Currency = "USD" or "AUD"\ntype Order = {c: Currency = "USD", n: num where it >= 0, tag: str?}'
+    _, result = _analyze(src)
+    occ = next(o for o in result.occs if o.name == "Order")
+    text = _type_decl_source(occ.name, occ.type)
+    assert text.splitlines()[0] == "type Order = {"
+    assert '  c: "USD" or "AUD" = "USD",' in text
+    assert "  n: num where it >= 0," in text
+    assert "  tag: str?," in text
+    assert text.splitlines()[-1] == "}"
+    alias = next(o for o in result.occs if o.name == "Currency" and o.line == 1)
+    assert _type_decl_source(alias.name, alias.type) == 'type Currency = "USD" or "AUD"'
+
+
+def test_record_field_access_hovers_with_its_type():
+    src = (
+        "type Order = {id: str, total: num where it >= 0, tax: num?}\n"
+        'let orders = json_text("[]") @ Order\n'
+        "for o in orders {\n"
+        "  print(o.id, o.tax)\n"
+        "}"
+    )
+    _, result = _analyze(src)
+    fields = {o.name: o for o in result.occs if o.line == 4 and o.name in ("id", "tax")}
+    from monty.types import pretty_type
+
+    assert pretty_type(fields["id"].type) == "str"
+    assert pretty_type(fields["tax"].type) == "num?"
+    # the occurrence covers exactly the field name, after the dot
+    assert fields["id"].col == 11 and fields["id"].end == 13
+
+
+def test_value_hovers_use_alias_names():
+    from monty.types import pretty_type
+
+    src = (
+        'type Currency = "USD" or "AUD"\n'
+        "type Order = {currency: Currency, total: num where it >= 0}\n"
+        "fn owed(o: Order) -> num {\n"
+        "  return o.total\n"
+        "}\n"
+        'let orders = json_text("[]") @ Order'
+    )
+    _, result = _analyze(src)
+    names = result.type_names
+    by_name = {}
+    for occ in result.occs:
+        by_name.setdefault(occ.name, occ)
+    assert pretty_type(by_name["owed"].type, names=names) == "fn(Order) -> num"
+    assert pretty_type(by_name["orders"].type, names=names) == "Order[]"
+    assert pretty_type(by_name["o"].type, names=names) == "Order"
+    # the type declaration itself still expands
+    from monty.lsp import _type_decl_source
+
+    decl = _type_decl_source("Order", by_name["Order"].type)
+    assert "total: num where it >= 0," in decl

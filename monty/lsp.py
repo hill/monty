@@ -20,13 +20,20 @@ from .types import pretty_type
 NOTEBOOK_TYPE = "monty-notebook"
 
 KEYWORDS = ["let", "fn", "if", "else", "for", "in", "return", "and", "or", "not",
-            "true", "false", "missing"]
+            "true", "false", "missing", "type", "as", "where", "each", "yield"]
 
 BUILTINS = {
     "print": "print(values...) writes to stdout",
     "len": "len(list | string | record) -> num",
     "range": "range(n) or range(a, b) -> list of nums",
-    "files": 'files("photos/*.jpg") -> list[str]',
+    "files": 'files("photos/*.jpg") -> str[]',
+    "read": 'read("notes.txt") -> str, the file as text',
+    "stdin": "stdin() -> Stream[str], lines piped to the process, ends at EOF",
+    "tail": 'tail("server.log") -> Stream[str], follows the file from its end',
+    "watch": 'watch("inbox/*.jpg") -> Stream[str], paths as files appear',
+    "json": 'json("data.json") -> Json; convert it with as, as? or validate',
+    "json_text": 'json_text(text) -> Json; convert it with as, as? or validate',
+    "validate": "validate(raw, Receipt) -> {value: Receipt?, issues: {path: str, message: str}[]}",
     "image": 'image("path.jpg") -> Image',
     "audio": 'audio("path.m4a") -> Audio',
     "video": 'video("path.mp4") -> Video',
@@ -64,13 +71,18 @@ METHODS = {
     "describe": "media.describe() -> str, via the local VLM",
     "ask": 'media.ask("question") -> str, or img.ask({field: "num"}) for extraction',
     "frames": "video.frames(every: 2s) -> list[Image]",
-    "map": "list[T].map(fn(T) -> U) -> list[U]",
-    "filter": "list[T].filter(fn(T) -> bool) -> list[T]",
+    "map": "T[].map(fn(T) -> U) -> U[]",
+    "filter": "T[].filter(fn(T) -> bool) -> T[]",
+    "lines": 'str.lines() -> str[], split on line endings',
+    "split": 'str.split(",") -> str[], split on a separator',
+    "take": "Stream[T].take(n) -> Stream[T], bounded to n elements",
 }
 
 OPERATOR_DOCS = {
     "~": "similarity: media ~ \"text\" -> num in about [0, 1]",
     "@": "confidence: evidence @ 0.9 -> bool, or regions @ 0.9 -> filtered list",
+    "??": "default: (T? ?? T) -> T; the right side runs only when the left is missing",
+    "&": "record composition in a type: Receipt & {seen: dur}",
 }
 
 server = LanguageServer(
@@ -290,10 +302,36 @@ def _occ_at(result, position: lsp.Position, offset: int = 0):
     return None
 
 
+def _type_decl_source(name: str, t) -> str:
+    """The declaration, expanded, one field per line for records."""
+    from .types import AliasScheme, RecordT
+
+    if isinstance(t, AliasScheme):
+        name = f"{name}[{', '.join(t.tyvars)}]"
+        t = t.body
+
+    if isinstance(t, RecordT) and t.fields:
+        defaults = dict(t.defaults)
+        lines = [f"type {name} = {{"]
+        for field_name, field_type in t.fields:
+            entry = f"  {field_name}: {pretty_type(field_type)}"
+            if field_name in defaults:
+                from .values import pretty
+
+                entry += f" = {pretty(defaults[field_name])}"
+            lines.append(entry + ",")
+        lines.append("}")
+        return "\n".join(lines)
+    return f"type {name} = {pretty_type(t)}"
+
+
 def _word_at(line: str, character: int) -> str:
     for m in re.finditer(r"[A-Za-z_][A-Za-z0-9_]*", line):
         if m.start() <= character <= m.end():
             return m.group()
+    for two in (line[max(character - 1, 0):character + 1], line[character:character + 2]):
+        if two in OPERATOR_DOCS:
+            return two
     ch = line[character] if character < len(line) else ""
     return ch if ch in OPERATOR_DOCS else ""
 
@@ -304,7 +342,11 @@ def hover(ls: LanguageServer, params: lsp.HoverParams):
     result, _, offset = _context(ls, params.text_document.uri)
     occ = _occ_at(result, params.position, offset)
     if occ is not None:
-        value = f"```monty\n{occ.name}: {pretty_type(occ.type)}\n```"
+        if occ.kind == "type":
+            value = f"```monty\n{_type_decl_source(occ.name, occ.type)}\n```"
+        else:
+            names = getattr(result, "type_names", None)
+            value = f"```monty\n{occ.name}: {pretty_type(occ.type, names=names)}\n```"
         return lsp.Hover(
             contents=lsp.MarkupContent(kind=lsp.MarkupKind.Markdown, value=value)
         )
@@ -320,6 +362,33 @@ def hover(ls: LanguageServer, params: lsp.HoverParams):
     return lsp.Hover(
         contents=lsp.MarkupContent(kind=lsp.MarkupKind.Markdown, value=text)
     )
+
+
+@server.feature(
+    lsp.TEXT_DOCUMENT_SEMANTIC_TOKENS_FULL,
+    lsp.SemanticTokensLegend(token_types=["type"], token_modifiers=[]),
+)
+def semantic_tokens(ls: LanguageServer, params: lsp.SemanticTokensParams):
+    """Mark every type occurrence, so themes colour declared types the way
+    they colour built-in ones, without the grammar's capitalisation guess."""
+    doc = ls.workspace.get_text_document(params.text_document.uri)
+    result, _, offset = _context(ls, params.text_document.uri)
+    if result is None:
+        return lsp.SemanticTokens(data=[])
+    doc_lines = len(doc.source.splitlines()) or 1
+    spots = sorted(
+        (occ.line - 1 - offset, occ.col - 1, occ.end - occ.col)
+        for occ in result.occs
+        if occ.kind == "type" and 0 <= occ.line - 1 - offset < doc_lines
+    )
+    data = []
+    prev_line, prev_col = 0, 0
+    for line, col, length in spots:
+        delta_line = line - prev_line
+        delta_col = col - prev_col if delta_line == 0 else col
+        data.extend([delta_line, delta_col, length, 0, 0])
+        prev_line, prev_col = line, col
+    return lsp.SemanticTokens(data=data)
 
 
 def _definition_location(uri: str, program: Program | None, occ) -> lsp.Location:
@@ -387,8 +456,9 @@ def completion(ls: LanguageServer, params: lsp.CompletionParams):
     result, program, _ = _context(ls, params.text_document.uri)
     types_by_name = {}
     if result is not None:
+        names = getattr(result, "type_names", None)
         for occ in result.occs:
-            types_by_name.setdefault(occ.name, pretty_type(occ.type))
+            types_by_name.setdefault(occ.name, pretty_type(occ.type, names=names))
     source = program.source if program is not None else doc.source
     items += [
         lsp.CompletionItem(label=name, kind=kind, detail=types_by_name.get(name))

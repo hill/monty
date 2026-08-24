@@ -133,6 +133,22 @@ class MImage:
         )
 
     def m_ask(self, question):
+        from . import types as T
+
+        if isinstance(question, T.RecordT):
+            from . import validate as V
+
+            schema = V.json_schema(question)
+            raw = runtime().cached(
+                base.VLM, "ask", self.path, self._request({"schema": schema}),
+                lambda p: p.ask([self.file()], None, schema=schema),
+            )
+            value, issues = V.convert(raw, question)
+            if issues:
+                lines = ["the extraction does not fit the schema"]
+                lines.extend(f"  {path or '$'}: {message}" for path, message in issues)
+                raise MontyError("\n".join(lines))
+            return value
         if isinstance(question, dict):
             schema = _schema_from_record(question)
             raw = runtime().cached(

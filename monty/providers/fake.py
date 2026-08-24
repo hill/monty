@@ -38,11 +38,29 @@ class FakeProvider(Provider):
 
     def ask(self, paths, question, schema=None):
         if schema is not None:
-            out = {}
-            for field, spec in schema["properties"].items():
-                out[field] = {"number": 42.0, "boolean": True}.get(spec["type"], f"fake {field}")
-            return out
+            return {
+                field: self._fill(spec, field)
+                for field, spec in schema["properties"].items()
+            }
         return f"fake answer to: {question}"
+
+    def _fill(self, spec, field):
+        if "enum" in spec:
+            return spec["enum"][0]
+        if "const" in spec:
+            return spec["const"]
+        kind = spec.get("type")
+        if kind == "number":
+            if "exclusiveMinimum" in spec:
+                return spec["exclusiveMinimum"] + 1.0
+            return max(spec.get("minimum", 42.0), 42.0)
+        if kind == "boolean":
+            return True
+        if kind == "object":
+            return {f: self._fill(s, f) for f, s in spec["properties"].items()}
+        if kind == "array":
+            return [self._fill(spec["items"], field)]
+        return f"fake {field}"
 
     def transcribe(self, path):
         words = ["hello", "world", "the", "budget", "is", "fine"]

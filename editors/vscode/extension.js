@@ -1,4 +1,5 @@
 const path = require("node:path");
+const fs = require("node:fs");
 const { spawn } = require("node:child_process");
 const readline = require("node:readline");
 const vscode = require("vscode");
@@ -26,14 +27,21 @@ function workspaceFolder(uri) {
 
 function resolveCommand(setting, uri) {
   const folder = vscode.workspace.getWorkspaceFolder(uri) || vscode.workspace.workspaceFolders?.[0];
-  return config().get(setting).replace(/\$\{workspaceFolder\}/g, folder?.uri.fsPath || "");
+  const command = config().get(setting).replace(/\$\{workspaceFolder\}/g, folder?.uri.fsPath || "");
+  // A bare default beside a checkout's venv resolves to that venv, so a
+  // cloned repo works before anything is on PATH.
+  if (folder && !command.includes(path.sep)) {
+    const venv = path.join(folder.uri.fsPath, ".venv", "bin", command);
+    if (fs.existsSync(venv)) return venv;
+  }
+  return command;
 }
 
 function shellQuote(value) {
   return `'${value.replaceAll("'", `'\"'\"'`)}'`;
 }
 
-// Serializer: `.monty` text in, cells out, and back again.
+// Serializer: `.mt` text in, cells out, and back again.
 
 class MontySerializer {
   deserializeNotebook(content) {

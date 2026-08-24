@@ -1,14 +1,18 @@
 import glob as globlib
+import json as jsonlib
 import math
 import operator
+from pathlib import Path
 
 from . import ast as A
 from . import dist as D
 from . import media as M
+from . import types as T
+from . import validate as V
 from .display import Slider, View, render
 from .errors import MontyError
 from .parser import parse
-from .values import MISSING, Builtin, Closure, Duration, pretty
+from .values import MISSING, Builtin, Closure, Duration, JsonValue, Stream, pretty, pretty_block
 
 
 class ReturnSignal(Exception):
@@ -41,6 +45,8 @@ class Env:
     def declare(self, name: str, value):
         self.vars[name] = value
 
+
+NUM_T = T.NUM
 
 ARITH = {"+": operator.add, "-": operator.sub, "*": operator.mul,
          "/": operator.truediv, "%": operator.mod}
@@ -167,6 +173,7 @@ class Interpreter:
     def __init__(self):
         self.globals = Env()
         install_builtins(self.globals)
+        self.types: dict[str, T.Type] = {}
         from .check import Checker
 
         self.checker = Checker()
@@ -191,7 +198,9 @@ class Interpreter:
             case A.Assign(target=target, value=value):
                 self.assign(target, self.eval(value, env), env)
             case A.FnDef(name=name, params=params, body=body):
-                env.declare(name, Closure(name, [p.name for p in params], body, env))
+                closure = Closure(name, [p.name for p in params], body, env)
+                closure.is_generator = A.has_yield(body)
+                env.declare(name, closure)
             case A.If(cond=cond, then=then, other=other):
                 if truthy(self.eval(cond, env), stmt.line):
                     self.exec_block(then, Env(env))
@@ -201,12 +210,28 @@ class Interpreter:
                 seq = self.eval(iterable, env)
                 if isinstance(seq, str):
                     seq = list(seq)
-                if not isinstance(seq, list):
+                if not isinstance(seq, (list, Stream)):
                     raise MontyError(f"cannot loop over {pretty(seq)}", stmt.line)
                 for item in seq:
                     inner = Env(env)
                     inner.declare(var, item)
                     self.exec_block(body, inner)
+            case A.LetPair(first=first, second=second, value=value):
+                good, issues = self.eval_sift(value.expr, value.type, env, value.line)
+                env.declare(first, good)
+                env.declare(
+                    second,
+                    [{"path": path or "$", "message": message} for path, message in issues],
+                )
+            case A.TypeDecl(name=name, type=t, tyvars=tyvars):
+                try:
+                    if tyvars:
+                        body = T.resolve_named(t, self.types, {v: T.TVar(v) for v in tyvars})
+                        self.types[name] = T.AliasScheme(tyvars, body)
+                    else:
+                        self.types[name] = T.resolve_named(t, self.types)
+                except ValueError as error:
+                    raise MontyError(str(error), stmt.line)
             case A.Return(value=value):
                 raise ReturnSignal(None if value is None else self.eval(value, env))
             case A.ExprStmt(expr=expr):
@@ -216,6 +241,32 @@ class Interpreter:
     def exec_block(self, stmts: list, env: Env):
         for stmt in stmts:
             self.exec(stmt, env)
+
+    def exec_gen(self, stmts: list, env: Env):
+        """Execute a generator body, suspending at each yield. Only the
+        statements that can contain a yield need generator treatment;
+        everything else runs through exec."""
+        for stmt in stmts:
+            match stmt:
+                case A.Yield(value=value):
+                    yield self.eval(value, env)
+                case A.If(cond=cond, then=then, other=other):
+                    if truthy(self.eval(cond, env), stmt.line):
+                        yield from self.exec_gen(then, Env(env))
+                    elif other is not None:
+                        yield from self.exec_gen(other, Env(env))
+                case A.For(var=var, iterable=iterable, body=body):
+                    seq = self.eval(iterable, env)
+                    if isinstance(seq, str):
+                        seq = list(seq)
+                    if not isinstance(seq, (list, Stream)):
+                        raise MontyError(f"cannot loop over {pretty(seq)}", stmt.line)
+                    for item in seq:
+                        inner = Env(env)
+                        inner.declare(var, item)
+                        yield from self.exec_gen(body, inner)
+                case _:
+                    self.exec(stmt, env)
 
     def assign(self, target, value, env: Env):
         match target:
@@ -257,12 +308,36 @@ class Interpreter:
                 return value
             case A.Missing():
                 return MISSING
+            case A.FString(parts=parts):
+                out = []
+                for kind, part in parts:
+                    if kind == "text":
+                        out.append(part.value)
+                    else:
+                        v = self.eval(part, env)
+                        out.append(v if isinstance(v, str) else pretty(v))
+                return "".join(out)
+            case A.FnExpr(params=params, body=body):
+                closure = Closure("fn", [p.name for p in params], body, env)
+                closure.is_generator = A.has_yield(body)
+                return closure
             case A.Name(ident=ident):
                 return env.get(ident, node.line)
             case A.ListLit(items=items):
                 return [self.eval(x, env) for x in items]
             case A.RecordLit(fields=fields):
-                return {name: self.eval(x, env) for name, x in fields}
+                out = {}
+                for name, x in fields:
+                    v = self.eval(x, env)
+                    if name is None:
+                        if not isinstance(v, dict):
+                            raise MontyError(
+                                f"can only spread a record, got {pretty(v)}", x.line
+                            )
+                        out.update(v)
+                    else:
+                        out[name] = v
+                return out
             case A.Unary(op=op, operand=operand):
                 v = self.eval(operand, env)
                 if op == "-":
@@ -274,7 +349,17 @@ class Interpreter:
                 if isinstance(v, D.Dist):
                     return D.lift1(operator.not_, v)
                 return not truthy(v, node.line)
+            case A.As():
+                return self.eval_as(node, env)
+            case A.AsEach():
+                raise MontyError(
+                    "as each binds two names", node.line,
+                    hint="let good, bad = raw as each Order",
+                )
             case A.Binary(op=op, left=left, right=right):
+                if op == "??":
+                    lv = self.eval(left, env)
+                    return self.eval(right, env) if lv is MISSING else lv
                 if op in ("and", "or"):
                     lv = self.eval(left, env)
                     if isinstance(lv, D.Dist):
@@ -299,8 +384,18 @@ class Interpreter:
                     if isinstance(rv, D.Dist):
                         return rv
                     return truthy(rv, node.line)
+                if op == "@" and (t := self.type_for(right, env)) is not None:
+                    good, _ = self.eval_sift(left, t, env, node.line)
+                    return good
                 return binary(op, self.eval(left, env), self.eval(right, env), node.line)
             case A.Call(fn=fn, args=args, named=named):
+                if (
+                    isinstance(fn, A.Name)
+                    and fn.ident == "validate"
+                    and len(args) == 2
+                    and (t := self.type_for(args[1], env)) is not None
+                ):
+                    return self.eval_validate(self.eval(args[0], env), t)
                 return self.call(
                     self.eval(fn, env),
                     [self.eval(a, env) for a in args],
@@ -309,6 +404,10 @@ class Interpreter:
                 )
             case A.Method(obj=obj, name=name, args=args, named=named):
                 target = self.eval(obj, env)
+                if name == "ask" and len(args) == 1 and not named:
+                    t = self.type_for(args[0], env)
+                    if isinstance(t, T.RecordT):
+                        return self.method(target, name, [t], {}, node.line)
                 argv = [self.eval(a, env) for a in args]
                 kwargs = {k: self.eval(v, env) for k, v in named}
                 return self.method(target, name, argv, kwargs, node.line)
@@ -346,6 +445,63 @@ class Interpreter:
                 raise MontyError(f"cannot slice {pretty(container)}", node.line)
         raise MontyError(f"cannot evaluate {type(node).__name__}", getattr(node, "line", 0))
 
+    def type_for(self, node, env: Env):
+        """A Name argument that denotes a type rather than a value."""
+        if not isinstance(node, A.Name):
+            return None
+        try:
+            env.get(node.ident, node.line)
+            return None
+        except MontyError:
+            pass
+        if node.ident in self.types:
+            return self.types[node.ident]
+        from .parser import TYPE_NAMES
+
+        return TYPE_NAMES.get(node.ident)
+
+    def resolve_type(self, t, line: int) -> T.Type:
+        try:
+            return T.resolve_named(t, self.types)
+        except ValueError as error:
+            raise MontyError(str(error), line)
+
+    def eval_as(self, node: A.As, env: Env):
+        value = self.eval(node.expr, env)
+        t = self.resolve_type(node.type, node.line)
+        if t == NUM_T and isinstance(value, str):
+            # x as num parses a string at the top level only; a string in
+            # a number field still fails.
+            try:
+                return float(value)
+            except ValueError:
+                pass  # fall through to convert's issue
+        converted, issues = V.convert(value, t)
+        if not issues:
+            return converted
+        if node.optional:
+            return MISSING
+        from .format import Formatter
+
+        source = Formatter("").expression(node.expr)
+        name = node.type.name if isinstance(node.type, T.NamedT) else T.pretty_type(t)
+        raise V.conversion_error(value, t, issues, source, name, node.line)
+
+    def eval_sift(self, expr, t, env: Env, line: int):
+        value = self.eval(expr, env)
+        resolved = self.resolve_type(t, line)
+        try:
+            return V.sift(value, resolved)
+        except MontyError as error:
+            raise MontyError(error.message, line, error.hint)
+
+    def eval_validate(self, value, t: T.Type):
+        converted, issues = V.convert(value, self.resolve_type(t, 0) if isinstance(t, (T.NamedT, T.AndT)) else t)
+        return {
+            "value": converted if not issues else MISSING,
+            "issues": [{"path": path or "$", "message": message} for path, message in issues],
+        }
+
     def call(self, fn, args: list, kwargs: dict, line: int):
         if isinstance(fn, Builtin):
             try:
@@ -364,6 +520,14 @@ class Interpreter:
             env = Env(fn.env)
             for p, a in zip(fn.params, args):
                 env.declare(p, a)
+            if getattr(fn, "is_generator", False):
+                def gen():
+                    try:
+                        yield from self.exec_gen(fn.body, env)
+                    except ReturnSignal:
+                        return
+
+                return Stream(f"{fn.name}()", gen())
             try:
                 self.exec_block(fn.body, env)
             except ReturnSignal as r:
@@ -380,12 +544,89 @@ class Interpreter:
                 raise
             except (TypeError, ValueError) as e:
                 raise MontyError(f"{name}: {e}", line)
+        if isinstance(target, str):
+            if name == "lines" and not args:
+                return target.splitlines()
+            if name == "split" and len(args) == 1:
+                sep = args[0]
+                if not isinstance(sep, str) or not sep:
+                    raise MontyError("split wants a non-empty separator string", line)
+                return target.split(sep)
         if isinstance(target, list):
             if name == "map" and len(args) == 1:
                 return [self.call(args[0], [x], {}, line) for x in target]
             if name == "filter" and len(args) == 1:
                 return [x for x in target if truthy(self.call(args[0], [x], {}, line), line)]
+            if name == "reduce" and len(args) == 2:
+                acc = args[1]
+                for x in target:
+                    acc = self.call(args[0], [acc, x], {}, line)
+                return acc
         raise MontyError(f"{pretty(target)} has no method {name!r}", line)
+
+
+def _read_text(path) -> str:
+    p = Path(str(path)).expanduser()
+    if not p.exists():
+        raise MontyError(f"no such file: {path}")
+    return p.read_text()
+
+
+def _parse_json(text: str, path):
+    try:
+        return jsonlib.loads(text)
+    except jsonlib.JSONDecodeError as error:
+        where = f"{path} " if path else ""
+        raise MontyError(f"{where}is not valid JSON: {error}")
+
+
+def _stdin_stream():
+    import sys
+
+    def gen():
+        for line in sys.stdin:
+            yield line.rstrip("\r\n")
+
+    return Stream("stdin", gen())
+
+
+def _tail(path):
+    import time
+
+    p = Path(str(path)).expanduser()
+    if not p.exists():
+        raise MontyError(f"no such file: {path}")
+
+    def gen():
+        with open(p) as f:
+            f.seek(0, 2)  # follow from the current end; history is read(path).lines()
+            buf = ""
+            while True:
+                chunk = f.readline()
+                if chunk:
+                    buf += chunk
+                    if buf.endswith("\n"):
+                        yield buf.rstrip("\r\n")
+                        buf = ""
+                else:
+                    time.sleep(0.2)
+
+    return Stream(f"tail {p.name}", gen())
+
+
+def _watch(pattern):
+    import time
+
+    def gen():
+        seen = set()
+        while True:
+            for path in sorted(globlib.glob(str(pattern))):
+                if path not in seen:
+                    seen.add(path)
+                    yield path
+            time.sleep(0.5)
+
+    return Stream(f"watch {pattern}", gen())
 
 
 def install_builtins(env: Env):
@@ -393,12 +634,18 @@ def install_builtins(env: Env):
         env.declare(name, Builtin(name, fn))
 
     def as_display(v) -> str:
-        return v if isinstance(v, str) else pretty(v)
+        return v if isinstance(v, str) else pretty_block(v)
 
     reg("print", lambda *a: print(" ".join(as_display(v) for v in a)))
     reg("len", lambda v: float(len(v)))
     reg("range", lambda a, b=None: [float(i) for i in (range(int(a)) if b is None else range(int(a), int(b)))])
     reg("files", lambda pattern: sorted(globlib.glob(str(pattern))))
+    reg("read", _read_text)
+    reg("stdin", _stdin_stream)
+    reg("tail", _tail)
+    reg("watch", _watch)
+    reg("json", lambda path: JsonValue(_parse_json(_read_text(path), path)))
+    reg("json_text", lambda text: JsonValue(_parse_json(text, None)))
     reg("image", M.MImage)
     reg("audio", M.MAudio)
     reg("video", M.MVideo)

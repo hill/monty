@@ -2,9 +2,15 @@
   "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
   "name": "monty",
   "scopeName": "source.monty",
+  "fileTypes": [
+    "mt"
+  ],
   "patterns": [
     {
       "include": "#comment"
+    },
+    {
+      "include": "#fstring"
     },
     {
       "include": "#string"
@@ -25,6 +31,9 @@
       "include": "#constant"
     },
     {
+      "include": "#typedef"
+    },
+    {
       "include": "#fndef"
     },
     {
@@ -35,12 +44,102 @@
     },
     {
       "include": "#operator"
+    },
+    {
+      "include": "#usertype"
     }
   ],
   "repository": {
     "comment": {
       "name": "comment.line.number-sign.monty",
       "match": "#.*$"
+    },
+    "fstring": {
+      "name": "string.interpolated.monty",
+      "begin": "f\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.monty",
+          "match": "\\\\.|\\{\\{|\\}\\}"
+        },
+        {
+          "name": "meta.embedded.interpolation.monty",
+          "contentName": "source.monty.embedded",
+          "begin": "\\{",
+          "end": "\\}",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.section.interpolation.begin.monty"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.interpolation.end.monty"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#string"
+            },
+            {
+              "include": "#duration"
+            },
+            {
+              "include": "#number"
+            },
+            {
+              "include": "#keyword"
+            },
+            {
+              "include": "#type"
+            },
+            {
+              "include": "#constant"
+            },
+            {
+              "include": "#builtin"
+            },
+            {
+              "include": "#method"
+            },
+            {
+              "include": "#interpolated-call"
+            },
+            {
+              "include": "#interpolated-property"
+            },
+            {
+              "include": "#operator"
+            },
+            {
+              "include": "#usertype"
+            },
+            {
+              "include": "#interpolated-variable"
+            }
+          ]
+        }
+      ]
+    },
+    "interpolated-call": {
+      "name": "entity.name.function.monty",
+      "match": "\\b[a-z_][A-Za-z0-9_]*(?=\\s*\\()"
+    },
+    "interpolated-property": {
+      "match": "(\\.)([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": {
+          "name": "punctuation.accessor.monty"
+        },
+        "2": {
+          "name": "variable.other.property.monty"
+        }
+      }
+    },
+    "interpolated-variable": {
+      "name": "variable.other.monty",
+      "match": "\\b[a-z_][A-Za-z0-9_]*\\b"
     },
     "string": {
       "name": "string.quoted.double.monty",
@@ -65,21 +164,36 @@
       "patterns": [
         {
           "name": "keyword.control.monty",
-          "match": "\\b(if|else|for|in|return)\\b"
+          "match": "\\b(if|else|for|in|return|yield)\\b"
         },
         {
           "name": "storage.type.monty",
-          "match": "\\b(let|fn)\\b"
+          "match": "\\b(let|fn|type)\\b"
         },
         {
           "name": "keyword.operator.logical.monty",
-          "match": "\\b(and|or|not)\\b"
+          "match": "\\b(and|or|not|as|where|each)\\b"
         }
       ]
     },
     "constant": {
       "name": "constant.language.monty",
       "match": "\\b(true|false|missing)\\b"
+    },
+    "typedef": {
+      "match": "\\b(type)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": {
+          "name": "storage.type.monty"
+        },
+        "2": {
+          "name": "entity.name.type.monty"
+        }
+      }
+    },
+    "usertype": {
+      "name": "entity.name.type.monty",
+      "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
     },
     "fndef": {
       "match": "\\b(fn)\\s+([A-Za-z_][A-Za-z0-9_]*)",
@@ -94,7 +208,7 @@
     },
     "builtin": {
       "name": "support.function.builtin.monty",
-      "match": "\\b(print|len|range|files|image|audio|video|gauss|uniform|bernoulli|choice|sample|mean|sd|p|prob|given|observe|ess|hist|seed|sum|min|max|abs|round|floor|str|num)(?=\\s*\\()"
+      "match": "\\b(print|len|range|files|read|stdin|tail|watch|json|json_text|validate|image|audio|video|gauss|uniform|bernoulli|choice|sample|mean|sd|p|prob|given|observe|ess|hist|seed|sum|min|max|abs|round|floor|str|num)(?=\\s*\\()"
     },
     "method": {
       "match": "\\.([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
@@ -116,7 +230,7 @@
         },
         {
           "name": "keyword.operator.comparison.monty",
-          "match": "==|!=|<=|>=|<|>"
+          "match": "\\?\\?|==|!=|<=|>=|<|>|&"
         },
         {
           "name": "keyword.operator.arithmetic.monty",
@@ -126,7 +240,7 @@
     },
     "type": {
       "name": "support.type.monty",
-      "match": "\\b(num|str|bool|dur|nil|Image|Region|Audio|Transcript|Video|Clip|list|Dist)\\b"
+      "match": "\\b(num|str|bool|dur|nil|Json|Image|Region|Audio|Transcript|Video|Clip|list|Dist|Stream)\\b"
     }
   }
 }

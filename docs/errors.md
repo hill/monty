@@ -67,7 +67,7 @@ fn total(t: num?, shipping: num?) -> num {
 }
 ```
 
-`T? ?? T -> T`. The right side is evaluated only when the left is missing, so
+`T? ?? T -> T`. This is now implemented. The right side is evaluated only when the left is missing, so
 a default that calls a model does not run when the value is present. It is
 right-associative so `a ?? b ?? 0` reads as a chain of fallbacks. It binds
 tighter than the comparisons and looser than `~`, so `r.total ?? 0 > 5` is
@@ -124,8 +124,8 @@ Rust's `Result`. Every fallible call returns `Result[T, E]` and every caller
 unwraps or propagates. It is the right design when failure is data, as in a
 parser, and the wrong one when failure is environmental, as in a missing
 file. Monty's failures are environmental. `Result` would also put a generic
-type on every `find` and `ask`, and monty has no user-defined generics to
-unwrap it with.
+type on every `find` and `ask`, and even with `fn f[T]` generics a
+`Result` forces every caller to unwrap.
 
 Go's error returns. A second return value the compiler does not check. The
 language relies on convention, and the convention fails often enough that

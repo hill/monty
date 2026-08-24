@@ -44,13 +44,13 @@ def test_run_command_runs_file(monkeypatch):
     called = []
     monkeypatch.setattr(cli, "run_file", called.append)
 
-    cli.main(["run", "example.monty"])
+    cli.main(["run", "example.mt"])
 
-    assert called == ["example.monty"]
+    assert called == ["example.mt"]
 
 
 def test_run_displays_trailing_value_with_monty_presentation(tmp_path, capsys):
-    source = tmp_path / "value.monty"
+    source = tmp_path / "value.mt"
     source.write_text('{ok: true, time: 90s}\n')
 
     cli.main(["run", str(source)])
@@ -62,9 +62,9 @@ def test_bare_file_remains_supported(monkeypatch):
     called = []
     monkeypatch.setattr(cli, "run_file", called.append)
 
-    cli.main(["example.monty"])
+    cli.main(["example.mt"])
 
-    assert called == ["example.monty"]
+    assert called == ["example.mt"]
 
 
 @pytest.mark.parametrize(
@@ -73,8 +73,8 @@ def test_bare_file_remains_supported(monkeypatch):
         ["repl", "extra"],
         ["run"],
         ["run", "one", "two"],
-        ["fmt", "file.monty"],
-        ["lint", "file.monty"],
+        ["fmt", "file.mt"],
+        ["lint", "file.mt"],
         ["notebook"],
         ["export"],
     ],
@@ -93,7 +93,7 @@ def test_help_lists_commands(capsys):
     output = capsys.readouterr().out
     assert "monty repl" not in output
     assert "repl" in output
-    assert "run <file.monty>" in output
+    assert "run <file.mt>" in output
     assert "fmt" in output
     assert "lint" in output
     assert "notebook <file>" in output
@@ -102,12 +102,12 @@ def test_help_lists_commands(capsys):
 
 
 def test_fmt_formats_every_monty_file(monkeypatch, tmp_path, capsys):
-    source = tmp_path / "example.monty"
+    source = tmp_path / "example.mt"
     source.write_text('let   answer=choice([1,2,3])# result\n')
-    nested = tmp_path / "examples" / "nested.monty"
+    nested = tmp_path / "examples" / "nested.mt"
     nested.parent.mkdir()
     nested.write_text("if true{print(\"yes\")}\n")
-    ignored = tmp_path / ".hidden" / "ignored.monty"
+    ignored = tmp_path / ".hidden" / "ignored.mt"
     ignored.parent.mkdir()
     ignored.write_text("let x=1")
     monkeypatch.chdir(tmp_path)
@@ -119,11 +119,11 @@ def test_fmt_formats_every_monty_file(monkeypatch, tmp_path, capsys):
     assert source.read_text() == 'let answer = choice([1, 2, 3])  # result\n'
     assert nested.read_text() == 'if true {\n  print("yes")\n}\n'
     assert ignored.read_text() == "let x=1"
-    assert "example.monty" in capsys.readouterr().out
+    assert "example.mt" in capsys.readouterr().out
 
 
 def test_lint_checks_without_running(monkeypatch, tmp_path, capsys):
-    source = tmp_path / "bad.monty"
+    source = tmp_path / "bad.mt"
     source.write_text('print(unknown_name)\n')
     monkeypatch.chdir(tmp_path)
 
@@ -131,21 +131,21 @@ def test_lint_checks_without_running(monkeypatch, tmp_path, capsys):
         cli.main(["lint"])
 
     assert exc.value.code == 1
-    assert "bad.monty:1:7: error: unknown name 'unknown_name'" in capsys.readouterr().err
+    assert "bad.mt:1:7: error: unknown name 'unknown_name'" in capsys.readouterr().err
 
 
 def test_notebook_command_opens_file(monkeypatch):
     called = []
     monkeypatch.setattr("monty.notebook.serve_notebook", called.append)
 
-    cli.main(["notebook", "analysis.monty"])
+    cli.main(["notebook", "analysis.mt"])
 
-    assert called == ["analysis.monty"]
+    assert called == ["analysis.mt"]
 
 
 def test_export_command_writes_html(monkeypatch, capsys):
     monkeypatch.setattr("monty.notebook.export_notebook", lambda path: path + ".html")
 
-    cli.main(["export", "analysis.monty"])
+    cli.main(["export", "analysis.mt"])
 
-    assert capsys.readouterr().out == "analysis.monty.html\n"
+    assert capsys.readouterr().out == "analysis.mt.html\n"

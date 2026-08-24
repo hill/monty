@@ -15,7 +15,7 @@ def _print_help():
     print()
     print("commands:")
     print("  repl              start the interactive interpreter")
-    print("  run <file.monty>  run a monty program")
+    print("  run <file.mt>  run a monty program")
     print("  fmt               format all monty files in the current project")
     print("  lint              check all monty files in the current project")
     print("  notebook <file>   open a reactive, local monty notebook")
@@ -23,14 +23,14 @@ def _print_help():
     print("  kernel <file>     serve a notebook kernel over stdio for editors")
     print("  setup             install optional media dependencies")
     print()
-    print("For compatibility, `monty` starts the REPL and `monty <file.monty>` runs a file.")
+    print("For compatibility, `monty` starts the REPL and `monty <file.mt>` runs a file.")
 
 
 def _project_files() -> list[Path]:
     ignored = {"build", "dist", "node_modules", "__pycache__"}
     return sorted(
         path
-        for path in Path(".").rglob("*.monty")
+        for path in Path(".").rglob("*.mt")
         if not any(part.startswith(".") or part in ignored for part in path.parts)
     )
 
@@ -93,7 +93,7 @@ def main(argv=None):
         sys.exit(2)
     if args[0] == "run":
         if len(args) != 2:
-            print("error: usage: monty run <file.monty>", file=sys.stderr)
+            print("error: usage: monty run <file.mt>", file=sys.stderr)
             sys.exit(2)
         path = args[1]
     else:
@@ -106,7 +106,7 @@ def main(argv=None):
         sys.exit(command())
     if args[0] in ("notebook", "export", "kernel"):
         if len(args) != 2:
-            print(f"error: usage: monty {args[0]} <file.monty>", file=sys.stderr)
+            print(f"error: usage: monty {args[0]} <file.mt>", file=sys.stderr)
             sys.exit(2)
         try:
             if args[0] == "notebook":

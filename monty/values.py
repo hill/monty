@@ -28,6 +28,44 @@ class Duration:
 
 
 @dataclass
+class JsonValue:
+    """Untyped data. It has no fields and no methods; the only door out
+    is as, as? or validate."""
+
+    data: object
+
+    def monty_repr(self) -> str:
+        d = self.data
+        if isinstance(d, dict):
+            return f"<json object, {len(d)} fields>"
+        if isinstance(d, list):
+            return f"<json list, {len(d)} items>"
+        kind = {str: "string", bool: "bool", int: "number", float: "number"}.get(type(d), "null")
+        return f"<json {kind}>"
+
+
+class Stream:
+    """A lazy, single-use sequence. A for loop pulls one element at a
+    time, so an unbounded source works; take(n) bounds one."""
+
+    def __init__(self, label: str, gen):
+        self.label = label
+        self.gen = gen
+
+    def __iter__(self):
+        return iter(self.gen)
+
+    def m_take(self, n):
+        from itertools import islice
+
+        count = int(n)
+        return Stream(f"{self.label} take {count}", islice(self.gen, count))
+
+    def monty_repr(self) -> str:
+        return f"<stream {self.label}>"
+
+
+@dataclass
 class Closure:
     name: str
     params: list
@@ -45,6 +83,33 @@ class Builtin:
 
     def monty_repr(self) -> str:
         return f"<builtin {self.name}>"
+
+
+def pretty_block(v, width: int = 60) -> str:
+    """The canonical presentation, wrapped. A record or list whose inline
+    form exceeds width breaks across lines, one entry per line, in the
+    style monty source is formatted. Json shows its data as JSON."""
+    return _block(v, 0, width)
+
+
+def _block(v, depth: int, width: int) -> str:
+    if isinstance(v, JsonValue):
+        import json
+
+        text = json.dumps(v.data, indent=2, ensure_ascii=False)
+        return text.replace("\n", "\n" + "  " * depth)
+    inline = pretty(v)
+    if not isinstance(v, (dict, list)) or not v or len(inline) <= width:
+        return inline
+    pad = "  " * (depth + 1)
+    if isinstance(v, dict):
+        entries = [f"{pad}{k}: {_block(x, depth + 1, width)}" for k, x in v.items()]
+        open_, close = "{", "}"
+    else:
+        entries = [f"{pad}{_block(x, depth + 1, width)}" for x in v]
+        open_, close = "[", "]"
+    body = ",\n".join(entries)
+    return f"{open_}\n{body},\n{'  ' * depth}{close}"
 
 
 def pretty(v) -> str:

@@ -1,0 +1,8 @@
+[
+  {"id": "A-1041", "customer": "Nadia", "currency": "AUD", "total": 129.5,
+   "items": [{"sku": "MT-100", "qty": 2, "unit": 39.75}, {"sku": "MT-201", "qty": 1, "unit": 50.0}]},
+  {"id": "A-1042", "customer": "Ori", "total": 12.0,
+   "items": [{"sku": "MT-100", "qty": 1, "unit": 12.0}]},
+  {"id": "A-1043", "customer": "", "currency": "GBP", "total": -3,
+   "items": [{"sku": "MT-993", "qty": 0, "unit": 9.5}]}
+]

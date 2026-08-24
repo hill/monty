@@ -1,0 +1,269 @@
+"""String decomposition and lazy streams: lines, split, stdin, tail, watch."""
+
+import io
+import threading
+import time
+
+import pytest
+
+from monty.check import Checker
+from monty.errors import MontyError
+from monty.parser import parse
+
+
+def errors(src: str) -> list[str]:
+    return [d.message for d in Checker().check_program(parse(src)).diags]
+
+
+# lines and split
+
+
+def test_lines(run):
+    assert run('"one\\ntwo\\nthree".lines()') == ["one", "two", "three"]
+    assert run('"".lines()') == []
+
+
+def test_split(run):
+    assert run('"a,b,c".split(",")') == ["a", "b", "c"]
+    assert run('"a::b".split("::")') == ["a", "b"]
+
+
+def test_split_wants_a_separator(run):
+    with pytest.raises(MontyError, match="non-empty separator"):
+        run('"abc".split("")')
+
+
+def test_string_method_types():
+    src = (
+        "fn size(s: str) -> num {\n  return len(s)\n}\n"
+        'let n = "a,b".split(",").map(size)'
+    )
+    assert errors(src) == []
+    assert "split wants one separator" in errors('"a".split()')[0]
+    assert "lines takes no arguments" in errors('"a".lines(1)')[0]
+
+
+# streams
+
+
+def test_stdin_streams_lines(run, monkeypatch):
+    monkeypatch.setattr("sys.stdin", io.StringIO("alpha\nbeta\ngamma\n"))
+    src = (
+        "let got = []\n"
+        "for line in stdin() {\n"
+        "  got = got + [line]\n"
+        "}\n"
+        "got"
+    )
+    assert run(src) == ["alpha", "beta", "gamma"]
+
+
+def test_take_bounds_a_stream(run, monkeypatch):
+    monkeypatch.setattr("sys.stdin", io.StringIO("a\nb\nc\n"))
+    src = (
+        "let got = []\n"
+        "for line in stdin().take(2) {\n"
+        "  got = got + [line]\n"
+        "}\n"
+        "got"
+    )
+    assert run(src) == ["a", "b"]
+
+
+def test_stream_repr(run, monkeypatch):
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    value = run("stdin()")
+    assert value.monty_repr() == "<stream stdin>"
+
+
+def test_watch_yields_existing_files_first(run, tmp_path):
+    (tmp_path / "a.jpg").write_bytes(b"")
+    (tmp_path / "b.jpg").write_bytes(b"")
+    src = (
+        "let got = []\n"
+        f'for path in watch("{tmp_path}/*.jpg").take(2) {{\n'
+        "  got = got + [path]\n"
+        "}\n"
+        "len(got)"
+    )
+    assert run(src) == 2.0
+
+
+def test_tail_follows_appends(run, tmp_path):
+    log = tmp_path / "live.log"
+    log.write_text("history\n")  # before the tail starts; not yielded
+
+    def append_later():
+        time.sleep(0.4)
+        with open(log, "a") as f:
+            f.write("fresh\n")
+
+    writer = threading.Thread(target=append_later)
+    writer.start()
+    src = (
+        "let got = []\n"
+        f'for line in tail("{log}").take(1) {{\n'
+        "  got = got + [line]\n"
+        "}\n"
+        "got"
+    )
+    try:
+        assert run(src) == ["fresh"]
+    finally:
+        writer.join()
+
+
+def test_tail_wants_an_existing_file(run):
+    with pytest.raises(MontyError, match="no such file"):
+        run('tail("nope.log")')
+
+
+def test_stream_types_check():
+    assert errors('for line in stdin() { print(line + "!") }') == []
+    assert errors('fn f(s: Stream[str]) -> Stream[str] { return s.take(3) }') == []
+    assert "cannot loop over" not in " ".join(errors("for x in tail(\"a.log\") { }"))
+
+
+def test_streams_are_not_lists():
+    assert "len wants" in errors("len(stdin())")[0]
+    assert "take wants a count" in errors('stdin().take("x")\n')[0] or "take" in errors('stdin().take("x")')[0]
+
+
+# generators
+
+
+def test_generator_yields_a_stream(run):
+    src = (
+        "fn firsts(words: str[]) -> Stream[str] {\n"
+        "  for w in words {\n"
+        "    if len(w) > 0 {\n"
+        "      yield w[0]\n"
+        "    }\n"
+        "  }\n"
+        "}\n"
+        "let got = []\n"
+        'for c in firsts(["alpha", "", "beta"]) {\n'
+        "  got = got + [c]\n"
+        "}\n"
+        "got"
+    )
+    assert run(src) == ["a", "b"]
+
+
+def test_generator_return_type_is_inferred(run):
+    src = (
+        "fn doubles(xs: num[]) {\n"
+        "  for x in xs {\n"
+        "    yield x * 2\n"
+        "  }\n"
+        "}\n"
+        "let got = []\n"
+        "for x in doubles([1, 2]) {\n"
+        "  got = got + [x]\n"
+        "}\n"
+        "got"
+    )
+    assert run(src) == [2.0, 4.0]
+
+
+def test_generators_compose_and_take(run):
+    src = (
+        "fn shout(s: Stream[str]) -> Stream[str] {\n"
+        "  for x in s {\n"
+        '    yield x + "!"\n'
+        "  }\n"
+        "}\n"
+        "fn source(xs: str[]) -> Stream[str] {\n"
+        "  for x in xs {\n"
+        "    yield x\n"
+        "  }\n"
+        "}\n"
+        "let got = []\n"
+        'for x in shout(source(["a", "b", "c"])).take(2) {\n'
+        "  got = got + [x]\n"
+        "}\n"
+        "got"
+    )
+    assert run(src) == ["a!", "b!"]
+
+
+def test_generator_is_lazy(run, capsys):
+    src = (
+        "fn noisy(xs: num[]) -> Stream[num] {\n"
+        "  for x in xs {\n"
+        '    print("pulled", x)\n'
+        "    yield x\n"
+        "  }\n"
+        "}\n"
+        "let s = noisy([1, 2, 3])\n"
+        'print("created")\n'
+        "for x in s.take(1) {\n"
+        "  print(x)\n"
+        "}"
+    )
+    run(src)
+    out = capsys.readouterr().out.splitlines()
+    assert out == ["created", "pulled 1", "1"]
+
+
+def test_generator_stops_at_bare_return(run):
+    src = (
+        "fn until_stop(xs: str[]) -> Stream[str] {\n"
+        "  for x in xs {\n"
+        '    if x == "stop" {\n'
+        "      return\n"
+        "    }\n"
+        "    yield x\n"
+        "  }\n"
+        "}\n"
+        "let got = []\n"
+        'for x in until_stop(["a", "stop", "b"]) {\n'
+        "  got = got + [x]\n"
+        "}\n"
+        "got"
+    )
+    assert run(src) == ["a"]
+
+
+def test_yield_outside_a_function_is_an_error():
+    assert "yield outside a function" in errors("yield 1")[0]
+
+
+def test_generator_cannot_return_a_value():
+    src = "fn g(xs: num[]) {\n  yield 1\n  return 2\n}"
+    assert "bare return" in errors(src)[0]
+
+
+def test_generator_annotation_must_be_stream():
+    src = "fn g(xs: num[]) -> num {\n  yield 1\n}"
+    assert "returns Stream[T]" in errors(src)[0]
+
+
+def test_yield_type_checks_against_annotation():
+    src = 'fn g(xs: num[]) -> Stream[str] {\n  yield 1\n}'
+    assert "yield wants str" in errors(src)[0]
+
+
+def test_anonymous_generator(run):
+    src = (
+        "let g = fn(xs: num[]) { for x in xs { yield x + 1 } }\n"
+        "let got = []\n"
+        "for x in g([1, 2]) {\n"
+        "  got = got + [x]\n"
+        "}\n"
+        "got"
+    )
+    assert run(src) == [2.0, 3.0]
+
+
+def test_yield_formats():
+    from monty.format import format_source
+
+    src = (
+        "fn firsts(words: str[]) -> Stream[str] {\n"
+        "  for w in words {\n"
+        "    yield w[0]\n"
+        "  }\n"
+        "}\n"
+    )
+    assert format_source(src) == src

@@ -14,7 +14,7 @@ CELL_MARKER = re.compile(
     r"(?:\s+(?P<name>[A-Za-z0-9][A-Za-z0-9_.-]*))?"
     r"\s*$"
 )
-EFFECTFUL_CALLS = {"print", "image", "audio", "video"}
+EFFECTFUL_CALLS = {"print", "image", "audio", "video", "read", "json", "stdin", "tail", "watch"}
 EFFECTFUL_METHODS = {"ask", "count", "describe", "find", "frames", "text"}
 
 
@@ -182,11 +182,29 @@ def parse_notebook(source: str) -> NotebookDocument:
     return NotebookDocument(source, cells)
 
 
+def _annotation_refs(ann, bound: set[str], references: set[str]) -> None:
+    from .types import type_refs
+
+    if ann is None:
+        return
+    for name in type_refs(ann):
+        if name not in bound:
+            references.add(name)
+
+
 def _walk_expression(node, bound: set[str], references: set[str]) -> bool:
     if isinstance(node, A.Name):
-        if node.ident not in bound and node.ident not in BUILTINS:
+        if node.ident not in bound and node.ident not in BUILTINS and node.ident != "validate":
             references.add(node.ident)
         return False
+    if isinstance(node, (A.As, A.AsEach)):
+        _annotation_refs(node.type, bound, references)
+    if isinstance(node, A.FnExpr):
+        for param in node.params:
+            _annotation_refs(param.ann, bound, references)
+        _annotation_refs(node.ret_ann, bound, references)
+        inner = set(bound) | {param.name for param in node.params}
+        return _walk_statements(node.body, inner, references, set())
     effectful = False
     if isinstance(node, A.Call) and isinstance(node.fn, A.Name):
         effectful = node.fn.ident in EFFECTFUL_CALLS
@@ -217,17 +235,29 @@ def _walk_statements(
     effectful = False
     for statement in statements:
         match statement:
-            case A.Let(name=name, value=value):
+            case A.TypeDecl(name=name, type=t, tyvars=tyvars):
+                _annotation_refs(t, bound | set(tyvars), references)
+                bound.add(name)
+            case A.Let(name=name, value=value, ann=ann):
+                _annotation_refs(ann, bound, references)
                 effectful |= _walk_expression(value, bound, references)
                 bound.add(name)
+            case A.LetPair(first=first, second=second, value=value):
+                effectful |= _walk_expression(value, bound, references)
+                bound.add(first)
+                bound.add(second)
             case A.Assign(target=target, value=value):
                 if isinstance(target, A.Name) and target.ident not in bound:
                     mutations.add(target.ident)
                 effectful |= _walk_expression(target, bound, references)
                 effectful |= _walk_expression(value, bound, references)
                 effectful = True
-            case A.FnDef(name=name, params=params, body=body):
+            case A.FnDef(name=name, params=params, body=body, ret_ann=ret_ann, tyvars=tyvars):
                 bound.add(name)
+                ann_bound = bound | set(tyvars)
+                for param in params:
+                    _annotation_refs(param.ann, ann_bound, references)
+                _annotation_refs(ret_ann, ann_bound, references)
                 function_bound = set(bound) | {param.name for param in params}
                 effectful |= _walk_statements(
                     body, function_bound, references, mutations
@@ -249,6 +279,8 @@ def _walk_statements(
             case A.Return(value=value):
                 if value is not None:
                     effectful |= _walk_expression(value, bound, references)
+            case A.Yield(value=value):
+                effectful |= _walk_expression(value, bound, references)
             case A.ExprStmt(expr=expression):
                 effectful |= _walk_expression(expression, bound, references)
     return effectful
@@ -261,7 +293,12 @@ def analyze_cell(cell: Cell) -> CellAnalysis:
     definitions = {
         statement.name
         for statement in statements
-        if isinstance(statement, (A.Let, A.FnDef))
+        if isinstance(statement, (A.Let, A.FnDef, A.TypeDecl))
+    } | {
+        name
+        for statement in statements
+        if isinstance(statement, A.LetPair)
+        for name in (statement.first, statement.second)
     }
     references: set[str] = set()
     mutations: set[str] = set()

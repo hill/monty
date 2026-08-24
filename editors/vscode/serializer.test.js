@@ -42,7 +42,7 @@ describe("parseCells", () => {
 
 describe("serializeCells", () => {
   test("round trips the example notebook byte for byte", () => {
-    const text = readFileSync(`${import.meta.dir}/../../examples/interactive.monty`, "utf8");
+    const text = readFileSync(`${import.meta.dir}/../../examples/interactive.mt`, "utf8");
     expect(roundTrip(text)).toBe(text);
   });
 

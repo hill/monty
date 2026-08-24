@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 
 from . import dist as D
 from . import media as M
-from .values import pretty
+from .values import pretty, pretty_block
 
 
 @dataclass(frozen=True)
@@ -226,7 +226,7 @@ def render(value) -> RenderBundle:
         preferred = value.kind
         value = value.value
 
-    data: dict[str, object] = {"text/plain": pretty(display_value)}
+    data: dict[str, object] = {"text/plain": pretty_block(display_value)}
     if isinstance(value, D.Dist):
         data["application/vnd.monty.distribution+json"] = _distribution_data(value, preferred)
     elif isinstance(value, M.Region):

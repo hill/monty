@@ -29,6 +29,16 @@ class Missing(Node):
     pass
 
 @dataclass
+class FString(Node):
+    parts: list  # ("text", Str) and ("expr", node) in order
+
+@dataclass
+class FnExpr(Node):
+    params: list  # of Param
+    body: list
+    ret_ann: object | None = None
+
+@dataclass
 class Name(Node):
     ident: str
 
@@ -80,6 +90,19 @@ class Slice(Node):
     start: Node | None
     stop: Node | None
 
+@dataclass
+class As(Node):
+    expr: Node
+    type: object  # types.Type, may contain NamedT until the checker resolves it
+    optional: bool = False
+
+@dataclass
+class AsEach(Node):
+    """Element-wise conversion. Only legal as the value of a two-name let,
+    which binds the converted rows and the issues of the rows that fail."""
+    expr: Node
+    type: object
+
 
 # Statements
 @dataclass
@@ -96,6 +119,14 @@ class Let(Node):
     ann: object | None = None
 
 @dataclass
+class LetPair(Node):
+    """let good, bad = expr as each T"""
+    first: str
+    second: str
+    value: Node  # an AsEach
+    second_col: int = 0
+
+@dataclass
 class Assign(Node):
     target: Node  # Name, Index or Attr
     value: Node
@@ -106,6 +137,7 @@ class FnDef(Node):
     params: list  # of Param
     body: list
     ret_ann: object | None = None
+    tyvars: tuple = ()  # type parameter names, fn head[T](...)
 
 @dataclass
 class If(Node):
@@ -123,6 +155,31 @@ class For(Node):
 @dataclass
 class Return(Node):
     value: Node | None
+
+@dataclass
+class Yield(Node):
+    value: Node
+
+
+def has_yield(stmts: list) -> bool:
+    """Does this body yield? Nested fn bodies do not count."""
+    for s in stmts:
+        match s:
+            case Yield():
+                return True
+            case If(then=then, other=other):
+                if has_yield(then) or (other is not None and has_yield(other)):
+                    return True
+            case For(body=body):
+                if has_yield(body):
+                    return True
+    return False
+
+@dataclass
+class TypeDecl(Node):
+    name: str
+    type: object  # types.Type, may contain NamedT and AndT
+    tyvars: tuple = ()  # type parameter names, type Pair[T] = ...
 
 @dataclass
 class ExprStmt(Node):

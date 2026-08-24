@@ -85,12 +85,12 @@ uv tool install .
 monty repl
 ```
 
-Run a file with `monty run examples/dice.monty`. A trailing value is displayed
+Run a file with `monty run examples/dice.mt`. A trailing value is displayed
 with Monty's canonical presentation, just as it is in the REPL. The language
 and distribution core have no model dependencies.
 
 Monty also includes its own formatter and linter. Both commands operate on all
-`.monty` files beneath the current directory and deliberately take no
+`.mt` files beneath the current directory and deliberately take no
 arguments, configuration, or style options:
 
 ```sh
@@ -104,11 +104,11 @@ There is one canonical Monty format. `monty fmt` rewrites files in place, while
 Open the Git-diffable example notebook or export it to standalone HTML:
 
 ```sh
-monty notebook examples/interactive.monty
-monty export examples/interactive.monty
+monty notebook examples/interactive.mt
+monty export examples/interactive.mt
 ```
 
-Notebook cells are ordinary comments and Monty code in the same `.monty` file;
+Notebook cells are ordinary comments and Monty code in the same `.mt` file;
 outputs and transient UI state are not written into source control. The local
 notebook derives dependencies from the Monty AST, marks invalid output stale,
 reacts to `slider` values without callback code, and leaves model-backed cells
@@ -135,23 +135,93 @@ would expect. `#` starts a comment.
 Every value has a canonical Monty presentation. The REPL, scripts, and
 notebooks display a trailing expression using it automatically; users never
 call a formatting or `pretty` function. `print` writes strings as text and uses
-the canonical presentation for other values.
+the canonical presentation for other values. A record or list too long for
+one line wraps, one entry per line in source style, so a parsed export
+prints readably; a `Json` value displays its data as indented JSON.
 
 monty is strongly typed in the TypeScript style. `let` types are inferred,
 function parameters need annotations, return types are inferred, and the
 whole file is checked before anything runs.
 
 ```
-fn cars(p: Image, cutoff: num) -> list[Region] {
+fn cars(p: Image, cutoff: num) -> Region[] {
   return p.find("car") @ cutoff
 }
 ```
 
 The type grammar is `num`, `str`, `bool`, `dur`, the six media types,
-`list[T]`, `Dist[T]`, `{field: T}`, `fn(T) -> R` and `T?` for a value that
-may be `missing`. An optional narrows through `if x == missing { } else { }`.
-The payoff is that the evidence discipline is static. Branching on a
-`Dist[bool]` is a compile error with the `@` fix-it, not a runtime surprise.
+`Json`, `T[]`, `Dist[T]`, `{field: T}`, `fn(T) -> R` and `T?` for a value
+that may be `missing`. An optional narrows through `if x == missing { }
+else { }` and takes a default with `x ?? 0`. The payoff is that the
+evidence discipline is static. Branching on a `Dist[bool]` is a compile
+error with the `@` fix-it, not a runtime surprise.
+
+### Schemas
+
+The type is the schema. A `type` declaration can carry literal choices,
+`where` constraints and defaults, and untyped data enters typed code
+through one door, `as`.
+
+```
+type Currency = "USD" or "AUD" or "EUR"
+
+type Receipt = {
+  currency: Currency = "AUD",
+  tax: num?,
+  total: num where it >= 0,
+  vendor: str,
+}
+
+let receipt = json("export.json") as Receipt
+let paid = receipt.total + (receipt.tax ?? 0)
+```
+
+`json(path)`, `json_text(text)` and `read(path)` read files; the first two
+return `Json`, a value with no fields and no methods. `raw as Receipt`
+validates and either returns a `Receipt` or stops the cell listing every
+issue with its path. `raw as? Receipt` returns `missing` instead, and
+`validate(raw, Receipt)` returns `{value: Receipt?, issues: {path: str,
+message: str}[]}` for programs that report rather than stop. A mixed
+export splits in one line, `let orders, bad = raw as each Order`, into
+the rows that fit, converted, and the issues of the rows that do not,
+with `[row]` paths; `raw @ Order` keeps just the rows that fit, the same
+gesture as `regions @ 0.9`. Records copy
+with `{...receipt, seen: 3s}`, types compose with `Receipt & {seen: dur}`,
+and `img.ask(Receipt)` sends the same type to the vision model as a JSON
+schema, with enums, bounds and required fields intact. See
+[`examples/orders.mt`](examples/orders.mt).
+
+### Strings and functions
+
+`f"{o.id} owes {o.total}"` interpolates any expression; strings insert
+raw and every other value uses its canonical presentation, so there is
+no format-specifier language to learn. `+` concatenates two strings and
+nothing else; mixing types is what f-strings are for. Functions are
+values, and `fn(x: num) -> num { return x * 2 }` is an expression, so
+`xs.map(fn(s: str) -> num { return len(s) })`, `filter` and
+`reduce(f, init)` cover the fold patterns without naming throwaway
+helpers. Functions and type aliases take type parameters:
+`fn head[T](xs: T[]) -> T` works over any element type, and
+`type Pair[T] = {first: T, second: T}` applies as `Pair[num]`. Inside
+the body a `T` is opaque, and every use of a generic function
+instantiates it fresh, so one program can call `head` on a `num[]` and
+a `str[]` without the two uses touching.
+
+### Text and streams
+
+`read(path)` is a file as a `str`, and `s.lines()` and `s.split(",")`
+take strings apart. Data that arrives, rather than rests, is a
+`Stream[T]`, a lazy single-use sequence that `for` pulls one element at
+a time: `stdin()` yields piped lines until EOF, `tail("server.log")`
+follows a file forever, and `watch("inbox/*.jpg")` yields each matching
+path once, existing files first. `take(n)` bounds an unbounded stream;
+everything else, `len`, indexing, `map`, belongs to lists, which a `for`
+body collects into. A function containing `yield` is a generator and
+returns a `Stream`, lazily, so filters and transforms over streams are
+three-line functions. Model calls inside a stream loop hit the ordinary
+cache, so a monitor that crashes and restarts repeats no work.
+[`docs/streams.md`](docs/streams.md) has the design, including why
+sockets wait.
 
 ### Distributions
 
@@ -216,7 +286,7 @@ it and with what evidence.
 
 ## Editor support
 
-`editors/vscode` holds a VS Code extension. A `.monty` file with `# %%` cells
+`editors/vscode` holds a VS Code extension. A `.mt` file with `# %%` cells
 opens as a native notebook, with Markdown cells, run buttons, execution
 counts, rich outputs and a Monty kernel, and a plain script opens as text.
 The extension also contributes a TextMate grammar, a bell-curve file icon,
@@ -254,7 +324,8 @@ cascades model calls. That is future work, along with static evidence
 annotations and real conditioning.
 Design notes with sources for the next ideas, estimates, spatial relations,
 cell identity, the error model, pattern matching and schemas, live in
-[`docs/`](docs/).
+[`docs/`](docs/). [`docs/demos.md`](docs/demos.md) writes the programs those
+notes would allow, so you can read the composition before any of it exists.
 
 monty is an experiment, not a tool you should depend on. The fun is in what it
 feels like when `"car" in photo` is a sentence the computer can evaluate.

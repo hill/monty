@@ -32,7 +32,7 @@ def test_let_inference():
     assert top_type('let s = "hi"', "s") == "str"
     assert top_type("let d = gauss(1, 2)", "d") == "Dist[num]"
     assert top_type("let t = 3s", "t") == "dur"
-    assert top_type("let xs = [1, 2]", "xs") == "list[num]"
+    assert top_type("let xs = [1, 2]", "xs") == "num[]"
     assert top_type("let r = {a: 1, b: true}", "r") == "{a: num, b: bool}"
 
 
@@ -57,7 +57,7 @@ def test_generics():
     assert top_type("let s = sample(choice([1, 2]))", "s") == "num"
     assert (
         top_type("fn d(x: num) -> num { return x * 2 }\nlet ys = [1].map(d)", "ys")
-        == "list[num]"
+        == "num[]"
     )
 
 

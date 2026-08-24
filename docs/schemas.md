@@ -1,6 +1,6 @@
 # Schemas, validation and transformation
 
-> Design note. Not implemented.
+> Design note. Implemented, with the deviations listed at the end.
 
 > The type is the schema. Data enters typed code through one door, `as`,
 > and the checker knows what came through.
@@ -288,3 +288,32 @@ and a library cannot stop a `Json` value from flowing into typed code. The
   [malli](https://github.com/metosin/malli). Specs as data with
   explanations, the model for `validate` returning a record.
 - Rust, [Serde](https://serde.rs/). Marshalling derived from the type.
+
+## Implementation notes
+
+The note is implemented with these deviations.
+
+1. Lists are written `T[]`, not `list[T]`. The legacy spelling still
+   parses and `monty fmt` rewrites it.
+2. Record fields print in name order. `RecordT` is structural and sorted,
+   so the formatter's canonical order is alphabetical.
+3. `ask` keeps its string-schema form beside the typed form
+   `img.ask(Receipt)`. Removing the record-of-strings form (rule 1) waits
+   until the examples migrate.
+4. A `where` predicate may read `it`, sibling fields at the same record
+   level, and the pure builtins, and nothing else. Nested refinements
+   (inside a list element, say) see only `it`.
+5. `x as num` parses a string at the top level only. A string in a number
+   field still fails, which is what rule 4 requires.
+6. A `dur` field accepts a JSON number as seconds, because JSON has no
+   duration syntax.
+7. Real exports are mixed, so element-wise conversion is a form of its
+   own. `let orders, bad = raw as each Order` splits a list into the
+   rows that fit, converted and in order, and the issues of the rows
+   that do not, with `[row]` paths. `raw @ Order` is the sugar for the
+   first half alone, the same collapse-to-a-decision gesture as
+   `regions @ 0.9`. `as each` is only legal as the value of a two-name
+   `let`, which keeps tuples out of the language. `Json[]` also remains
+   a conversion target for splitting without trusting any row.
+8. A field with both `?` and a default is a parse error; a default
+   already means the field is never missing.

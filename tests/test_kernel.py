@@ -18,7 +18,7 @@ prob(gauss(0, 1) > cutoff)
 
 
 def make_kernel(tmp_path, source=NOTEBOOK):
-    path = tmp_path / "analysis.monty"
+    path = tmp_path / "analysis.mt"
     path.write_text(source)
     sent = []
     kernel = Kernel(NotebookSession(path), lambda artifact: "/artifact", sent.append)
@@ -75,7 +75,7 @@ def test_unknown_input_and_method_are_errors(tmp_path):
 
 
 def test_kernel_process_speaks_json_lines(tmp_path):
-    path = tmp_path / "analysis.monty"
+    path = tmp_path / "analysis.mt"
     path.write_text("# %% one\n1 + 1\n")
     process = subprocess.Popen(
         [sys.executable, "-m", "monty.cli", "kernel", str(path)],

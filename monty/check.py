@@ -12,6 +12,7 @@ from .types import (
     CLIP,
     DUR,
     IMAGE,
+    JSONT,
     MISSING,
     NIL,
     NUM,
@@ -24,6 +25,7 @@ from .types import (
     FnT,
     ListT,
     Media,
+    StreamT,
     OptT,
     RecordT,
     Var,
@@ -62,12 +64,14 @@ class Occ:
     def_line: int
     def_col: int
     def_end: int
+    kind: str = "value"  # or "type"
 
 
 @dataclass
 class CheckResult:
     diags: list = field(default_factory=list)
     occs: list = field(default_factory=list)
+    type_names: dict = field(default_factory=dict)  # resolved alias target -> declared name
 
 
 class CheckAbort(Exception):
@@ -82,9 +86,35 @@ def _base_media(t: T.Type) -> T.Type:
     return T.SUPERTYPE.get(t, t)
 
 
+_NO_LITERAL = object()
+
+
+def _literal_value(node):
+    """The value of a literal expression node, or _NO_LITERAL."""
+    from .values import Duration
+
+    match node:
+        case A.Num(value=value):
+            return value
+        case A.Str(value=value):
+            return value
+        case A.Bool(value=value):
+            return value
+        case A.Dur(seconds=seconds):
+            return Duration(seconds)
+        case A.Unary(op="-", operand=A.Num(value=value)):
+            return -value
+    return _NO_LITERAL
+
+
+PURE_PRED_BUILTINS = {"len", "abs", "round", "floor", "min", "max", "sum", "num", "str", "range"}
+
+
 class Checker:
     def __init__(self):
         self.module: dict[str, Binding] = {}
+        self.type_defs: dict[str, T.Type] = {}
+        self.type_sites: dict[str, tuple] = {}  # name -> (line, col, end)
 
     # public API
 
@@ -93,7 +123,11 @@ class Checker:
         self.subst: dict = {}
         self.scopes: list[dict] = [self.module]
         self.fn_stack: list[T.Type] = []
+        self.gen_stack: list = []  # yield elem type per fn, None when not a generator
+        self.tyvar_scopes: list[dict] = []  # [T] parameter names in the enclosing fns
         saved = dict(self.module)
+        saved_types = dict(self.type_defs)
+        saved_sites = dict(self.type_sites)
         for stmt in stmts:
             try:
                 self.stmt(stmt)
@@ -102,9 +136,14 @@ class Checker:
         if self.result.diags:
             self.module.clear()
             self.module.update(saved)
+            self.type_defs.clear()
+            self.type_defs.update(saved_types)
+            self.type_sites.clear()
+            self.type_sites.update(saved_sites)
         else:
             for name, b in self.module.items():
                 self.module[name] = Binding(resolve(b.type, self.subst), b.line, b.col, b.end)
+        self.result.type_names = self.display_names()
         return self.result
 
     # infrastructure
@@ -128,11 +167,224 @@ class Checker:
         self.scopes[-1][name] = binding
 
     def pretty(self, t: T.Type) -> str:
-        return pretty_type(t, self.subst)
+        return pretty_type(t, self.subst, self.display_names())
+
+    def display_names(self) -> dict:
+        """Resolved alias targets keyed back to their declared names, so
+        messages and hovers say Order, not the expanded record."""
+        names: dict = {}
+        for name, target in self.type_defs.items():
+            if isinstance(target, T.AliasScheme):
+                continue
+            try:
+                names.setdefault(target, name)
+            except TypeError:
+                pass
+        return names
 
     def expect(self, node, src: T.Type, dst: T.Type, what: str):
+        if self._literal_against(node, resolve(dst, self.subst), what):
+            return
         if not assignable(src, dst, self.subst):
             self.error(node, f"{what} wants {self.pretty(dst)}, got {self.pretty(src)}")
+
+    def _literal_against(self, node, rdst: T.Type, what: str) -> bool:
+        """A literal flowing into a union, literal or refined type is
+        checked here, at compile time. Returns True when handled."""
+        if not isinstance(rdst, (T.UnionT, T.LitT, T.RefinedT)):
+            return False
+        value = _literal_value(node)
+        if value is _NO_LITERAL:
+            return False
+        from .validate import convert
+
+        _, issues = convert(value, rdst)
+        real = [m for _, m in issues if "could not be evaluated" not in m]
+        if real:
+            self.error(node, f"{what} wants {self.pretty(rdst)}: {real[0]}")
+        return True
+
+    # type annotations
+
+    def resolve_ann(self, t, node):
+        """Substitute declared type names, merge &, and check where
+        predicates. Every annotation passes through here once."""
+        if isinstance(t, T.NamedT):
+            for scope in reversed(self.tyvar_scopes):
+                if t.name in scope:
+                    return scope[t.name]
+            target = self.type_defs.get(t.name)
+            if target is None:
+                return self.error(node, f"unknown type {t.name!r}", hint=f"type {t.name} = ...")
+            if isinstance(target, T.AliasScheme):
+                args = ", ".join("num" for _ in target.tyvars)
+                return self.error(
+                    node,
+                    f"{t.name} wants {len(target.tyvars)} type argument"
+                    f"{'s' if len(target.tyvars) != 1 else ''}",
+                    hint=f"{t.name}[{args}]",
+                )
+            self.type_occ(t.name, t.line, t.col, target)
+            return target
+        if isinstance(t, T.AppT):
+            target = self.type_defs.get(t.name)
+            if target is None:
+                return self.error(node, f"unknown type {t.name!r}", hint=f"type {t.name}[T] = ...")
+            if not isinstance(target, T.AliasScheme):
+                return self.error(node, f"{t.name} is not generic and takes no type arguments")
+            if len(t.args) != len(target.tyvars):
+                return self.error(
+                    node,
+                    f"{t.name} wants {len(target.tyvars)} type arguments, got {len(t.args)}",
+                )
+            args = tuple(self.resolve_ann(a, node) for a in t.args)
+            resolved = T.substitute(target.body, dict(zip(target.tyvars, args)))
+            self.type_occ(t.name, t.line, t.col, resolved)
+            return resolved
+        if isinstance(t, T.AndT):
+            left = self.resolve_ann(t.left, node)
+            right = self.resolve_ann(t.right, node)
+            if isinstance(left, Var) or isinstance(right, Var):
+                return Var()
+            try:
+                return T.merge_records(left, right)
+            except ValueError as error:
+                return self.error(node, str(error))
+        if isinstance(t, ListT):
+            return ListT(self.resolve_ann(t.elem, node))
+        if isinstance(t, StreamT):
+            return StreamT(self.resolve_ann(t.elem, node))
+        if isinstance(t, DistT):
+            return DistT(self.resolve_ann(t.payload, node))
+        if isinstance(t, OptT):
+            return OptT(self.resolve_ann(t.inner, node))
+        if isinstance(t, FnT):
+            return FnT(
+                tuple(self.resolve_ann(p, node) for p in t.params),
+                self.resolve_ann(t.ret, node),
+            )
+        if isinstance(t, T.RefinedT):
+            base = self.resolve_ann(t.base, node)
+            self.check_pred(t, base, {}, node)
+            return T.RefinedT(base, t.pred) if base is not t.base else t
+        if isinstance(t, RecordT):
+            bases: dict = {}
+            preds: dict = {}
+            for name, f in t.fields:
+                if isinstance(f, T.RefinedT):
+                    bases[name] = self.resolve_ann(f.base, node)
+                    preds[name] = f
+                else:
+                    bases[name] = self.resolve_ann(f, node)
+            siblings = {n: T.widen(b) for n, b in bases.items()}
+            fields = {}
+            for name, base in bases.items():
+                if name in preds:
+                    self.check_pred(preds[name], base, siblings, node)
+                    fields[name] = T.RefinedT(base, preds[name].pred)
+                else:
+                    fields[name] = base
+            self._check_defaults(t, fields, node)
+            return RecordT(tuple(sorted(fields.items())), t.defaults)
+        return t
+
+    def _check_defaults(self, t: RecordT, fields: dict, node):
+        from .validate import convert
+
+        for name, default in t.defaults:
+            ft = fields.get(name)
+            if ft is None:
+                continue
+            _, issues = convert(default, ft)
+            real = [m for _, m in issues if "could not be evaluated" not in m]
+            if real:
+                self.error(node, f"the default for {name!r} does not fit: {real[0]}")
+
+    def check_pred(self, refined: "T.RefinedT", base: T.Type, siblings: dict, node):
+        """A where predicate sees `it`, sibling fields and the pure
+        builtins, and nothing else."""
+        scope = {"it": Binding(T.widen(base))}
+        for name, bt in siblings.items():
+            if name != "it":
+                scope[name] = Binding(bt)
+        saved_scopes = self.scopes
+        self.scopes = [scope]
+        try:
+            pt = resolve(self.expr(refined.pred), self.subst)
+        finally:
+            self.scopes = saved_scopes
+        if pt != BOOL and not isinstance(pt, Var):
+            self.error(node, f"a where constraint must be a bool, got {self.pretty(pt)}")
+        self._pure_pred(refined.pred)
+
+    def _pure_pred(self, pred):
+        from dataclasses import fields as dc_fields, is_dataclass
+
+        if isinstance(pred, A.Method):
+            self.error(pred, "a where constraint cannot call methods; constraints are pure")
+            return
+        if isinstance(pred, A.Call):
+            name = pred.fn.ident if isinstance(pred.fn, A.Name) else "?"
+            if name not in PURE_PRED_BUILTINS:
+                self.error(pred, f"a where constraint cannot call {name!r}; constraints are pure")
+        if not is_dataclass(pred):
+            return
+        for f in dc_fields(pred):
+            value = getattr(pred, f.name)
+            for item in value if isinstance(value, list) else [value]:
+                if isinstance(item, tuple):
+                    for part in item:
+                        if isinstance(part, A.Node):
+                            self._pure_pred(part)
+                elif isinstance(item, A.Node):
+                    self._pure_pred(item)
+
+    def type_occ(self, name: str, line: int, col: int, resolved: T.Type):
+        if not line:
+            return
+        d_line, d_col, d_end = self.type_sites.get(name, (line, col, col + len(name)))
+        self.result.occs.append(
+            Occ(line, col, col + len(name), name, resolved, d_line, d_col, d_end, kind="type")
+        )
+
+    def field_occ(self, node, name: str, ft: T.Type):
+        """A record field access hovers with its field type."""
+        end = node.col + len(name)
+        self.result.occs.append(
+            Occ(node.line, node.col, end, name, ft, node.line, node.col, end)
+        )
+
+    def type_argument(self, node):
+        """A Name in argument position that denotes a type, for
+        validate(raw, Receipt) and photo.ask(Receipt)."""
+        if not isinstance(node, A.Name) or self.lookup(node.ident) is not None:
+            return None
+        if node.ident in self.type_defs:
+            t = self.type_defs[node.ident]
+            if isinstance(t, T.AliasScheme):
+                return None
+            self.type_occ(node.ident, node.line, node.col, t)
+            return t
+        from .parser import TYPE_NAMES
+
+        return TYPE_NAMES.get(node.ident)
+
+    ISSUE = None  # set below, {message: str, path: str}
+
+    def let_pair(self, s, first: str, second: str, value):
+        each = value  # parser guarantees an AsEach
+        st = resolve(self.expr(each.expr), self.subst)
+        wt = T.widen(st)
+        if wt != JSONT and not isinstance(wt, (ListT, Var)):
+            self.error(each, f"as each wants Json or a list, got {self.pretty(st)}")
+        t = self.resolve_ann(each.type, each)
+        pairs = ((first, ListT(t), s.col), (second, ListT(Checker.ISSUE), s.second_col))
+        for name, nt, col in pairs:
+            b = Binding(nt, s.line, col, col + len(name))
+            self.declare(name, b)
+            self.result.occs.append(
+                Occ(s.line, col, b.end, name, nt, s.line, col, b.end)
+            )
 
     # statements
 
@@ -141,7 +393,8 @@ class Checker:
             case A.Let(name=name, value=value, ann=ann):
                 vt = self.expr(value)
                 if ann is not None:
-                    self.expect(s, vt, ann, f"let {name}")
+                    ann = self.resolve_ann(ann, s)
+                    self.expect(value, vt, ann, f"let {name}")
                     vt = ann
                 b = Binding(vt, s.line, s.col, s.col + len(name))
                 self.declare(name, b)
@@ -156,8 +409,8 @@ class Checker:
             case A.If():
                 self.if_stmt(s)
             case A.For(var=var, iterable=iterable, body=body):
-                it = resolve(self.expr(iterable), self.subst)
-                if isinstance(it, ListT):
+                it = T.widen(resolve(self.expr(iterable), self.subst))
+                if isinstance(it, (ListT, StreamT)):
                     elem = it.elem
                 elif it == STR:
                     elem = STR
@@ -174,21 +427,55 @@ class Checker:
                 for inner in body:
                     self.stmt(inner)
                 self.scopes.pop()
+            case A.Yield(value=value):
+                if not self.gen_stack or self.gen_stack[-1] is None:
+                    self.expr(value)
+                    self.error(
+                        s, "yield outside a function makes no stream",
+                        hint="fn firsts(xs: str[]) { for x in xs { yield x[0] } }",
+                    )
+                    return
+                self.expect(value, self.expr(value), self.gen_stack[-1], "yield")
             case A.Return(value=value):
                 if not self.fn_stack:
                     self.error(s, "return outside a function")
                     return
+                if value is not None and self.gen_stack and self.gen_stack[-1] is not None:
+                    self.error(
+                        s, "a generator ends with a bare return; yield its values instead"
+                    )
+                    return
                 rt = NIL if value is None else self.expr(value)
+                if value is None and self.gen_stack and self.gen_stack[-1] is not None:
+                    return
                 if not assignable(rt, self.fn_stack[-1], self.subst):
                     self.error(
                         s,
                         f"return type mismatch, this function returns "
                         f"{self.pretty(self.fn_stack[-1])}, got {self.pretty(rt)}",
                     )
+            case A.LetPair(first=first, second=second, value=value):
+                self.let_pair(s, first, second, value)
+            case A.TypeDecl(name=name, type=t, tyvars=tyvars):
+                self.type_sites[name] = (s.line, s.col, s.col + len(name))
+                if tyvars:
+                    self.tyvar_scopes.append({v: T.TVar(v) for v in tyvars})
+                    body = self.resolve_ann(t, s)
+                    self.tyvar_scopes.pop()
+                    resolved = T.AliasScheme(tyvars, body)
+                else:
+                    resolved = self.resolve_ann(t, s)
+                self.type_defs[name] = resolved
+                self.result.occs.append(
+                    Occ(s.line, s.col, s.col + len(name), name, resolved,
+                        s.line, s.col, s.col + len(name), kind="type")
+                )
             case A.ExprStmt(expr=expr):
                 self.expr(expr)
 
     def fn_def(self, s: A.FnDef):
+        if s.tyvars:
+            self.tyvar_scopes.append({v: T.TVar(v) for v in s.tyvars})
         params = []
         for p in s.params:
             if p.ann is None:
@@ -199,9 +486,12 @@ class Checker:
                 )
                 params.append(Var())
             else:
-                params.append(p.ann)
-        ret = s.ret_ann if s.ret_ann is not None else Var()
-        fn_type = FnT(tuple(params), ret)
+                params.append(self.resolve_ann(p.ann, s))
+        ret = self.resolve_ann(s.ret_ann, s) if s.ret_ann is not None else Var()
+        elem = self.generator_elem(s, s.body, s.ret_ann, ret)
+        if elem is not None:
+            ret = StreamT(elem)
+        fn_type = FnT(tuple(params), ret, s.tyvars)
         b = Binding(fn_type, s.line, s.col, s.col + len(s.name))
         self.declare(s.name, b)
         self.result.occs.append(
@@ -215,12 +505,65 @@ class Checker:
                 Occ(p.line, p.col, pb.end, p.name, pt, p.line, p.col, pb.end)
             )
         self.fn_stack.append(ret)
+        self.gen_stack.append(elem)
         for inner in s.body:
             self.stmt(inner)
+        self.gen_stack.pop()
         self.fn_stack.pop()
         self.scopes.pop()
-        if isinstance(ret, Var) and id(ret) not in self.subst:
-            self.subst[id(ret)] = NIL
+        if s.tyvars:
+            self.tyvar_scopes.pop()
+        if isinstance(ret, Var) and ret.id not in self.subst:
+            self.subst[ret.id] = NIL
+
+    def generator_elem(self, node, body, ret_ann, ret):
+        """The yield type when this body is a generator, else None."""
+        if not A.has_yield(body):
+            return None
+        if ret_ann is None:
+            return Var()
+        if isinstance(ret, StreamT):
+            return ret.elem
+        self.error(
+            node,
+            f"a generator returns Stream[T], not {self.pretty(ret)}",
+            hint="fn firsts(xs: str[]) -> Stream[str] { ... yield x }",
+        )
+        return Var()
+
+    def fn_expr(self, node, params_ast, body, ret_ann) -> T.Type:
+        params = []
+        for p in params_ast:
+            if p.ann is None:
+                self.error(
+                    node,
+                    f"parameter {p.name!r} of an anonymous fn needs a type annotation",
+                    hint="fn(x: num) { return x * 2 }",
+                )
+                params.append(Var())
+            else:
+                params.append(self.resolve_ann(p.ann, node))
+        ret = self.resolve_ann(ret_ann, node) if ret_ann is not None else Var()
+        elem = self.generator_elem(node, body, ret_ann, ret)
+        if elem is not None:
+            ret = StreamT(elem)
+        self.scopes.append({})
+        for p, pt in zip(params_ast, params):
+            pb = Binding(pt, p.line, p.col, p.col + len(p.name))
+            self.declare(p.name, pb)
+            self.result.occs.append(
+                Occ(p.line, p.col, pb.end, p.name, pt, p.line, p.col, pb.end)
+            )
+        self.fn_stack.append(ret)
+        self.gen_stack.append(elem)
+        for inner in body:
+            self.stmt(inner)
+        self.gen_stack.pop()
+        self.fn_stack.pop()
+        self.scopes.pop()
+        if isinstance(ret, Var) and ret.id not in self.subst:
+            self.subst[ret.id] = NIL
+        return FnT(tuple(params), ret)
 
     def if_stmt(self, s: A.If):
         ct = resolve(self.expr(s.cond), self.subst)
@@ -237,6 +580,7 @@ class Checker:
             self.scopes.pop()
 
     def check_condition(self, node, ct: T.Type):
+        ct = T.widen(ct)
         if ct == BOOL or isinstance(ct, Var):
             return
         if isinstance(ct, DistT):
@@ -298,8 +642,33 @@ class Checker:
                     self.record_key_assign(ot, index, vt, target)
                 else:
                     self.error(target, f"cannot assign into {self.pretty(ot)}")
+            case A.AsEach():
+                self.expr(node.expr)
+                self.resolve_ann(node.type, node)
+                return self.error(
+                    node, "as each binds two names",
+                    hint="let good, bad = raw as each Order",
+                )
+            case A.As(expr=inner, type=ann, optional=optional):
+                self.expr(inner)
+                t = self.resolve_ann(ann, node)
+                if isinstance(t, Var):
+                    return t
+                if T.contains_tvar(t):
+                    return self.error(
+                        node,
+                        "cannot convert to a type parameter; conversion needs a concrete type",
+                    )
+                if optional and not isinstance(t, OptT):
+                    return OptT(t)
+                return t
             case A.Attr(obj=obj, name=name):
-                ot = resolve(self.expr(obj), self.subst)
+                ot = T.widen(resolve(self.expr(obj), self.subst))
+                if ot == JSONT:
+                    return self.error(
+                        node, "Json has no fields until it is converted",
+                        hint="raw as Receipt, or validate(raw, Receipt)",
+                    )
                 if isinstance(ot, RecordT):
                     ft = dict(ot.fields).get(name)
                     if ft is None:
@@ -337,6 +706,13 @@ class Checker:
                 return BOOL
             case A.Missing():
                 return MISSING
+            case A.FString(parts=parts):
+                for kind, part in parts:
+                    if kind == "expr":
+                        self.expr(part)
+                return STR
+            case A.FnExpr(params=params, body=body, ret_ann=ret_ann):
+                return self.fn_expr(node, params, body, ret_ann)
             case A.Name(ident=ident):
                 b = self.lookup(ident)
                 if b is not None:
@@ -344,7 +720,7 @@ class Checker:
                         Occ(node.line, node.col, node.col + len(ident), ident,
                             b.type, b.line, b.col, b.end)
                     )
-                    return b.type
+                    return T.instantiate(resolve(b.type, self.subst))
                 if ident in BUILTIN_DOCS:
                     return Var()
                 return self.error(node, f"unknown name {ident!r}")
@@ -360,10 +736,28 @@ class Checker:
                         )
                 return ListT(elem)
             case A.RecordLit(fields=fields):
-                return T.record({name: self.expr(v) for name, v in fields})
+                out = {}
+                for name, v in fields:
+                    vt = resolve(self.expr(v), self.subst)
+                    if name is None:
+                        wt = T.widen(vt)
+                        if isinstance(wt, RecordT):
+                            out.update(dict(wt.fields))
+                        elif not isinstance(wt, Var):
+                            self.error(
+                                v, f"can only spread a record, got {self.pretty(vt)}",
+                                hint="{...receipt, seen: 3s}",
+                            )
+                    else:
+                        out[name] = vt
+                return T.record(out)
             case A.Unary(op=op, operand=operand):
-                return self.unary(node, op, resolve(self.expr(operand), self.subst))
+                return self.unary(node, op, T.widen(resolve(self.expr(operand), self.subst)))
             case A.Binary(op=op, left=left, right=right):
+                if op == "@" and isinstance(right, A.Name):
+                    t = self.type_argument(right)
+                    if t is not None:
+                        return self.sift_t(node, resolve(self.expr(left), self.subst), t)
                 lt = resolve(self.expr(left), self.subst)
                 rt = resolve(self.expr(right), self.subst)
                 return self.binary(node, op, lt, rt)
@@ -371,12 +765,38 @@ class Checker:
                 return self.call(node, fn, args, named)
             case A.Method(obj=obj, name=name, args=args, named=named):
                 return self.method(node, obj, name, args, named)
+            case A.AsEach():
+                self.expr(node.expr)
+                self.resolve_ann(node.type, node)
+                return self.error(
+                    node, "as each binds two names",
+                    hint="let good, bad = raw as each Order",
+                )
+            case A.As(expr=inner, type=ann, optional=optional):
+                self.expr(inner)
+                t = self.resolve_ann(ann, node)
+                if isinstance(t, Var):
+                    return t
+                if T.contains_tvar(t):
+                    return self.error(
+                        node,
+                        "cannot convert to a type parameter; conversion needs a concrete type",
+                    )
+                if optional and not isinstance(t, OptT):
+                    return OptT(t)
+                return t
             case A.Attr(obj=obj, name=name):
-                ot = resolve(self.expr(obj), self.subst)
+                ot = T.widen(resolve(self.expr(obj), self.subst))
+                if ot == JSONT:
+                    return self.error(
+                        node, "Json has no fields until it is converted",
+                        hint="raw as Receipt, or validate(raw, Receipt)",
+                    )
                 if isinstance(ot, RecordT):
                     ft = dict(ot.fields).get(name)
                     if ft is None:
                         return self.error(node, f"record has no field {name!r}")
+                    self.field_occ(node, name, ft)
                     return ft
                 if isinstance(ot, Var):
                     return Var()
@@ -401,6 +821,9 @@ class Checker:
     def binary(self, node, op: str, lt: T.Type, rt: T.Type) -> T.Type:
         if isinstance(lt, Var) or isinstance(rt, Var):
             return Var()
+        if op == "??":
+            return self.coalesce_t(node, lt, rt)
+        lt, rt = T.widen(lt), T.widen(rt)
         if op == "@":
             return self.at_op(node, lt, rt)
         if op == "|":
@@ -434,6 +857,25 @@ class Checker:
             )
         return lt
 
+    def coalesce_t(self, node, lt: T.Type, rt: T.Type) -> T.Type:
+        if lt == MISSING:
+            return rt
+        if not isinstance(lt, OptT):
+            return self.error(
+                node, f"the left side of ?? can never be missing, it is {self.pretty(lt)}"
+            )
+        inner = lt.inner
+        if rt == MISSING:
+            return lt
+        if isinstance(rt, OptT):
+            if assignable(rt.inner, inner, self.subst):
+                return lt
+        elif assignable(T.widen(rt), inner, self.subst):
+            return inner
+        return self.error(
+            node, f"?? wants a default of type {self.pretty(inner)}, got {self.pretty(rt)}"
+        )
+
     def arith(self, node, op, lt, rt) -> T.Type:
         def num_dist(t):
             return t == NUM or t == DistT(NUM)
@@ -456,7 +898,10 @@ class Checker:
             out = allowed.get((op, lt, rt))
             if out is not None:
                 return out
-        return self.error(node, f"cannot {op} {self.pretty(lt)} and {self.pretty(rt)}")
+        hint = None
+        if isinstance(lt, OptT) or isinstance(rt, OptT):
+            hint = "give the optional a default first, x ?? 0"
+        return self.error(node, f"cannot {op} {self.pretty(lt)} and {self.pretty(rt)}", hint)
 
     def equality(self, node, lt, rt) -> T.Type:
         if isinstance(lt, DistT) or isinstance(rt, DistT):
@@ -506,6 +951,16 @@ class Checker:
             )
         return self.error(node, f"@ wants evidence on its left, got {self.pretty(lt)}")
 
+    def sift_t(self, node, lt: T.Type, t: T.Type) -> T.Type:
+        """x @ Order keeps the rows that fit, converted. Sugar for the
+        good half of as each."""
+        wt = T.widen(lt)
+        if wt != JSONT and not isinstance(wt, (ListT, Var)):
+            return self.error(
+                node, f"@ with a type sifts Json or a list, got {self.pretty(lt)}"
+            )
+        return ListT(t)
+
     def similarity(self, node, lt, rt) -> T.Type:
         if lt in MEDIA_SIM and rt == STR:
             return NUM
@@ -532,7 +987,12 @@ class Checker:
         return self.error(node, f"'in' cannot search {self.pretty(rt)}")
 
     def index(self, node, obj, index) -> T.Type:
-        ot = resolve(self.expr(obj), self.subst)
+        ot = T.widen(resolve(self.expr(obj), self.subst))
+        if ot == JSONT:
+            return self.error(
+                node, "Json cannot be indexed until it is converted",
+                hint="raw as Receipt, or validate(raw, Receipt)",
+            )
         if isinstance(ot, ListT):
             self.expect(index, self.expr(index), NUM, "list index")
             return ot.elem
@@ -554,7 +1014,7 @@ class Checker:
         return self.error(node, f"cannot index {self.pretty(ot)}")
 
     def slice(self, node, obj, start, stop) -> T.Type:
-        ot = resolve(self.expr(obj), self.subst)
+        ot = T.widen(resolve(self.expr(obj), self.subst))
         if isinstance(ot, ListT) or ot == STR:
             for bound in (start, stop):
                 if bound is not None:
@@ -572,6 +1032,8 @@ class Checker:
     # calls
 
     def call(self, node, fn, args, named) -> T.Type:
+        if isinstance(fn, A.Name) and self.lookup(fn.ident) is None and fn.ident == "validate":
+            return self._validate_call(node, args, named)
         if isinstance(fn, A.Name) and self.lookup(fn.ident) is None and fn.ident in BUILTINS:
             arg_types = [resolve(self.expr(a), self.subst) for a in args]
             if named and fn.ident not in NAMED_BUILTINS:
@@ -594,8 +1056,27 @@ class Checker:
             self.expect(a, self.expr(a), pt, "argument")
         return ft.ret
 
+    def _validate_call(self, node, args, named) -> T.Type:
+        if named or len(args) != 2:
+            return self.error(node, "validate wants a value and a type", hint="validate(raw, Receipt)")
+        self.expr(args[0])
+        t = self.type_argument(args[1])
+        if t is None:
+            return self.error(
+                args[1], "the second argument of validate must be a type name",
+                hint="validate(raw, Receipt)",
+            )
+        issue = T.record({"path": STR, "message": STR})
+        inner = t if isinstance(t, OptT) else OptT(t)
+        return T.record({"value": inner, "issues": ListT(issue)})
+
     def method(self, node, obj, name, args, named) -> T.Type:
-        ot = resolve(self.expr(obj), self.subst)
+        ot = T.widen(resolve(self.expr(obj), self.subst))
+        if ot == JSONT:
+            return self.error(
+                node, "Json has no methods until it is converted",
+                hint="raw as Receipt, or validate(raw, Receipt)",
+            )
         if isinstance(ot, Var):
             for a in args:
                 self.expr(a)
@@ -603,11 +1084,18 @@ class Checker:
         handler = None
         if isinstance(ot, ListT):
             handler = LIST_METHODS.get(name)
+        elif ot == STR:
+            handler = STR_METHODS.get(name)
+        elif isinstance(ot, StreamT):
+            handler = STREAM_METHODS.get(name)
         elif isinstance(ot, Media):
             handler = MEDIA_METHODS.get((ot, name)) or MEDIA_METHODS.get((_base_media(ot), name))
         if handler is None:
             return self.error(node, f"{self.pretty(ot)} has no method {name!r}")
         return handler(self, node, ot, args, named)
+
+
+Checker.ISSUE = T.record({"path": STR, "message": STR})
 
 
 # builtin signatures. Each handler returns the result type and records
@@ -756,6 +1244,12 @@ BUILTINS = {
     "len": _len,
     "range": _range,
     "files": _simple([STR], ListT(STR)),
+    "read": _simple([STR], STR),
+    "stdin": _simple([], StreamT(STR)),
+    "tail": _simple([STR], StreamT(STR)),
+    "watch": _simple([STR], StreamT(STR)),
+    "json": _simple([STR], JSONT),
+    "json_text": _simple([STR], JSONT),
     "image": _simple([STR], IMAGE),
     "audio": _simple([STR], AUDIO),
     "video": _simple([STR], VIDEO),
@@ -843,13 +1337,20 @@ def _ask(c: Checker, node, ot, args, named):
     if named or len(args) != 1:
         return c.error(node, "ask wants one question or one schema record")
     arg = args[0]
+    t = c.type_argument(arg) if isinstance(arg, A.Name) else None
+    if t is not None:
+        if ot not in (IMAGE, REGION):
+            return c.error(node, "schema extraction works on images only")
+        if not isinstance(t, RecordT):
+            return c.error(arg, f"ask wants a record type, {arg.ident} is {c.pretty(t)}")
+        return t
     if isinstance(arg, A.RecordLit):
         if ot not in (IMAGE, REGION):
             return c.error(node, "schema extraction works on images only")
         fields = {}
         mapping = {"num": NUM, "str": STR, "bool": BOOL}
         for fname, value in arg.fields:
-            if not isinstance(value, A.Str) or value.value not in mapping:
+            if fname is None or not isinstance(value, A.Str) or value.value not in mapping:
                 return c.error(
                     arg,
                     f'ask schema field {fname!r} must be "num", "str" or "bool"',
@@ -898,4 +1399,36 @@ def _list_filter(c: Checker, node, ot, args, named):
     return ot
 
 
-LIST_METHODS = {"map": _list_map, "filter": _list_filter}
+def _list_reduce(c: Checker, node, ot, args, named):
+    if named or len(args) != 2:
+        return c.error(node, "reduce wants a function and an initial value")
+    acc = resolve(c.expr(args[1]), c.subst)
+    c.expect(args[0], c.expr(args[0]), FnT((acc, ot.elem), acc), "reduce")
+    return resolve(acc, c.subst)
+
+
+LIST_METHODS = {"map": _list_map, "filter": _list_filter, "reduce": _list_reduce}
+
+
+def _str_lines(c: Checker, node, ot, args, named):
+    if args or named:
+        return c.error(node, "lines takes no arguments")
+    return ListT(STR)
+
+
+def _str_split(c: Checker, node, ot, args, named):
+    if named or len(args) != 1:
+        return c.error(node, "split wants one separator string")
+    c.expect(args[0], c.expr(args[0]), STR, "split")
+    return ListT(STR)
+
+
+def _stream_take(c: Checker, node, ot, args, named):
+    if named or len(args) != 1:
+        return c.error(node, "take wants a count")
+    c.expect(args[0], c.expr(args[0]), NUM, "take")
+    return ot
+
+
+STR_METHODS = {"lines": _str_lines, "split": _str_split}
+STREAM_METHODS = {"take": _stream_take}
