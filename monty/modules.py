@@ -48,17 +48,57 @@ def sources(target: Path) -> list[Path]:
     return [target]
 
 
+PACKAGES_DIR = "monty_packages"
+
+
+def search_path(importer: Path | None) -> list[Path]:
+    """Where a package spec is looked for, in order: an explicit override,
+    then a monty_packages directory beside the code or above it, then the
+    ones installed for this user."""
+    import os
+
+    found = [Path(p) for p in os.environ.get("MONTY_PATH", "").split(os.pathsep) if p]
+    start = Path.cwd() if importer is None else Path(importer).resolve().parent
+    found.extend(
+        parent / PACKAGES_DIR
+        for parent in [start, *start.parents]
+        if (parent / PACKAGES_DIR).is_dir()
+    )
+    found.append(Path.home() / ".monty" / PACKAGES_DIR)
+    return found
+
+
+def _first_module(candidates) -> Path | None:
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+        with_ext = candidate.with_suffix(".mt")
+        if with_ext.exists():
+            return with_ext
+    return None
+
+
 def resolve(spec: str, importer: Path | None) -> Path:
-    """Resolve an import path against the importing file's directory, not
-    the working directory: code is located relative to code."""
-    base = Path.cwd() if importer is None else Path(importer).resolve().parent
-    target = (base / spec).resolve()
-    if target.exists():
-        return target
-    with_ext = target.with_suffix(".mt")
-    if with_ext.exists():
-        return with_ext
-    raise MontyError(f"no module at {spec!r}", hint="the path is relative to this file")
+    """Find a module. A spec beginning with ./ or ../ is a path relative to
+    the importing file, because code is located relative to code. Anything
+    else names a package and is looked for on the search path."""
+    if spec.startswith(("./", "../")):
+        base = Path.cwd() if importer is None else Path(importer).resolve().parent
+        found = _first_module([(base / spec).resolve()])
+        if found is not None:
+            return found
+        raise MontyError(
+            f"no module at {spec!r}", hint="the path is relative to this file"
+        )
+    roots = search_path(importer)
+    found = _first_module(root / spec for root in roots)
+    if found is not None:
+        return found
+    looked = ", ".join(str(root) for root in roots) or "nowhere"
+    raise MontyError(
+        f"no package named {spec!r}",
+        hint=f"looked in {looked}; a relative import starts with ./",
+    )
 
 
 def native_path(target: Path) -> Path | None:

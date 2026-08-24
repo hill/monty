@@ -55,11 +55,40 @@ reason, and it prints as `<module sqlite>`.
 
 ## Resolution
 
-An import path resolves **relative to the importing file**, not the
-working directory. Code is located relative to code. This differs
-deliberately from `json("orders.json")`, which resolves against the
-working directory, because data is an input to a program and a module is
-part of it.
+A spec beginning with `./` or `../` is a **path**, resolved relative to
+the importing file rather than the working directory. Code is located
+relative to code. This differs deliberately from `json("orders.json")`,
+which resolves against the working directory, because data is an input
+to a program and a module is part of it.
+
+Anything else is a **package**, and is looked for on a search path:
+
+1. every directory in `MONTY_PATH`, so a checkout can shadow an install;
+2. any `monty_packages` directory beside the importing file or above it,
+   which is how a project vendors a dependency;
+3. `~/.monty/monty_packages`, which is where a package is installed for
+   the user.
+
+The distinction is the one Node and Deno draw and Python draws with a
+leading dot, and it exists because `use "sqlite"` must be able to mean
+"the sqlite package", not "a directory that happens to sit here". Go
+goes further and forbids relative imports entirely; monty keeps them
+because a program built from a few files beside each other should not
+have to install anything.
+
+Because a package is only a directory, installing one is putting it
+where monty looks:
+
+```sh
+git clone https://github.com/hill/monty-sqlite ~/.monty/monty_packages/sqlite
+```
+
+There is no manifest and no registry. That is the Go position — the
+import names the thing, and fetching is a separate concern — and it is
+where monty stops for now. A lockfile pinning a revision per package is
+the obvious next step, and would be the first configuration file the
+language has ever needed, so it should wait until something actually
+breaks without it.
 
 A module is checked once and executed once per program, keyed by its
 resolved path. A cycle is an error naming the whole loop —
@@ -152,8 +181,10 @@ and it is stated here rather than hidden.
 
 ## What building one found
 
-`packages/sqlite` is the first package, and writing it turned up four
-things worth recording.
+[`monty-sqlite`](https://github.com/hill/monty-sqlite) is the first
+package, and deliberately lives in its own repository: a package that
+only works when it sits inside the language's own tree is not a package.
+Writing it turned up five things worth recording.
 
 1. **Rows leave as `Json` and convert at the call site.** The driver
    never hears about `Order`. `sqlite.all(db, sql) as Order[]` applies

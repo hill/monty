@@ -264,6 +264,15 @@ exported except names starting with `_`, and a module is checked and run
 once. Checking never executes a module, so `monty lint` and the language
 server stay side-effect free.
 
+A spec starting with `./` is a path; anything else is a package, looked
+for in `$MONTY_PATH`, then any `monty_packages` directory beside the file
+or above it, then `~/.monty/monty_packages`. A package is only a
+directory, so installing one is putting it where monty looks:
+
+```sh
+git clone https://github.com/hill/monty-sqlite ~/.monty/monty_packages/sqlite
+```
+
 A package may also have a native half. It declares its types in monty and
 implements them in a sibling `native.py`:
 
@@ -274,12 +283,13 @@ native fn open(path: str) -> Db
 
 The declaration is what the checker reads, so linting never imports the
 Python; only `run` and `test` load it, and loading verifies that every
-declaration is answered. [`packages/sqlite`](packages/sqlite) is the
-worked example, a sqlite driver whose rows arrive as `Json` and convert
-at the call site:
+declaration is answered.
+[monty-sqlite](https://github.com/hill/monty-sqlite) is the worked
+example, a driver that binds libsqlite3 directly and whose rows arrive as
+`Json` to convert at the call site:
 
 ```
-use "packages/sqlite"
+use "sqlite"
 
 let db = sqlite.open("shop.db")
 let orders, issues = sqlite.all(db, "select * from orders") as Order[]
@@ -287,8 +297,7 @@ sqlite.query(db, "select * from orders where total > :min", {min: 100})
 for row in sqlite.rows(db, "select * from big", {}) { ... }
 ```
 
-See [`docs/packages.md`](docs/packages.md) and
-[`examples/shop.mt`](examples/shop.mt).
+See [`docs/packages.md`](docs/packages.md).
 
 ### Text and streams
 

@@ -59,16 +59,16 @@ def test_default_alias_is_the_last_segment():
 
 
 def test_values_come_through_the_namespace(project):
-    assert run_main(project, 'use "packages/mathx"\nmathx.add(2, 3)') == 5.0
+    assert run_main(project, 'use "./packages/mathx"\nmathx.add(2, 3)') == 5.0
 
 
 def test_explicit_alias(project):
-    assert run_main(project, 'use "packages/mathx" as m\nm.add(1, 1)') == 2.0
+    assert run_main(project, 'use "./packages/mathx" as m\nm.add(1, 1)') == 2.0
 
 
 def test_types_come_through_the_namespace(project):
     src = (
-        'use "packages/mathx"\n'
+        'use "./packages/mathx"\n'
         "fn origin() -> mathx.Point {\n  return {x: 0, y: 0}\n}\n"
         "origin()"
     )
@@ -78,7 +78,7 @@ def test_types_come_through_the_namespace(project):
 def test_generics_instantiate_through_a_namespace(project):
     # Each use gets a fresh instantiation, the same as a bare name would.
     src = (
-        'use "packages/mathx"\n'
+        'use "./packages/mathx"\n'
         "let a: num = mathx.head([7, 8])\n"
         'let b: str = mathx.head(["x"])\n'
         "a"
@@ -88,19 +88,19 @@ def test_generics_instantiate_through_a_namespace(project):
 
 def test_underscore_names_are_private(project):
     assert "has no method '_hidden'" in errors_in(
-        project, 'use "packages/mathx"\nmathx._hidden(1)'
+        project, 'use "./packages/mathx"\nmathx._hidden(1)'
     )[0]
 
 
 def test_a_module_cannot_be_assigned_into(project):
-    msgs = errors_in(project, 'use "packages/mathx"\nmathx.add = 1')
+    msgs = errors_in(project, 'use "./packages/mathx"\nmathx.add = 1')
     assert "cannot assign into the module 'mathx'" in msgs[0]
 
 
 def test_module_names_appear_in_diagnostics(project):
     # Not the whole expanded record.
     assert "mathx has no method" in errors_in(
-        project, 'use "packages/mathx"\nmathx.nope()'
+        project, 'use "./packages/mathx"\nmathx.nope()'
     )[0]
 
 
@@ -111,12 +111,12 @@ def test_a_package_is_a_directory_of_files(project):
     (project / "packages" / "mathx" / "extra.mt").write_text(
         "fn triple(n: num) -> num {\n  return n * 3\n}\n"
     )
-    assert run_main(project, 'use "packages/mathx"\nmathx.triple(2)') == 6.0
+    assert run_main(project, 'use "./packages/mathx"\nmathx.triple(2)') == 6.0
 
 
 def test_a_single_file_is_also_a_module(project):
     (project / "solo.mt").write_text("fn one() -> num {\n  return 1\n}\n")
-    assert run_main(project, 'use "solo"\nsolo.one()') == 1.0
+    assert run_main(project, 'use "./solo"\nsolo.one()') == 1.0
 
 
 def test_paths_resolve_against_the_importing_file(project):
@@ -124,12 +124,17 @@ def test_paths_resolve_against_the_importing_file(project):
     nested.mkdir()
     (nested / "helper.mt").write_text("fn two() -> num {\n  return 2\n}\n")
     # `use "helper"` inside deep/ resolves to deep/helper.mt, not cwd.
-    (nested / "user.mt").write_text('use "helper"\nfn four() -> num {\n  return helper.two() * 2\n}\n')
-    assert run_main(project, 'use "deep/user"\nuser.four()') == 4.0
+    (nested / "user.mt").write_text('use "./helper"\nfn four() -> num {\n  return helper.two() * 2\n}\n')
+    assert run_main(project, 'use "./deep/user"\nuser.four()') == 4.0
 
 
 def test_a_missing_module_says_where_it_looked(project):
-    with pytest.raises(MontyError, match="no module at 'nope'"):
+    with pytest.raises(MontyError, match="no module at './nope'"):
+        run_main(project, 'use "./nope"')
+
+
+def test_a_missing_package_lists_the_search_path(project):
+    with pytest.raises(MontyError, match="no package named 'nope'"):
         run_main(project, 'use "nope"')
 
 
@@ -137,27 +142,58 @@ def test_a_missing_module_says_where_it_looked(project):
 
 
 def test_import_cycles_are_reported_once(project):
-    (project / "a.mt").write_text('use "b"\nfn f() -> num {\n  return 1\n}\n')
-    (project / "b.mt").write_text('use "a"\nfn g() -> num {\n  return 2\n}\n')
-    msgs = errors_in(project, 'use "a"')
+    (project / "a.mt").write_text('use "./b"\nfn f() -> num {\n  return 1\n}\n')
+    (project / "b.mt").write_text('use "./a"\nfn g() -> num {\n  return 2\n}\n')
+    msgs = errors_in(project, 'use "./a"')
     assert msgs[0] == "import cycle: a.mt -> b.mt -> a.mt"
 
 
 def test_a_module_is_checked_once(project):
     loader = Loader()
-    first = loader.check("packages/mathx", project / "main.mt")
-    second = loader.check("packages/mathx", project / "main.mt")
+    first = loader.check("./packages/mathx", project / "main.mt")
+    second = loader.check("./packages/mathx", project / "main.mt")
     assert first is second
 
 
 def test_a_module_top_level_runs_once(project, capsys):
     (project / "noisy.mt").write_text('print("loaded")\nfn f() -> num {\n  return 1\n}\n')
-    (project / "mid.mt").write_text('use "noisy"\nfn g() -> num {\n  return noisy.f()\n}\n')
+    (project / "mid.mt").write_text('use "./noisy"\nfn g() -> num {\n  return noisy.f()\n}\n')
     main = project / "main.mt"
-    src = 'use "noisy"\nuse "mid"\nnoisy.f() + mid.g()'
+    src = 'use "./noisy"\nuse "./mid"\nnoisy.f() + mid.g()'
     main.write_text(src)
     assert Interpreter(path=main).run(src) == 2.0
     assert capsys.readouterr().out.count("loaded") == 1
+
+
+# the search path
+
+
+def test_a_bare_spec_is_found_in_monty_packages(project):
+    installed = project / "monty_packages" / "mathx"
+    installed.mkdir(parents=True)
+    (installed / "mathx.mt").write_text(PACKAGE)
+    # No ./ prefix, so this is a package, not a path.
+    assert run_main(project, 'use "mathx"\nmathx.add(2, 2)') == 4.0
+
+
+def test_monty_packages_is_found_by_walking_up(project):
+    installed = project / "monty_packages" / "mathx"
+    installed.mkdir(parents=True)
+    (installed / "mathx.mt").write_text(PACKAGE)
+    deep = project / "a" / "b"
+    deep.mkdir(parents=True)
+    main = deep / "main.mt"
+    src = 'use "mathx"\nmathx.add(1, 1)'
+    main.write_text(src)
+    assert Interpreter(path=main).run(src) == 2.0
+
+
+def test_monty_path_overrides(project, monkeypatch):
+    elsewhere = project / "vendor" / "mathx"
+    elsewhere.mkdir(parents=True)
+    (elsewhere / "mathx.mt").write_text(PACKAGE.replace("return a + b", "return a * b"))
+    monkeypatch.setenv("MONTY_PATH", str(project / "vendor"))
+    assert run_main(project, 'use "mathx"\nmathx.add(3, 4)') == 12.0
 
 
 # the check/load split
@@ -165,7 +201,7 @@ def test_a_module_top_level_runs_once(project, capsys):
 
 def test_checking_never_runs_user_code(project, capsys):
     (project / "noisy.mt").write_text('print("SIDE EFFECT")\nfn f() -> num {\n  return 1\n}\n')
-    assert errors_in(project, 'use "noisy"\nnoisy.f()') == []
+    assert errors_in(project, 'use "./noisy"\nnoisy.f()') == []
     assert "SIDE EFFECT" not in capsys.readouterr().out
 
 
