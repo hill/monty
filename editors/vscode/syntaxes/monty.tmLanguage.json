@@ -164,11 +164,11 @@
       "patterns": [
         {
           "name": "keyword.control.monty",
-          "match": "\\b(if|else|for|in|return|yield|assert)\\b"
+          "match": "\\b(if|else|for|while|in|return|yield|assert)\\b"
         },
         {
           "name": "storage.type.monty",
-          "match": "\\b(let|fn|type|test|use|native)\\b"
+          "match": "\\b(let|fn|type|test|use|native|foreign)\\b"
         },
         {
           "name": "keyword.operator.logical.monty",
@@ -240,7 +240,7 @@
     },
     "type": {
       "name": "support.type.monty",
-      "match": "\\b(num|str|bool|dur|nil|Json|Image|Region|Audio|Transcript|Video|Clip|list|Dist|Stream)\\b"
+      "match": "\\b(num|str|bool|dur|nil|Json|Image|Region|Audio|Transcript|Video|Clip|list|Dist|Stream|ptr|cell|i32|i64|f64|cstr)\\b"
     }
   }
 }

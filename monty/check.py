@@ -435,6 +435,24 @@ class Checker:
                 for inner in body:
                     self.stmt(inner)
                 self.scopes.pop()
+            case A.Foreign(decls=decls):
+                from . import ffi
+
+                for decl in decls:
+                    try:
+                        ffi.check_signature(decl, decl.name, decl.params, decl.ret)
+                    except MontyError as error:
+                        self.error(decl, error.message, error.hint)
+                        continue
+                    fn_type = ffi.signature(decl.params, decl.ret)
+                    end = decl.col + len(decl.name)
+                    self.declare(
+                        decl.name, Binding(fn_type, decl.line, decl.col, end)
+                    )
+                    self.result.occs.append(
+                        Occ(decl.line, decl.col, end, decl.name, fn_type,
+                            decl.line, decl.col, end)
+                    )
             case A.NativeType(name=name):
                 self.type_sites[name] = (s.line, s.col, s.col + len(name))
                 opaque = T.Opaque(name)
@@ -527,6 +545,12 @@ class Checker:
                     # check_condition gives the distribution and evidence
                     # diagnostics for free, with their @ fix-its.
                     self.check_condition(expr, resolve(self.expr(expr), self.subst))
+            case A.While(cond=cond, body=body):
+                self.check_condition(cond, resolve(self.expr(cond), self.subst))
+                self.scopes.append({})
+                for inner in body:
+                    self.stmt(inner)
+                self.scopes.pop()
             case A.Yield(value=value):
                 if not self.gen_stack or self.gen_stack[-1] is None:
                     self.expr(value)
@@ -884,7 +908,9 @@ class Checker:
             case A.Bool():
                 return BOOL
             case A.Missing():
-                return MISSING
+                # Polymorphic: `let x = missing` then `x = 3` infers num?,
+                # and a list of missing and values infers T?[].
+                return OptT(Var())
             case A.FString(parts=parts):
                 for kind, part in parts:
                     if kind == "expr":
@@ -1082,6 +1108,14 @@ class Checker:
             hint = "give the optional a default first, x ?? 0"
         return self.error(node, f"cannot {op} {self.pretty(lt)} and {self.pretty(rt)}", hint)
 
+    def is_missing(self, t: T.Type) -> bool:
+        """The literal `missing`, or an optional nothing has been assigned
+        to yet, which is the same thing."""
+        t = resolve(t, self.subst)
+        if t == MISSING:
+            return True
+        return isinstance(t, OptT) and isinstance(resolve(t.inner, self.subst), Var)
+
     def equality(self, node, lt, rt) -> T.Type:
         if isinstance(lt, DistT) or isinstance(rt, DistT):
             lp = lt.payload if isinstance(lt, DistT) else lt
@@ -1091,9 +1125,9 @@ class Checker:
             if assignable(lp, rp, self.subst) or assignable(rp, lp, self.subst):
                 return DistT(BOOL)
             return self.error(node, f"cannot compare {self.pretty(lt)} and {self.pretty(rt)}")
-        if MISSING in (lt, rt):
-            other = rt if lt == MISSING else lt
-            if isinstance(other, OptT) or other == MISSING:
+        if self.is_missing(lt) or self.is_missing(rt):
+            other = rt if self.is_missing(lt) else lt
+            if isinstance(other, OptT) or self.is_missing(other):
                 return BOOL
             return self.error(
                 node,
@@ -1382,6 +1416,20 @@ def _print(c: Checker, node, args, arg_types):
     return NIL
 
 
+def _fail_builtin(c: Checker, node, args, arg_types):
+    if len(arg_types) != 1:
+        return c.error(node, "fail wants one message")
+    c.expect(args[0], arg_types[0], STR, "fail")
+    # It never returns, so it fits wherever it is written.
+    return Var()
+
+
+def _json_of_builtin(c: Checker, node, args, arg_types):
+    if len(arg_types) != 1:
+        return c.error(node, "json_of wants one value")
+    return JSONT
+
+
 def _fields(c: Checker, node, args, arg_types):
     # A type parameter may well be a record: `fn insert[R](row: R)` is how a
     # function accepts any shape, so trust it and let the runtime check.
@@ -1430,6 +1478,17 @@ BUILTINS = {
     "print": _print,
     "len": _len,
     "fields": _fields,
+    "fail": _fail_builtin,
+    "json_of": _json_of_builtin,
+    "json_object": _simple([ListT(STR), ListT(JSONT)], JSONT),
+    "json_names": _simple([JSONT], ListT(STR)),
+    "json_at": _simple([JSONT, STR], OptT(JSONT)),
+    "cell": _simple([], T.CELL),
+    "cell_ptr": _simple([T.CELL], T.PTR),
+    "cell_str": _simple([T.CELL], OptT(STR)),
+    "ptr_of": _simple([NUM], T.PTR),
+    "null": _simple([], T.PTR),
+    "is_null": _simple([T.PTR], BOOL),
     "range": _range,
     "files": _simple([STR], ListT(STR)),
     "read": _simple([STR], STR),

@@ -179,6 +179,11 @@ class For(Node):
     pattern: object = None  # a destructuring pattern instead of a name
 
 @dataclass
+class While(Node):
+    cond: Node
+    body: list
+
+@dataclass
 class Return(Node):
     value: Node | None
 
@@ -197,6 +202,21 @@ class TestDef(Node):
     var_col: int = 0
     pattern: object = None
     cases: Node | None = None  # the list expression after `in`
+
+@dataclass
+class ForeignFn(Node):
+    """One C function inside a foreign block. The types are C spellings;
+    the monty-facing signature is derived from them."""
+    name: str
+    params: list  # C type names
+    ret: str
+
+@dataclass
+class Foreign(Node):
+    """foreign "sqlite3" { ... }: a shared library and what monty wants
+    from it."""
+    lib: str
+    decls: list
 
 @dataclass
 class NativeType(Node):
@@ -261,7 +281,7 @@ def has_yield(stmts: list) -> bool:
             case If(then=then, other=other):
                 if has_yield(then) or (other is not None and has_yield(other)):
                     return True
-            case For(body=body):
+            case For(body=body) | While(body=body):
                 if has_yield(body):
                     return True
     return False

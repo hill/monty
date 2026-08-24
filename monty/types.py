@@ -42,6 +42,8 @@ AUDIO = Opaque("Audio")
 TRANSCRIPT = Opaque("Transcript")
 VIDEO = Opaque("Video")
 CLIP = Opaque("Clip")
+PTR = Opaque("ptr")
+CELL = Opaque("cell")
 
 SUPERTYPE = {REGION: IMAGE, CLIP: VIDEO}
 
@@ -415,6 +417,8 @@ def assignable(src: Type, dst: Type, subst: dict) -> bool:
         return True
     if src == dst:
         return True
+    if isinstance(src, OptT) and isinstance(dst, OptT):
+        return assignable(src.inner, dst.inner, subst)
     if isinstance(dst, OptT):
         return src == MISSING or assignable(src, dst.inner, subst)
     if isinstance(src, RefinedT):
@@ -481,6 +485,8 @@ def pretty_type(t: Type, subst: dict | None = None, names: dict | None = None) -
     if isinstance(t, StreamT):
         return f"Stream[{pretty_type(t.elem, subst, names)}]"
     if isinstance(t, OptT):
+        if isinstance(resolve(t.inner, subst or {}), Var):
+            return "missing"  # an optional nothing has been assigned to yet
         inner = pretty_type(t.inner, subst, names)
         if isinstance(t.inner, (FnT, UnionT, RefinedT)):
             inner = f"({inner})"

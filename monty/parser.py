@@ -6,6 +6,7 @@ from .lexer import Token, lex
 TYPE_NAMES = {
     "num": T.NUM, "str": T.STR, "bool": T.BOOL, "dur": T.DUR, "nil": T.NIL,
     "View": T.VIEW, "Json": T.JSONT,
+    "ptr": T.PTR, "cell": T.CELL,
     "Image": T.IMAGE, "Region": T.REGION, "Audio": T.AUDIO,
     "Transcript": T.TRANSCRIPT, "Video": T.VIDEO, "Clip": T.CLIP,
 }
@@ -141,6 +142,44 @@ class Parser:
                     f"{t.value!r} belongs at the top level of a file", t.line
                 )
             return A.Hook(t.value, self.block(), line=t.line, col=t.col)
+        if self.at_kw("foreign"):
+            self.next()
+            if self.depth:
+                raise MontyError("a foreign block belongs at the top level", t.line)
+            lib = self.next()
+            if lib.kind != "STR":
+                raise MontyError(
+                    "a foreign block names its library in quotes", t.line,
+                    hint='foreign "sqlite3" { ... }',
+                )
+            self.expect_op("{")
+            decls = []
+            while not self.at_op("}"):
+                if self.peek().kind == "EOF":
+                    raise MontyError("unterminated foreign block", t.line)
+                if not self.at_kw("fn"):
+                    raise MontyError(
+                        "a foreign block holds fn declarations", self.peek().line
+                    )
+                kw = self.next()
+                name = self.expect_name("a C function name")
+                self.expect_op("(")
+                params = []
+                while not self.at_op(")"):
+                    param = self.expect_field("a C type")
+                    params.append(param.value)
+                    if self.at_op(","):
+                        self.next()
+                self.next()
+                ret = "nil"
+                if self.at_op("->"):
+                    self.next()
+                    ret = self.expect_field("a C return type").value
+                decls.append(
+                    A.ForeignFn(name.value, params, ret, line=kw.line, col=name.col)
+                )
+            self.next()
+            return A.Foreign(lib.value, decls, line=t.line, col=t.col)
         if self.at_kw("native"):
             self.next()
             if self.depth:
@@ -220,6 +259,10 @@ class Parser:
                 var_value, iterable, self.block(), pattern=pattern,
                 var_col=var_col, line=var_line, col=t.col,
             )
+        if self.at_kw("while"):
+            self.next()
+            cond = self.expression()
+            return A.While(cond, self.block(), line=t.line, col=t.col)
         if self.at_kw("yield"):
             self.next()
             if self.at_op("}") or self.peek().kind == "EOF":

@@ -176,6 +176,11 @@ class Formatter:
                 self.block(body, indent + 1)
                 self.comments_before(_last_line(node) + 1, indent + 1)
                 self.emit("}", indent)
+            case A.While(cond=cond, body=body):
+                self.emit(f"while {self.expression(cond)} {{{inline_comment}", indent)
+                self.block(body, indent + 1)
+                self.comments_before(_last_line(node) + 1, indent + 1)
+                self.emit("}", indent)
             case A.Return(value=value):
                 suffix = f" {self.expression(value)}" if value is not None else ""
                 self.emit(f"return{suffix}{inline_comment}", indent)
@@ -196,6 +201,13 @@ class Formatter:
                 self.emit(f"{header} {{{inline_comment}", indent)
                 self.block(body, indent + 1)
                 self.comments_before(_last_line(node) + 1, indent + 1)
+                self.emit("}", indent)
+            case A.Foreign(lib=lib, decls=decls):
+                self.emit(f"foreign {json.dumps(lib)} {{{inline_comment}", indent)
+                for decl in decls:
+                    params = ", ".join(decl.params)
+                    returns = f" -> {decl.ret}" if decl.ret != "nil" else ""
+                    self.emit(f"fn {decl.name}({params}){returns}", indent + 1)
                 self.emit("}", indent)
             case A.NativeType(name=name):
                 self.emit(f"native type {name}{inline_comment}", indent)
@@ -408,6 +420,9 @@ class Formatter:
                 target = self.pattern_source(pattern) if pattern is not None else var
                 inner = " ".join(self.inline_statement(s) for s in body)
                 return f"for {target} in {self.expression(iterable)} {{ {inner} }}"
+            case A.While(cond=cond, body=body):
+                inner = " ".join(self.inline_statement(s) for s in body)
+                return f"while {self.expression(cond)} {{ {inner} }}"
         raise TypeError(f"cannot inline {type(node).__name__}")
 
     def arguments(self, args: list, named: list) -> str:

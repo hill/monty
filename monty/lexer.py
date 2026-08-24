@@ -2,10 +2,37 @@ from dataclasses import dataclass
 
 from .errors import MontyError
 
+SIMPLE_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "0": "\0", '"': '"', "\\": "\\"}
+
+
+def read_escape(src: str, j: int, line: int) -> tuple[str, int]:
+    """One backslash escape, starting at the backslash. Returns the text it
+    stands for and the index after it. An escape nobody knows is an error,
+    not a dropped backslash: silently losing one is how \\u65e5 becomes
+    the letter u."""
+    if j + 1 >= len(src):
+        raise MontyError("a string ends with a backslash", line)
+    kind = src[j + 1]
+    if kind in SIMPLE_ESCAPES:
+        return SIMPLE_ESCAPES[kind], j + 2
+    if kind in ("u", "x"):
+        width = 4 if kind == "u" else 2
+        digits = src[j + 2 : j + 2 + width]
+        if len(digits) < width or any(d not in "0123456789abcdefABCDEF" for d in digits):
+            raise MontyError(
+                f"\\{kind} wants {width} hex digits", line,
+                hint="\\u65e5 is one character, \\x41 is another",
+            )
+        return chr(int(digits, 16)), j + 2 + width
+    raise MontyError(
+        f"unknown escape \\{kind}", line,
+        hint="a backslash that means itself is written \\\\",
+    )
+
 KEYWORDS = {
-    "let", "fn", "if", "else", "for", "in", "return",
+    "let", "fn", "if", "else", "for", "while", "in", "return",
     "true", "false", "missing", "and", "or", "not",
-    "type", "as", "where", "yield", "test", "assert", "use", "native",
+    "type", "as", "where", "yield", "test", "assert", "use", "native", "foreign",
 }
 
 TWO_CHAR = {"==", "!=", "<=", ">=", "->", "??"}
@@ -61,14 +88,13 @@ def lex(src: str) -> list[Token]:
             parts = []
             text = []
             j = i + 2
-            ESCAPES = {"n": "\n", "t": "\t", '"': '"', "\\": "\\"}
             while True:
                 if j >= n:
                     raise MontyError("unterminated f-string", start_line)
                 ch = src[j]
-                if ch == "\\" and j + 1 < n:
-                    text.append(ESCAPES.get(src[j + 1], src[j + 1]))
-                    j += 2
+                if ch == "\\":
+                    piece, j = read_escape(src, j, line)
+                    text.append(piece)
                 elif src[j : j + 2] == "{{":
                     text.append("{")
                     j += 2
@@ -130,10 +156,9 @@ def lex(src: str) -> list[Token]:
             j = i + 1
             out = []
             while j < n and src[j] != '"':
-                if src[j] == "\\" and j + 1 < n:
-                    esc = src[j + 1]
-                    out.append({"n": "\n", "t": "\t", '"': '"', "\\": "\\"}.get(esc, esc))
-                    j += 2
+                if src[j] == "\\":
+                    text, j = read_escape(src, j, line)
+                    out.append(text)
                 else:
                     if src[j] == "\n":
                         line += 1

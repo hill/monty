@@ -19,13 +19,24 @@ from .types import pretty_type
 
 NOTEBOOK_TYPE = "monty-notebook"
 
-KEYWORDS = ["let", "fn", "if", "else", "for", "in", "return", "and", "or", "not",
-            "true", "false", "missing", "type", "as", "where", "each", "yield", "test", "assert", "before", "after", "use", "native"]
+KEYWORDS = ["let", "fn", "if", "else", "for", "while", "in", "return", "and", "or", "not",
+            "true", "false", "missing", "type", "as", "where", "each", "yield", "test", "assert", "before", "after", "use", "native", "foreign"]
 
 BUILTINS = {
     "print": "print(values...) writes to stdout",
     "len": "len(list | string | record) -> num",
     "fields": "fields(record) -> str[], the field names in order",
+    "fail": 'fail("message") stops the program with that message',
+    "json_of": "json_of(value) -> Json, the inverse of `as`",
+    "json_object": "json_object(names, values) -> Json, with names known only at run time",
+    "json_names": "json_names(json) -> str[], the fields of a Json object",
+    "json_at": "json_at(json, name) -> Json?, one field of a Json object",
+    "cell": "cell() -> cell, a slot for a C out parameter",
+    "cell_ptr": "cell_ptr(c) -> ptr, the pointer a C function wrote",
+    "cell_str": "cell_str(c) -> str?, the C string a C function wrote",
+    "ptr_of": "ptr_of(n) -> ptr, a pointer with a given address",
+    "null": "null() -> ptr, the null pointer",
+    "is_null": "is_null(p) -> bool",
     "range": "range(n) or range(a, b) -> list of nums",
     "files": 'files("photos/*.jpg") -> str[]',
     "read": 'read("notes.txt") -> str, the file as text',

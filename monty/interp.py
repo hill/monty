@@ -255,6 +255,17 @@ class Interpreter:
                 # to a list and runs what lands in it.
                 if self.collect_tests is not None:
                     self.collect_tests.append(stmt)
+            case A.Foreign(lib=lib, decls=decls):
+                from . import ffi
+
+                for decl in decls:
+                    try:
+                        env.declare(
+                            decl.name,
+                            Builtin(decl.name, ffi.bind(lib, decl.name, decl.params, decl.ret)),
+                        )
+                    except MontyError as error:
+                        raise MontyError(error.message, decl.line, error.hint) from error
             case A.NativeType(name=name):
                 self.types[name] = T.Opaque(name)
                 self.native("type", name, stmt.line)
@@ -309,6 +320,13 @@ class Interpreter:
                         self.types[name] = T.resolve_named(t, self.types)
                 except ValueError as error:
                     raise MontyError(str(error), stmt.line)
+            case A.While(cond=cond, body=body):
+                guard = 0
+                while truthy(self.eval(cond, env), stmt.line):
+                    self.exec_block(body, Env(env))
+                    guard += 1
+                    if guard > 100_000_000:
+                        raise MontyError("this loop does not end", stmt.line)
             case A.Return(value=value):
                 raise ReturnSignal(None if value is None else self.eval(value, env))
             case A.ExprStmt(expr=expr):
@@ -364,6 +382,9 @@ class Interpreter:
                         yield from self.exec_gen(then, Env(env))
                     elif other is not None:
                         yield from self.exec_gen(other, Env(env))
+                case A.While(cond=cond, body=body):
+                    while truthy(self.eval(cond, env), stmt.line):
+                        yield from self.exec_gen(body, Env(env))
                 case A.For(var=var, iterable=iterable, body=body):
                     seq = self.eval(iterable, env)
                     if isinstance(seq, str):
@@ -751,6 +772,65 @@ class Interpreter:
         raise MontyError(f"{pretty(target)} has no method {name!r}", line)
 
 
+def _fail(message):
+    """Stop the program with a message. A library has to be able to say
+    why it failed; monty's error model is that saying so ends the run."""
+    raise MontyError(str(message))
+
+
+def _json_of(value):
+    """Monty data as Json, the inverse of `as`. A package that builds rows
+    hands them back untyped, for the caller to convert at its own door."""
+    from .values import Duration
+
+    def plain(v):
+        if v is MISSING:
+            return None
+        if isinstance(v, JsonValue):
+            return v.data
+        if isinstance(v, Duration):
+            return v.seconds
+        if isinstance(v, dict):
+            return {k: plain(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [plain(x) for x in v]
+        if isinstance(v, (bool, int, float, str)):
+            return v
+        raise MontyError(f"cannot turn {pretty(v)} into Json")
+
+    return JsonValue(plain(value))
+
+
+def _json_object(names, values):
+    """Untyped data with names decided at run time. A record's fields are
+    part of its type, so a program that learns its field names from a file
+    or a database cannot build one; this builds Json instead."""
+    if len(names) != len(values):
+        raise MontyError(
+            f"json_object wants as many values as names, got {len(names)} and {len(values)}"
+        )
+    return _json_of(dict(zip(names, values)))
+
+
+def _json_names(value):
+    """The field names of a Json object. `as` is the door for data whose
+    shape a program knows; this is for data whose shape it must discover,
+    which is what a driver does."""
+    data = value.data if isinstance(value, JsonValue) else value
+    if not isinstance(data, dict):
+        raise MontyError(f"json_names wants a Json object, got {pretty(value)}")
+    return list(data)
+
+
+def _json_at(value, name):
+    data = value.data if isinstance(value, JsonValue) else value
+    if not isinstance(data, dict):
+        raise MontyError(f"json_at wants a Json object, got {pretty(value)}")
+    if name not in data:
+        return MISSING
+    return JsonValue(data[name])
+
+
 def _read_text(path) -> str:
     p = Path(str(path)).expanduser()
     if not p.exists():
@@ -825,6 +905,19 @@ def install_builtins(env: Env):
     reg("print", lambda *a: print(" ".join(as_display(v) for v in a)))
     reg("len", lambda v: float(len(v)))
     reg("fields", lambda r: list(r.keys()))
+    reg("fail", _fail)
+    reg("json_of", _json_of)
+    reg("json_object", _json_object)
+    reg("json_names", _json_names)
+    reg("json_at", _json_at)
+    from . import ffi
+
+    reg("cell", ffi.cell)
+    reg("cell_ptr", ffi.cell_ptr)
+    reg("cell_str", ffi.cell_str)
+    reg("ptr_of", ffi.ptr_of)
+    reg("null", ffi.null)
+    reg("is_null", ffi.is_null)
     reg("range", lambda a, b=None: [float(i) for i in (range(int(a)) if b is None else range(int(a), int(b)))])
     reg("files", lambda pattern: sorted(globlib.glob(str(pattern))))
     reg("read", _read_text)

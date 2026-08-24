@@ -273,17 +273,18 @@ directory, so installing one is putting it where monty looks:
 git clone https://github.com/hill/monty-sqlite ~/.monty/monty_packages/sqlite
 ```
 
-A package may also have a native half. It declares its types in monty and
-implements them in a sibling `native.py`:
+A package may also bind a C library, by declaring it:
 
 ```
-native type Db
-native fn open(path: str) -> Db
+foreign "sqlite3" {
+  fn sqlite3_open_v2(cstr, out, i32, ptr) -> i32
+  fn sqlite3_column_text(ptr, i32) -> cstr
+}
 ```
 
-The declaration is what the checker reads, so linting never imports the
-Python; only `run` and `test` load it, and loading verifies that every
-declaration is answered.
+The C types are spelling for the marshalling; the monty-facing signature
+is ordinary monty. Only `run` and `test` load a library, so linting a
+project still runs nothing.
 [monty-sqlite](https://github.com/hill/monty-sqlite) is the worked
 example, a driver that binds libsqlite3 directly and whose rows arrive as
 `Json` to convert at the call site:

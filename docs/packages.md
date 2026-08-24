@@ -228,3 +228,63 @@ Writing it turned up five things worth recording.
 - Kernighan and Ritchie, *The C Programming Language* (2nd edition,
   1988), on separating declaration from definition — the oldest version
   of the idea that keeps monty's linter side-effect free.
+
+## Foreign functions
+
+A package binds a C library by declaring it, not by shipping code in
+whatever language monty is implemented in:
+
+```monty
+foreign "sqlite3" {
+  fn sqlite3_open_v2(cstr, out, i32, ptr) -> i32
+  fn sqlite3_column_text(ptr, i32) -> cstr
+}
+```
+
+The C types are spelling for the marshalling only. A `foreign fn`'s
+monty-facing signature is ordinary monty: `i32`, `i64` and `f64` are a
+`num` each way, `cstr` is a `str` going in and a `str?` coming back
+(because a C string may be null), `ptr` is an opaque address, and `out`
+is a `cell` the callee writes through. `cell()`, `cell_ptr`, `cell_str`,
+`null`, `is_null` and `ptr_of` are the whole supporting vocabulary.
+
+Only `run` and `test` load a library; `check` reads the declaration, so
+linting a project still runs nothing. Rust changes nothing here: a Rust
+library exposes a C ABI through `extern "C"`, so one C-ABI foreign block
+reaches both.
+
+This replaces the earlier `native` declarations backed by a sibling
+Python file. That design worked, but it hard-coded monty's current
+implementation language into every package: reimplement monty in Rust and
+every package breaks. A `foreign` block does not care.
+
+## What writing a driver in monty cost
+
+`monty-sqlite` is now monty calling libsqlite3 directly, with no Python
+in the package at all. Getting there needed eight additions, each
+individually defensible and worth listing together, because together they
+change the language's character:
+
+| Addition | Why the driver could not be written without it |
+|---|---|
+| `foreign` blocks, `ptr`, `cell`, `out` | calling C at all |
+| `while` | stepping a cursor is "loop until done"; `for` over a list cannot express it |
+| `fail(message)` | a library has to be able to say why it stopped |
+| `json_of(value)` | monty could read untyped data but not produce it |
+| `json_object(names, values)` | a row's column names are known only at run time, and a record's fields are part of its type |
+| `json_names`, `json_at` | a driver must read data whose shape it discovers, which the one-door rule deliberately withheld |
+| `fields(record)`, `list.join`, `str.lower/upper/trim` | building SQL from a record |
+| `missing` as a polymorphic optional | `let found = missing` then assigning to it, which `docs/errors.md` had already specified |
+
+Two of those weaken a stated principle. `json_names` and `json_at` open
+the `Json` black box that `docs/schemas.md` closed on purpose: `as` is
+the door for data whose shape a program knows, and these are for data
+whose shape it must discover. A driver is explicitly in the second
+business, but the exception should stay rare.
+
+Two bugs in monty surfaced only because a real library exercised it.
+Strings had no `\u` escape and silently dropped the backslash on any
+unknown one, so `日` became the letter `u` — now `\u`, `\x`, `\r` and
+`\0` are understood and an unknown escape is an error. And `len` counts
+characters while C counts bytes, which truncated every non-ASCII string
+until the driver passed `-1` for "NUL-terminated" instead.
