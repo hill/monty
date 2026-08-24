@@ -101,6 +101,18 @@ monty lint
 There is one canonical Monty format. `monty fmt` rewrites files in place, while
 `monty lint` parses and statically checks them without running the programs.
 
+`just test` runs the suite and ends with a line per area of the language,
+so a run says which parts are working:
+
+```text
+  schemas and marshalling       57
+  streams and generators        23
+  formatter                      5  1 FAILED
+```
+
+Each test file is one area and its name is a marker, so `just test-area
+schemas` or `pytest -m "streams or generics"` runs part of the suite.
+
 Open the Git-diffable example notebook or export it to standalone HTML:
 
 ```sh

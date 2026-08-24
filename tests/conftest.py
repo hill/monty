@@ -1,3 +1,5 @@
+import pathlib
+
 import pytest
 
 from monty import dist as D
@@ -19,3 +21,97 @@ def fresh_runtime(monkeypatch):
 def run():
     interp = Interpreter()
     return interp.run
+
+
+# Every test file is one area of the language. The name is the marker,
+# so `pytest -m schemas` runs that area, and the summary at the end of a
+# run says which areas are working.
+
+AREAS = [
+    ("lang", "test_lang", "language core"),
+    ("check", "test_check", "checker"),
+    ("dist", "test_dist", "distributions"),
+    ("media", "test_media", "media"),
+    ("schemas", "test_schemas", "schemas and marshalling"),
+    ("generics", "test_generics", "generics"),
+    ("params", "test_params", "arguments and destructuring"),
+    ("fstrings", "test_fstrings", "strings and functions"),
+    ("streams", "test_streams", "streams and generators"),
+    ("format", "test_format", "formatter"),
+    ("cells", "test_cells", "notebook cells"),
+    ("notebook", "test_notebook", "notebook"),
+    ("kernel", "test_kernel", "kernel"),
+    ("display", "test_display", "presentation"),
+    ("cli", "test_cli", "cli"),
+    ("lsp", "test_lsp", "language server"),
+]
+
+_MARKER_FOR_MODULE = {module: marker for marker, module, _ in AREAS}
+_LABEL_FOR_MARKER = {marker: label for marker, _, label in AREAS}
+_ORDER = {marker: i for i, (marker, _, _) in enumerate(AREAS)}
+_TALLIES: dict = {}
+
+
+def _area_of(stem: str) -> str | None:
+    """A file's area marker. Files outside AREAS still get one, derived
+    from the name, so a new test file is never silently untallied."""
+    if stem in _MARKER_FOR_MODULE:
+        return _MARKER_FOR_MODULE[stem]
+    if stem.startswith("test_"):
+        return stem[len("test_"):]
+    return None
+
+
+def pytest_configure(config):
+    for marker, _, label in AREAS:
+        config.addinivalue_line("markers", f"{marker}: {label}")
+
+
+def pytest_collection_modifyitems(config, items):
+    """Tag every test with its area, derived from the file it lives in."""
+    for item in items:
+        marker = _area_of(item.path.stem)
+        if marker is None:
+            continue
+        if marker not in _LABEL_FOR_MARKER:
+            config.addinivalue_line("markers", f"{marker}: {marker}")
+        item.add_marker(getattr(pytest.mark, marker))
+
+
+def pytest_runtest_logreport(report):
+    if report.when != "call" and not (report.when == "setup" and report.skipped):
+        return
+    marker = _area_of(pathlib.Path(report.fspath).stem)
+    if marker is None:
+        return
+    tally = _TALLIES.setdefault(marker, {"passed": 0, "failed": 0, "skipped": 0})
+    if report.passed and report.when == "call":
+        tally["passed"] += 1
+    elif report.failed:
+        tally["failed"] += 1
+    elif report.skipped:
+        tally["skipped"] += 1
+
+
+_TALLIES: dict = {}
+
+
+def pytest_terminal_summary(terminalreporter):
+    if not _TALLIES:
+        return
+    labels = [_LABEL_FOR_MARKER.get(m, m) for m in _TALLIES]
+    width = max(len(label) for label in labels)
+    terminalreporter.write_line("")
+    for marker in sorted(_TALLIES, key=lambda m: _ORDER.get(m, 99)):
+        tally = _TALLIES[marker]
+        label = _LABEL_FOR_MARKER.get(marker, marker)
+        counts = f"{tally['passed']:3d}"
+        if tally["skipped"]:
+            counts += f"  {tally['skipped']} skipped"
+        if tally["failed"]:
+            terminalreporter.write_line(
+                f"  {label:<{width}}  {counts}  {tally['failed']} FAILED", red=True
+            )
+        else:
+            terminalreporter.write_line(f"  {label:<{width}}  {counts}", green=True)
+    _TALLIES.clear()

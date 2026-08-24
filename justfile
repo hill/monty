@@ -9,6 +9,10 @@ run file:
 test:
     uv run pytest -q
 
+# Run one area of the suite, as in `just test-area schemas`.
+test-area area:
+    uv run pytest -q -m {{area}}
+
 lint:
     uv run ruff check monty tests
 
