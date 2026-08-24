@@ -1,7 +1,7 @@
 # %% [markdown] introduction
 # # Interactive uncertainty
 #
-# Move the confidence slider in `monty notebook examples/interactive.monty`.
+# Move the confidence slider in `monty notebook examples/interactive.mt`.
 # The dependent probability updates without callbacks or hidden notebook state.
 
 # %% controls

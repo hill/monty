@@ -30,7 +30,7 @@ def read_escape(src: str, j: int, line: int) -> tuple[str, int]:
     )
 
 KEYWORDS = {
-    "let", "fn", "if", "else", "for", "while", "in", "return",
+    "let", "fn", "if", "else", "for", "while", "in", "return", "break",
     "true", "false", "missing", "and", "or", "not",
     "type", "as", "where", "yield", "test", "assert", "use", "native", "foreign",
 }

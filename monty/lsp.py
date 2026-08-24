@@ -19,7 +19,7 @@ from .types import pretty_type
 
 NOTEBOOK_TYPE = "monty-notebook"
 
-KEYWORDS = ["let", "fn", "if", "else", "for", "while", "in", "return", "and", "or", "not",
+KEYWORDS = ["let", "fn", "if", "else", "for", "while", "in", "return", "break", "and", "or", "not",
             "true", "false", "missing", "type", "as", "where", "each", "yield", "test", "assert", "before", "after", "use", "native", "foreign"]
 
 BUILTINS = {

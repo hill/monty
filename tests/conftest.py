@@ -45,6 +45,7 @@ AREAS = [
     ("notebook", "test_notebook", "notebook"),
     ("kernel", "test_kernel", "kernel"),
     ("display", "test_display", "presentation"),
+    ("examples", "test_examples", "examples"),
     ("cli", "test_cli", "cli"),
     ("lsp", "test_lsp", "language server"),
 ]

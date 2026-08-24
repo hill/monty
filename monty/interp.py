@@ -30,6 +30,10 @@ class ReturnSignal(Exception):
         self.value = value
 
 
+class BreakSignal(Exception):
+    """Leaves the nearest enclosing loop."""
+
+
 class Env:
     def __init__(self, parent=None):
         self.vars: dict = {}
@@ -301,7 +305,10 @@ class Interpreter:
                         self.destructure(stmt.pattern, item, inner, stmt.line)
                     else:
                         inner.declare(var, item)
-                    self.exec_block(body, inner)
+                    try:
+                        self.exec_block(body, inner)
+                    except BreakSignal:
+                        break
             case A.LetPattern(pattern=pattern, value=value):
                 self.destructure(pattern, self.eval(value, env), env, stmt.line)
             case A.LetPair(first=first, second=second, value=value):
@@ -320,10 +327,15 @@ class Interpreter:
                         self.types[name] = T.resolve_named(t, self.types)
                 except ValueError as error:
                     raise MontyError(str(error), stmt.line)
+            case A.Break():
+                raise BreakSignal()
             case A.While(cond=cond, body=body):
                 guard = 0
                 while truthy(self.eval(cond, env), stmt.line):
-                    self.exec_block(body, Env(env))
+                    try:
+                        self.exec_block(body, Env(env))
+                    except BreakSignal:
+                        break
                     guard += 1
                     if guard > 100_000_000:
                         raise MontyError("this loop does not end", stmt.line)
@@ -382,22 +394,30 @@ class Interpreter:
                         yield from self.exec_gen(then, Env(env))
                     elif other is not None:
                         yield from self.exec_gen(other, Env(env))
+                case A.Break():
+                    raise BreakSignal()
                 case A.While(cond=cond, body=body):
-                    while truthy(self.eval(cond, env), stmt.line):
-                        yield from self.exec_gen(body, Env(env))
+                    try:
+                        while truthy(self.eval(cond, env), stmt.line):
+                            yield from self.exec_gen(body, Env(env))
+                    except BreakSignal:
+                        pass
                 case A.For(var=var, iterable=iterable, body=body):
                     seq = self.eval(iterable, env)
                     if isinstance(seq, str):
                         seq = list(seq)
                     if not isinstance(seq, (list, Stream)):
                         raise MontyError(f"cannot loop over {pretty(seq)}", stmt.line)
-                    for item in seq:
-                        inner = Env(env)
-                        if stmt.pattern is not None:
-                            self.destructure(stmt.pattern, item, inner, stmt.line)
-                        else:
-                            inner.declare(var, item)
-                        yield from self.exec_gen(body, inner)
+                    try:
+                        for item in seq:
+                            inner = Env(env)
+                            if stmt.pattern is not None:
+                                self.destructure(stmt.pattern, item, inner, stmt.line)
+                            else:
+                                inner.declare(var, item)
+                            yield from self.exec_gen(body, inner)
+                    except BreakSignal:
+                        pass
                 case _:
                     self.exec(stmt, env)
 

@@ -1,6 +1,6 @@
 # Search a recording for where something was said.
 # Wants: uv sync --extra media (mlx-whisper pulls its weights on first use)
-# Run: just run examples/meeting.monty
+# Run: just run examples/meeting.mt
 
 let call = audio("examples/call.m4a")
 let t = call.text()

@@ -17,6 +17,7 @@ class Parser:
         self.toks = toks
         self.pos = 0
         self.depth = 0  # block nesting, so `test` can be refused below the top level
+        self.loops = 0  # loop nesting, so `break` can be refused outside one
 
     def peek(self, k: int = 0) -> Token:
         return self.toks[min(self.pos + k, len(self.toks) - 1)]
@@ -255,14 +256,25 @@ class Parser:
                 raise MontyError("expected 'in' in for loop", var_line)
             self.next()
             iterable = self.expression()
+            self.loops += 1
+            body = self.block()
+            self.loops -= 1
             return A.For(
-                var_value, iterable, self.block(), pattern=pattern,
+                var_value, iterable, body, pattern=pattern,
                 var_col=var_col, line=var_line, col=t.col,
             )
+        if self.at_kw("break"):
+            self.next()
+            if not self.loops:
+                raise MontyError("break belongs inside a loop", t.line)
+            return A.Break(line=t.line, col=t.col)
         if self.at_kw("while"):
             self.next()
             cond = self.expression()
-            return A.While(cond, self.block(), line=t.line, col=t.col)
+            self.loops += 1
+            body = self.block()
+            self.loops -= 1
+            return A.While(cond, body, line=t.line, col=t.col)
         if self.at_kw("yield"):
             self.next()
             if self.at_op("}") or self.peek().kind == "EOF":

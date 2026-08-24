@@ -545,6 +545,8 @@ class Checker:
                     # check_condition gives the distribution and evidence
                     # diagnostics for free, with their @ fix-its.
                     self.check_condition(expr, resolve(self.expr(expr), self.subst))
+            case A.Break():
+                pass  # the parser has already refused one outside a loop
             case A.While(cond=cond, body=body):
                 self.check_condition(cond, resolve(self.expr(cond), self.subst))
                 self.scopes.append({})

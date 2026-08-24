@@ -176,6 +176,8 @@ class Formatter:
                 self.block(body, indent + 1)
                 self.comments_before(_last_line(node) + 1, indent + 1)
                 self.emit("}", indent)
+            case A.Break():
+                self.emit(f"break{inline_comment}", indent)
             case A.While(cond=cond, body=body):
                 self.emit(f"while {self.expression(cond)} {{{inline_comment}", indent)
                 self.block(body, indent + 1)
@@ -423,6 +425,8 @@ class Formatter:
             case A.While(cond=cond, body=body):
                 inner = " ".join(self.inline_statement(s) for s in body)
                 return f"while {self.expression(cond)} {{ {inner} }}"
+            case A.Break():
+                return "break"
         raise TypeError(f"cannot inline {type(node).__name__}")
 
     def arguments(self, args: list, named: list) -> str:

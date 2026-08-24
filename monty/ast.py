@@ -179,6 +179,10 @@ class For(Node):
     pattern: object = None  # a destructuring pattern instead of a name
 
 @dataclass
+class Break(Node):
+    pass
+
+@dataclass
 class While(Node):
     cond: Node
     body: list

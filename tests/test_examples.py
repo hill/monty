@@ -1,0 +1,37 @@
+"""The examples must keep working. The ones that need no model run here;
+the rest are checked, which is what catches syntax that has moved on."""
+
+from pathlib import Path
+
+import pytest
+
+from monty.check import Checker
+from monty.interp import Interpreter
+from monty.parser import parse
+
+EXAMPLES = sorted(Path("examples").glob("*.mt"))
+# These reach for a model or a camera, so they are checked but not run.
+NEEDS_MODELS = {"meeting.mt", "street.mt", "tour.mt"}
+
+
+@pytest.mark.parametrize("path", EXAMPLES, ids=lambda p: p.name)
+def test_every_example_checks(path):
+    result = Checker(path=path).check_program(parse(path.read_text()))
+    assert [f"{d.line}: {d.message}" for d in result.diags] == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    [p for p in EXAMPLES if p.name not in NEEDS_MODELS],
+    ids=lambda p: p.name,
+)
+def test_model_free_examples_run(path, capsys):
+    Interpreter(path=path).run(path.read_text())
+    capsys.readouterr()
+
+
+def test_run_commands_name_the_right_file():
+    # The extension changed from .monty to .mt; a stale comment tells a
+    # reader to run a file that is not there.
+    for path in EXAMPLES:
+        assert ".monty" not in path.read_text(), path

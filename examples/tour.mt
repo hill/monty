@@ -1,6 +1,6 @@
 # Learn monty in ten minutes.
 #
-# Run it: just run examples/tour.monty
+# Run it: just run examples/tour.mt
 # Part 1 needs nothing installed. Part 2 wants `uv sync --extra media`
 # and ffmpeg. The describe/ask section at the end also wants Ollama,
 # so it ships commented out.
@@ -39,11 +39,58 @@ for x in xs {
 let clip_length = 90s
 print(clip_length + 30s)
 
-# `missing` is the failure value. No exceptions for absent data.
+# `missing` is absence, not failure. Absence is a value that flows
+# through a program; failure stops it. `??` supplies a default.
 let nothing = missing
-print(nothing == missing)
+print("absent:", nothing == missing, "with a default:", nothing ?? 0)
 
-# ---- Part 2: distributions, the heart of the language --------------
+# f-strings interpolate any expression. Strings insert raw and every
+# other value uses its canonical presentation, so there is no format
+# language to learn.
+print(f"{name} has {len(xs)} items, doubled to {xs.map(double)}")
+
+# Parameters take defaults and callers may name any argument.
+fn greet(who: str, greeting: str = "hello") -> str {
+  return f"{greeting}, {who}"
+}
+print(greet("tom"), "/", greet("tom", greeting: "hi"))
+
+# Destructuring works in let, in parameters and in for loops.
+let {name: user_name, admin} = user
+print("destructured:", user_name, admin)
+
+# Functions and type aliases take type parameters.
+fn first_of[T](items: T[]) -> T {
+  return items[0]
+}
+print(first_of(xs), first_of(["a", "b"]))
+
+# ---- Part 2: the type is the schema --------------------------------
+
+# A type carries the rules: literal choices, `where` constraints and
+# defaults. Untyped data enters through one door, `as`.
+type Currency = "USD" or "AUD" or "EUR"
+
+type Order = {
+  currency: Currency = "USD",
+  customer: str where len(it) >= 1,
+  id: str,
+  total: num where it >= 0,
+}
+
+let export = json_text("[\n  {\"id\": \"a-1\", \"customer\": \"Nadia\", \"total\": 129.5, \"currency\": \"AUD\"},\n  {\"id\": \"a-2\", \"customer\": \"\", \"total\": -3}\n]")
+
+# Binding the issues is what stops a bad row from ending the program.
+# Drop the second name and it raises instead.
+let orders, issues = export as Order[]
+for o in orders {
+  print(f"{o.id}: {o.customer} owes {o.total} {o.currency}")
+}
+for issue in issues {
+  print(f"rejected {issue.path}: {issue.message}")
+}
+
+# ---- Part 3: distributions, the heart of the language --------------
 
 # A distribution is a value, same as a number.
 let die = choice([1, 2, 3, 4, 5, 6])
@@ -75,7 +122,7 @@ if (height > 140) @ 0.99 {
 print("mean height given tall:", mean(height | tall))
 print("p(very tall | tall):", p(height > 190 | tall))
 
-# ---- Part 3: media are native values -------------------------------
+# ---- Part 4: media are native values -------------------------------
 
 # Load media like you would make any other value.
 let photo = image("examples/bus.jpg")
@@ -133,7 +180,7 @@ for c in street.find("bus") {
 # Everything above hit a model at most once. Results are cached by
 # content hash, so running this file again is nearly instant.
 
-# ---- Part 4: with Ollama running (uncomment to try) ----------------
+# ---- Part 5: with Ollama running (uncomment to try) ----------------
 
 # describe() and ask() go through a local vision model.
 # Setup: brew install ollama, then ollama pull qwen3-vl:4b
@@ -141,11 +188,14 @@ for c in street.find("bus") {
 # print(photo.describe())
 # print(photo.ask("what colour is the bus?"))
 #
-# Pass a record and the shape becomes the schema. Fields the model
-# cannot read come back as missing.
+# Pass a type and it becomes the schema the model must answer: enums,
+# bounds and required fields travel, and the reply is validated.
 #
-# let receipt = image("examples/receipt.jpg")
-# let r = receipt.ask({total: "num", vendor: "str"})
-# print(r.vendor, r.total)
+# let r = image("examples/receipt.jpg").ask(Order) as Order
+# print(r.customer, r.total)
+
+# There is more than fits in a tour. See examples/streams.mt for lazy
+# sequences and generators, examples/ffi.mt for calling C, and
+# docs/ for the design notes behind each piece.
 
 print("tour done")

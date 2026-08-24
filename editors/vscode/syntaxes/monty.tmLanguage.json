@@ -164,7 +164,7 @@
       "patterns": [
         {
           "name": "keyword.control.monty",
-          "match": "\\b(if|else|for|while|in|return|yield|assert)\\b"
+          "match": "\\b(if|else|for|while|break|in|return|yield|assert)\\b"
         },
         {
           "name": "storage.type.monty",

@@ -45,10 +45,24 @@ one, all `Stream[str]`:
   files first, then new ones as they appear. It never ends.
 
 A stream supports exactly two things. `for` pulls elements one at a
-time, and `take(n)` returns the stream bounded to n elements. Monty has
-no `break`, so `take` is how a program leaves an unbounded loop; a
-monitor that should run forever simply loops forever, and ctrl-c is the
-supervisor, as it is for tail(1).
+time, and `take(n)` returns the stream bounded to n elements. `take`
+bounds a stream from outside; `break` leaves a loop from inside, which
+is what makes a combinator like take-while expressible:
+
+```monty
+fn until[T](source: Stream[T], stop: fn(T) -> bool) -> Stream[T] {
+  for value in source {
+    if stop(value) {
+      break
+    }
+    yield value
+  }
+}
+```
+
+Without `break` that loop would keep pulling an endless source forever
+after the last value it wanted. A monitor that should run forever simply
+loops forever, and ctrl-c is the supervisor, as it is for tail(1).
 
 Strings gained the decomposition that files need: `s.lines()` and
 `s.split(sep)` return `str[]`. `read(path).lines()` is the eager

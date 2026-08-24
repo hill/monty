@@ -1,6 +1,6 @@
 # Watch a street video and reason about what it saw.
 # Wants: uv sync --extra media, ffmpeg
-# Run: just run examples/street.monty
+# Run: just run examples/street.mt
 
 let vid = video("examples/street.mp4")
 

@@ -1,18 +1,39 @@
 # Total up a folder of receipt photos.
 # Wants: uv sync --extra media, ollama serve, ollama pull qwen3-vl:4b
-# Run: just run examples/receipts.monty  (drop some photos in examples/receipts/ first)
+# Run: just run examples/receipts.mt  (drop some photos in examples/receipts/ first)
 
-let total = 0
+# The type is the schema. It drives the model, validates the reply, and is
+# the parameter type downstream: one description, not three.
+type Receipt = {
+  currency: str in ["USD", "AUD", "EUR", "GBP"] = "AUD",
+  tax: num?,
+  total: num where it >= 0,
+  vendor: str where len(it) >= 1,
+}
+
+## What a receipt actually cost, tax included when there is a tax line.
+fn charged(r: Receipt) -> num {
+  return r.total + (r.tax ?? 0)
+}
+
+let spent = 0
+let rejected = 0
+
 for path in files("examples/receipts/*.jpg") {
-  let photo = image(path)
-  let r = photo.ask({total: "num", vendor: "str"})
-  let amount = r.total
-  if amount == missing {
-    print(path, "had no readable total")
+  # Binding the issues is what stops an unreadable photo from ending the
+  # run. Drop the second name and a bad extraction raises instead.
+  let receipt, issues = image(path).ask(Receipt) as Receipt
+
+  if receipt == missing {
+    rejected = rejected + 1
+    print(f"{path} did not read:")
+    for issue in issues {
+      print(f"  {issue.path}: {issue.message}")
+    }
   } else {
-    # amount narrows from num? to num in this branch.
-    print(r.vendor, amount)
-    total = total + amount
+    print(f"{receipt.vendor}: {charged(receipt)} {receipt.currency}")
+    spent = spent + charged(receipt)
   }
 }
-print("spent:", total)
+
+print(f"spent {spent} across {len(files("examples/receipts/*.jpg")) - rejected} receipts")
