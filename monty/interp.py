@@ -174,6 +174,9 @@ class Interpreter:
         self.globals = Env()
         install_builtins(self.globals)
         self.types: dict[str, T.Type] = {}
+        # None means "skip test blocks"; monty test sets it to a list.
+        self.collect_tests: list | None = None
+        self.hooks: list = []  # (kind, body) for before/after, in source order
         from .check import Checker
 
         self.checker = Checker()
@@ -205,6 +208,16 @@ class Interpreter:
                 )
                 closure.is_generator = A.has_yield(body)
                 env.declare(name, closure)
+            case A.TestDef():
+                # `monty run` ignores tests; `monty test` sets collect_tests
+                # to a list and runs what lands in it.
+                if self.collect_tests is not None:
+                    self.collect_tests.append(stmt)
+            case A.Hook(kind=kind, body=body):
+                if self.collect_tests is not None:
+                    self.hooks.append((kind, body))
+            case A.Assert(expr=expr, body=body):
+                self.exec_assert(stmt, expr, body, env)
             case A.If(cond=cond, then=then, other=other):
                 if truthy(self.eval(cond, env), stmt.line):
                     self.exec_block(then, Env(env))
@@ -250,6 +263,38 @@ class Interpreter:
     def exec_block(self, stmts: list, env: Env):
         for stmt in stmts:
             self.exec(stmt, env)
+
+    def exec_assert(self, stmt, expr, body, env: Env):
+        if body is not None:
+            try:
+                self.exec_block(body, Env(env))
+            except MontyError:
+                return  # the failure is what the assertion wanted
+            raise MontyError("this block was expected to fail, and did not", stmt.line)
+        if truthy(self.eval(expr, env), stmt.line):
+            return
+        raise MontyError(self.assert_detail(expr, env), stmt.line)
+
+    def assert_detail(self, expr, env: Env) -> str:
+        """A failed assertion shows its own source, and for a comparison the
+        two values that did not relate as claimed."""
+        from .format import Formatter
+
+        render = Formatter("").expression
+        lines = [f"assert {render(expr)}"]
+        node = expr
+        # `a and b`: report whichever conjunct is the one that failed.
+        while isinstance(node, A.Binary) and node.op == "and":
+            left = self.eval(node.left, env)
+            node = node.left if not truthy(left, node.line) else node.right
+        if isinstance(node, A.Unary) and node.op == "not":
+            lines.append(f"  {render(node.operand)} is {pretty(self.eval(node.operand, env))}")
+        elif isinstance(node, A.Binary) and node.op in COMPARE:
+            lines.append(f"  left:  {pretty_block(self.eval(node.left, env))}")
+            lines.append(f"  right: {pretty_block(self.eval(node.right, env))}")
+        elif node is not expr:
+            lines.append(f"  {render(node)} is false")
+        return "\n".join(lines)
 
     def exec_gen(self, stmts: list, env: Env):
         """Execute a generator body, suspending at each yield. Only the

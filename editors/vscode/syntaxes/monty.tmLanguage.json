@@ -164,15 +164,15 @@
       "patterns": [
         {
           "name": "keyword.control.monty",
-          "match": "\\b(if|else|for|in|return|yield)\\b"
+          "match": "\\b(if|else|for|in|return|yield|assert)\\b"
         },
         {
           "name": "storage.type.monty",
-          "match": "\\b(let|fn|type)\\b"
+          "match": "\\b(let|fn|type|test)\\b"
         },
         {
           "name": "keyword.operator.logical.monty",
-          "match": "\\b(and|or|not|as|where|each)\\b"
+          "match": "\\b(and|or|not|as|where|each|fails|before|after)\\b"
         }
       ]
     },

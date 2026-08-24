@@ -186,6 +186,32 @@ class Return(Node):
 class Yield(Node):
     value: Node
 
+@dataclass
+class TestDef(Node):
+    """test "name" { ... }, or the parameterized form
+    test "name" for <pattern> in <cases> { ... }, which runs the body once
+    per case and reports each as its own test."""
+    name: str
+    body: list
+    var: str = ""  # "" when pattern is set, or when there are no cases
+    var_col: int = 0
+    pattern: object = None
+    cases: Node | None = None  # the list expression after `in`
+
+@dataclass
+class Hook(Node):
+    """before { ... } / after { ... }: setup and teardown that run in each
+    test's own scope, so what before declares, the test can see."""
+    kind: str  # "before" or "after"
+    body: list
+
+@dataclass
+class Assert(Node):
+    """assert <expr>, or assert fails { ... } which passes when the block
+    raises. One node, discriminated by which field is set."""
+    expr: Node | None
+    body: list | None = None
+
 
 def pattern_names(pat):
     """Every name a destructuring pattern binds."""

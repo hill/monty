@@ -38,6 +38,7 @@ AREAS = [
     ("fstrings", "test_fstrings", "strings and functions"),
     ("streams", "test_streams", "streams and generators"),
     ("format", "test_format", "formatter"),
+    ("mttest", "test_mttest", "monty test"),
     ("cells", "test_cells", "notebook cells"),
     ("notebook", "test_notebook", "notebook"),
     ("kernel", "test_kernel", "kernel"),

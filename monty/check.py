@@ -72,6 +72,9 @@ class CheckResult:
     diags: list = field(default_factory=list)
     occs: list = field(default_factory=list)
     type_names: dict = field(default_factory=dict)  # resolved alias target -> declared name
+    # Test names are per-program, not per-Checker: a Checker persists across
+    # notebook cells and REPL turns, where a repeated name is not a mistake.
+    test_names: set = field(default_factory=set)
 
 
 class CheckAbort(Exception):
@@ -125,6 +128,7 @@ class Checker:
         self.fn_stack: list[T.Type] = []
         self.gen_stack: list = []  # yield elem type per fn, None when not a generator
         self.tyvar_scopes: list[dict] = []  # [T] parameter names in the enclosing fns
+        self.hooks: list = []  # (kind, body) for before/after, in source order
         saved = dict(self.module)
         saved_types = dict(self.type_defs)
         saved_sites = dict(self.type_sites)
@@ -412,27 +416,50 @@ class Checker:
             case A.If():
                 self.if_stmt(s)
             case A.For(var=var, iterable=iterable, body=body):
-                it = T.widen(resolve(self.expr(iterable), self.subst))
-                if isinstance(it, (ListT, StreamT)):
-                    elem = it.elem
-                elif it == STR:
-                    elem = STR
-                elif isinstance(it, Var):
-                    elem = Var()
-                else:
-                    elem = self.error(s, f"cannot loop over {self.pretty(it)}")
+                elem = self.loop_element(s, self.expr(iterable))
                 self.scopes.append({})
-                if s.pattern is not None:
-                    self.bind_pattern(s.pattern, elem)
-                else:
-                    b = Binding(elem, s.line, s.var_col, s.var_col + len(var))
-                    self.declare(var, b)
-                    self.result.occs.append(
-                        Occ(s.line, s.var_col, b.end, var, elem, s.line, s.var_col, b.end)
-                    )
+                self.bind_loop(s, var, elem)
                 for inner in body:
                     self.stmt(inner)
                 self.scopes.pop()
+            case A.Hook(kind=kind, body=body):
+                if self.result.test_names:
+                    self.error(
+                        s,
+                        f"{kind!r} must come before the tests it wraps",
+                        hint="move it above the first test in the file",
+                    )
+                self.hooks.append((kind, body))
+            case A.TestDef(name=name, body=body, var=var, cases=cases):
+                if name in self.result.test_names:
+                    self.error(s, f"duplicate test name {name!r}")
+                self.result.test_names.add(name)
+                self.scopes.append({})
+                if cases is not None:
+                    self.bind_loop(s, var, self.loop_element(s, self.expr(cases)))
+                # before/after share the test's scope, so a value the setup
+                # declares is visible to the body and to the teardown.
+                for kind, hook_body in self.hooks:
+                    if kind == "before":
+                        for inner in hook_body:
+                            self.stmt(inner)
+                for inner in body:
+                    self.stmt(inner)
+                for kind, hook_body in self.hooks:
+                    if kind == "after":
+                        for inner in hook_body:
+                            self.stmt(inner)
+                self.scopes.pop()
+            case A.Assert(expr=expr, body=body):
+                if body is not None:
+                    self.scopes.append({})
+                    for inner in body:
+                        self.stmt(inner)
+                    self.scopes.pop()
+                else:
+                    # check_condition gives the distribution and evidence
+                    # diagnostics for free, with their @ fix-its.
+                    self.check_condition(expr, resolve(self.expr(expr), self.subst))
             case A.Yield(value=value):
                 if not self.gen_stack or self.gen_stack[-1] is None:
                     self.expr(value)
@@ -480,6 +507,30 @@ class Checker:
                 )
             case A.ExprStmt(expr=expr):
                 self.expr(expr)
+
+    def loop_element(self, node, iterable_type: T.Type) -> T.Type:
+        """The element type of something a `for` or a test's cases iterate."""
+        it = T.widen(resolve(iterable_type, self.subst))
+        if isinstance(it, (ListT, StreamT)):
+            return it.elem
+        if it == STR:
+            return STR
+        if isinstance(it, Var):
+            return Var()
+        return self.error(node, f"cannot loop over {self.pretty(it)}")
+
+    def bind_loop(self, node, var: str, elem: T.Type):
+        """Bind a loop or test-case variable, by name or by pattern, into
+        the scope the caller has already pushed."""
+        if node.pattern is not None:
+            self.bind_pattern(node.pattern, elem)
+            return
+        col = node.var_col
+        b = Binding(elem, node.line, col, col + len(var))
+        self.declare(var, b)
+        self.result.occs.append(
+            Occ(node.line, col, b.end, var, elem, node.line, col, b.end)
+        )
 
     def fn_def(self, s: A.FnDef):
         if s.tyvars:

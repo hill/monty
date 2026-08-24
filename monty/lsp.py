@@ -20,7 +20,7 @@ from .types import pretty_type
 NOTEBOOK_TYPE = "monty-notebook"
 
 KEYWORDS = ["let", "fn", "if", "else", "for", "in", "return", "and", "or", "not",
-            "true", "false", "missing", "type", "as", "where", "each", "yield"]
+            "true", "false", "missing", "type", "as", "where", "each", "yield", "test", "assert", "before", "after"]
 
 BUILTINS = {
     "print": "print(values...) writes to stdout",
@@ -679,17 +679,20 @@ def document_symbols(ls: LanguageServer, params: lsp.DocumentSymbolParams):
     except MontyError:
         return out
     for stmt in stmts:
-        if isinstance(stmt, (A.Let, A.FnDef)):
+        if isinstance(stmt, (A.Let, A.FnDef, A.TypeDecl, A.TestDef)):
             rng = lsp.Range(
                 start=lsp.Position(line=stmt.line - 1, character=max(0, stmt.col - 1)),
                 end=lsp.Position(line=stmt.line - 1, character=stmt.col - 1 + len(stmt.name)),
             )
+            kinds = {
+                A.FnDef: lsp.SymbolKind.Function,
+                A.TypeDecl: lsp.SymbolKind.Struct,
+                A.TestDef: lsp.SymbolKind.Method,
+            }
             out.append(
                 lsp.DocumentSymbol(
                     name=stmt.name,
-                    kind=lsp.SymbolKind.Function
-                    if isinstance(stmt, A.FnDef)
-                    else lsp.SymbolKind.Variable,
+                    kind=kinds.get(type(stmt), lsp.SymbolKind.Variable),
                     range=rng,
                     selection_range=rng,
                 )

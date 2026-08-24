@@ -101,7 +101,25 @@ monty lint
 There is one canonical Monty format. `monty fmt` rewrites files in place, while
 `monty lint` parses and statically checks them without running the programs.
 
-`just test` runs the suite and ends with a line per area of the language,
+Tests live beside the code they check. A `test` block is skipped by
+`monty run`, checked by `monty lint`, and run by `monty test`:
+
+```
+test "owed subtracts a discount" for {discount, want} in [
+  {discount: 5, want: 15},
+  {discount: 0, want: 20},
+] {
+  assert owed(one_line_order(discount)) == want
+}
+```
+
+The `for` clause is the ordinary loop clause, so each case is a separate
+test named by its own presentation. `assert` shows both sides of a failed
+comparison, `assert fails { ... }` checks an error path, and `before`/`after`
+blocks wrap each test in its own scope. See
+[`docs/testing.md`](docs/testing.md).
+
+`just test` runs the Python suite and ends with a line per area of the language,
 so a run says which parts are working:
 
 ```text

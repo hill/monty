@@ -49,4 +49,42 @@ print(len(json("examples/orders.json") @ Order[]), "clean rows")
 let items = json("examples/orders.json") @ Order[]
 # print(items)
 
+# Tests live beside the code they check. `monty run` skips them, `monty lint`
+# still checks them, and `monty test` runs them.
+
+test "a line total multiplies quantity by unit price" {
+  assert line_total({qty: 3, sku: "MT-100", unit: 4}) == 12
+}
+
+# A literal cannot satisfy Order directly: `currency: "AUD"` types as str,
+# and str does not flow into the Currency union. Going through `as` is the
+# way, and it checks every constraint on the way in.
+fn one_line_order(discount: num?) -> Order {
+  return {currency: "AUD", customer: "Nadia", discount: discount, id: "A-1", items: [{qty: 2, sku: "MT-100", unit: 10}], total: 20} as Order
+}
+
+test "owed subtracts a discount" for {discount, want} in [
+  {discount: 5, want: 15},
+  {discount: 0, want: 20},
+  {discount: 20, want: 0},
+] {
+  assert owed(one_line_order(discount)) == want
+}
+
+test "owed leaves an order with no discount alone" {
+  assert owed(one_line_order(missing)) == 20
+}
+
+test "the malformed row is rejected, not silently dropped" {
+  assert len(orders) == 2
+  assert len(err) == 4
+  assert err[0].path == "[2].currency"
+}
+
+test "a row that breaks a constraint does not convert" {
+  assert fails {
+    json_text("[{\"customer\": \"\", \"id\": \"x\", \"items\": [], \"total\": 1}]") as Order[]
+  }
+}
+
 owed(items[0])

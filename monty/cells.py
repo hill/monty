@@ -296,6 +296,23 @@ def _walk_statements(
                     effectful |= _walk_expression(value, bound, references)
             case A.Yield(value=value):
                 effectful |= _walk_expression(value, bound, references)
+            case A.TestDef(body=body, var=variable, cases=cases, pattern=pattern):
+                # A test defines nothing and does not run under `monty run`,
+                # so it is never effectful; its references still matter.
+                test_bound = set(bound)
+                if cases is not None:
+                    _walk_expression(cases, bound, references)
+                    test_bound.add(variable)
+                    if pattern is not None:
+                        test_bound.update(A.pattern_names(pattern))
+                _walk_statements(body, test_bound, references, set())
+            case A.Hook(body=body):
+                _walk_statements(body, set(bound), references, set())
+            case A.Assert(expr=expr, body=body):
+                if expr is not None:
+                    effectful |= _walk_expression(expr, bound, references)
+                else:
+                    effectful |= _walk_statements(body, set(bound), references, mutations)
             case A.ExprStmt(expr=expression):
                 effectful |= _walk_expression(expression, bound, references)
     return effectful

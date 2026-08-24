@@ -15,6 +15,7 @@ class Parser:
     def __init__(self, toks: list[Token]):
         self.toks = toks
         self.pos = 0
+        self.depth = 0  # block nesting, so `test` can be refused below the top level
 
     def peek(self, k: int = 0) -> Token:
         return self.toks[min(self.pos + k, len(self.toks) - 1)]
@@ -57,10 +58,12 @@ class Parser:
     def block(self) -> list:
         self.expect_op("{")
         stmts = []
+        self.depth += 1
         while not self.at_op("}"):
             if self.peek().kind == "EOF":
                 raise MontyError("unterminated block", self.peek().line)
             stmts.append(self.statement())
+        self.depth -= 1
         self.next()
         return stmts
 
@@ -116,6 +119,33 @@ class Parser:
             return A.TypeDecl(
                 name.value, self.type_expr(), tyvars=tyvars, line=name.line, col=name.col
             )
+        if (
+            t.kind == "NAME"
+            and t.value in ("before", "after")
+            and self.peek(1).kind == "OP"
+            and self.peek(1).value == "{"
+        ):
+            # Soft keywords: `before` and `after` are too useful as names to
+            # reserve, and a NAME followed by `{` is not valid otherwise.
+            self.next()
+            if self.depth:
+                raise MontyError(
+                    f"{t.value!r} belongs at the top level of a file", t.line
+                )
+            return A.Hook(t.value, self.block(), line=t.line, col=t.col)
+        if self.at_kw("test"):
+            return self.test_stmt()
+        if self.at_kw("assert"):
+            self.next()
+            if (
+                self.peek().kind == "NAME"
+                and self.peek().value == "fails"
+                and self.peek(1).kind == "OP"
+                and self.peek(1).value == "{"
+            ):
+                self.next()
+                return A.Assert(None, self.block(), line=t.line, col=t.col)
+            return A.Assert(self.expression(), line=t.line, col=t.col)
         if self.at_kw("if"):
             return self.if_stmt()
         if self.at_kw("for"):
@@ -150,6 +180,35 @@ class Parser:
             self.next()
             return A.Assign(expr, self.expression(), line=t.line, col=t.col)
         return A.ExprStmt(expr, line=t.line, col=t.col)
+
+    def test_stmt(self) -> A.Node:
+        """test "name" { ... }, optionally parameterized with the same
+        `for <pattern> in <expr>` clause an ordinary loop uses."""
+        t = self.next()
+        if self.depth:
+            raise MontyError("a test belongs at the top level of a file", t.line)
+        label = self.next()
+        if label.kind != "STR":
+            raise MontyError(
+                "a test wants a name in quotes", t.line, hint='test "it works" { ... }'
+            )
+        var, var_col, pattern, cases = "", 0, None, None
+        if self.at_kw("for"):
+            self.next()
+            if self.at_op("{", "["):
+                pattern = self.pattern()
+                var_col = pattern.col
+            else:
+                name = self.expect_name("a case variable")
+                var, var_col = name.value, name.col
+            if not self.at_kw("in"):
+                raise MontyError("expected 'in' after a test's case variable", t.line)
+            self.next()
+            cases = self.expression()
+        return A.TestDef(
+            label.value, self.block(), var=var, var_col=var_col,
+            pattern=pattern, cases=cases, line=t.line, col=t.col,
+        )
 
     def if_stmt(self) -> A.Node:
         t = self.next()  # if

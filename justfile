@@ -13,6 +13,10 @@ test:
 test-area area:
     uv run pytest -q -m {{area}}
 
+# Run the test blocks inside the .mt files themselves.
+test-mt:
+    uv run monty test
+
 lint:
     uv run ruff check monty tests
 

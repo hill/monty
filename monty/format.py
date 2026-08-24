@@ -185,10 +185,46 @@ class Formatter:
                 if tyvars:
                     name = f"{name}[{', '.join(tyvars)}]"
                 self.type_decl(name, t, indent, inline_comment)
+            case A.TestDef(name=name, body=body, var=var, pattern=pattern, cases=cases):
+                header = f"test {json.dumps(name, ensure_ascii=False)}"
+                if cases is not None:
+                    target = self.pattern_source(pattern) if pattern is not None else var
+                    prefix = f"{header} for {target} in "
+                    header = prefix + self.cases_source(
+                        cases, indent, indent * 2 + len(prefix)
+                    )
+                self.emit(f"{header} {{{inline_comment}", indent)
+                self.block(body, indent + 1)
+                self.comments_before(_last_line(node) + 1, indent + 1)
+                self.emit("}", indent)
+            case A.Hook(kind=kind, body=body):
+                self.emit(f"{kind} {{{inline_comment}", indent)
+                self.block(body, indent + 1)
+                self.comments_before(_last_line(node) + 1, indent + 1)
+                self.emit("}", indent)
+            case A.Assert(expr=expr, body=body):
+                if body is None:
+                    self.emit(f"assert {self.expression(expr)}{inline_comment}", indent)
+                else:
+                    self.emit(f"assert fails {{{inline_comment}", indent)
+                    self.block(body, indent + 1)
+                    self.comments_before(_last_line(node) + 1, indent + 1)
+                    self.emit("}", indent)
             case A.ExprStmt(expr=expr):
                 self.emit(f"{self.expression(expr)}{inline_comment}", indent)
             case _:
                 raise TypeError(f"cannot format statement {type(node).__name__}")
+
+    def cases_source(self, cases, indent: int, used: int = 0) -> str:
+        """A case table is the one list that routinely outgrows a line, so
+        it breaks one case per line rather than running off the screen. The
+        budget counts the whole header, not just the list."""
+        inline = self.expression(cases)
+        if not isinstance(cases, A.ListLit) or used + len(inline) <= 80:
+            return inline
+        pad = "  " * (indent + 1)
+        rendered = ",\n".join(f"{pad}{self.expression(item)}" for item in cases.items)
+        return "[\n" + rendered + f",\n{'  ' * indent}]"
 
     def type_decl(self, name: str, t, indent: int, inline_comment: str) -> None:
         from .types import RecordT
@@ -341,6 +377,8 @@ class Formatter:
                 return f"return {self.expression(value)}" if value is not None else "return"
             case A.Yield(value=value):
                 return f"yield {self.expression(value)}"
+            case A.Assert(expr=expr, body=body) if body is None:
+                return f"assert {self.expression(expr)}"
             case A.ExprStmt(expr=expr):
                 return self.expression(expr)
             case A.If(cond=cond, then=then, other=other):
