@@ -9,9 +9,10 @@ from monty.check import Checker
 from monty.interp import Interpreter
 from monty.parser import parse
 
-EXAMPLES = sorted(Path("examples").glob("*.mt"))
-# These reach for a model or a camera, so they are checked but not run.
-NEEDS_MODELS = {"meeting.mt", "street.mt", "tour.mt"}
+EXAMPLES = sorted(Path("examples").glob("*.mt")) + sorted(Path("std").glob("*.mt"))
+# These need something built or downloaded first, so they are checked but
+# not run: a model for the media ones, `just rust-demo` for the Rust one.
+NEEDS_SETUP = {"meeting.mt", "street.mt", "tour.mt", "ffi_rust.mt"}
 
 
 @pytest.mark.parametrize("path", EXAMPLES, ids=lambda p: p.name)
@@ -22,7 +23,7 @@ def test_every_example_checks(path):
 
 @pytest.mark.parametrize(
     "path",
-    [p for p in EXAMPLES if p.name not in NEEDS_MODELS],
+    [p for p in EXAMPLES if p.name not in NEEDS_SETUP],
     ids=lambda p: p.name,
 )
 def test_model_free_examples_run(path, capsys):

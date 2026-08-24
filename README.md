@@ -257,6 +257,24 @@ the body a `T` is opaque, and every use of a generic function
 instantiates it fresh, so one program can call `head` on a `num[]` and
 a `str[]` without the two uses touching.
 
+### The standard library
+
+`std` ships beside the interpreter and is an ordinary monty package, so
+`use "std"` works with nothing installed and the source in `std/std.mt`
+reads as an example of the language:
+
+```
+use "std"
+
+let evens = std.keep(std.counting(1), fn(n: num) -> bool { return n % 2 == 0 })
+print(std.collect(evens.take(4)))       # [2, 4, 6, 8]
+```
+
+It holds the lazy stream combinators (`collect`, `keep`, `map_stream`,
+`take_while`, `drop_while`, `enumerate`, `counting`) and the list helpers
+that are not primitive enough to be builtins (`first`, `last`, `any`,
+`all_of`, `reverse`, `unique`, `chunks`).
+
 ### Packages
 
 A package is a directory of `.mt` files, imported by path and reached

@@ -1,0 +1,11 @@
+[package]
+name = "montydemo"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "montydemo"
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = 3

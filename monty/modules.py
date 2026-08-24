@@ -65,6 +65,9 @@ def search_path(importer: Path | None) -> list[Path]:
         if (parent / PACKAGES_DIR).is_dir()
     )
     found.append(Path.home() / ".monty" / PACKAGES_DIR)
+    # The standard library ships beside the interpreter, so `use "std"`
+    # works with nothing installed.
+    found.append(Path(__file__).resolve().parent.parent)
     return found
 
 

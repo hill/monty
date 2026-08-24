@@ -288,3 +288,15 @@ unknown one, so `日` became the letter `u` — now `\u`, `\x`, `\r` and
 `\0` are understood and an unknown escape is an error. And `len` counts
 characters while C counts bytes, which truncated every non-ASCII string
 until the driver passed `-1` for "NUL-terminated" instead.
+
+## The standard library
+
+`std` ships beside the interpreter and is an ordinary monty package, so
+`use "std"` resolves with nothing installed and the source reads as an
+example of the language rather than a black box. It holds the lazy stream
+combinators and the list helpers that are not primitive enough to be
+builtins.
+
+Putting it in a package rather than in the interpreter is the point: if
+the standard library needs a language feature that packages do not have,
+that is a bug in the package system, not a reason for a private door.

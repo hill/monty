@@ -17,6 +17,10 @@ test-area area:
 test-mt:
     uv run monty test
 
+# Build the Rust library examples/ffi_rust.mt calls.
+rust-demo:
+    cd examples/rust && cargo build --release
+
 lint:
     uv run ruff check monty tests
 

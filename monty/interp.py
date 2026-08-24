@@ -235,6 +235,21 @@ class Interpreter:
         check = self.checker.check_program(stmts)
         if check.diags:
             raise MontyCheckError(check.diags)
+        # Declare top-level names first, so a call may appear above the
+        # function it names and a type may name one declared later. Twice,
+        # because a declaration can depend on another; the first round is
+        # tolerant and the second reports anything still unresolved.
+        # Declarations are idempotent, so running them again below is safe.
+        from .check import Checker
+
+        for tolerant in (True, False):
+            for stmt in stmts:
+                if isinstance(stmt, Checker.DECLARATIONS):
+                    try:
+                        self.exec(stmt, self.globals)
+                    except MontyError:
+                        if not tolerant:
+                            raise
         result = None
         for stmt in stmts:
             result = self.exec(stmt, self.globals)
@@ -266,7 +281,10 @@ class Interpreter:
                     try:
                         env.declare(
                             decl.name,
-                            Builtin(decl.name, ffi.bind(lib, decl.name, decl.params, decl.ret)),
+                            Builtin(
+                                decl.name,
+                                ffi.bind(lib, decl.name, decl.params, decl.ret, self.path),
+                            ),
                         )
                     except MontyError as error:
                         raise MontyError(error.message, decl.line, error.hint) from error

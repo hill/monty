@@ -127,16 +127,12 @@ class Checker:
     # public API
 
     def check_program(self, stmts: list) -> CheckResult:
-        self.result = CheckResult()
-        self.subst: dict = {}
-        self.scopes: list[dict] = [self.module]
-        self.fn_stack: list[T.Type] = []
-        self.gen_stack: list = []  # yield elem type per fn, None when not a generator
-        self.tyvar_scopes: list[dict] = []  # [T] parameter names in the enclosing fns
-        self.hooks: list = []  # (kind, body) for before/after, in source order
+        self._reset()
         saved = dict(self.module)
         saved_types = dict(self.type_defs)
         saved_sites = dict(self.type_sites)
+        self.register(stmts)
+        self._reset()
         for stmt in stmts:
             try:
                 self.stmt(stmt)
@@ -154,6 +150,37 @@ class Checker:
                 self.module[name] = Binding(resolve(b.type, self.subst), b.line, b.col, b.end)
         self.result.type_names = self.display_names()
         return self.result
+
+    def _reset(self):
+        self.result = CheckResult()
+        self.subst: dict = {}
+        self.scopes: list[dict] = [self.module]
+        self.fn_stack: list[T.Type] = []
+        self.gen_stack: list = []  # yield elem type per fn, None when not a generator
+        self.tyvar_scopes: list[dict] = []  # [T] parameter names in the enclosing fns
+        self.hooks: list = []  # (kind, body) for before/after, in source order
+
+    #: Statements that introduce a name usable before the line it is on.
+    DECLARATIONS = (A.Use, A.TypeDecl, A.NativeType, A.NativeFn, A.Foreign, A.FnDef)
+
+    def register(self, stmts: list):
+        """Declare every top-level name before anything is checked, so a
+        function may call one defined further down the file and a type may
+        name one declared later.
+
+        Twice, because a declaration can depend on another declaration: the
+        first round registers what it can, the second sees the rest.
+        Diagnostics here are thrown away — the real pass reports them, in
+        source order, against fully populated scopes.
+        """
+        for _ in range(2):
+            for stmt in stmts:
+                if isinstance(stmt, self.DECLARATIONS):
+                    try:
+                        self.stmt(stmt)
+                    except (CheckAbort, MontyError):
+                        pass
+            self.subst = {}
 
     # infrastructure
 

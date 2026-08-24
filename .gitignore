@@ -43,3 +43,4 @@ weights/
 .env.*
 !.env.example
 *.log
+examples/rust/target/

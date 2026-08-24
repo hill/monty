@@ -87,19 +87,26 @@ class Cell:
 _LIBRARIES: dict[str, ctypes.CDLL] = {}
 
 
-def library(name: str) -> ctypes.CDLL:
-    """Load a shared library by its plain name, the way a linker would."""
-    if name in _LIBRARIES:
-        return _LIBRARIES[name]
-    found = ctypes.util.find_library(name) or name
+def library(name: str, base=None) -> ctypes.CDLL:
+    """Load a shared library. A plain name is looked up the way a linker
+    would; a path is resolved against the file that declared it, so a
+    package can ship a library it built itself."""
+    from pathlib import Path
+
+    if name.startswith(("./", "../")) or "/" in name:
+        root = Path.cwd() if base is None else Path(base).resolve().parent
+        found = str((root / name).resolve())
+        hint = "build it first"
+    else:
+        found = ctypes.util.find_library(name) or name
+        hint = f"install it, or the package that provides lib{name}"
+    if found in _LIBRARIES:
+        return _LIBRARIES[found]
     try:
-        _LIBRARIES[name] = ctypes.CDLL(found)
+        _LIBRARIES[found] = ctypes.CDLL(found)
     except OSError as error:
-        raise MontyError(
-            f"cannot load the library {name!r}: {error}",
-            hint=f"install it, or the package that provides lib{name}",
-        ) from error
-    return _LIBRARIES[name]
+        raise MontyError(f"cannot load the library {name!r}: {error}", hint=hint) from error
+    return _LIBRARIES[found]
 
 
 def check_signature(node, name: str, params: list, ret: str):
@@ -176,9 +183,9 @@ def _result(spec: str, value, name: str):
     return Pointer(value)
 
 
-def bind(lib_name: str, name: str, params: list, ret: str):
+def bind(lib_name: str, name: str, params: list, ret: str, base=None):
     """A callable monty can hold, wrapping one C function."""
-    handle = getattr(library(lib_name), name, None)
+    handle = getattr(library(lib_name, base), name, None)
     if handle is None:
         raise MontyError(f"{lib_name} does not export {name!r}")
     handle.argtypes = [_CTYPES[p] for p in params]
