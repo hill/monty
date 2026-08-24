@@ -427,7 +427,7 @@ class Parser:
         raise MontyError(f"expected a type, found {t.value!r}", t.line)
 
     def literal_default(self, field: str):
-        from .values import MISSING, Duration
+        from .values import Duration
 
         t = self.next()
         negate = False

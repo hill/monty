@@ -108,7 +108,6 @@ def test_length_mismatch_is_a_runtime_failure(run):
 
 
 def test_missing_field_is_a_runtime_failure(run):
-    src = 'let raw = json_text("{\\"a\\": 1}") as {a: num, b: num?}\nlet {b: v} = {a: 1}\n'
     with pytest.raises(MontyError, match="no field 'b'"):
         run("let {b} = {a: 1}")
 

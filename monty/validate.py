@@ -65,7 +65,7 @@ def convert(value, t: T.Type, path: str = "", scope: dict | None = None, field: 
         pred_scope = {"it": out, **(scope or {})}
         try:
             ok = eval_pred(t.pred, pred_scope)
-        except Exception as error:  # a constraint reading a missing sibling
+        except Exception as error:  # noqa: BLE001 - a predicate is arbitrary user code
             message = getattr(error, "message", str(error))
             return out, [(path, f"constraint {label} could not be evaluated ({message})")]
         if ok is not True:

@@ -1,9 +1,6 @@
 """User-defined generics: fn head[T], type Pair[T], rank-1 instantiation."""
 
-import pytest
-
 from monty.check import Checker
-from monty.errors import MontyError
 from monty.format import format_source
 from monty.parser import parse
 

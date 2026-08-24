@@ -25,9 +25,9 @@ from .types import (
     FnT,
     ListT,
     Media,
-    StreamT,
     OptT,
     RecordT,
+    StreamT,
     Var,
     assignable,
     pretty_type,
@@ -318,7 +318,8 @@ class Checker:
         self._pure_pred(refined.pred)
 
     def _pure_pred(self, pred):
-        from dataclasses import fields as dc_fields, is_dataclass
+        from dataclasses import fields as dc_fields
+        from dataclasses import is_dataclass
 
         if isinstance(pred, A.Method):
             self.error(pred, "a where constraint cannot call methods; constraints are pure")
@@ -717,36 +718,14 @@ class Checker:
                     self.record_key_assign(ot, index, vt, target)
                 else:
                     self.error(target, f"cannot assign into {self.pretty(ot)}")
-            case A.Sift(expr=inner, type=ann):
-                st = resolve(self.expr(inner), self.subst)
-                t = self.resolve_ann(ann, node)
-                wt = T.widen(st)
-                if wt != JSONT and not isinstance(wt, (ListT, Var)):
-                    return self.error(
-                        node, f"@ with a type sifts Json or a list, got {self.pretty(st)}"
-                    )
-                return t
-            case A.As(expr=inner, type=ann, optional=optional):
-                self.expr(inner)
-                t = self.resolve_ann(ann, node)
-                if isinstance(t, Var):
-                    return t
-                if T.contains_tvar(t):
-                    return self.error(
-                        node,
-                        "cannot convert to a type parameter; conversion needs a concrete type",
-                    )
-                if optional and not isinstance(t, OptT):
-                    return OptT(t)
-                return t
             case A.Attr(obj=obj, name=name):
                 ot = T.widen(resolve(self.expr(obj), self.subst))
                 if ot == JSONT:
-                    return self.error(
-                        node, "Json has no fields until it is converted",
+                    self.error(
+                        target, "Json has no fields until it is converted",
                         hint="raw as Receipt, or let value, issues = raw as Receipt",
                     )
-                if isinstance(ot, RecordT):
+                elif isinstance(ot, RecordT):
                     ft = dict(ot.fields).get(name)
                     if ft is None:
                         self.error(target, f"record has no field {name!r}")

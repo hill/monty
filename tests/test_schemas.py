@@ -430,11 +430,21 @@ def test_membership_wants_literals():
 
 
 def test_short_unions_stay_or_form():
-    from monty.types import pretty_type
-    from monty.parser import Parser
     from monty.lexer import lex
+    from monty.parser import Parser
+    from monty.types import pretty_type
 
     t = Parser(lex('str in ["a", "b"]')).type_expr()
     assert pretty_type(t) == '"a" or "b"'
     t = Parser(lex('str in ["a", "b", "c", "d"]')).type_expr()
     assert pretty_type(t) == 'str in ["a", "b", "c", "d"]'
+
+
+def test_assigning_into_json_is_a_clean_error():
+    # a Json target must report, not crash the checker
+    msgs = errors('let raw = json_text("{}")\nraw.total = 1')
+    assert "Json has no fields" in msgs[0]
+
+
+def test_assigning_an_unknown_field_still_reports():
+    assert "record has no field 'b'" in errors("let r = {a: 1}\nr.b = 2")[0]

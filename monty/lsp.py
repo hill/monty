@@ -476,9 +476,8 @@ def _enclosing_call(before: str):
                 m = re.search(r"([A-Za-z_][A-Za-z0-9_]*)\s*$", before[:i])
                 name = m.group(1) if m else None
             stack.append((ch, name, i))
-        elif ch in ")]}":
-            if stack:
-                stack.pop()
+        elif ch in ")]}" and stack:
+            stack.pop()
         i += 1
     if not stack:
         return None
@@ -654,7 +653,7 @@ def signature_help(ls: LanguageServer, params: lsp.SignatureHelpParams):
             text += " = ..."
         rendered.append(text)
     label = f"{callee}({', '.join(rendered)}) -> {pretty_type(ft.ret, names=names)}"
-    index, given, _positional = _argument_position(arg_text)
+    index, _given, _positional = _argument_position(arg_text)
     active = index
     named_now = re.search(r"([A-Za-z_][A-Za-z0-9_]*)\s*:[^,]*$", arg_text)
     if named_now and named_now.group(1) in ft.names:
