@@ -85,6 +85,17 @@ uv tool install .
 monty repl
 ```
 
+If you are working *on* monty rather than with it, install it editable so
+the `monty` and `monty-lsp` on your PATH follow the checkout:
+
+```sh
+just install
+```
+
+Without that, the editor's language server keeps running whatever was
+installed when you last ran `uv tool install`, and reports parse errors
+for syntax the checkout has since gained.
+
 Run a file with `monty run examples/dice.mt`. A trailing value is displayed
 with Monty's canonical presentation, just as it is in the REPL. The language
 and distribution core have no model dependencies.

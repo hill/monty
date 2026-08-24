@@ -30,3 +30,8 @@ build:
 
 sync:
     uv sync --extra media --extra lsp
+
+# Put monty and monty-lsp on PATH, tracking this checkout. Editable, so the
+# editor's language server follows the source instead of a stale snapshot.
+install:
+    uv tool install --force --editable ".[lsp]"
