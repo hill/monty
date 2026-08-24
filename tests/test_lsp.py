@@ -176,3 +176,35 @@ def test_doc_comments_attach_to_definitions():
     )
     orders = next(o for o in result.occs if o.name == "orders")
     assert _doc_comment(src, orders.def_line) == ""
+
+
+def test_named_parameter_completion():
+    from monty.lsp import _argument_position, _enclosing_call, _param_items
+
+    assert _enclosing_call("total(100, ") == ("total", "100, ")
+    assert _enclosing_call("f(g(1), ") == ("f", "g(1), ")
+    assert _enclosing_call('f("a(b", ') == ("f", '"a(b", ')
+    assert _enclosing_call("f(x, {a: ") is None  # a record literal, not arguments
+    assert _argument_position("100, rate: 0.5, ") == (2, {"rate"}, 1)
+
+    src = (
+        "fn total(base: num, rate: num = 0, bonus: num = 1) -> num {\n"
+        "  return base\n"
+        "}\n"
+        "total(100)"
+    )
+    _, result = _analyze(src)
+    labels = [i.label for i in _param_items(result, "total", "100, ")]
+    assert labels == ["rate:", "bonus:"]  # base is already filled positionally
+    assert [i.label for i in _param_items(result, "total", "100, rate: 1, ")] == ["bonus:"]
+    details = {i.label: i.detail for i in _param_items(result, "total", "")}
+    assert details["rate:"] == "num = ..."
+    assert details["base:"] == "num"
+
+
+def test_builtin_named_arguments_complete():
+    from monty.lsp import _param_items
+
+    _, result = _analyze("slider(0, 1)")
+    labels = {i.label for i in _param_items(result, "slider", "0, 1, ")}
+    assert labels == {"value:", "step:", "label:"}

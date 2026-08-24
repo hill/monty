@@ -444,9 +444,136 @@ def _declared_names(text: str):
     return out
 
 
+# Named arguments the builtins and media methods accept.
+BUILTIN_NAMED = {
+    "slider": {"value": "num", "step": "num", "label": "str"},
+    "observe": {"sd": "num"},
+}
+METHOD_NAMED = {
+    "find": {"every": "dur"},
+    "frames": {"every": "dur"},
+}
+
+
+def _enclosing_call(before: str):
+    """The call the cursor sits inside: (callee name, argument text so
+    far), or None. Only the nearest bracket counts; inside a nested
+    record or list literal, argument completion would be wrong."""
+    stack = []
+    in_str = False
+    i = 0
+    while i < len(before):
+        ch = before[i]
+        if in_str:
+            if ch == "\\":
+                i += 1
+            elif ch == '"':
+                in_str = False
+        elif ch == '"':
+            in_str = True
+        elif ch in "([{":
+            name = None
+            if ch == "(":
+                m = re.search(r"([A-Za-z_][A-Za-z0-9_]*)\s*$", before[:i])
+                name = m.group(1) if m else None
+            stack.append((ch, name, i))
+        elif ch in ")]}":
+            if stack:
+                stack.pop()
+        i += 1
+    if not stack:
+        return None
+    ch, name, pos = stack[-1]
+    if ch != "(" or name is None:
+        return None
+    return name, before[pos + 1 :]
+
+
+def _argument_position(arg_text: str) -> tuple[int, set, int]:
+    """(active index, names already given, positions filled) for the
+    argument text before the cursor."""
+    depth = 0
+    in_str = False
+    segments = [""]
+    i = 0
+    while i < len(arg_text):
+        ch = arg_text[i]
+        if in_str:
+            if ch == "\\":
+                i += 1
+            elif ch == '"':
+                in_str = False
+        elif ch == '"':
+            in_str = True
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            segments.append("")
+            i += 1
+            continue
+        segments[-1] += ch
+        i += 1
+    given = set()
+    positional = 0
+    for j, segment in enumerate(segments):
+        complete = j < len(segments) - 1
+        m = re.match(r"\s*([A-Za-z_][A-Za-z0-9_]*)\s*:", segment)
+        if m:
+            given.add(m.group(1))
+        elif complete and segment.strip():
+            positional += 1
+    return len(segments) - 1, given, positional
+
+
+def _callable_type(result, name: str):
+    """The FnT for a name, preferring one that knows its parameter names."""
+    from .types import FnT
+
+    best = None
+    if result is not None:
+        for occ in result.occs:
+            if occ.name == name and isinstance(occ.type, FnT):
+                if occ.type.names:
+                    return occ.type
+                best = best or occ.type
+    return best
+
+
+def _param_items(result, callee: str, arg_text: str) -> list:
+    """Completion items for the named parameters still available."""
+    _, given, positional = _argument_position(arg_text)
+    items = []
+    ft = _callable_type(result, callee)
+    if ft is not None and ft.names:
+        names = getattr(result, "type_names", None)
+        for i, pname in enumerate(ft.names):
+            if not pname or pname in given or i < positional:
+                continue
+            detail = pretty_type(ft.params[i], names=names)
+            if i >= ft.required:
+                detail += " = ..."
+            items.append((pname, detail))
+    for table in (BUILTIN_NAMED, METHOD_NAMED):
+        for pname, detail in table.get(callee, {}).items():
+            if pname not in given:
+                items.append((pname, detail))
+    return [
+        lsp.CompletionItem(
+            label=f"{pname}:",
+            kind=lsp.CompletionItemKind.Field,
+            detail=detail,
+            insert_text=f"{pname}: ",
+            sort_text=f"0{pname}",
+        )
+        for pname, detail in items
+    ]
+
+
 @server.feature(
     lsp.TEXT_DOCUMENT_COMPLETION,
-    lsp.CompletionOptions(trigger_characters=["."]),
+    lsp.CompletionOptions(trigger_characters=[".", "(", ","]),
 )
 def completion(ls: LanguageServer, params: lsp.CompletionParams):
     doc = ls.workspace.get_text_document(params.text_document.uri)
@@ -462,6 +589,18 @@ def completion(ls: LanguageServer, params: lsp.CompletionParams):
             )
             for name, doc_ in METHODS.items()
         ]
+    plain = _plain_completions(ls, doc)
+    call = _enclosing_call(before)
+    if call is not None:
+        callee, arg_text = call
+        result, _, _ = _context(ls, params.text_document.uri)
+        param_items = _param_items(result, callee, arg_text)
+        if param_items and re.search(r"[,(]\s*[A-Za-z_]*$", "(" + arg_text):
+            return param_items + plain
+    return plain
+
+
+def _plain_completions(ls: LanguageServer, doc) -> list:
     items = [
         lsp.CompletionItem(label=k, kind=lsp.CompletionItemKind.Keyword)
         for k in KEYWORDS
@@ -472,7 +611,7 @@ def completion(ls: LanguageServer, params: lsp.CompletionParams):
         )
         for name, doc_ in BUILTINS.items()
     ]
-    result, program, _ = _context(ls, params.text_document.uri)
+    result, program, _ = _context(ls, doc.uri)
     types_by_name = {}
     if result is not None:
         names = getattr(result, "type_names", None)
@@ -484,6 +623,53 @@ def completion(ls: LanguageServer, params: lsp.CompletionParams):
         for name, kind in _declared_names(source)
     ]
     return items
+
+
+@server.feature(
+    lsp.TEXT_DOCUMENT_SIGNATURE_HELP,
+    lsp.SignatureHelpOptions(trigger_characters=["(", ","]),
+)
+def signature_help(ls: LanguageServer, params: lsp.SignatureHelpParams):
+    doc = ls.workspace.get_text_document(params.text_document.uri)
+    lines = doc.source.splitlines()
+    line = lines[params.position.line] if params.position.line < len(lines) else ""
+    call = _enclosing_call(line[: params.position.character])
+    if call is None:
+        return None
+    callee, arg_text = call
+    result, _, _ = _context(ls, params.text_document.uri)
+    ft = _callable_type(result, callee)
+    if ft is None or not ft.names:
+        text = BUILTINS.get(callee) or METHODS.get(callee)
+        if text is None:
+            return None
+        return lsp.SignatureHelp(
+            signatures=[lsp.SignatureInformation(label=text)],
+            active_signature=0,
+        )
+    names = getattr(result, "type_names", None)
+    rendered = []
+    for i, pname in enumerate(ft.names):
+        text = f"{pname or '_'}: {pretty_type(ft.params[i], names=names)}"
+        if i >= ft.required:
+            text += " = ..."
+        rendered.append(text)
+    label = f"{callee}({', '.join(rendered)}) -> {pretty_type(ft.ret, names=names)}"
+    index, given, _positional = _argument_position(arg_text)
+    active = index
+    named_now = re.search(r"([A-Za-z_][A-Za-z0-9_]*)\s*:[^,]*$", arg_text)
+    if named_now and named_now.group(1) in ft.names:
+        active = ft.names.index(named_now.group(1))
+    return lsp.SignatureHelp(
+        signatures=[
+            lsp.SignatureInformation(
+                label=label,
+                parameters=[lsp.ParameterInformation(label=r) for r in rendered],
+            )
+        ],
+        active_signature=0,
+        active_parameter=min(active, len(rendered) - 1) if rendered else None,
+    )
 
 
 @server.feature(lsp.TEXT_DOCUMENT_DOCUMENT_SYMBOL)
