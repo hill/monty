@@ -226,8 +226,8 @@ class Interpreter:
             case A.LetPattern(pattern=pattern, value=value):
                 self.destructure(pattern, self.eval(value, env), env, stmt.line)
             case A.LetPair(first=first, second=second, value=value):
-                good, issues = self.eval_sift(value.expr, value.type, env, value.line)
-                env.declare(first, good)
+                got, issues = self.eval_pair(value, env)
+                env.declare(first, got)
                 env.declare(
                     second,
                     [{"path": path or "$", "message": message} for path, message in issues],
@@ -367,11 +367,9 @@ class Interpreter:
                 return not truthy(v, node.line)
             case A.As():
                 return self.eval_as(node, env)
-            case A.AsEach():
-                raise MontyError(
-                    "as each binds two names", node.line,
-                    hint="let good, bad = raw as each Order",
-                )
+            case A.Sift(expr=inner, type=ann):
+                good, _ = self.eval_sift(inner, ann, env, node.line)
+                return good
             case A.Binary(op=op, left=left, right=right):
                 if op == "??":
                     lv = self.eval(left, env)
@@ -400,18 +398,8 @@ class Interpreter:
                     if isinstance(rv, D.Dist):
                         return rv
                     return truthy(rv, node.line)
-                if op == "@" and (t := self.type_for(right, env)) is not None:
-                    good, _ = self.eval_sift(left, t, env, node.line)
-                    return good
                 return binary(op, self.eval(left, env), self.eval(right, env), node.line)
             case A.Call(fn=fn, args=args, named=named):
-                if (
-                    isinstance(fn, A.Name)
-                    and fn.ident == "validate"
-                    and len(args) == 2
-                    and (t := self.type_for(args[1], env)) is not None
-                ):
-                    return self.eval_validate(self.eval(args[0], env), t)
                 return self.call(
                     self.eval(fn, env),
                     [self.eval(a, env) for a in args],
@@ -500,16 +488,28 @@ class Interpreter:
         from .format import Formatter
 
         source = Formatter("").expression(node.expr)
-        name = node.type.name if isinstance(node.type, T.NamedT) else T.pretty_type(t)
+        name = T.pretty_type(node.type)
         raise V.conversion_error(value, t, issues, source, name, node.line)
 
     def eval_sift(self, expr, t, env: Env, line: int):
         value = self.eval(expr, env)
         resolved = self.resolve_type(t, line)
+        elem = resolved.elem if isinstance(resolved, T.ListT) else resolved
         try:
-            return V.sift(value, resolved)
+            return V.sift(value, elem)
         except MontyError as error:
             raise MontyError(error.message, line, error.hint)
+
+    def eval_pair(self, node: A.As, env: Env):
+        """let value, issues = expr as T. A list type converts row by row
+        and keeps the good ones; any other type converts once and yields
+        missing when it does not fit."""
+        resolved = self.resolve_type(node.type, node.line)
+        if isinstance(resolved, T.ListT):
+            return self.eval_sift(node.expr, node.type, env, node.line)
+        value = self.eval(node.expr, env)
+        converted, issues = V.convert(value, resolved)
+        return (MISSING if issues else converted), issues
 
     def destructure(self, pat, value, env: Env, line: int):
         match pat:
@@ -543,13 +543,6 @@ class Interpreter:
                     self.destructure(sub, item, env, line)
                 if rest is not None:
                     env.declare(rest.name, value[len(items):])
-
-    def eval_validate(self, value, t: T.Type):
-        converted, issues = V.convert(value, self.resolve_type(t, 0) if isinstance(t, (T.NamedT, T.AndT)) else t)
-        return {
-            "value": converted if not issues else MISSING,
-            "issues": [{"path": path or "$", "message": message} for path, message in issues],
-        }
 
     def call(self, fn, args: list, kwargs: dict, line: int):
         if isinstance(fn, Builtin):

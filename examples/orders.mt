@@ -31,9 +31,10 @@ fn owed(o: Order) -> num {
   return t - (o.discount ?? 0)
 }
 
-# One line splits the export: rows that fit Order, converted, and the
-# issues of the rows that do not, with [row] paths.
-let orders, err = json("examples/orders.json") as each Order
+# Binding the issues is what stops a bad row from ending the program:
+# orders holds the rows that fit, err the issues of the rows that do not,
+# with [row] paths. Drop the second name and a bad row raises.
+let orders, err = json("examples/orders.json") as Order[]
 
 for o in orders {
   print(f"{o.id}: {o.customer} owes {owed(o)} {o.currency}")
@@ -43,7 +44,9 @@ for issue in err {
 }
 
 # When the rejects do not matter, @ keeps what fits, like evidence @ 0.9.
-print(len(json("examples/orders.json") @ Order), "clean rows")
+print(len(json("examples/orders.json") @ Order[]), "clean rows")
 
-let items = json("examples/orders.json") @ Order
+let items = json("examples/orders.json") @ Order[]
 # print(items)
+
+owed(items[0])

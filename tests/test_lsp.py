@@ -111,7 +111,7 @@ def test_type_hover_expands_the_declaration():
 def test_record_field_access_hovers_with_its_type():
     src = (
         "type Order = {id: str, total: num where it >= 0, tax: num?}\n"
-        'let orders = json_text("[]") @ Order\n'
+        'let orders = json_text("[]") @ Order[]\n'
         "for o in orders {\n"
         "  print(o.id, o.tax)\n"
         "}"
@@ -135,7 +135,7 @@ def test_value_hovers_use_alias_names():
         "fn owed(o: Order) -> num {\n"
         "  return o.total\n"
         "}\n"
-        'let orders = json_text("[]") @ Order'
+        'let orders = json_text("[]") @ Order[]'
     )
     _, result = _analyze(src)
     names = result.type_names
@@ -165,7 +165,7 @@ def test_doc_comments_attach_to_definitions():
         "}\n"
         "\n"
         "# a plain comment, not a doc\n"
-        'let orders = json_text("[]") @ Order\n'
+        'let orders = json_text("[]") @ Order[]\n'
         "let x = owed({id: \"a\", total: 1})\n"
     )
     _, result = _analyze(src)

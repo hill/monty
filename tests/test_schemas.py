@@ -1,4 +1,4 @@
-"""Schema types, Json marshalling, as/as?/validate, ??, spread and T[]."""
+"""Schema types, Json marshalling, as/as?, two-name as, ??, spread, T[]."""
 
 import pytest
 
@@ -45,7 +45,7 @@ def test_as_reports_every_issue(run):
     with pytest.raises(MontyError) as e:
         run(RECEIPT + f'json_text("{bad}") as Receipt')
     message = str(e.value)
-    assert "is not a Receipt" in message
+    assert "does not fit Receipt" in message
     assert 'currency: "GBP" is not "USD" or "AUD" or "EUR"' in message
     assert "vendor: missing" in message
     assert "total: -4 fails total >= 0" in message
@@ -55,17 +55,15 @@ def test_as_optional_returns_missing(run):
     assert run('type R = {vendor: str}\njson_text("{}") as? R') is MISSING
 
 
-def test_validate_returns_issues(run):
-    out = run(RECEIPT + 'validate(json_text("{}"), Receipt)')
-    assert out["value"] is MISSING
-    paths = {issue["path"] for issue in out["issues"]}
-    assert paths == {"vendor", "total", "items"}
+def test_two_name_as_returns_issues(run):
+    src = RECEIPT + 'let value, issues = json_text("{}") as Receipt\nissues'
+    issues = run(src)
+    assert {issue["path"] for issue in issues} == {"vendor", "total", "items"}
 
 
-def test_validate_success_carries_value(run):
-    out = run('type R = {n: num}\nvalidate(json_text("{\\"n\\": 3}"), R)')
-    assert out["issues"] == []
-    assert out["value"] == {"n": 3.0}
+def test_two_name_as_carries_the_value(run):
+    src = 'type R = {n: num}\nlet value, issues = json_text("{\\"n\\": 3}") as R\nvalue'
+    assert run(src) == {"n": 3.0}
 
 
 def test_constraint_reads_siblings(run):
@@ -77,8 +75,8 @@ def test_constraint_reads_siblings(run):
 
 
 def test_string_in_number_field_fails(run):
-    out = run('type R = {n: num}\nvalidate(json_text("{\\"n\\": \\"3\\"}"), R)')
-    assert out["issues"][0]["message"] == 'wanted num, got "3"'
+    src = 'type R = {n: num}\nlet value, issues = json_text("{\\"n\\": \\"3\\"}") as R\nissues'
+    assert run(src)[0]["message"] == 'wanted num, got "3"'
 
 
 def test_as_num_parses_a_string(run):
@@ -212,8 +210,9 @@ def test_optional_with_default_is_a_parse_error():
         parse("type R = {n: num? = 3}")
 
 
-def test_validate_wants_a_type_name():
-    assert "must be a type name" in errors("validate(1, 2)")[0]
+def test_two_name_let_wants_a_conversion():
+    with pytest.raises(MontyError, match="two-name let takes an 'as'"):
+        parse("let a, b = 1")
 
 
 def test_union_members_must_be_literals():
@@ -274,7 +273,7 @@ def test_format_new_syntax_round_trips():
         "let t = r.tax ?? 0\n"
         "let s = {...r, seen: 3s}\n"
         'let q = json("x.json") as? Receipt\n'
-        "let v = validate(json(\"x.json\"), Receipt)\n"
+        'let v, issues = json("x.json") as Receipt\n'
     )
     assert format_source(src) == src
 
@@ -294,58 +293,58 @@ def test_types_persist_in_a_session():
     assert interp.run('json_text("{\\"n\\": 1}") as R') == {"n": 1.0}
 
 
-# as each and @ Type
+# two-name as and @ T[]
 
 
 ROWS = 'json_text("[{\\"id\\": \\"A\\", \\"n\\": 5}, {\\"id\\": \\"B\\", \\"n\\": -1}]")'
 
 
-def test_as_each_partitions(run):
+def test_two_name_as_partitions_a_list(run):
     src = (
         "type R = {id: str, n: num where it >= 0}\n"
-        f"let good, bad = {ROWS} as each R\n"
+        f"let good, bad = {ROWS} as R[]\n"
         "len(good) * 10 + len(bad)"
     )
     assert run(src) == 11.0
 
 
-def test_as_each_issue_paths_carry_the_row(run):
+def test_partition_issue_paths_carry_the_row(run):
     src = (
         "type R = {id: str, n: num where it >= 0}\n"
-        f"let good, bad = {ROWS} as each R\n"
+        f"let good, bad = {ROWS} as R[]\n"
         "bad[0].path + \" \" + bad[0].message"
     )
     assert run(src) == "[1].n -1 fails n >= 0"
 
 
-def test_as_each_underscore(run):
+def test_partition_underscore(run):
     src = (
         "type R = {id: str, n: num where it >= 0}\n"
-        f"let good, _ = {ROWS} as each R\n"
+        f"let good, _ = {ROWS} as R[]\n"
         "good[0].id"
     )
     assert run(src) == "A"
 
 
-def test_as_each_wants_a_list(run):
+def test_partition_wants_a_list(run):
     with pytest.raises(MontyError, match="wants a list"):
-        run('type R = {n: num}\nlet g, b = json_text("{}") as each R')
+        run('type R = {n: num}\nlet g, b = json_text("{}") as R[]')
 
 
-def test_as_each_alone_is_an_error():
-    msgs = errors('type R = {n: num}\nlet x = json_text("[]") as each R')
-    assert "binds two names" in msgs[0]
+def test_single_name_as_stays_strict(run):
+    with pytest.raises(MontyError, match="does not fit R\\[\\]"):
+        run('type R = {n: num}\nlet x = json_text("[{}]") as R[]')
 
 
-def test_two_name_let_needs_as_each():
-    with pytest.raises(MontyError, match="as each"):
-        parse("let a, b = 1")
+def test_two_name_let_refuses_optional_as():
+    with pytest.raises(MontyError, match="two-name let takes an 'as'"):
+        parse("let a, b = raw as? R")
 
 
 def test_at_type_sifts(run):
     src = (
         "type R = {id: str, n: num where it >= 0}\n"
-        f"let good = {ROWS} @ R\n"
+        f"let good = {ROWS} @ R[]\n"
         "good[0].id"
     )
     assert run(src) == "A"
@@ -354,13 +353,13 @@ def test_at_type_sifts(run):
 def test_at_type_static_type():
     src = (
         "type R = {n: num}\n"
-        'fn f(rows: Json) -> R[] { return rows @ R }'
+        'fn f(rows: Json) -> R[] { return rows @ R[] }'
     )
     assert errors(src) == []
 
 
 def test_at_type_wants_rows():
-    src = "type R = {n: num}\nlet x = 1 @ R"
+    src = "type R = {n: num}\nlet x = 1 @ R[]"
     assert "sifts Json or a list" in errors(src)[0]
 
 
@@ -369,11 +368,11 @@ def test_at_number_still_filters(run):
     assert run("(gauss(10, 1) > 0) @ 0.5") is True
 
 
-def test_as_each_formats():
+def test_partition_formats():
     src = (
         "type R = {\n  n: num,\n}\n"
-        '\nlet good, bad = json("x.json") as each R\n'
-        'let quick = json("x.json") @ R\n'
+        '\nlet good, bad = json("x.json") as R[]\n'
+        'let quick = json("x.json") @ R[]\n'
     )
     assert format_source(src) == src
 
@@ -404,10 +403,10 @@ def test_membership_rejection_message(run):
     src = (
         'type Currency = str in ["USD", "AUD", "EUR", "GBP", "JPY"]\n'
         "type R = {c: Currency}\n"
-        'validate(json_text("{\\"c\\": \\"XXX\\"}"), R)'
+        'let value, issues = json_text("{\\"c\\": \\"XXX\\"}") as R\nissues'
     )
     out = run(src)
-    assert out["issues"][0]["message"] == '"XXX" is not str in ["USD", "AUD", "EUR", "GBP", "JPY"]'
+    assert out[0]["message"] == '"XXX" is not str in ["USD", "AUD", "EUR", "GBP", "JPY"]'
 
 
 def test_membership_literal_check_at_compile_time():

@@ -194,10 +194,10 @@ def _annotation_refs(ann, bound: set[str], references: set[str]) -> None:
 
 def _walk_expression(node, bound: set[str], references: set[str]) -> bool:
     if isinstance(node, A.Name):
-        if node.ident not in bound and node.ident not in BUILTINS and node.ident != "validate":
+        if node.ident not in bound and node.ident not in BUILTINS:
             references.add(node.ident)
         return False
-    if isinstance(node, (A.As, A.AsEach)):
+    if isinstance(node, (A.As, A.Sift)):
         _annotation_refs(node.type, bound, references)
     if isinstance(node, A.FnExpr):
         effectful = False

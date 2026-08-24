@@ -133,12 +133,12 @@ carry on. That is the `validate` form.
 
 ```monty
 for path in files("exports/*.json") {
-  match validate(json(path), Receipt) {
-    {value: r, issues: []} => post(r ?? blank)
-    {issues} => {
-      print(path, "rejected,", len(issues), "issues")
-      for i in issues { print("   ", i.path, i.message) }
-    }
+  let receipt, issues = json(path) as Receipt
+  if receipt == missing {
+    print(path, "rejected,", len(issues), "issues")
+    for i in issues { print("   ", i.path, i.message) }
+  } else {
+    post(receipt)
   }
 }
 ```

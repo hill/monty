@@ -180,12 +180,14 @@ let paid = receipt.total + (receipt.tax ?? 0)
 return `Json`, a value with no fields and no methods. `raw as Receipt`
 validates and either returns a `Receipt` or stops the cell listing every
 issue with its path. `raw as? Receipt` returns `missing` instead, and
-`validate(raw, Receipt)` returns `{value: Receipt?, issues: {path: str,
-message: str}[]}` for programs that report rather than stop. A mixed
-export splits in one line, `let orders, bad = raw as each Order`, into
-the rows that fit, converted, and the issues of the rows that do not,
-with `[row]` paths; `raw @ Order` keeps just the rows that fit, the same
-gesture as `regions @ 0.9`. Records copy
+Binding the issues is what stops a conversion from raising:
+`let receipt, issues = raw as Receipt` gives a `Receipt?` and the issue
+list instead of ending the cell. The same binding over a list type
+partitions a mixed export in one line,
+`let orders, bad = raw as Order[]`, into the rows that fit, converted,
+and the issues of the rows that do not, with `[row]` paths; and
+`raw @ Order[]` keeps just the rows that fit, the same gesture as
+`regions @ 0.9`. Records copy
 with `{...receipt, seen: 3s}`, types compose with `Receipt & {seen: dur}`,
 and `img.ask(Receipt)` sends the same type to the vision model as a JSON
 schema, with enums, bounds and required fields intact. See

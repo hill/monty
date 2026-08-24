@@ -356,7 +356,7 @@ class Checker:
 
     def type_argument(self, node):
         """A Name in argument position that denotes a type, for
-        validate(raw, Receipt) and photo.ask(Receipt)."""
+        photo.ask(Receipt)."""
         if not isinstance(node, A.Name) or self.lookup(node.ident) is not None:
             return None
         if node.ident in self.type_defs:
@@ -372,13 +372,15 @@ class Checker:
     ISSUE = None  # set below, {message: str, path: str}
 
     def let_pair(self, s, first: str, second: str, value):
-        each = value  # parser guarantees an AsEach
-        st = resolve(self.expr(each.expr), self.subst)
-        wt = T.widen(st)
-        if wt != JSONT and not isinstance(wt, (ListT, Var)):
-            self.error(each, f"as each wants Json or a list, got {self.pretty(st)}")
-        t = self.resolve_ann(each.type, each)
-        pairs = ((first, ListT(t), s.col), (second, ListT(Checker.ISSUE), s.second_col))
+        """let value, issues = expr as T. Taking the issues is what stops
+        a failed conversion from raising."""
+        self.expr(value.expr)
+        t = self.resolve_ann(value.type, value)
+        if isinstance(t, ListT):
+            first_type = t  # the rows that fit, in order
+        else:
+            first_type = OptT(t) if not isinstance(t, OptT) else t
+        pairs = ((first, first_type, s.col), (second, ListT(Checker.ISSUE), s.second_col))
         for name, nt, col in pairs:
             b = Binding(nt, s.line, col, col + len(name))
             self.declare(name, b)
@@ -715,13 +717,15 @@ class Checker:
                     self.record_key_assign(ot, index, vt, target)
                 else:
                     self.error(target, f"cannot assign into {self.pretty(ot)}")
-            case A.AsEach():
-                self.expr(node.expr)
-                self.resolve_ann(node.type, node)
-                return self.error(
-                    node, "as each binds two names",
-                    hint="let good, bad = raw as each Order",
-                )
+            case A.Sift(expr=inner, type=ann):
+                st = resolve(self.expr(inner), self.subst)
+                t = self.resolve_ann(ann, node)
+                wt = T.widen(st)
+                if wt != JSONT and not isinstance(wt, (ListT, Var)):
+                    return self.error(
+                        node, f"@ with a type sifts Json or a list, got {self.pretty(st)}"
+                    )
+                return t
             case A.As(expr=inner, type=ann, optional=optional):
                 self.expr(inner)
                 t = self.resolve_ann(ann, node)
@@ -740,7 +744,7 @@ class Checker:
                 if ot == JSONT:
                     return self.error(
                         node, "Json has no fields until it is converted",
-                        hint="raw as Receipt, or validate(raw, Receipt)",
+                        hint="raw as Receipt, or let value, issues = raw as Receipt",
                     )
                 if isinstance(ot, RecordT):
                     ft = dict(ot.fields).get(name)
@@ -827,10 +831,6 @@ class Checker:
             case A.Unary(op=op, operand=operand):
                 return self.unary(node, op, T.widen(resolve(self.expr(operand), self.subst)))
             case A.Binary(op=op, left=left, right=right):
-                if op == "@" and isinstance(right, A.Name):
-                    t = self.type_argument(right)
-                    if t is not None:
-                        return self.sift_t(node, resolve(self.expr(left), self.subst), t)
                 lt = resolve(self.expr(left), self.subst)
                 rt = resolve(self.expr(right), self.subst)
                 return self.binary(node, op, lt, rt)
@@ -838,13 +838,15 @@ class Checker:
                 return self.call(node, fn, args, named)
             case A.Method(obj=obj, name=name, args=args, named=named):
                 return self.method(node, obj, name, args, named)
-            case A.AsEach():
-                self.expr(node.expr)
-                self.resolve_ann(node.type, node)
-                return self.error(
-                    node, "as each binds two names",
-                    hint="let good, bad = raw as each Order",
-                )
+            case A.Sift(expr=inner, type=ann):
+                st = resolve(self.expr(inner), self.subst)
+                t = self.resolve_ann(ann, node)
+                wt = T.widen(st)
+                if wt != JSONT and not isinstance(wt, (ListT, Var)):
+                    return self.error(
+                        node, f"@ with a type sifts Json or a list, got {self.pretty(st)}"
+                    )
+                return t
             case A.As(expr=inner, type=ann, optional=optional):
                 self.expr(inner)
                 t = self.resolve_ann(ann, node)
@@ -863,7 +865,7 @@ class Checker:
                 if ot == JSONT:
                     return self.error(
                         node, "Json has no fields until it is converted",
-                        hint="raw as Receipt, or validate(raw, Receipt)",
+                        hint="raw as Receipt, or let value, issues = raw as Receipt",
                     )
                 if isinstance(ot, RecordT):
                     ft = dict(ot.fields).get(name)
@@ -1024,16 +1026,6 @@ class Checker:
             )
         return self.error(node, f"@ wants evidence on its left, got {self.pretty(lt)}")
 
-    def sift_t(self, node, lt: T.Type, t: T.Type) -> T.Type:
-        """x @ Order keeps the rows that fit, converted. Sugar for the
-        good half of as each."""
-        wt = T.widen(lt)
-        if wt != JSONT and not isinstance(wt, (ListT, Var)):
-            return self.error(
-                node, f"@ with a type sifts Json or a list, got {self.pretty(lt)}"
-            )
-        return ListT(t)
-
     def similarity(self, node, lt, rt) -> T.Type:
         if lt in MEDIA_SIM and rt == STR:
             return NUM
@@ -1064,7 +1056,7 @@ class Checker:
         if ot == JSONT:
             return self.error(
                 node, "Json cannot be indexed until it is converted",
-                hint="raw as Receipt, or validate(raw, Receipt)",
+                hint="raw as Receipt, or let value, issues = raw as Receipt",
             )
         if isinstance(ot, ListT):
             self.expect(index, self.expr(index), NUM, "list index")
@@ -1105,8 +1097,6 @@ class Checker:
     # calls
 
     def call(self, node, fn, args, named) -> T.Type:
-        if isinstance(fn, A.Name) and self.lookup(fn.ident) is None and fn.ident == "validate":
-            return self._validate_call(node, args, named)
         if isinstance(fn, A.Name) and self.lookup(fn.ident) is None and fn.ident in BUILTINS:
             arg_types = [resolve(self.expr(a), self.subst) for a in args]
             if named and fn.ident not in NAMED_BUILTINS:
@@ -1145,26 +1135,12 @@ class Checker:
             self.expect(a, self.expr(a), ft.params[i], "argument")
         return ft.ret
 
-    def _validate_call(self, node, args, named) -> T.Type:
-        if named or len(args) != 2:
-            return self.error(node, "validate wants a value and a type", hint="validate(raw, Receipt)")
-        self.expr(args[0])
-        t = self.type_argument(args[1])
-        if t is None:
-            return self.error(
-                args[1], "the second argument of validate must be a type name",
-                hint="validate(raw, Receipt)",
-            )
-        issue = T.record({"path": STR, "message": STR})
-        inner = t if isinstance(t, OptT) else OptT(t)
-        return T.record({"value": inner, "issues": ListT(issue)})
-
     def method(self, node, obj, name, args, named) -> T.Type:
         ot = T.widen(resolve(self.expr(obj), self.subst))
         if ot == JSONT:
             return self.error(
                 node, "Json has no methods until it is converted",
-                hint="raw as Receipt, or validate(raw, Receipt)",
+                hint="raw as Receipt, or let value, issues = raw as Receipt",
             )
         if isinstance(ot, Var):
             for a in args:

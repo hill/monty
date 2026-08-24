@@ -78,11 +78,11 @@ class Parser:
                 second = self.expect_name("a second name after ','")
                 self.expect_op("=")
                 value = self.expression()
-                if not isinstance(value, A.AsEach):
+                if not isinstance(value, A.As) or value.optional:
                     raise MontyError(
-                        "a two-name let takes an 'as each' conversion",
+                        "a two-name let takes an 'as' conversion",
                         name.line,
-                        hint="let good, bad = raw as each Order",
+                        hint="let orders, issues = raw as Order[]",
                     )
                 return A.LetPair(
                     name.value, second.value, value,
@@ -472,8 +472,28 @@ class Parser:
         left = self.not_expr()
         while self.at_op("@"):
             t = self.next()
+            sifted = self.sift_type()
+            if sifted is not None:
+                left = A.Sift(left, sifted, line=t.line, col=t.col)
+                continue
             left = A.Binary("@", left, self.not_expr(), line=t.line, col=t.col)
         return left
+
+    def sift_type(self):
+        """A list type after @ sifts rows; anything else is a confidence
+        level. Speculative, because `x @ cutoff` is an ordinary name."""
+        if self.peek().kind != "NAME":
+            return None
+        save = self.pos
+        try:
+            t = self.type_expr()
+        except MontyError:
+            self.pos = save
+            return None
+        if isinstance(t, T.ListT):
+            return t
+        self.pos = save
+        return None
 
     def not_expr(self) -> A.Node:
         if self.at_kw("not"):
@@ -549,10 +569,6 @@ class Parser:
                 self.expect_op("]")
             elif self.at_kw("as"):
                 t = self.next()
-                if self.peek().kind == "NAME" and self.peek().value == "each":
-                    self.next()
-                    node = A.AsEach(node, self.type_expr(), line=t.line, col=t.col)
-                    continue
                 optional = False
                 if self.at_op("?"):
                     self.next()

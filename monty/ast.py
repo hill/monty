@@ -97,9 +97,8 @@ class As(Node):
     optional: bool = False
 
 @dataclass
-class AsEach(Node):
-    """Element-wise conversion. Only legal as the value of a two-name let,
-    which binds the converted rows and the issues of the rows that fail."""
+class Sift(Node):
+    """expr @ T[]: the rows that fit T, converted, the rest dropped."""
     expr: Node
     type: object
 
@@ -145,10 +144,11 @@ class LetPattern(Node):
 
 @dataclass
 class LetPair(Node):
-    """let good, bad = expr as each T"""
+    """let value, issues = expr as T. Binding the issues is what keeps a
+    failed conversion from raising."""
     first: str
     second: str
-    value: Node  # an AsEach
+    value: Node  # an As
     second_col: int = 0
 
 @dataclass

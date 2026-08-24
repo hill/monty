@@ -38,10 +38,8 @@ let paid = receipt.total + (receipt.tax ?? 0)
 let raw = json("exports/receipt.json")
 let again = raw as Receipt
 
-match validate(raw, Receipt) {
-  {value: r, issues: []} => save(r)
-  {issues} => for issue in issues { print(issue.path, issue.message) }
-}
+let receipt, issues = raw as Receipt
+for issue in issues { print(issue.path, issue.message) }
 
 let stamped = {...receipt, seen: 3s}
 type Summary = Receipt & {seen: dur}
@@ -103,16 +101,17 @@ error (line 9): raw is not a Receipt
 `value as? T` returns `T?`. It is `missing` when validation fails, for the
 program that only needs to know whether the data fits.
 
-`validate(value, T)` returns a plain record.
+A two-name `let` binds the issues instead of raising them.
 
-```text
-{value: T?, issues: list[Issue]}
-Issue = {path: str, message: str}
+```monty
+let receipt, issues = raw as Receipt
 ```
 
-It is the form for a program that reports, repairs or counts. It is a record rather than a new
-type family because `match` on it reads well and the language gains no
-`Result`.
+`receipt` is a `T?` and `issues` is `{path: str, message: str}[]`. Taking
+the issues is what makes a failure non-fatal, so the strict and lenient
+forms are one operator and the difference is visible in the binding. It
+is the form for a program that reports, repairs or counts, and the
+language still gains no `Result`.
 
 `as` also converts between typed values. `receipt as Summary` checks the
 extra constraints of `Summary` and nothing else, because the shared fields
@@ -307,14 +306,25 @@ The note is implemented with these deviations.
    field still fails, which is what rule 4 requires.
 6. A `dur` field accepts a JSON number as seconds, because JSON has no
    duration syntax.
-7. Real exports are mixed, so element-wise conversion is a form of its
-   own. `let orders, bad = raw as each Order` splits a list into the
-   rows that fit, converted and in order, and the issues of the rows
-   that do not, with `[row]` paths. `raw @ Order` is the sugar for the
-   first half alone, the same collapse-to-a-decision gesture as
-   `regions @ 0.9`. `as each` is only legal as the value of a two-name
-   `let`, which keeps tuples out of the language. `Json[]` also remains
-   a conversion target for splitting without trusting any row.
+7. Real exports are mixed, so a list type converts row by row when the
+   issues are bound. `let orders, bad = raw as Order[]` splits a list
+   into the rows that fit, converted and in order, and the issues of
+   the rows that do not, with `[row]` paths, while
+   `let orders = raw as Order[]` raises on the first bad row. A
+   two-name `let` is only legal on an `as`, which keeps tuples out of
+   the language. `raw @ Order[]` is the sugar for the good half alone,
+   the same collapse-to-a-decision gesture as `regions @ 0.9`. `Json[]`
+   also remains a conversion target for splitting without trusting any
+   row.
+10. `validate(value, T)` is gone. A two-name `let` on any type does the
+    same work with one operator instead of a builtin, and the binding
+    makes the strict-or-lenient choice visible at the call site. The
+    dependency the note could not express, that an empty issue list
+    implies a present value, is now checked by the program:
+    `if receipt == missing` narrows.
+11. A conversion failure reads `raw does not fit Receipt`, not "is not
+    a Receipt", because an article in front of a type name is wrong as
+    often as it is right (`a R[]`).
 8. A field with both `?` and a default is a parse error; a default
    already means the field is never missing.
 9. `str in ["USD", "AUD", ...]` is sugar for a literal union, for the

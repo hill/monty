@@ -185,7 +185,7 @@ def conversion_error(value, t: T.Type, issues: list, source: str, type_name: str
 
     if len(source) > 40:
         source = source[:37] + "..."
-    lines = [f"{source} is not a {type_name}"]
+    lines = [f"{source} does not fit {type_name}"]
     lines.extend(f"  {path or '$'}: {message}" for path, message in issues)
     return MontyError("\n".join(lines), line)
 

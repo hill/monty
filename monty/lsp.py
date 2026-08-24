@@ -33,7 +33,6 @@ BUILTINS = {
     "watch": 'watch("inbox/*.jpg") -> Stream[str], paths as files appear',
     "json": 'json("data.json") -> Json; convert it with as, as? or validate',
     "json_text": 'json_text(text) -> Json; convert it with as, as? or validate',
-    "validate": "validate(raw, Receipt) -> {value: Receipt?, issues: {path: str, message: str}[]}",
     "image": 'image("path.jpg") -> Image',
     "audio": 'audio("path.m4a") -> Audio',
     "video": 'video("path.mp4") -> Video',

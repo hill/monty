@@ -279,8 +279,8 @@ class Formatter:
             marker = "as?" if node.optional else "as"
             text = f"{self.expression(node.expr, 10)} {marker} {self.type_source(node.type)}"
             return f"({text})" if parent_precedence > 9 else text
-        if isinstance(node, A.AsEach):
-            text = f"{self.expression(node.expr, 10)} as each {self.type_source(node.type)}"
+        if isinstance(node, A.Sift):
+            text = f"{self.expression(node.expr, 10)} @ {self.type_source(node.type)}"
             return f"({text})" if parent_precedence > 9 else text
         if isinstance(node, A.Call):
             return f"{self.expression(node.fn, 10)}({self.arguments(node.args, node.named)})"
