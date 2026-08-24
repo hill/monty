@@ -133,6 +133,25 @@ class Parser:
                     f"{t.value!r} belongs at the top level of a file", t.line
                 )
             return A.Hook(t.value, self.block(), line=t.line, col=t.col)
+        if self.at_kw("use"):
+            self.next()
+            if self.depth:
+                raise MontyError("a use belongs at the top level of a file", t.line)
+            spec = self.next()
+            if spec.kind != "STR":
+                raise MontyError(
+                    "a use wants a path in quotes", t.line,
+                    hint='use "packages/sqlite" as sqlite',
+                )
+            alias = None
+            if self.at_kw("as"):
+                self.next()
+                alias = self.expect_name("a namespace after 'as'").value
+            from .modules import default_alias
+
+            return A.Use(
+                spec.value, alias or default_alias(spec.value), line=t.line, col=t.col
+            )
         if self.at_kw("test"):
             return self.test_stmt()
         if self.at_kw("assert"):
@@ -441,6 +460,17 @@ class Parser:
                     args.append(self.type_expr())
                 self.expect_op("]")
                 return T.AppT(t.value, tuple(args), t.line, t.col)
+            if (
+                self.at_op(".")
+                and self.peek(1).kind == "NAME"
+                and t.value not in TYPE_NAMES
+            ):
+                # A type reached through a module namespace, sqlite.Db. It
+                # travels as one dotted name, so every later stage that
+                # handles NamedT handles it unchanged.
+                self.next()
+                member = self.next()
+                return T.NamedT(f"{t.value}.{member.value}", t.line, t.col)
             if t.value in TYPE_NAMES:
                 return TYPE_NAMES[t.value]
             # A declared type; the checker resolves it, so notebook cells

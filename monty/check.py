@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 
 from . import ast as A
 from . import types as T
+from .errors import MontyError
 from .types import (
     AUDIO,
     BOOL,
@@ -42,6 +43,7 @@ class Diag:
     end: int
     message: str
     hint: str | None = None
+    cycle: bool = False  # an import cycle, reported unwrapped by the loader
 
 
 @dataclass
@@ -114,10 +116,13 @@ PURE_PRED_BUILTINS = {"len", "abs", "round", "floor", "min", "max", "sum", "num"
 
 
 class Checker:
-    def __init__(self):
+    def __init__(self, path=None, loader=None):
+        self.path = path  # this file, so `use` resolves relative to it
+        self._loader = loader
         self.module: dict[str, Binding] = {}
         self.type_defs: dict[str, T.Type] = {}
         self.type_sites: dict[str, tuple] = {}  # name -> (line, col, end)
+        self.module_records: dict = {}  # a module's record type -> its alias
 
     # public API
 
@@ -152,14 +157,22 @@ class Checker:
 
     # infrastructure
 
-    def error(self, node, message: str, hint: str | None = None):
+    def error(self, node, message: str, hint: str | None = None, cycle: bool = False):
         end = node.col + (len(node.ident) if isinstance(node, A.Name) else 1)
-        self.result.diags.append(Diag(node.line, node.col, end, message, hint))
+        self.result.diags.append(Diag(node.line, node.col, end, message, hint, cycle))
         return Var()
 
     def fatal(self, node, message: str, hint: str | None = None):
         self.error(node, message, hint)
         raise CheckAbort()
+
+    @property
+    def loader(self):
+        if self._loader is None:
+            from .modules import Loader
+
+            self._loader = Loader()
+        return self._loader
 
     def lookup(self, name: str) -> Binding | None:
         for scope in reversed(self.scopes):
@@ -176,7 +189,7 @@ class Checker:
     def display_names(self) -> dict:
         """Resolved alias targets keyed back to their declared names, so
         messages and hovers say Order, not the expanded record."""
-        names: dict = {}
+        names: dict = dict(self.module_records)
         for name, target in self.type_defs.items():
             if isinstance(target, T.AliasScheme):
                 continue
@@ -422,6 +435,30 @@ class Checker:
                 for inner in body:
                     self.stmt(inner)
                 self.scopes.pop()
+            case A.Use(path=spec, alias=alias):
+                from .modules import ImportCycle
+
+                try:
+                    module = self.loader.check(spec, self.path)
+                except MontyError as error:
+                    self.error(
+                        s, error.message, error.hint,
+                        cycle=isinstance(error, ImportCycle),
+                    )
+                    return
+                end = s.col + len(alias)
+                b = Binding(module.record, s.line, s.col, end)
+                self.declare(alias, b)
+                self.result.occs.append(
+                    Occ(s.line, s.col, end, alias, module.record, s.line, s.col, end)
+                )
+                # A module's types live under their dotted name, so every
+                # later stage that understands NamedT understands sqlite.Db.
+                for name, t in module.types.items():
+                    self.type_defs[f"{alias}.{name}"] = t
+                    self.type_sites[f"{alias}.{name}"] = (s.line, s.col, end)
+                # So diagnostics and hovers say `mathx`, not its whole record.
+                self.module_records[module.record] = alias
             case A.Hook(kind=kind, body=body):
                 if self.result.test_names:
                     self.error(
@@ -771,7 +808,12 @@ class Checker:
                     self.error(target, f"cannot assign into {self.pretty(ot)}")
             case A.Attr(obj=obj, name=name):
                 ot = T.widen(resolve(self.expr(obj), self.subst))
-                if ot == JSONT:
+                if ot in self.module_records:
+                    self.error(
+                        target,
+                        f"cannot assign into the module {self.module_records[ot]!r}",
+                    )
+                elif ot == JSONT:
                     self.error(
                         target, "Json has no fields until it is converted",
                         hint="raw as Receipt, or let value, issues = raw as Receipt",
@@ -902,7 +944,9 @@ class Checker:
                     if ft is None:
                         return self.error(node, f"record has no field {name!r}")
                     self.field_occ(node, name, ft)
-                    return ft
+                    # A generic reached through a module namespace needs the
+                    # same fresh instantiation a bare name gets.
+                    return T.instantiate(resolve(ft, self.subst))
                 if isinstance(ot, Var):
                     return Var()
                 return self.error(node, f"{self.pretty(ot)} has no field {name!r}")
@@ -1132,7 +1176,10 @@ class Checker:
             if named and fn.ident not in NAMED_BUILTINS:
                 self.error(node, f"{fn.ident} does not take named arguments")
             return BUILTINS[fn.ident](self, node, args, arg_types)
-        ft = resolve(self.expr(fn), self.subst)
+        return self.apply(node, resolve(self.expr(fn), self.subst), args, named)
+
+    def apply(self, node, ft: T.Type, args, named) -> T.Type:
+        """Check a call against an already-known callable type."""
         if isinstance(ft, Var):
             for a in args:
                 self.expr(a)
@@ -1176,6 +1223,13 @@ class Checker:
             for a in args:
                 self.expr(a)
             return Var()
+        if isinstance(ot, RecordT):
+            # x.f(...) where f is a field holding a function. This is how a
+            # module namespace calls its own functions.
+            ft = dict(ot.fields).get(name)
+            if ft is not None:
+                self.field_occ(node, name, ft)
+                return self.apply(node, T.instantiate(resolve(ft, self.subst)), args, named)
         handler = None
         if isinstance(ot, ListT):
             handler = LIST_METHODS.get(name)

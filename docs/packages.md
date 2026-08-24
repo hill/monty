@@ -1,0 +1,143 @@
+# Packages
+
+> Design note. Modules implemented; native extensions in progress.
+
+> A package is a directory, reached through a namespace, and located
+> relative to the code that asks for it.
+
+`DESIGN.md`, "The language-versus-library test", ends: *"The language
+should define the algebra. Libraries should supply the vocabulary and
+implementations."* Monty had no libraries. Every `.mt` file was checked
+in isolation and nothing could refer to anything in another file. This
+note adds the smallest thing that makes a library possible.
+
+```monty
+use "packages/sqlite"
+use "vendor/analytics" as stats
+
+let db = sqlite.open("shop.db")
+
+fn rows(d: sqlite.Db) -> num {
+  return len(stats.summarise(d))
+}
+```
+
+## What a package is
+
+A package is a **directory**, and every `.mt` file directly inside it is
+part of the same module, loaded in name order. A single file is also a
+module, so `use "helpers"` finds `helpers.mt`. This is Go's shape: the
+directory is the unit, the import is a path, and there is no manifest,
+no `mod` declaration and nothing to configure. Rust's crates, features
+and `pub(crate)` are more machinery than a language this size earns.
+
+Everything declared at a module's top level is exported except names
+beginning with `_`. Go decides this by capitalisation, which monty
+cannot copy because capitalisation already separates types from values.
+
+## Namespaces
+
+A module is always reached through a namespace, which defaults to the
+last path segment and can be renamed with `as`. There is no unqualified
+import, because a driver exports `open`, `query` and `close`, and those
+belong to something.
+
+The namespace **is a record**. That is the whole implementation: `A.Attr`
+on a record already resolves a field's type and emits a hover, `A.Call`
+on an attribute already dispatches, and the formatter and language server
+already handle both. A module's types are the one thing a record cannot
+carry, so they travel as dotted names — `sqlite.Db` parses to the single
+name `"sqlite.Db"`, which every later stage handles unchanged.
+
+Two things a namespace is not: it cannot be assigned into, and it is not
+a value you can build. `Module` is its own runtime kind for exactly that
+reason, and it prints as `<module sqlite>`.
+
+## Resolution
+
+An import path resolves **relative to the importing file**, not the
+working directory. Code is located relative to code. This differs
+deliberately from `json("orders.json")`, which resolves against the
+working directory, because data is an input to a program and a module is
+part of it.
+
+A module is checked once and executed once per program, keyed by its
+resolved path. A cycle is an error naming the whole loop —
+`import cycle: a.mt -> b.mt -> a.mt` — reported unwrapped rather than
+nested inside one "does not check" message per level.
+
+## Checking and loading are separate
+
+This is the load-bearing decision. `monty lint` and the language server
+run **no user code**, and the language server re-checks on every
+keystroke. So the loader has two halves:
+
+- `check(path)` parses and type-checks a module. It runs nothing.
+  `lint`, `fmt` and the LSP use it.
+- `load(path)` calls `check`, then executes the module's top level once.
+  `run` and `test` use it.
+
+Keeping these apart is what will let a package ship native code without
+the checker ever importing it: a package declares its types in monty and
+supplies implementations in Python, so `check` reads declarations while
+only `load` imports anything.
+
+## Rules
+
+1. A module SHOULD be reached through a namespace. Unqualified import
+   would need a merge policy into a flat, persistent, rolled-back module
+   scope, and would make `open` mean whichever package was imported last.
+2. Checking a module SHOULD run no user code. Anything that breaks this
+   makes linting unsafe.
+3. A module's top level SHOULD run once, and SHOULD have no side effects
+   worth noticing. It runs at import, as Python's does.
+4. A name beginning with `_` SHOULD stay inside its module.
+5. A path SHOULD resolve against the importing file.
+6. A cycle SHOULD be an error, not a partially-initialised module. Monty
+   is too small to need the partial-definition machinery that would make
+   cycles work.
+
+## Native extensions
+
+A package directory may also contain a sibling `.py`. The `.mt` file
+declares the types; the `.py` supplies the implementations:
+
+```monty
+native type Db
+native fn open(path: str) -> Db
+```
+
+The declaration is the source of truth for everything the checker needs,
+so `lint` and the language server never import the Python. Only `run`
+and `test` load it, and loading verifies that the module satisfies every
+declaration. This is the shape of a C header, Zig's `extern fn` and a
+Python `.pyi` stub — and it is what makes rule 2 survive contact with
+native code.
+
+Neither Go nor Rust is the model here. Go's cgo and its `plugin` package
+are both awkward and little used; Rust compiles native crates into the
+binary. Monty is written in Python, so a package's native half is an
+ordinary Python module and `import` does the work.
+
+`use` of a package with a sibling `.py` executes arbitrary Python when
+the program runs. That is the same trust you extend to any dependency,
+and it is stated here rather than hidden.
+
+## Sources
+
+- Pike et al., [The Go Programming Language Specification: Packages](https://go.dev/ref/spec#Packages),
+  and [Organizing a Go module](https://go.dev/doc/modules/layout). The
+  directory as the unit, the import path, and the default namespace.
+- The Rust Programming Language,
+  [Managing Growing Projects with Packages, Crates, and Modules](https://doc.rust-lang.org/book/ch07-00-managing-growing-projects-with-packages-crates-and-modules.html).
+  `use` and explicit aliasing, which monty takes; the crate machinery,
+  which it does not.
+- Python, [The import system](https://docs.python.org/3/reference/import.html).
+  Module objects as namespaces, execution on first import, and native
+  modules indistinguishable from pure ones at the call site.
+- Zig, [extern](https://ziglang.org/documentation/master/#extern) and C
+  header files. Declaring a foreign signature so the compiler needs no
+  foreign code.
+- Kernighan and Ritchie, *The C Programming Language* (2nd edition,
+  1988), on separating declaration from definition — the oldest version
+  of the idea that keeps monty's linter side-effect free.

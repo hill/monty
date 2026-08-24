@@ -44,6 +44,18 @@ class JsonValue:
         return f"<json {kind}>"
 
 
+@dataclass
+class Module:
+    """An imported module, reached through its namespace. It reads like a
+    record and is deliberately not one: its names cannot be reassigned."""
+
+    name: str
+    fields: dict
+
+    def monty_repr(self) -> str:
+        return f"<module {self.name}>"
+
+
 class Stream:
     """A lazy, single-use sequence. A for loop pulls one element at a
     time, so an unbounded source works; take(n) bounds one."""

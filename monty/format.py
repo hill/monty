@@ -197,6 +197,13 @@ class Formatter:
                 self.block(body, indent + 1)
                 self.comments_before(_last_line(node) + 1, indent + 1)
                 self.emit("}", indent)
+            case A.Use(path=spec, alias=alias):
+                from .modules import default_alias
+
+                text = f"use {json.dumps(spec, ensure_ascii=False)}"
+                if alias != default_alias(spec):
+                    text += f" as {alias}"
+                self.emit(f"{text}{inline_comment}", indent)
             case A.Hook(kind=kind, body=body):
                 self.emit(f"{kind} {{{inline_comment}", indent)
                 self.block(body, indent + 1)

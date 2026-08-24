@@ -199,6 +199,13 @@ class TestDef(Node):
     cases: Node | None = None  # the list expression after `in`
 
 @dataclass
+class Use(Node):
+    """use "packages/sqlite" as sqlite. The alias defaults to the last
+    path segment, and is always required to reach the module's names."""
+    path: str
+    alias: str
+
+@dataclass
 class Hook(Node):
     """before { ... } / after { ... }: setup and teardown that run in each
     test's own scope, so what before declares, the test can see."""

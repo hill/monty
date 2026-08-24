@@ -246,6 +246,24 @@ the body a `T` is opaque, and every use of a generic function
 instantiates it fresh, so one program can call `head` on a `num[]` and
 a `str[]` without the two uses touching.
 
+### Packages
+
+A package is a directory of `.mt` files, imported by path and reached
+through a namespace that defaults to the last segment:
+
+```
+use "packages/sqlite"
+use "vendor/analytics" as stats
+
+let db = sqlite.open("shop.db")
+fn rows(d: sqlite.Db) -> num { ... }
+```
+
+Paths resolve relative to the importing file, everything top-level is
+exported except names starting with `_`, and a module is checked and run
+once. Checking never executes a module, so `monty lint` and the language
+server stay side-effect free. See [`docs/packages.md`](docs/packages.md).
+
 ### Text and streams
 
 `read(path)` is a file as a `str`, and `s.lines()` and `s.split(",")`

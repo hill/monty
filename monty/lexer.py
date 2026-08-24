@@ -5,7 +5,7 @@ from .errors import MontyError
 KEYWORDS = {
     "let", "fn", "if", "else", "for", "in", "return",
     "true", "false", "missing", "and", "or", "not",
-    "type", "as", "where", "yield", "test", "assert",
+    "type", "as", "where", "yield", "test", "assert", "use",
 }
 
 TWO_CHAR = {"==", "!=", "<=", ">=", "->", "??"}

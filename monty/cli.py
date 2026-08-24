@@ -73,7 +73,7 @@ def _run_tests(path: Path, pattern: str | None) -> tuple[list, list]:
     if not any(isinstance(stmt, A.TestDef) for stmt in parse(source)):
         return [], []
 
-    interpreter = Interpreter()
+    interpreter = Interpreter(path=path)
     interpreter.collect_tests = []
     with redirect_stdout(StringIO()):
         interpreter.run(source)
@@ -170,7 +170,7 @@ def _lint_project() -> int:
             for message in notebook_errors(document):
                 print(f"{path}: error: {message}", file=sys.stderr)
                 failed = True
-            result = Checker().check_program(parse(source))
+            result = Checker(path=path).check_program(parse(source))
         except (MontyError, OSError) as error:
             message = error.render() if isinstance(error, MontyError) else str(error)
             print(f"{path}: {message}", file=sys.stderr)

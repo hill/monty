@@ -306,6 +306,8 @@ def _walk_statements(
                     if pattern is not None:
                         test_bound.update(A.pattern_names(pattern))
                 _walk_statements(body, test_bound, references, set())
+            case A.Use(alias=alias):
+                bound.add(alias)
             case A.Hook(body=body):
                 _walk_statements(body, set(bound), references, set())
             case A.Assert(expr=expr, body=body):
@@ -336,6 +338,8 @@ def analyze_cell(cell: Cell) -> CellAnalysis:
         for statement in statements
         if isinstance(statement, A.LetPattern)
         for name in A.pattern_names(statement.pattern)
+    } | {
+        statement.alias for statement in statements if isinstance(statement, A.Use)
     }
     references: set[str] = set()
     mutations: set[str] = set()

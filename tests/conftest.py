@@ -39,6 +39,7 @@ AREAS = [
     ("streams", "test_streams", "streams and generators"),
     ("format", "test_format", "formatter"),
     ("mttest", "test_mttest", "monty test"),
+    ("modules", "test_modules", "modules"),
     ("cells", "test_cells", "notebook cells"),
     ("notebook", "test_notebook", "notebook"),
     ("kernel", "test_kernel", "kernel"),

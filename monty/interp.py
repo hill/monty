@@ -12,7 +12,17 @@ from . import validate as V
 from .display import Slider, View, render
 from .errors import MontyError
 from .parser import parse
-from .values import MISSING, Builtin, Closure, Duration, JsonValue, Stream, pretty, pretty_block
+from .values import (
+    MISSING,
+    Builtin,
+    Closure,
+    Duration,
+    JsonValue,
+    Module,
+    Stream,
+    pretty,
+    pretty_block,
+)
 
 
 class ReturnSignal(Exception):
@@ -170,7 +180,9 @@ def duration_arith(op: str, left, right, line: int):
 
 
 class Interpreter:
-    def __init__(self):
+    def __init__(self, path=None, loader=None):
+        self.path = path  # this file, so `use` resolves relative to it
+        self._loader = loader
         self.globals = Env()
         install_builtins(self.globals)
         self.types: dict[str, T.Type] = {}
@@ -179,7 +191,13 @@ class Interpreter:
         self.hooks: list = []  # (kind, body) for before/after, in source order
         from .check import Checker
 
-        self.checker = Checker()
+        self.checker = Checker(path=path, loader=loader)
+
+    @property
+    def loader(self):
+        if self._loader is None:
+            self._loader = self.checker.loader
+        return self._loader
 
     def run(self, src: str):
         """Check then execute a program. Returns a trailing expression's value."""
@@ -213,6 +231,14 @@ class Interpreter:
                 # to a list and runs what lands in it.
                 if self.collect_tests is not None:
                     self.collect_tests.append(stmt)
+            case A.Use(path=spec, alias=alias):
+                module = self.loader.load(spec, self.path)
+                env.declare(
+                    alias,
+                    Module(alias, {n: module.env.vars[n] for n in module.values}),
+                )
+                for name, t in module.types.items():
+                    self.types[f"{alias}.{name}"] = t
             case A.Hook(kind=kind, body=body):
                 if self.collect_tests is not None:
                     self.hooks.append((kind, body))
@@ -340,6 +366,10 @@ class Interpreter:
                     raise MontyError(f"cannot assign into {pretty(container)}", target.line)
             case A.Attr(obj=obj, name=name):
                 container = self.eval(obj, env)
+                if isinstance(container, Module):
+                    raise MontyError(
+                        f"cannot assign into the module {container.name!r}", target.line
+                    )
                 if isinstance(container, dict):
                     container[name] = value
                 else:
@@ -462,6 +492,12 @@ class Interpreter:
                 return self.method(target, name, argv, kwargs, node.line)
             case A.Attr(obj=obj, name=name):
                 target = self.eval(obj, env)
+                if isinstance(target, Module):
+                    if name not in target.fields:
+                        raise MontyError(
+                            f"module {target.name!r} has no {name!r}", node.line
+                        )
+                    return target.fields[name]
                 if isinstance(target, dict):
                     if name not in target:
                         raise MontyError(f"record has no field {name!r}", node.line)
@@ -639,6 +675,12 @@ class Interpreter:
         raise MontyError(f"{pretty(fn)} is not callable", line)
 
     def method(self, target, name: str, args: list, kwargs: dict, line: int):
+        if isinstance(target, (Module, dict)):
+            fields = target.fields if isinstance(target, Module) else target
+            if name in fields:
+                return self.call(fields[name], args, kwargs, line)
+            what = f"module {target.name!r}" if isinstance(target, Module) else "record"
+            raise MontyError(f"{what} has no {name!r}", line)
         handler = getattr(target, "m_" + name, None)
         if handler is not None:
             try:
@@ -780,8 +822,10 @@ def install_builtins(env: Env):
 
 
 def run_file(path: str):
+    from pathlib import Path
+
     with open(path) as f:
-        result = Interpreter().run(f.read())
+        result = Interpreter(path=Path(path)).run(f.read())
     if result is not None:
         print(render(result).text)
     return result
