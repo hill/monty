@@ -208,12 +208,19 @@ class TestDef(Node):
     cases: Node | None = None  # the list expression after `in`
 
 @dataclass
+class ForeignStruct(Node):
+    """struct Point { x: f64, y: f64 }: a C struct passed by value, which
+    monty sees as a record."""
+    name: str
+    fields: list  # (field name, C type name)
+
+@dataclass
 class ForeignFn(Node):
     """One C function inside a foreign block. The types are C spellings;
     the monty-facing signature is derived from them."""
     name: str
-    params: list  # C type names
-    ret: str
+    params: list  # (parameter name, C type spec)
+    ret: object
 
 @dataclass
 class Foreign(Node):

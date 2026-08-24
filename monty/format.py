@@ -207,9 +207,7 @@ class Formatter:
             case A.Foreign(lib=lib, decls=decls):
                 self.emit(f"foreign {json.dumps(lib)} {{{inline_comment}", indent)
                 for decl in decls:
-                    params = ", ".join(decl.params)
-                    returns = f" -> {decl.ret}" if decl.ret != "nil" else ""
-                    self.emit(f"fn {decl.name}({params}){returns}", indent + 1)
+                    self.emit(self.foreign_decl(decl), indent + 1)
                 self.emit("}", indent)
             case A.NativeType(name=name):
                 self.emit(f"native type {name}{inline_comment}", indent)
@@ -245,6 +243,28 @@ class Formatter:
                 self.emit(f"{self.expression(expr)}{inline_comment}", indent)
             case _:
                 raise TypeError(f"cannot format statement {type(node).__name__}")
+
+    def foreign_decl(self, decl) -> str:
+        if isinstance(decl, A.ForeignStruct):
+            fields = ", ".join(f"{n}: {k}" for n, k in decl.fields)
+            return f"struct {decl.name} {{{fields}}}"
+        params = ", ".join(
+            f"{name}: {self.c_type(spec)}" if name else self.c_type(spec)
+            for name, spec in decl.params
+        )
+        returns = "" if decl.ret == "nil" else f" -> {self.c_type(decl.ret)}"
+        return f"fn {decl.name}({params}){returns}"
+
+    def c_type(self, spec) -> str:
+        from .ffi import Callback, Struct
+
+        if isinstance(spec, Struct):
+            return spec.name
+        if isinstance(spec, Callback):
+            inner = ", ".join(self.c_type(p) for p in spec.params)
+            tail = "" if spec.ret == "nil" else f" -> {self.c_type(spec.ret)}"
+            return f"fn({inner}){tail}"
+        return spec
 
     def cases_source(self, cases, indent: int, used: int = 0) -> str:
         """A case table is the one list that routinely outgrows a line, so

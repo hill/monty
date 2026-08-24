@@ -59,3 +59,64 @@ pub unsafe extern "C" fn montydemo_checksum(text: *const c_char) -> c_longlong {
         .iter()
         .fold(0i64, |acc, b| acc.wrapping_mul(31).wrapping_add(*b as i64))
 }
+
+// ---- structs by value ----------------------------------------------
+//
+// `#[repr(C)]` is what makes the layout something other languages can
+// agree on; `repr(Rust)` is deliberately unspecified.
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Point {
+    pub x: c_double,
+    pub y: c_double,
+}
+
+#[no_mangle]
+pub extern "C" fn montydemo_distance(a: Point, b: Point) -> c_double {
+    (a.x - b.x).hypot(a.y - b.y)
+}
+
+#[no_mangle]
+pub extern "C" fn montydemo_midpoint(a: Point, b: Point) -> Point {
+    Point {
+        x: (a.x + b.x) / 2.0,
+        y: (a.y + b.y) / 2.0,
+    }
+}
+
+// ---- callbacks -----------------------------------------------------
+//
+// Rust owns the loop and calls back into monty. The callback is an
+// `extern "C" fn`, so it is an ordinary function pointer.
+
+/// Apply `f` to `start`, `times` over.
+#[no_mangle]
+pub extern "C" fn montydemo_repeat(
+    f: extern "C" fn(c_int) -> c_int,
+    times: c_int,
+    start: c_int,
+) -> c_int {
+    let mut value = start;
+    for _ in 0..times.max(0) {
+        value = f(value);
+    }
+    value
+}
+
+/// Sum `f(0) + f(1) + ... + f(n-1)`, so the callback is hit many times.
+#[no_mangle]
+pub extern "C" fn montydemo_sum_map(f: extern "C" fn(c_int) -> c_longlong, n: c_int) -> c_longlong {
+    (0..n.max(0)).fold(0i64, |acc, i| acc.wrapping_add(f(i)))
+}
+
+/// Keep the elements `wanted` accepts, and report how many there were.
+/// Shows a callback deciding control flow inside Rust.
+#[no_mangle]
+pub extern "C" fn montydemo_count_where(
+    wanted: extern "C" fn(c_int) -> c_int,
+    from: c_int,
+    to: c_int,
+) -> c_int {
+    (from..to).filter(|i| wanted(*i) != 0).count() as c_int
+}

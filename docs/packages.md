@@ -248,6 +248,82 @@ monty-facing signature is ordinary monty: `i32`, `i64` and `f64` are a
 is a `cell` the callee writes through. `cell()`, `cell_ptr`, `cell_str`,
 `null`, `is_null` and `ptr_of` are the whole supporting vocabulary.
 
+Parameters may be named, and a name at the call site means what it says:
+
+```monty
+foreign "sqlite3" {
+  fn sqlite3_bind_text(stmt: ptr, index: i32, text: cstr, bytes: i32, free: ptr) -> i32
+}
+```
+
+A `struct` declaration is a C struct passed and returned **by value**,
+which monty sees as an ordinary record. Its name becomes a type, so it
+can be written in annotations:
+
+```monty
+foreign "./libdemo.so" {
+  struct Point { x: f64, y: f64 }
+  fn distance(a: Point, b: Point) -> f64
+  fn midpoint(a: Point, b: Point) -> Point
+}
+
+let mid = midpoint({x: 0, y: 0}, {x: 3, y: 5})   # {x: 1.5, y: 2.5}
+```
+
+Only `#[repr(C)]` layout is meant here. `repr(Rust)` is deliberately
+unspecified, which is why a Rust library that wants callers marks its
+structs.
+
+## Callbacks
+
+A parameter written as a function type is a C function pointer, and monty
+functions can be passed as one:
+
+```monty
+foreign "./libdemo.so" {
+  fn count_where(wanted: fn(i32) -> i32, from: i32, to: i32) -> i32
+}
+
+count_where(fn(n: num) -> num {
+  if n % 2 == 0 {
+    return 1
+  }
+  return 0
+}, 0, 20)
+```
+
+Two hazards make callbacks worth designing rather than casting, and both
+are handled at the boundary rather than left to the caller.
+
+**A failing callback cannot unwind through C.** Throwing across a foreign
+stack frame is undefined behaviour, and the usual alternative is worse:
+most bindings print the error and hand C a zero, so the program carries
+on with wrong data. Monty catches the failure, gives C a defined value,
+and raises it again the moment the foreign call returns:
+
+```text
+error (line 5): the callback gave up (raised inside a callback given to montydemo_repeat)
+```
+
+Loud, at the call site, and never undefined. Nothing leaks into the next
+call.
+
+**A library may keep the pointer.** `atexit`, a signal handler and a
+progress callback all outlive the call that registered them, so a
+trampoline is kept alive as long as the function it wraps, and one
+closure passed repeatedly reuses one trampoline rather than making a new
+one each time.
+
+Two restrictions fall out of ownership, and both are refused at check
+time rather than at run time. A callback cannot return `cstr`, because
+the bytes would have to outlive the call and neither side owns them; and
+a callback cannot itself take a callback, because there is nothing
+sensible to keep alive. Pass a pointer and unpack it on the other side.
+
+The signature is checked before anything loads: passing
+`fn(s: str) -> str` where `fn(i32) -> i32` is declared is a type error,
+not a stack corruption.
+
 Only `run` and `test` load a library; `check` reads the declaration, so
 linting a project still runs nothing. Rust changes nothing here: a Rust
 library exposes a C ABI through `extern "C"`, so one C-ABI foreign block

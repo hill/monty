@@ -306,10 +306,16 @@ A package may also bind a C library, by declaring it:
 
 ```
 foreign "sqlite3" {
-  fn sqlite3_open_v2(cstr, out, i32, ptr) -> i32
-  fn sqlite3_column_text(ptr, i32) -> cstr
+  struct Point { x: f64, y: f64 }
+  fn sqlite3_open_v2(path: cstr, db: out, flags: i32, vfs: ptr) -> i32
+  fn qsort(base: ptr, n: i64, size: i64, compare: fn(ptr, ptr) -> i32)
 }
 ```
+
+Parameters may be named, a `struct` crosses by value as an ordinary
+record, and a monty function may be passed as a C callback. A callback
+that fails cannot unwind through a C frame, so its failure is held, C is
+given a defined value, and it is raised again at the call site.
 
 The C types are spelling for the marshalling; the monty-facing signature
 is ordinary monty. Only `run` and `test` load a library, so linting a

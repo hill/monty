@@ -155,27 +155,50 @@ class Parser:
                 )
             self.expect_op("{")
             decls = []
+            structs = {}
             while not self.at_op("}"):
                 if self.peek().kind == "EOF":
                     raise MontyError("unterminated foreign block", t.line)
+                if self.at_kw("type"):
+                    raise MontyError(
+                        "a C struct is declared with 'struct'", self.peek().line
+                    )
+                if self.peek().kind == "NAME" and self.peek().value == "struct":
+                    kw = self.next()
+                    name = self.expect_name("a struct name")
+                    self.expect_op("{")
+                    fields = []
+                    while not self.at_op("}"):
+                        field = self.expect_field("a field name")
+                        self.expect_op(":")
+                        fields.append((field.value, self.foreign_type(structs)))
+                        if self.at_op(","):
+                            self.next()
+                    self.next()
+                    declared = A.ForeignStruct(
+                        name.value, fields, line=kw.line, col=name.col
+                    )
+                    structs[name.value] = declared
+                    decls.append(declared)
+                    continue
                 if not self.at_kw("fn"):
                     raise MontyError(
-                        "a foreign block holds fn declarations", self.peek().line
+                        "a foreign block holds struct and fn declarations",
+                        self.peek().line,
                     )
                 kw = self.next()
                 name = self.expect_name("a C function name")
                 self.expect_op("(")
                 params = []
                 while not self.at_op(")"):
-                    param = self.expect_field("a C type")
-                    params.append(param.value)
+                    params.append(self.foreign_param(structs))
                     if self.at_op(","):
                         self.next()
                 self.next()
                 ret = "nil"
                 if self.at_op("->"):
                     self.next()
-                    ret = self.expect_field("a C return type").value
+                    ret = self.foreign_type(structs)
                 decls.append(
                     A.ForeignFn(name.value, params, ret, line=kw.line, col=name.col)
                 )
@@ -290,6 +313,46 @@ class Parser:
             self.next()
             return A.Assign(expr, self.expression(), line=t.line, col=t.col)
         return A.ExprStmt(expr, line=t.line, col=t.col)
+
+    def foreign_param(self, structs: dict) -> tuple:
+        """A parameter in a foreign declaration: `name: type`, or just a
+        type for a signature transcribed straight from a header."""
+        if (
+            self.peek().kind in ("NAME", "KW")
+            and self.peek(1).kind == "OP"
+            and self.peek(1).value == ":"
+        ):
+            label = self.next().value
+            self.next()
+            return (label, self.foreign_type(structs))
+        return ("", self.foreign_type(structs))
+
+    def foreign_type(self, structs: dict):
+        """A C type in a foreign declaration: a scalar, a declared struct,
+        or a callback written as an ordinary function type."""
+        from .ffi import Callback
+
+        if self.at_kw("fn"):
+            self.next()
+            self.expect_op("(")
+            params = []
+            while not self.at_op(")"):
+                params.append(self.foreign_param(structs)[1])
+                if self.at_op(","):
+                    self.next()
+            self.next()
+            ret = "nil"
+            if self.at_op("->"):
+                self.next()
+                ret = self.foreign_type(structs)
+            return Callback(tuple(params), ret)
+        named = self.expect_field("a C type")
+        if named.value in structs:
+            from .ffi import Struct
+
+            declared = structs[named.value]
+            return Struct(declared.name, tuple(declared.fields))
+        return named.value
 
     def test_stmt(self) -> A.Node:
         """test "name" { ... }, optionally parameterized with the same

@@ -278,12 +278,21 @@ class Interpreter:
                 from . import ffi
 
                 for decl in decls:
+                    if isinstance(decl, A.ForeignStruct):
+                        self.types[decl.name] = ffi.monty_param(
+                            ffi.Struct(decl.name, tuple(decl.fields))
+                        )
+                        continue
+                    specs = [spec for _, spec in decl.params]
+                    labels = [label for label, _ in decl.params]
                     try:
                         env.declare(
                             decl.name,
                             Builtin(
                                 decl.name,
-                                ffi.bind(lib, decl.name, decl.params, decl.ret, self.path),
+                                ffi.bind(
+                                    lib, decl.name, specs, decl.ret, self.path, labels
+                                ),
                             ),
                         )
                     except MontyError as error:

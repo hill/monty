@@ -466,13 +466,27 @@ class Checker:
                 from . import ffi
 
                 for decl in decls:
+                    end = decl.col + len(decl.name)
+                    if isinstance(decl, A.ForeignStruct):
+                        # A C struct is a monty record, and its name is a
+                        # type so it can be written in annotations.
+                        spec = ffi.Struct(decl.name, tuple(decl.fields))
+                        shape = ffi.monty_param(spec)
+                        self.type_defs[decl.name] = shape
+                        self.type_sites[decl.name] = (decl.line, decl.col, end)
+                        self.result.occs.append(
+                            Occ(decl.line, decl.col, end, decl.name, shape,
+                                decl.line, decl.col, end, kind="type")
+                        )
+                        continue
+                    specs = [spec for _, spec in decl.params]
+                    names = [name for name, _ in decl.params]
                     try:
-                        ffi.check_signature(decl, decl.name, decl.params, decl.ret)
+                        ffi.check_signature(decl, decl.name, specs, decl.ret)
                     except MontyError as error:
                         self.error(decl, error.message, error.hint)
                         continue
-                    fn_type = ffi.signature(decl.params, decl.ret)
-                    end = decl.col + len(decl.name)
+                    fn_type = ffi.signature(specs, decl.ret, names if any(names) else ())
                     self.declare(
                         decl.name, Binding(fn_type, decl.line, decl.col, end)
                     )
