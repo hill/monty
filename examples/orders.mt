@@ -86,5 +86,3 @@ test "a row that breaks a constraint does not convert" {
     json_text("[{\"customer\": \"\", \"id\": \"x\", \"items\": [], \"total\": 1}]") as Order[]
   }
 }
-
-owed(items[0])

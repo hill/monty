@@ -19,10 +19,7 @@ native fn one[P](db: Db, sql: str, params: P) -> Json?
 native fn rows[P](db: Db, sql: str, params: P) -> Stream[Json]
 native fn execute[P](db: Db, sql: str, params: P) -> num
 native fn script(db: Db, sql: str) -> nil
-native fn insert[R](db: Db, table: str, row: R) -> num
 native fn insert_all[R](db: Db, table: str, rows: R[]) -> num
-native fn tables(db: Db) -> str[]
-native fn columns(db: Db, table: str) -> Json
 native fn transaction(db: Db, body: fn() -> nil) -> nil
 
 ## A column of a table, as the database describes it.
@@ -37,6 +34,9 @@ type Migration = {
   up: str where len(it) >= 1,
   version: num where it >= 1,
 }
+
+# Everything below is ordinary monty. Only the declarations above need
+# Python, because only they touch the connection or the batch API.
 
 ## A database that lives only as long as the program.
 fn memory() -> Db {
@@ -58,16 +58,32 @@ fn run(db: Db, sql: str) -> num {
   return execute(db, sql, {})
 }
 
+## Every table in the database, in name order.
+fn tables(db: Db) -> str[] {
+  let rows = all(db, "\n    select name from sqlite_master where type = 'table' order by name\n  ") as {name: str}[]
+  return rows.map(fn(r: {name: str}) -> str { return r.name })
+}
+
+## The columns of a table, in declaration order.
+fn schema(db: Db, table: str) -> Column[] {
+  let rows = all(db, f"pragma table_info(\"{table}\")") as {name: str, notnull: num, type: str}[]
+  return rows.map(fn(c: {name: str, notnull: num, type: str}) -> Column { return {name: c.name, required: c.notnull == 1, type: c.type.lower()} as Column })
+}
+
+## Insert one record, returning the number of rows written.
+fn insert[R](db: Db, table: str, row: R) -> num {
+  let names = fields(row)
+  let holes = names.map(fn(n: str) -> str { return f":{n}" })
+  let cols = names.join(", ")
+  let values = holes.join(", ")
+  return execute(db, f"insert into \"{table}\" ({cols}) values ({values})", row)
+}
+
 ## How many rows a table holds.
 fn count(db: Db, table: str) -> num {
   let row = one(db, f"select count(*) as n from \"{table}\"", {})
   let counted = row as {n: num}
   return counted.n
-}
-
-## The columns of a table, in declaration order.
-fn schema(db: Db, table: str) -> Column[] {
-  return columns(db, table) as Column[]
 }
 
 ## Whether a table exists.

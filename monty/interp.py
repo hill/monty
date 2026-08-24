@@ -723,6 +723,12 @@ class Interpreter:
             except (TypeError, ValueError) as e:
                 raise MontyError(f"{name}: {e}", line)
         if isinstance(target, str):
+            if name == "lower" and not args:
+                return target.lower()
+            if name == "upper" and not args:
+                return target.upper()
+            if name == "trim" and not args:
+                return target.strip()
             if name == "lines" and not args:
                 return target.splitlines()
             if name == "split" and len(args) == 1:
@@ -731,6 +737,8 @@ class Interpreter:
                     raise MontyError("split wants a non-empty separator string", line)
                 return target.split(sep)
         if isinstance(target, list):
+            if name == "join" and len(args) == 1:
+                return args[0].join(target)
             if name == "map" and len(args) == 1:
                 return [self.call(args[0], [x], {}, line) for x in target]
             if name == "filter" and len(args) == 1:
@@ -816,6 +824,7 @@ def install_builtins(env: Env):
 
     reg("print", lambda *a: print(" ".join(as_display(v) for v in a)))
     reg("len", lambda v: float(len(v)))
+    reg("fields", lambda r: list(r.keys()))
     reg("range", lambda a, b=None: [float(i) for i in (range(int(a)) if b is None else range(int(a), int(b)))])
     reg("files", lambda pattern: sorted(globlib.glob(str(pattern))))
     reg("read", _read_text)

@@ -267,3 +267,35 @@ def test_yield_formats():
         "}\n"
     )
     assert format_source(src) == src
+
+
+# string case folding and joining, which the sqlite package needed
+
+
+def test_case_and_trim(run):
+    assert run('"Mixed Case".lower()') == "mixed case"
+    assert run('"Mixed Case".upper()') == "MIXED CASE"
+    assert run('"  padded  ".trim()') == "padded"
+
+
+def test_join_is_the_inverse_of_split(run):
+    assert run('"a,b,c".split(",").join("-")') == "a-b-c"
+
+
+def test_join_wants_strings():
+    assert "join wants" in errors("let n = [1, 2].join(\",\")")[0]
+
+
+def test_fields_lists_a_records_names(run):
+    assert run('fields({id: 1, name: "x"})') == ["id", "name"]
+
+
+def test_fields_accepts_a_type_parameter():
+    # `fn f[R](row: R)` is how a function takes any record shape, so fields
+    # must trust a type parameter and check at runtime.
+    src = "fn names[R](row: R) -> str[] {\n  return fields(row)\n}"
+    assert errors(src) == []
+
+
+def test_fields_rejects_a_non_record():
+    assert "fields wants a record" in errors("let n = fields(3)")[0]

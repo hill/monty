@@ -1382,6 +1382,14 @@ def _print(c: Checker, node, args, arg_types):
     return NIL
 
 
+def _fields(c: Checker, node, args, arg_types):
+    # A type parameter may well be a record: `fn insert[R](row: R)` is how a
+    # function accepts any shape, so trust it and let the runtime check.
+    if len(arg_types) != 1 or not isinstance(arg_types[0], (RecordT, T.TVar, Var)):
+        return c.error(node, "fields wants a record")
+    return ListT(STR)
+
+
 def _len(c: Checker, node, args, arg_types):
     if len(arg_types) == 1 and (isinstance(arg_types[0], (ListT, RecordT)) or arg_types[0] == STR):
         return NUM
@@ -1421,6 +1429,7 @@ def _num_of(c: Checker, node, args, arg_types):
 BUILTINS = {
     "print": _print,
     "len": _len,
+    "fields": _fields,
     "range": _range,
     "files": _simple([STR], ListT(STR)),
     "read": _simple([STR], STR),
@@ -1578,6 +1587,14 @@ def _list_filter(c: Checker, node, ot, args, named):
     return ot
 
 
+def _list_join(c: Checker, node, ot, args, named):
+    if named or len(args) != 1:
+        return c.error(node, "join wants one separator string")
+    c.expect(node, ot.elem, STR, "join")
+    c.expect(args[0], c.expr(args[0]), STR, "join")
+    return STR
+
+
 def _list_reduce(c: Checker, node, ot, args, named):
     if named or len(args) != 2:
         return c.error(node, "reduce wants a function and an initial value")
@@ -1586,7 +1603,12 @@ def _list_reduce(c: Checker, node, ot, args, named):
     return resolve(acc, c.subst)
 
 
-LIST_METHODS = {"map": _list_map, "filter": _list_filter, "reduce": _list_reduce}
+LIST_METHODS = {
+    "map": _list_map,
+    "filter": _list_filter,
+    "reduce": _list_reduce,
+    "join": _list_join,
+}
 
 
 def _str_lines(c: Checker, node, ot, args, named):
@@ -1609,5 +1631,17 @@ def _stream_take(c: Checker, node, ot, args, named):
     return ot
 
 
-STR_METHODS = {"lines": _str_lines, "split": _str_split}
+def _str_fold(c: Checker, node, ot, args, named):
+    if args or named:
+        return c.error(node, f"{node.name} takes no arguments")
+    return STR
+
+
+STR_METHODS = {
+    "lines": _str_lines,
+    "split": _str_split,
+    "lower": _str_fold,
+    "upper": _str_fold,
+    "trim": _str_fold,
+}
 STREAM_METHODS = {"take": _stream_take}

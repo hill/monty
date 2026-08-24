@@ -128,16 +128,6 @@ def script(db, sql):
     db.settle()
 
 
-def insert(db, table, row):
-    if not isinstance(row, dict) or not row:
-        raise MontyError("insert wants a record with at least one field")
-    columns = ", ".join(f'"{name}"' for name in row)
-    holes = ", ".join(f":{name}" for name in row)
-    cursor = _execute(db, f'insert into "{table}" ({columns}) values ({holes})', row)
-    db.settle()
-    return float(cursor.lastrowid or 0)
-
-
 def insert_all(db, table, rows):
     if not rows:
         return 0.0
@@ -154,29 +144,6 @@ def insert_all(db, table, rows):
         raise MontyError(f"{error}", hint=sql) from error
     db.settle()
     return float(len(rows))
-
-
-def tables(db):
-    rows = db.connection.execute(
-        "select name from sqlite_master where type = 'table' order by name"
-    ).fetchall()
-    return [row["name"] for row in rows]
-
-
-def columns(db, table):
-    rows = _execute(db, f'pragma table_info("{table}")', {}).fetchall()
-    if not rows:
-        raise MontyError(f"no table named {table!r}")
-    return JsonValue(
-        [
-            {
-                "name": row["name"],
-                "type": row["type"].lower(),
-                "required": bool(row["notnull"]),
-            }
-            for row in rows
-        ]
-    )
 
 
 def one(db, sql, params):

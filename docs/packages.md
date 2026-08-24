@@ -153,6 +153,12 @@ things worth recording.
    returns a column called `type`, which was a reserved word. A field
    name cannot be anything else where it appears, so keywords are now
    allowed after `{`, `,` and `.`.
+5. **The native half should be as thin as the language allows.** The
+   first draft had `tables`, `columns` and `insert` in Python for no
+   reason: they only build SQL. Moving them to monty needed two small
+   builtins, `fields(record)` and `list.join(sep)`, plus `str.lower()`.
+   What is left is what genuinely touches the connection or the batch
+   API — ten declarations, and everything else is ordinary monty.
 
 ## Sources
 

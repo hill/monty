@@ -25,6 +25,7 @@ KEYWORDS = ["let", "fn", "if", "else", "for", "in", "return", "and", "or", "not"
 BUILTINS = {
     "print": "print(values...) writes to stdout",
     "len": "len(list | string | record) -> num",
+    "fields": "fields(record) -> str[], the field names in order",
     "range": "range(n) or range(a, b) -> list of nums",
     "files": 'files("photos/*.jpg") -> str[]',
     "read": 'read("notes.txt") -> str, the file as text',
@@ -74,6 +75,10 @@ METHODS = {
     "filter": "T[].filter(fn(T) -> bool) -> T[]",
     "lines": 'str.lines() -> str[], split on line endings',
     "split": 'str.split(",") -> str[], split on a separator',
+    "join": 'str[].join(", ") -> str, the inverse of split',
+    "lower": "str.lower() -> str",
+    "upper": "str.upper() -> str",
+    "trim": "str.trim() -> str, without leading or trailing space",
     "take": "Stream[T].take(n) -> Stream[T], bounded to n elements",
 }
 

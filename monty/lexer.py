@@ -94,6 +94,8 @@ def lex(src: str) -> list[Token]:
                                 in_str = False
                         elif e == '"':
                             in_str = True
+                        elif e == "\\":
+                            k += 1  # a stray escape, reported by the sub-lexer
                         elif e == "{":
                             depth += 1
                         elif e == "}":
