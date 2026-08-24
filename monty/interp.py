@@ -198,7 +198,11 @@ class Interpreter:
             case A.Assign(target=target, value=value):
                 self.assign(target, self.eval(value, env), env)
             case A.FnDef(name=name, params=params, body=body):
-                closure = Closure(name, [p.name for p in params], body, env)
+                closure = Closure(
+                    name, [p.name for p in params], body, env,
+                    {p.name: p.default for p in params if p.default is not None},
+                    {i: p.pattern for i, p in enumerate(params) if p.pattern is not None},
+                )
                 closure.is_generator = A.has_yield(body)
                 env.declare(name, closure)
             case A.If(cond=cond, then=then, other=other):
@@ -214,8 +218,13 @@ class Interpreter:
                     raise MontyError(f"cannot loop over {pretty(seq)}", stmt.line)
                 for item in seq:
                     inner = Env(env)
-                    inner.declare(var, item)
+                    if stmt.pattern is not None:
+                        self.destructure(stmt.pattern, item, inner, stmt.line)
+                    else:
+                        inner.declare(var, item)
                     self.exec_block(body, inner)
+            case A.LetPattern(pattern=pattern, value=value):
+                self.destructure(pattern, self.eval(value, env), env, stmt.line)
             case A.LetPair(first=first, second=second, value=value):
                 good, issues = self.eval_sift(value.expr, value.type, env, value.line)
                 env.declare(first, good)
@@ -263,7 +272,10 @@ class Interpreter:
                         raise MontyError(f"cannot loop over {pretty(seq)}", stmt.line)
                     for item in seq:
                         inner = Env(env)
-                        inner.declare(var, item)
+                        if stmt.pattern is not None:
+                            self.destructure(stmt.pattern, item, inner, stmt.line)
+                        else:
+                            inner.declare(var, item)
                         yield from self.exec_gen(body, inner)
                 case _:
                     self.exec(stmt, env)
@@ -318,7 +330,11 @@ class Interpreter:
                         out.append(v if isinstance(v, str) else pretty(v))
                 return "".join(out)
             case A.FnExpr(params=params, body=body):
-                closure = Closure("fn", [p.name for p in params], body, env)
+                closure = Closure(
+                    "fn", [p.name for p in params], body, env,
+                    {p.name: p.default for p in params if p.default is not None},
+                    {i: p.pattern for i, p in enumerate(params) if p.pattern is not None},
+                )
                 closure.is_generator = A.has_yield(body)
                 return closure
             case A.Name(ident=ident):
@@ -495,6 +511,39 @@ class Interpreter:
         except MontyError as error:
             raise MontyError(error.message, line, error.hint)
 
+    def destructure(self, pat, value, env: Env, line: int):
+        match pat:
+            case A.PBind(name=name):
+                env.declare(name, value)
+            case A.PRecord(fields=fields, rest=rest):
+                if not isinstance(value, dict):
+                    raise MontyError(f"cannot destructure {pretty(value)} as a record", line)
+                taken = set()
+                for fname, sub in fields:
+                    if fname not in value:
+                        raise MontyError(f"record has no field {fname!r}", line)
+                    taken.add(fname)
+                    self.destructure(sub, value[fname], env, line)
+                if rest is not None:
+                    env.declare(rest.name, {k: v for k, v in value.items() if k not in taken})
+            case A.PList(items=items, rest=rest):
+                if not isinstance(value, list):
+                    raise MontyError(f"cannot destructure {pretty(value)} as a list", line)
+                if rest is None and len(value) != len(items):
+                    raise MontyError(
+                        f"cannot destructure a list of {len(value)} into {len(items)} names",
+                        line,
+                    )
+                if rest is not None and len(value) < len(items):
+                    raise MontyError(
+                        f"cannot destructure a list of {len(value)} into at least {len(items)} names",
+                        line,
+                    )
+                for sub, item in zip(items, value):
+                    self.destructure(sub, item, env, line)
+                if rest is not None:
+                    env.declare(rest.name, value[len(items):])
+
     def eval_validate(self, value, t: T.Type):
         converted, issues = V.convert(value, self.resolve_type(t, 0) if isinstance(t, (T.NamedT, T.AndT)) else t)
         return {
@@ -511,15 +560,31 @@ class Interpreter:
             except (TypeError, ValueError) as e:
                 raise MontyError(f"{fn.name}: {e}", line)
         if isinstance(fn, Closure):
-            if kwargs:
-                raise MontyError(f"{fn.name} does not take named arguments", line)
-            if len(args) != len(fn.params):
+            total = len(fn.params)
+            if len(args) > total:
                 raise MontyError(
-                    f"{fn.name} wants {len(fn.params)} arguments, got {len(args)}", line
+                    f"{fn.name} wants at most {total} arguments, got {len(args)}", line
                 )
+            values = dict(enumerate(args))
+            for key, value in kwargs.items():
+                if key not in fn.params:
+                    raise MontyError(f"{fn.name} has no parameter {key!r}", line)
+                i = fn.params.index(key)
+                if i in values:
+                    raise MontyError(f"parameter {key!r} is given twice", line)
+                values[i] = value
+            defaults = fn.defaults or {}
             env = Env(fn.env)
-            for p, a in zip(fn.params, args):
-                env.declare(p, a)
+            for i, p in enumerate(fn.params):
+                if i not in values:
+                    if p not in defaults:
+                        raise MontyError(f"{fn.name} is missing argument {p or i + 1!r}", line)
+                    values[i] = self.eval(defaults[p], Env(fn.env))
+                pattern = (fn.patterns or {}).get(i)
+                if pattern is not None:
+                    self.destructure(pattern, values[i], env, line)
+                else:
+                    env.declare(p, values[i])
             if getattr(fn, "is_generator", False):
                 def gen():
                     try:

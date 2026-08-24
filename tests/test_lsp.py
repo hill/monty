@@ -142,7 +142,7 @@ def test_value_hovers_use_alias_names():
     by_name = {}
     for occ in result.occs:
         by_name.setdefault(occ.name, occ)
-    assert pretty_type(by_name["owed"].type, names=names) == "fn(Order) -> num"
+    assert pretty_type(by_name["owed"].type, names=names) == "fn(o: Order) -> num"
     assert pretty_type(by_name["orders"].type, names=names) == "Order[]"
     assert pretty_type(by_name["o"].type, names=names) == "Order"
     # the type declaration itself still expands
@@ -150,3 +150,29 @@ def test_value_hovers_use_alias_names():
 
     decl = _type_decl_source("Order", by_name["Order"].type)
     assert "total: num where it >= 0," in decl
+
+
+def test_doc_comments_attach_to_definitions():
+    from monty.lsp import _doc_comment
+
+    src = (
+        "type Order = {id: str, total: num}\n"
+        "\n"
+        "## How much is owed for an order,\n"
+        "## including discount if present.\n"
+        "fn owed(o: Order) -> num {\n"
+        "  return o.total\n"
+        "}\n"
+        "\n"
+        "# a plain comment, not a doc\n"
+        'let orders = json_text("[]") @ Order\n'
+        "let x = owed({id: \"a\", total: 1})\n"
+    )
+    _, result = _analyze(src)
+    use = next(o for o in result.occs if o.name == "owed" and o.line == 11)
+    assert use.def_line == 5
+    assert _doc_comment(src, use.def_line) == (
+        "How much is owed for an order,\nincluding discount if present."
+    )
+    orders = next(o for o in result.occs if o.name == "orders")
+    assert _doc_comment(src, orders.def_line) == ""

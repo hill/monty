@@ -419,11 +419,14 @@ class Checker:
                 else:
                     elem = self.error(s, f"cannot loop over {self.pretty(it)}")
                 self.scopes.append({})
-                b = Binding(elem, s.line, s.var_col, s.var_col + len(var))
-                self.declare(var, b)
-                self.result.occs.append(
-                    Occ(s.line, s.var_col, b.end, var, elem, s.line, s.var_col, b.end)
-                )
+                if s.pattern is not None:
+                    self.bind_pattern(s.pattern, elem)
+                else:
+                    b = Binding(elem, s.line, s.var_col, s.var_col + len(var))
+                    self.declare(var, b)
+                    self.result.occs.append(
+                        Occ(s.line, s.var_col, b.end, var, elem, s.line, s.var_col, b.end)
+                    )
                 for inner in body:
                     self.stmt(inner)
                 self.scopes.pop()
@@ -454,6 +457,8 @@ class Checker:
                         f"return type mismatch, this function returns "
                         f"{self.pretty(self.fn_stack[-1])}, got {self.pretty(rt)}",
                     )
+            case A.LetPattern(pattern=pattern, value=value):
+                self.bind_pattern(pattern, self.expr(value))
             case A.LetPair(first=first, second=second, value=value):
                 self.let_pair(s, first, second, value)
             case A.TypeDecl(name=name, type=t, tyvars=tyvars):
@@ -487,23 +492,19 @@ class Checker:
                 params.append(Var())
             else:
                 params.append(self.resolve_ann(p.ann, s))
+        names, min_args = self.param_metadata(s.params, params)
         ret = self.resolve_ann(s.ret_ann, s) if s.ret_ann is not None else Var()
         elem = self.generator_elem(s, s.body, s.ret_ann, ret)
         if elem is not None:
             ret = StreamT(elem)
-        fn_type = FnT(tuple(params), ret, s.tyvars)
+        fn_type = FnT(tuple(params), ret, s.tyvars, names, min_args)
         b = Binding(fn_type, s.line, s.col, s.col + len(s.name))
         self.declare(s.name, b)
         self.result.occs.append(
             Occ(s.line, s.col, b.end, s.name, fn_type, s.line, s.col, b.end)
         )
         self.scopes.append({})
-        for p, pt in zip(s.params, params):
-            pb = Binding(pt, p.line, p.col, p.col + len(p.name))
-            self.declare(p.name, pb)
-            self.result.occs.append(
-                Occ(p.line, p.col, pb.end, p.name, pt, p.line, p.col, pb.end)
-            )
+        self.bind_params(s.params, params)
         self.fn_stack.append(ret)
         self.gen_stack.append(elem)
         for inner in s.body:
@@ -515,6 +516,82 @@ class Checker:
             self.tyvar_scopes.pop()
         if isinstance(ret, Var) and ret.id not in self.subst:
             self.subst[ret.id] = NIL
+
+    def param_metadata(self, params_ast, resolved) -> tuple:
+        """Names and the required-argument count, and the defaults are
+        checked against their annotations in the defining scope."""
+        names = []
+        min_args = None
+        for i, p in enumerate(params_ast):
+            names.append(p.name if p.pattern is None else "")
+            if p.default is not None:
+                if min_args is None:
+                    min_args = i
+                self.expect(
+                    p.default, self.expr(p.default), resolved[i],
+                    f"the default for {p.name!r}",
+                )
+        return tuple(names), min_args
+
+    def bind_params(self, params_ast, resolved):
+        for p, pt in zip(params_ast, resolved):
+            if p.pattern is not None:
+                self.bind_pattern(p.pattern, pt)
+                continue
+            pb = Binding(pt, p.line, p.col, p.col + len(p.name))
+            self.declare(p.name, pb)
+            self.result.occs.append(
+                Occ(p.line, p.col, pb.end, p.name, pt, p.line, p.col, pb.end)
+            )
+
+    def bind_pattern(self, pat, vt: T.Type):
+        """Declare every name a destructuring pattern binds."""
+        vt = resolve(vt, self.subst)
+        match pat:
+            case A.PBind(name=name):
+                b = Binding(vt, pat.line, pat.col, pat.col + len(name))
+                self.declare(name, b)
+                self.result.occs.append(
+                    Occ(pat.line, pat.col, b.end, name, vt, pat.line, pat.col, b.end)
+                )
+            case A.PRecord(fields=fields, rest=rest):
+                wt = T.widen(vt)
+                if isinstance(wt, Var):
+                    for _, sub in fields:
+                        self.bind_pattern(sub, Var())
+                    if rest is not None:
+                        self.bind_pattern(rest, Var())
+                    return
+                if not isinstance(wt, RecordT):
+                    self.error(pat, f"cannot destructure {self.pretty(vt)} as a record")
+                    for _, sub in fields:
+                        self.bind_pattern(sub, Var())
+                    if rest is not None:
+                        self.bind_pattern(rest, Var())
+                    return
+                available = dict(wt.fields)
+                for fname, sub in fields:
+                    ft = available.pop(fname, None)
+                    if ft is None:
+                        self.error(pat, f"record has no field {fname!r}")
+                        self.bind_pattern(sub, Var())
+                    else:
+                        self.bind_pattern(sub, ft)
+                if rest is not None:
+                    self.bind_pattern(rest, T.record(available))
+            case A.PList(items=items, rest=rest):
+                wt = T.widen(vt)
+                if isinstance(wt, ListT):
+                    elem = wt.elem
+                elif isinstance(wt, Var):
+                    elem = Var()
+                else:
+                    self.error(pat, f"cannot destructure {self.pretty(vt)} as a list")
+                    elem = Var()
+                for sub in items:
+                    self.bind_pattern(sub, elem)
+                if rest is not None:
+                    self.bind_pattern(rest, ListT(elem))
 
     def generator_elem(self, node, body, ret_ann, ret):
         """The yield type when this body is a generator, else None."""
@@ -543,17 +620,13 @@ class Checker:
                 params.append(Var())
             else:
                 params.append(self.resolve_ann(p.ann, node))
+        names, min_args = self.param_metadata(params_ast, params)
         ret = self.resolve_ann(ret_ann, node) if ret_ann is not None else Var()
         elem = self.generator_elem(node, body, ret_ann, ret)
         if elem is not None:
             ret = StreamT(elem)
         self.scopes.append({})
-        for p, pt in zip(params_ast, params):
-            pb = Binding(pt, p.line, p.col, p.col + len(p.name))
-            self.declare(p.name, pb)
-            self.result.occs.append(
-                Occ(p.line, p.col, pb.end, p.name, pt, p.line, p.col, pb.end)
-            )
+        self.bind_params(params_ast, params)
         self.fn_stack.append(ret)
         self.gen_stack.append(elem)
         for inner in body:
@@ -563,7 +636,7 @@ class Checker:
         self.scopes.pop()
         if isinstance(ret, Var) and ret.id not in self.subst:
             self.subst[ret.id] = NIL
-        return FnT(tuple(params), ret)
+        return FnT(tuple(params), ret, (), names, min_args)
 
     def if_stmt(self, s: A.If):
         ct = resolve(self.expr(s.cond), self.subst)
@@ -1046,14 +1119,30 @@ class Checker:
             return Var()
         if not isinstance(ft, FnT):
             return self.error(node, f"{self.pretty(ft)} is not callable")
-        if named:
-            self.error(node, "functions do not take named arguments")
-        if len(args) != len(ft.params):
+        if named and not ft.names:
+            self.error(node, "this function's parameters have no names here")
+        total = len(ft.params)
+        if len(args) > total:
             return self.error(
-                node, f"this function wants {len(ft.params)} arguments, got {len(args)}"
+                node, f"this function wants at most {total} arguments, got {len(args)}"
             )
-        for a, pt in zip(args, ft.params):
-            self.expect(a, self.expr(a), pt, "argument")
+        assigned = dict(enumerate(args))
+        for name, value in named:
+            if name not in ft.names:
+                self.error(node, f"this function has no parameter {name!r}")
+                self.expr(value)
+                continue
+            i = ft.names.index(name)
+            if i in assigned:
+                self.error(node, f"parameter {name!r} is given twice")
+                continue
+            assigned[i] = value
+        for i in range(ft.required):
+            if i not in assigned:
+                missing = ft.names[i] if i < len(ft.names) and ft.names[i] else str(i + 1)
+                self.error(node, f"missing argument {missing!r}")
+        for i, a in sorted(assigned.items()):
+            self.expect(a, self.expr(a), ft.params[i], "argument")
         return ft.ret
 
     def _validate_call(self, node, args, named) -> T.Type:

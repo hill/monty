@@ -111,12 +111,37 @@ class Param:
     ann: object  # types.Type, required by the checker
     line: int = 0
     col: int = 0
+    default: object = None  # expression evaluated in the defining scope
+    pattern: object = None  # a destructuring pattern instead of a plain name
+
+
+# Destructuring patterns, the irrefutable subset of docs/patterns.md.
+
+@dataclass
+class PBind(Node):
+    name: str
+
+@dataclass
+class PRecord(Node):
+    fields: list  # (field_name, pattern)
+    rest: object = None  # a PBind gathering the remaining fields
+
+@dataclass
+class PList(Node):
+    items: list  # patterns
+    rest: object = None  # a PBind gathering the remaining elements
 
 @dataclass
 class Let(Node):
     name: str
     value: Node
     ann: object | None = None
+
+@dataclass
+class LetPattern(Node):
+    """let {vendor, total} = receipt, or let [a, ...rest] = xs"""
+    pattern: object
+    value: Node
 
 @dataclass
 class LetPair(Node):
@@ -147,10 +172,11 @@ class If(Node):
 
 @dataclass
 class For(Node):
-    var: str
+    var: str  # "" when pattern is set
     iterable: Node
     body: list
     var_col: int = 0
+    pattern: object = None  # a destructuring pattern instead of a name
 
 @dataclass
 class Return(Node):
@@ -159,6 +185,23 @@ class Return(Node):
 @dataclass
 class Yield(Node):
     value: Node
+
+
+def pattern_names(pat):
+    """Every name a destructuring pattern binds."""
+    match pat:
+        case PBind(name=name):
+            yield name
+        case PRecord(fields=fields, rest=rest):
+            for _, sub in fields:
+                yield from pattern_names(sub)
+            if rest is not None:
+                yield rest.name
+        case PList(items=items, rest=rest):
+            for sub in items:
+                yield from pattern_names(sub)
+            if rest is not None:
+                yield rest.name
 
 
 def has_yield(stmts: list) -> bool:

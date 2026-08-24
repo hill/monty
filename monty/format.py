@@ -131,6 +131,11 @@ class Formatter:
             case A.Let(name=name, value=value, ann=ann):
                 annotation = f": {pretty_type(ann)}" if ann is not None else ""
                 self.emit(f"let {name}{annotation} = {self.expression(value)}{inline_comment}", indent)
+            case A.LetPattern(pattern=pattern, value=value):
+                self.emit(
+                    f"let {self.pattern_source(pattern)} = {self.expression(value)}{inline_comment}",
+                    indent,
+                )
             case A.LetPair(first=first, second=second, value=value):
                 self.emit(
                     f"let {first}, {second} = {self.expression(value)}{inline_comment}",
@@ -142,12 +147,7 @@ class Formatter:
                     indent,
                 )
             case A.FnDef(name=name, params=params, body=body, ret_ann=ret_ann, tyvars=tyvars):
-                rendered_params = ", ".join(
-                    f"{param.name}: {pretty_type(param.ann)}"
-                    if param.ann is not None
-                    else param.name
-                    for param in params
-                )
+                rendered_params = ", ".join(self.param_source(param) for param in params)
                 generics = f"[{', '.join(tyvars)}]" if tyvars else ""
                 returns = f" -> {pretty_type(ret_ann)}" if ret_ann is not None else ""
                 self.emit(
@@ -170,8 +170,9 @@ class Formatter:
                     self.emit("} else {", indent)
                     self.block(other, indent + 1)
                     self.emit("}", indent)
-            case A.For(var=var, iterable=iterable, body=body):
-                self.emit(f"for {var} in {self.expression(iterable)} {{{inline_comment}", indent)
+            case A.For(var=var, iterable=iterable, body=body, pattern=pattern):
+                target = self.pattern_source(pattern) if pattern is not None else var
+                self.emit(f"for {target} in {self.expression(iterable)} {{{inline_comment}", indent)
                 self.block(body, indent + 1)
                 self.comments_before(_last_line(node) + 1, indent + 1)
                 self.emit("}", indent)
@@ -240,10 +241,7 @@ class Formatter:
             out.append('"')
             return "".join(out)
         if isinstance(node, A.FnExpr):
-            rendered = ", ".join(
-                f"{p.name}: {pretty_type(p.ann)}" if p.ann is not None else p.name
-                for p in node.params
-            )
+            rendered = ", ".join(self.param_source(p) for p in node.params)
             returns = f" -> {pretty_type(node.ret_ann)}" if node.ret_ann is not None else ""
             body = " ".join(self.inline_statement(s) for s in node.body)
             return f"fn({rendered}){returns} {{ {body} }}"
@@ -301,6 +299,36 @@ class Formatter:
             return f"{self.expression(node.obj, 10)}[{start}:{stop}]"
         raise TypeError(f"cannot format expression {type(node).__name__}")
 
+    def param_source(self, param) -> str:
+        if param.pattern is not None:
+            return f"{self.pattern_source(param.pattern)}: {pretty_type(param.ann)}"
+        text = param.name
+        if param.ann is not None:
+            text += f": {pretty_type(param.ann)}"
+        if param.default is not None:
+            text += f" = {self.expression(param.default)}"
+        return text
+
+    def pattern_source(self, pat) -> str:
+        if isinstance(pat, A.PBind):
+            return pat.name
+        if isinstance(pat, A.PRecord):
+            parts = []
+            for fname, sub in pat.fields:
+                if isinstance(sub, A.PBind) and sub.name == fname:
+                    parts.append(fname)
+                else:
+                    parts.append(f"{fname}: {self.pattern_source(sub)}")
+            if pat.rest is not None:
+                parts.append(f"...{pat.rest.name}")
+            return "{" + ", ".join(parts) + "}"
+        if isinstance(pat, A.PList):
+            parts = [self.pattern_source(sub) for sub in pat.items]
+            if pat.rest is not None:
+                parts.append(f"...{pat.rest.name}")
+            return "[" + ", ".join(parts) + "]"
+        raise TypeError(f"cannot format pattern {type(pat).__name__}")
+
     def inline_statement(self, node) -> str:
         """A statement on one line, for anonymous fn bodies."""
         match node:
@@ -321,9 +349,10 @@ class Formatter:
                 if other is not None:
                     text += " else { " + " ".join(self.inline_statement(s) for s in other) + " }"
                 return text
-            case A.For(var=var, iterable=iterable, body=body):
+            case A.For(var=var, iterable=iterable, body=body, pattern=pattern):
+                target = self.pattern_source(pattern) if pattern is not None else var
                 inner = " ".join(self.inline_statement(s) for s in body)
-                return f"for {var} in {self.expression(iterable)} {{ {inner} }}"
+                return f"for {target} in {self.expression(iterable)} {{ {inner} }}"
         raise TypeError(f"cannot inline {type(node).__name__}")
 
     def arguments(self, args: list, named: list) -> str:

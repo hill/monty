@@ -38,10 +38,10 @@ def test_let_inference():
 
 def test_fn_types():
     assert (
-        top_type("fn f(x: num) -> num { return x + 1 }", "f") == "fn(num) -> num"
+        top_type("fn f(x: num) -> num { return x + 1 }", "f") == "fn(x: num) -> num"
     )
-    assert top_type("fn f(x: num) { return x > 0 }", "f") == "fn(num) -> bool"
-    assert top_type("fn f(x: num) { print(x) }", "f") == "fn(num) -> nil"
+    assert top_type("fn f(x: num) { return x > 0 }", "f") == "fn(x: num) -> bool"
+    assert top_type("fn f(x: num) { print(x) }", "f") == "fn(x: num) -> nil"
 
 
 def test_recursion_infers():

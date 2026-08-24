@@ -68,6 +68,10 @@ class Parser:
         t = self.peek()
         if self.at_kw("let"):
             self.next()
+            if self.at_op("{", "["):
+                pattern = self.pattern()
+                self.expect_op("=")
+                return A.LetPattern(pattern, self.expression(), line=t.line, col=t.col)
             name = self.expect_name("a name after let")
             if self.at_op(","):
                 self.next()
@@ -95,17 +99,7 @@ class Parser:
             name = self.expect_name("a function name")
             tyvars = self.tyvar_list()
             self.expect_op("(")
-            params = []
-            while not self.at_op(")"):
-                p = self.expect_name("a parameter name")
-                ann = None
-                if self.at_op(":"):
-                    self.next()
-                    ann = self.type_expr()
-                params.append(A.Param(p.value, ann, line=p.line, col=p.col))
-                if self.at_op(","):
-                    self.next()
-            self.next()
+            params = self.param_list()
             ret_ann = None
             if self.at_op("->"):
                 self.next()
@@ -126,14 +120,20 @@ class Parser:
             return self.if_stmt()
         if self.at_kw("for"):
             self.next()
-            var = self.expect_name("a loop variable")
+            pattern = None
+            if self.at_op("{", "["):
+                pattern = self.pattern()
+                var_value, var_line, var_col = "", pattern.line, pattern.col
+            else:
+                var = self.expect_name("a loop variable")
+                var_value, var_line, var_col = var.value, var.line, var.col
             if not self.at_kw("in"):
-                raise MontyError("expected 'in' in for loop", var.line)
+                raise MontyError("expected 'in' in for loop", var_line)
             self.next()
             iterable = self.expression()
             return A.For(
-                var.value, iterable, self.block(),
-                var_col=var.col, line=var.line, col=t.col,
+                var_value, iterable, self.block(), pattern=pattern,
+                var_col=var_col, line=var_line, col=t.col,
             )
         if self.at_kw("yield"):
             self.next()
@@ -160,6 +160,93 @@ class Parser:
             self.next()
             other = [self.if_stmt()] if self.at_kw("if") else self.block()
         return A.If(cond, then, other, line=t.line, col=t.col)
+
+    def param_list(self) -> list:
+        """Parameters after the opening paren: names or destructuring
+        patterns, annotations, and trailing defaults."""
+        params = []
+        seen_default = False
+        while not self.at_op(")"):
+            if self.at_op("{", "["):
+                pat = self.pattern()
+                self.expect_op(":")
+                ann = self.type_expr()
+                params.append(
+                    A.Param("", ann, line=pat.line, col=pat.col, pattern=pat)
+                )
+            else:
+                p = self.expect_name("a parameter name")
+                ann = None
+                if self.at_op(":"):
+                    self.next()
+                    ann = self.type_expr()
+                default = None
+                if self.at_op("="):
+                    self.next()
+                    default = self.expression()
+                    seen_default = True
+                elif seen_default:
+                    raise MontyError(
+                        f"parameter {p.value!r} without a default follows one with a default",
+                        p.line,
+                    )
+                params.append(A.Param(p.value, ann, line=p.line, col=p.col, default=default))
+            if self.at_op(","):
+                self.next()
+        self.next()
+        return params
+
+    # patterns, the irrefutable subset of docs/patterns.md
+
+    def pattern(self) -> A.Node:
+        t = self.peek()
+        if t.kind == "NAME":
+            self.next()
+            return A.PBind(t.value, line=t.line, col=t.col)
+        if self.at_op("{"):
+            self.next()
+            fields = []
+            rest = None
+            while not self.at_op("}"):
+                if self.at_op("..."):
+                    dots = self.next()
+                    name = self.expect_name("a name after '...'")
+                    rest = A.PBind(name.value, line=name.line, col=name.col)
+                    if not self.at_op("}"):
+                        raise MontyError("'...' gathers the rest, so it comes last", dots.line)
+                    break
+                name = self.expect_name("a field name")
+                if self.at_op(":"):
+                    self.next()
+                    fields.append((name.value, self.pattern()))
+                else:
+                    fields.append((name.value, A.PBind(name.value, line=name.line, col=name.col)))
+                if self.at_op(","):
+                    self.next()
+            self.expect_op("}")
+            if not fields and rest is None:
+                raise MontyError("an empty record pattern binds nothing", t.line)
+            return A.PRecord(fields, rest, line=t.line, col=t.col)
+        if self.at_op("["):
+            self.next()
+            items = []
+            rest = None
+            while not self.at_op("]"):
+                if self.at_op("..."):
+                    dots = self.next()
+                    name = self.expect_name("a name after '...'")
+                    rest = A.PBind(name.value, line=name.line, col=name.col)
+                    if not self.at_op("]"):
+                        raise MontyError("'...' gathers the rest, so it comes last", dots.line)
+                    break
+                items.append(self.pattern())
+                if self.at_op(","):
+                    self.next()
+            self.expect_op("]")
+            if not items and rest is None:
+                raise MontyError("an empty list pattern binds nothing", t.line)
+            return A.PList(items, rest, line=t.line, col=t.col)
+        raise MontyError("expected a pattern", t.line)
 
     # types
 
@@ -528,17 +615,7 @@ class Parser:
                 return A.Missing(line=t.line, col=t.col)
             if t.value == "fn" and self.at_op("("):
                 self.next()
-                params = []
-                while not self.at_op(")"):
-                    p = self.expect_name("a parameter name")
-                    ann = None
-                    if self.at_op(":"):
-                        self.next()
-                        ann = self.type_expr()
-                    params.append(A.Param(p.value, ann, line=p.line, col=p.col))
-                    if self.at_op(","):
-                        self.next()
-                self.next()
+                params = self.param_list()
                 ret_ann = None
                 if self.at_op("->"):
                     self.next()

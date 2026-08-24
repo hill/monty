@@ -107,7 +107,7 @@ def test_generic_signature_pretty():
 
     checker = Checker()
     checker.check_program(parse(HEAD))
-    assert pretty_type(checker.module["head"].type) == "fn[T](T[]) -> T"
+    assert pretty_type(checker.module["head"].type) == "fn[T](xs: T[]) -> T"
 
 
 def test_generics_format_round_trip():

@@ -1,6 +1,7 @@
 # Pattern matching
 
-> Design note. Not implemented.
+> Design note. The irrefutable subset is implemented: destructuring in
+> `let`, parameters and `for`, with `...` rest. `match` waits.
 
 > A pattern says what shape a value must have and names the parts. The
 > checker proves that every shape is handled.
@@ -43,7 +44,7 @@ for arms, and Rust's choice reads best beside monty's `fn f() -> num`.
 
 `let` accepts an irrefutable pattern. `let {vendor, total} = receipt` and
 `let [first, second] = pair` bind fields and elements. A refutable pattern
-in `let`, such as `let [first, ..rest] = hits` on a list that may be empty,
+in `let`, such as `let [first, ...rest] = hits` on a list that may be empty,
 is a checker error with the hint "use match".
 
 ## Patterns
@@ -57,8 +58,8 @@ is a checker error with the hint "use match".
 | `{vendor: "ACME", total: t}` | a record with at least those fields | `t` |
 | `{vendor, total}` | shorthand for `{vendor: vendor, total: total}` | both |
 | `[]`, `[a, b]` | a list of exactly that length | elements |
-| `[first, ..rest]` | a list of at least one element | `first`, `rest` |
-| `[.., last]` | a list of at least one element | `last` |
+| `[first, ...rest]` | a list of at least one element | `first`, `rest` |
+| `[..., last]` | a list of at least one element | `last` |
 | `p or q` | either pattern, same bindings on both sides | the shared names |
 | `p if cond` | `p`, when the guard holds | as `p` |
 
@@ -202,3 +203,22 @@ making `missing` usable.
   grammar of or-patterns and nested patterns.
 - Scala, [Pattern Matching](https://docs.scala-lang.org/tour/pattern-matching.html).
   `match` as an expression with `=>` arms.
+
+## Implementation notes
+
+The irrefutable subset landed ahead of `match`, with two decisions.
+
+1. Rest is spelled `...`, not `..`, matching the record spread
+   `{...receipt, seen: 3s}` that already exists. One gather-and-spread
+   operator, both directions.
+2. A length mismatch in `let [a, b] = xs` is a runtime failure, not a
+   checker error. This deviates from rule 4 above; the argument is that
+   `let [a, b] = xs` is sugar for `let a = xs[0]` and friends, and
+   indexing out of range is already a runtime failure. `match` remains
+   the checked path once it exists.
+
+Destructuring works in `let`, in parameters
+(`fn line_total({qty, unit}: Item)`), and in `for` loops
+(`for {id, total} in orders`). Record patterns are open, rename with
+`field: name`, and gather with `...rest`; list patterns take exact
+lengths or a trailing `...rest`.

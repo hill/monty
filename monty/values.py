@@ -68,12 +68,15 @@ class Stream:
 @dataclass
 class Closure:
     name: str
-    params: list
+    params: list  # parameter names, "" for a destructuring pattern
     body: list
     env: object
+    defaults: dict = None  # name -> default expression
+    patterns: dict = None  # index -> destructuring pattern
 
     def monty_repr(self) -> str:
-        return f"<fn {self.name}({', '.join(self.params)})>"
+        shown = [p or "{…}" for p in self.params]
+        return f"<fn {self.name}({', '.join(shown)})>"
 
 
 @dataclass

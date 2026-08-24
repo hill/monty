@@ -317,3 +317,7 @@ The note is implemented with these deviations.
    a conversion target for splitting without trusting any row.
 8. A field with both `?` and a default is a parse error; a default
    already means the field is never missing.
+9. `str in ["USD", "AUD", ...]` is sugar for a literal union, for the
+   long lists where an `or` chain stops reading. Both spellings build
+   the same type; the canonical presentation uses `or` up to three
+   members and `in [...]` beyond.

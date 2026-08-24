@@ -163,7 +163,7 @@ The type is the schema. A `type` declaration can carry literal choices,
 through one door, `as`.
 
 ```
-type Currency = "USD" or "AUD" or "EUR"
+type Currency = str in ["USD", "AUD", "EUR"]
 
 type Receipt = {
   currency: Currency = "AUD",
@@ -200,7 +200,14 @@ nothing else; mixing types is what f-strings are for. Functions are
 values, and `fn(x: num) -> num { return x * 2 }` is an expression, so
 `xs.map(fn(s: str) -> num { return len(s) })`, `filter` and
 `reduce(f, init)` cover the fold patterns without naming throwaway
-helpers. Functions and type aliases take type parameters:
+helpers. Parameters may take defaults, `fn total(base: num, rate: num =
+0)`, and callers may name any argument, `total(100, rate: 0.5)`, the
+convention the builtins already use. Destructuring works in `let`,
+parameters and `for` loops: `let {vendor, total} = receipt`,
+`let [first, ...rest] = xs`, `for {id, total} in orders`; record
+patterns are open, rename with `field: name`, and `...` gathers the
+rest, mirroring the `{...receipt}` spread. Functions and type aliases
+take type parameters:
 `fn head[T](xs: T[]) -> T` works over any element type, and
 `type Pair[T] = {first: T, second: T}` applies as `Pair[num]`. Inside
 the body a `T` is opaque, and every use of a generic function

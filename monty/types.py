@@ -67,6 +67,14 @@ class FnT(Type):
     params: tuple
     ret: Type
     tyvars: tuple = ()  # names quantified over params and ret
+    # Display and call-site metadata; two fn types with the same shape
+    # are the same type whatever the parameters are called.
+    names: tuple = field(default=(), compare=False)
+    min_args: int | None = field(default=None, compare=False)
+
+    @property
+    def required(self) -> int:
+        return len(self.params) if self.min_args is None else self.min_args
 
 
 @dataclass(frozen=True)
@@ -260,7 +268,10 @@ def substitute(t: Type, mapping: dict) -> Type:
         return OptT(substitute(t.inner, mapping))
     if isinstance(t, FnT):
         inner = {k: v for k, v in mapping.items() if k not in t.tyvars}
-        return FnT(tuple(substitute(p, inner) for p in t.params), substitute(t.ret, inner), t.tyvars)
+        return FnT(
+            tuple(substitute(p, inner) for p in t.params), substitute(t.ret, inner),
+            t.tyvars, t.names, t.min_args,
+        )
     if isinstance(t, RecordT):
         return RecordT(tuple((n, substitute(f, mapping)) for n, f in t.fields), t.defaults)
     if isinstance(t, RefinedT):
@@ -277,6 +288,7 @@ def instantiate(t: Type) -> Type:
     return FnT(
         tuple(substitute(p, mapping) for p in t.params),
         substitute(t.ret, mapping),
+        (), t.names, t.min_args,
     )
 
 
@@ -342,7 +354,7 @@ def resolve_named(t: Type, names: dict, tyvars: dict | None = None) -> Type:
         return FnT(
             tuple(resolve_named(p, names, tyvars) for p in t.params),
             resolve_named(t.ret, names, tyvars),
-            t.tyvars,
+            t.tyvars, t.names, t.min_args,
         )
     if isinstance(t, RecordT):
         return RecordT(tuple((n, resolve_named(f, names, tyvars)) for n, f in t.fields), t.defaults)
@@ -371,7 +383,10 @@ def resolve(t: Type, subst: dict) -> Type:
     if isinstance(t, OptT):
         return OptT(resolve(t.inner, subst))
     if isinstance(t, FnT):
-        return FnT(tuple(resolve(p, subst) for p in t.params), resolve(t.ret, subst), t.tyvars)
+        return FnT(
+            tuple(resolve(p, subst) for p in t.params), resolve(t.ret, subst),
+            t.tyvars, t.names, t.min_args,
+        )
     if isinstance(t, RecordT):
         return RecordT(tuple((n, resolve(f, subst)) for n, f in t.fields), t.defaults)
     if isinstance(t, RefinedT):
@@ -461,9 +476,16 @@ def pretty_type(t: Type, subst: dict | None = None, names: dict | None = None) -
             inner = f"({inner})"
         return f"{inner}?"
     if isinstance(t, FnT):
-        params = ", ".join(pretty_type(p, subst, names) for p in t.params)
+        rendered = []
+        for i, p in enumerate(t.params):
+            text = pretty_type(p, subst, names)
+            if i < len(t.names):
+                text = f"{t.names[i]}: {text}"
+                if i >= t.required:
+                    text += " = ..."
+            rendered.append(text)
         prefix = f"[{', '.join(t.tyvars)}]" if t.tyvars else ""
-        return f"fn{prefix}({params}) -> {pretty_type(t.ret, subst, names)}"
+        return f"fn{prefix}({', '.join(rendered)}) -> {pretty_type(t.ret, subst, names)}"
     if isinstance(t, RecordT):
         defaults = dict(t.defaults)
         parts = []

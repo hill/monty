@@ -302,6 +302,21 @@ def _occ_at(result, position: lsp.Position, offset: int = 0):
     return None
 
 
+def _doc_comment(source: str, def_line: int) -> str:
+    """The ## block immediately above a definition, as its documentation.
+    Plain # comments are not docs."""
+    lines = source.splitlines()
+    collected = []
+    i = def_line - 2  # the line above the definition, zero-based
+    while i >= 0:
+        stripped = lines[i].strip()
+        if not stripped.startswith("##"):
+            break
+        collected.append(stripped[2:].strip())
+        i -= 1
+    return "\n".join(reversed(collected))
+
+
 def _type_decl_source(name: str, t) -> str:
     """The declaration, expanded, one field per line for records."""
     from .types import AliasScheme, RecordT
@@ -339,7 +354,7 @@ def _word_at(line: str, character: int) -> str:
 @server.feature(lsp.TEXT_DOCUMENT_HOVER)
 def hover(ls: LanguageServer, params: lsp.HoverParams):
     doc = ls.workspace.get_text_document(params.text_document.uri)
-    result, _, offset = _context(ls, params.text_document.uri)
+    result, program, offset = _context(ls, params.text_document.uri)
     occ = _occ_at(result, params.position, offset)
     if occ is not None:
         if occ.kind == "type":
@@ -347,6 +362,10 @@ def hover(ls: LanguageServer, params: lsp.HoverParams):
         else:
             names = getattr(result, "type_names", None)
             value = f"```monty\n{occ.name}: {pretty_type(occ.type, names=names)}\n```"
+        source = program.source if program is not None else doc.source
+        docstring = _doc_comment(source, occ.def_line)
+        if docstring:
+            value += f"\n\n{docstring}"
         return lsp.Hover(
             contents=lsp.MarkupContent(kind=lsp.MarkupKind.Markdown, value=value)
         )

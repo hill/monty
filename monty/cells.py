@@ -200,11 +200,17 @@ def _walk_expression(node, bound: set[str], references: set[str]) -> bool:
     if isinstance(node, (A.As, A.AsEach)):
         _annotation_refs(node.type, bound, references)
     if isinstance(node, A.FnExpr):
+        effectful = False
         for param in node.params:
             _annotation_refs(param.ann, bound, references)
+            if param.default is not None:
+                effectful |= _walk_expression(param.default, bound, references)
         _annotation_refs(node.ret_ann, bound, references)
-        inner = set(bound) | {param.name for param in node.params}
-        return _walk_statements(node.body, inner, references, set())
+        inner = set(bound) | {param.name for param in node.params if param.name}
+        for param in node.params:
+            if param.pattern is not None:
+                inner.update(A.pattern_names(param.pattern))
+        return effectful | _walk_statements(node.body, inner, references, set())
     effectful = False
     if isinstance(node, A.Call) and isinstance(node.fn, A.Name):
         effectful = node.fn.ident in EFFECTFUL_CALLS
@@ -242,6 +248,9 @@ def _walk_statements(
                 _annotation_refs(ann, bound, references)
                 effectful |= _walk_expression(value, bound, references)
                 bound.add(name)
+            case A.LetPattern(pattern=pattern, value=value):
+                effectful |= _walk_expression(value, bound, references)
+                bound.update(A.pattern_names(pattern))
             case A.LetPair(first=first, second=second, value=value):
                 effectful |= _walk_expression(value, bound, references)
                 bound.add(first)
@@ -257,8 +266,13 @@ def _walk_statements(
                 ann_bound = bound | set(tyvars)
                 for param in params:
                     _annotation_refs(param.ann, ann_bound, references)
+                    if param.default is not None:
+                        effectful |= _walk_expression(param.default, bound, references)
                 _annotation_refs(ret_ann, ann_bound, references)
-                function_bound = set(bound) | {param.name for param in params}
+                function_bound = set(bound) | {param.name for param in params if param.name}
+                for param in params:
+                    if param.pattern is not None:
+                        function_bound.update(A.pattern_names(param.pattern))
                 effectful |= _walk_statements(
                     body, function_bound, references, mutations
                 )
@@ -271,11 +285,12 @@ def _walk_statements(
                     effectful |= _walk_statements(
                         other, set(bound), references, mutations
                     )
-            case A.For(var=variable, iterable=iterable, body=body):
+            case A.For(var=variable, iterable=iterable, body=body, pattern=pattern):
                 effectful |= _walk_expression(iterable, bound, references)
-                effectful |= _walk_statements(
-                    body, set(bound) | {variable}, references, mutations
-                )
+                loop_bound = set(bound) | {variable}
+                if pattern is not None:
+                    loop_bound.update(A.pattern_names(pattern))
+                effectful |= _walk_statements(body, loop_bound, references, mutations)
             case A.Return(value=value):
                 if value is not None:
                     effectful |= _walk_expression(value, bound, references)
@@ -299,6 +314,11 @@ def analyze_cell(cell: Cell) -> CellAnalysis:
         for statement in statements
         if isinstance(statement, A.LetPair)
         for name in (statement.first, statement.second)
+    } | {
+        name
+        for statement in statements
+        if isinstance(statement, A.LetPattern)
+        for name in A.pattern_names(statement.pattern)
     }
     references: set[str] = set()
     mutations: set[str] = set()
