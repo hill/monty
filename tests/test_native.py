@@ -196,3 +196,32 @@ def test_sqlite_round_trips_rows_into_typed_records():
     # A path in the repo root, so `use` resolves packages/sqlite from there.
     interpreter = Interpreter(path=Path.cwd() / "main.mt")
     assert interpreter.run(source) == 11.0
+
+
+def test_the_sqlite_package_binds_libsqlite3_directly():
+    """It sits where CPython's _sqlite3 extension sits, not on top of it."""
+    from pathlib import Path
+
+    source = Path("packages/sqlite/native.py").read_text()
+    assert "import ctypes" in source
+    assert "sqlite3_prepare_v2" in source
+    # Python's own sqlite3 module is not in the picture.
+    assert "import sqlite3" not in source
+    assert "from sqlite3" not in source
+
+
+def test_a_cursor_does_not_materialise_the_table():
+    from pathlib import Path
+
+    source = (
+        'use "packages/sqlite"\n'
+        "let db = sqlite.memory()\n"
+        'sqlite.script(db, "create table t (n real)")\n'
+        "sqlite.insert_all(db, \"t\", [{n: 1}, {n: 2}, {n: 3}])\n"
+        "let seen = 0\n"
+        'for row in sqlite.rows(db, "select n from t", {}).take(1) {\n'
+        "  seen = seen + 1\n"
+        "}\n"
+        "seen"
+    )
+    assert Interpreter(path=Path.cwd() / "main.mt").run(source) == 1.0

@@ -21,6 +21,7 @@ native fn execute[P](db: Db, sql: str, params: P) -> num
 native fn script(db: Db, sql: str) -> nil
 native fn insert_all[R](db: Db, table: str, rows: R[]) -> num
 native fn transaction(db: Db, body: fn() -> nil) -> nil
+native fn version() -> str
 
 ## A column of a table, as the database describes it.
 type Column = {
@@ -186,6 +187,32 @@ test "a transaction that finishes keeps its work" {
   transaction(db, fn() { run(db, "update orders set shipped = 1") })
   let shipped = all(db, "select id from orders where shipped = 1")
   assert len(shipped as {id: str}[]) == 3
+}
+
+test "an integer too large for one numeric type is refused, not rounded" {
+  # Binding the C API is what makes this exact: the int64 is still intact
+  # when it is checked. monty cannot even write such a value.
+  assert fails {
+    query(db, "select 9007199254740993 as big", {})
+  }
+  let edge = query(db, "select 9007199254740992 as big", {}) as {big: num}[]
+  assert edge[0].big == 9007199254740992
+}
+
+test "a parameter the statement does not declare is refused" {
+  assert fails {
+    query(db, "select 1 as n", {stray: 2})
+  }
+}
+
+test "a parameter the statement declares must be supplied" {
+  assert fails {
+    query(db, "select id from orders where id = :wanted", {})
+  }
+}
+
+test "the binding reports the library it is talking to" {
+  assert len(version().split(".")) == 3
 }
 
 test "bad SQL fails rather than returning nothing" {

@@ -119,6 +119,25 @@ are both awkward and little used; Rust compiles native crates into the
 binary. Monty is written in Python, so a package's native half is an
 ordinary Python module and `import` does the work.
 
+A native half should bind the library it is a driver for, not another
+language's driver for it. `packages/sqlite/native.py` calls libsqlite3
+through `ctypes` — `sqlite3_open_v2`, `prepare_v2`, `step`, `column_*`,
+`bind_*` — which is the same layer CPython's `_sqlite3` extension
+occupies. It does not use Python's `sqlite3` module at all. Three things
+follow from owning that layer:
+
+- **Integer precision is exact.** The check that refuses a SQLite
+  INTEGER above 2^53 happens where the int64 is still intact. A driver
+  built on Python's `sqlite3` would only see a Python int and would have
+  to guess at the boundary.
+- **Transactions are explicit.** `begin`, `commit` and `rollback` are
+  issued directly, with none of the implicit-transaction behaviour a
+  DB-API driver layers on. The first draft of this package fought
+  exactly that behaviour.
+- **A cursor really streams.** `rows()` steps one row per pull and
+  finalises the statement when the stream drains, so a large table is
+  never materialised.
+
 Loading verifies the two halves agree: a `native fn` with no Python
 behind it is an error naming the file and the missing name, so a
 declaration is never a lie. A native function may take the interpreter
