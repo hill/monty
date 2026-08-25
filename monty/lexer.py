@@ -33,10 +33,10 @@ KEYWORDS = {
     "let", "fn", "if", "else", "for", "while", "in", "return", "break",
     "true", "false", "missing", "and", "or", "not",
     "type", "as", "where", "yield", "test", "assert", "use", "native", "foreign",
-    "to",
+    "to", "match",
 }
 
-TWO_CHAR = {"==", "!=", "<=", ">=", "->", "??"}
+TWO_CHAR = {"==", "!=", "<=", ">=", "->", "??", "=>"}
 ONE_CHAR = set("+-*/%<>=~@|(){}[],:.?&")
 
 

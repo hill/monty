@@ -5,6 +5,7 @@ annotations. Errors accumulate per statement so the LSP can show many."""
 from dataclasses import dataclass, field
 
 from . import ast as A
+from . import exhaustive as X
 from . import types as T
 from .errors import MontyError
 from .types import (
@@ -155,6 +156,7 @@ class Checker:
         self.result = CheckResult()
         self.subst: dict = {}
         self.scopes: list[dict] = [self.module]
+        self.match_depth = 0
         self.fn_stack: list[T.Type] = []
         self.gen_stack: list = []  # yield elem type per fn, None when not a generator
         self.tyvar_scopes: list[dict] = []  # [T] parameter names in the enclosing fns
@@ -595,6 +597,10 @@ class Checker:
                     self.stmt(inner)
                 self.scopes.pop()
             case A.Yield(value=value):
+                if self.match_depth:
+                    self.expr(value)
+                    self.error(s, "yield inside a match arm cannot suspend, use if")
+                    return
                 if not self.gen_stack or self.gen_stack[-1] is None:
                     self.expr(value)
                     self.error(
@@ -732,10 +738,52 @@ class Checker:
                 Occ(p.line, p.col, pb.end, p.name, pt, p.line, p.col, pb.end)
             )
 
-    def bind_pattern(self, pat, vt: T.Type):
+    def bind_pattern(self, pat, vt: T.Type, refutable=False, narrowed=frozenset()):
         """Declare every name a destructuring pattern binds."""
         vt = resolve(vt, self.subst)
         match pat:
+            case A.PWild():
+                return
+            case A.PMissing():
+                if not isinstance(vt, (OptT, Var)) and vt != MISSING:
+                    self.error(pat, f"{self.pretty(vt)} can never be missing")
+                return
+            case A.PLit(value=value, kind=kind):
+                base = vt.inner if isinstance(vt, OptT) else vt
+                while isinstance(base, T.RefinedT):
+                    base = base.base
+                wanted = {"num": NUM, "str": STR, "bool": BOOL, "dur": DUR}[kind]
+                if isinstance(base, T.LitT):
+                    if base.value != value:
+                        self.error(
+                            pat, f"{X._lit_source(value)} can never match {self.pretty(vt)}"
+                        )
+                    return
+                if isinstance(base, T.UnionT):
+                    if value not in [member.value for member in base.members]:
+                        self.error(
+                            pat, f"{X._lit_source(value)} can never match {self.pretty(vt)}"
+                        )
+                    return
+                if not isinstance(base, Var) and base != wanted:
+                    self.error(pat, f"a {kind} literal can never match {self.pretty(vt)}")
+                return
+            case A.POr(options=options):
+                bound: list[dict] = []
+                for option in options:
+                    self.scopes.append({})
+                    self.bind_pattern(option, vt, refutable, narrowed)
+                    bound.append(self.scopes.pop())
+                names = set(bound[0])
+                for other in bound[1:]:
+                    if set(other) != names:
+                        self.error(
+                            pat, "every side of an or pattern must bind the same names"
+                        )
+                        break
+                for name, binding in bound[0].items():
+                    self.declare(name, binding)
+                return
             case A.PBind(name=name):
                 b = Binding(vt, pat.line, pat.col, pat.col + len(name))
                 self.declare(name, b)
@@ -744,16 +792,18 @@ class Checker:
                 )
             case A.PRecord(fields=fields, rest=rest):
                 wt = T.widen(vt)
+                if refutable and isinstance(wt, OptT):
+                    wt = T.widen(resolve(wt.inner, self.subst))
                 if isinstance(wt, Var):
                     for _, sub in fields:
-                        self.bind_pattern(sub, Var())
+                        self.bind_pattern(sub, Var(), refutable, narrowed)
                     if rest is not None:
                         self.bind_pattern(rest, Var())
                     return
                 if not isinstance(wt, RecordT):
                     self.error(pat, f"cannot destructure {self.pretty(vt)} as a record")
                     for _, sub in fields:
-                        self.bind_pattern(sub, Var())
+                        self.bind_pattern(sub, Var(), refutable, narrowed)
                     if rest is not None:
                         self.bind_pattern(rest, Var())
                     return
@@ -762,13 +812,19 @@ class Checker:
                     ft = available.pop(fname, None)
                     if ft is None:
                         self.error(pat, f"record has no field {fname!r}")
-                        self.bind_pattern(sub, Var())
-                    else:
-                        self.bind_pattern(sub, ft)
+                        self.bind_pattern(sub, Var(), refutable, narrowed)
+                        continue
+                    ft = resolve(ft, self.subst)
+                    if fname in narrowed and isinstance(ft, OptT):
+                        # An earlier arm took the missing case for this field.
+                        ft = ft.inner
+                    self.bind_pattern(sub, ft, refutable, narrowed)
                 if rest is not None:
                     self.bind_pattern(rest, T.record(available))
             case A.PList(items=items, rest=rest):
                 wt = T.widen(vt)
+                if refutable and isinstance(wt, OptT):
+                    wt = T.widen(resolve(wt.inner, self.subst))
                 if isinstance(wt, ListT):
                     elem = wt.elem
                 elif isinstance(wt, Var):
@@ -777,7 +833,7 @@ class Checker:
                     self.error(pat, f"cannot destructure {self.pretty(vt)} as a list")
                     elem = Var()
                 for sub in items:
-                    self.bind_pattern(sub, elem)
+                    self.bind_pattern(sub, elem, refutable, narrowed)
                 if rest is not None:
                     self.bind_pattern(rest, ListT(elem))
 
@@ -839,6 +895,88 @@ class Checker:
             for inner in s.other:
                 self.stmt(inner)
             self.scopes.pop()
+
+    def match_expr(self, node: A.Match) -> T.Type:
+        st = resolve(self.expr(node.subject), self.subst)
+        wst = T.widen(st)
+        if isinstance(wst, DistT):
+            return self.error(
+                node,
+                f"match on a distribution ({self.pretty(st)}) needs a confidence level first",
+                hint=EVIDENCE_HINT,
+            )
+        if wst in (REGION, CLIP):
+            return self.error(
+                node,
+                "match on perceptual evidence needs a confidence level first",
+                hint="match r @ 0.8 { true => ... }",
+            )
+        self.match_depth += 1
+        result = Var()
+        arm_types = []
+        narrowed: set[str] = set()
+        missing_taken = False
+        patterns_ok = True
+        for arm in node.arms:
+            arm_subject = resolve(st, self.subst)
+            if missing_taken and isinstance(arm_subject, OptT):
+                # An earlier arm took the missing case for the subject.
+                arm_subject = arm_subject.inner
+            before = len(self.result.diags)
+            self.scopes.append({})
+            self.bind_pattern(
+                arm.pattern, arm_subject, refutable=True, narrowed=frozenset(narrowed)
+            )
+            if arm.guard is not None:
+                gt = resolve(self.expr(arm.guard), self.subst)
+                self.check_condition(arm.guard, gt)
+            if isinstance(arm.body, list):
+                at = NIL
+                for index, inner in enumerate(arm.body):
+                    if index == len(arm.body) - 1 and isinstance(inner, A.ExprStmt):
+                        at = resolve(self.expr(inner.expr), self.subst)
+                    else:
+                        self.stmt(inner)
+            else:
+                at = resolve(self.expr(arm.body), self.subst)
+            self.scopes.pop()
+            if len(self.result.diags) > before:
+                patterns_ok = False
+            arm_types.append(at)
+            if arm.guard is None:
+                if isinstance(arm.pattern, A.PMissing):
+                    missing_taken = True
+                if isinstance(arm.pattern, A.PRecord):
+                    for fname, sub in arm.pattern.fields:
+                        if isinstance(sub, A.PMissing):
+                            narrowed.add(fname)
+        self.match_depth -= 1
+        # A nil arm makes the whole match a statement; values are discarded.
+        if any(at == NIL for at in arm_types):
+            result = NIL
+        else:
+            for arm, at in zip(node.arms, arm_types):
+                if not assignable(at, result, self.subst) and not assignable(
+                    result, at, self.subst
+                ):
+                    self.error(
+                        arm,
+                        f"match arms disagree: {self.pretty(result)} and {self.pretty(at)}",
+                    )
+        if patterns_ok and not isinstance(resolve(st, self.subst), Var):
+            witness, unreachable = X.check_match(st, node.arms, self.subst)
+            if witness is not None:
+                message = (
+                    "match does not cover every case"
+                    if witness == "_"
+                    else f"match does not cover {witness}"
+                )
+                self.error(node, message, hint="add an arm, or end with _ => ...")
+            for index in unreachable:
+                self.error(
+                    node.arms[index], "this arm is unreachable, earlier arms cover it"
+                )
+        return resolve(result, self.subst)
 
     def check_condition(self, node, ct: T.Type):
         ct = T.widen(ct)
@@ -1018,6 +1156,8 @@ class Checker:
                         node, f"@ with a type sifts Json or a list, got {self.pretty(st)}"
                     )
                 return t
+            case A.Match():
+                return self.match_expr(node)
             case A.As(expr=inner, type=ann, optional=optional):
                 self.expr(inner)
                 t = self.resolve_ann(ann, node)

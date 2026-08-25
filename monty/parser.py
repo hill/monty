@@ -383,6 +383,26 @@ class Parser:
             pattern=pattern, cases=cases, line=t.line, col=t.col,
         )
 
+    def match_expr(self, t) -> A.Node:
+        subject = self.expression()
+        self.expect_op("{")
+        arms = []
+        while not self.at_op("}"):
+            head = self.peek()
+            pattern = self.pattern(refutable=True)
+            guard = None
+            if self.at_kw("if"):
+                self.next()
+                guard = self.expression()
+            self.expect_op("=>")
+            # A brace after => opens a block; a record result needs parens.
+            body = self.block() if self.at_op("{") else self.expression()
+            arms.append(A.Arm(pattern, guard, body, line=head.line, col=head.col))
+        self.next()
+        if not arms:
+            raise MontyError("match wants at least one arm", t.line)
+        return A.Match(subject, arms, line=t.line, col=t.col)
+
     def if_stmt(self) -> A.Node:
         t = self.next()  # if
         cond = self.expression()
@@ -430,8 +450,50 @@ class Parser:
 
     # patterns, the irrefutable subset of docs/patterns.md
 
-    def pattern(self) -> A.Node:
+    def pattern(self, refutable: bool = False) -> A.Node:
+        first = self.pattern_base(refutable)
+        if refutable and self.at_kw("or"):
+            options = [first]
+            while self.at_kw("or"):
+                self.next()
+                options.append(self.pattern_base(True))
+            return A.POr(options, line=first.line, col=first.col)
+        return first
+
+    def pattern_base(self, refutable: bool) -> A.Node:
         t = self.peek()
+        if refutable:
+            if t.kind == "NAME" and t.value == "_":
+                self.next()
+                return A.PWild(line=t.line, col=t.col)
+            if t.kind == "NUM":
+                self.next()
+                return A.PLit(t.value, "num", line=t.line, col=t.col)
+            if t.kind == "DUR":
+                self.next()
+                return A.PLit(t.value, "dur", line=t.line, col=t.col)
+            if t.kind == "STR":
+                self.next()
+                return A.PLit(t.value, "str", line=t.line, col=t.col)
+            if t.kind == "OP" and t.value == "-" and self.peek(1).kind in ("NUM", "DUR"):
+                self.next()
+                number = self.next()
+                kind = "num" if number.kind == "NUM" else "dur"
+                return A.PLit(-number.value, kind, line=t.line, col=t.col)
+            if t.kind == "KW" and t.value in ("true", "false"):
+                self.next()
+                return A.PLit(t.value == "true", "bool", line=t.line, col=t.col)
+            if t.kind == "KW" and t.value == "missing":
+                self.next()
+                return A.PMissing(line=t.line, col=t.col)
+        elif t.kind in ("NUM", "DUR", "STR") or (
+            t.kind == "KW" and t.value in ("true", "false", "missing")
+        ):
+            raise MontyError(
+                "a pattern here must bind; literals only match in a match",
+                t.line,
+                hint="match x { 0 => ... }",
+            )
         if t.kind == "NAME":
             self.next()
             return A.PBind(t.value, line=t.line, col=t.col)
@@ -450,7 +512,7 @@ class Parser:
                 name = self.expect_field("a field name")
                 if self.at_op(":"):
                     self.next()
-                    fields.append((name.value, self.pattern()))
+                    fields.append((name.value, self.pattern(refutable)))
                 else:
                     fields.append((name.value, A.PBind(name.value, line=name.line, col=name.col)))
                 if self.at_op(","):
@@ -471,11 +533,11 @@ class Parser:
                     if not self.at_op("]"):
                         raise MontyError("'...' gathers the rest, so it comes last", dots.line)
                     break
-                items.append(self.pattern())
+                items.append(self.pattern(refutable))
                 if self.at_op(","):
                     self.next()
             self.expect_op("]")
-            if not items and rest is None:
+            if not items and rest is None and not refutable:
                 raise MontyError("an empty list pattern binds nothing", t.line)
             return A.PList(items, rest, line=t.line, col=t.col)
         raise MontyError("expected a pattern", t.line)
@@ -797,6 +859,16 @@ class Parser:
     def postfix(self) -> A.Node:
         node = self.primary()
         while True:
+            # A call or index must open on the line it extends, so a new
+            # line starting with ( or [ is a new statement, not a postfix.
+            tok = self.peek()
+            if (
+                tok.kind == "OP"
+                and tok.value in ("(", "[")
+                and self.pos > 0
+                and tok.line != self.toks[self.pos - 1].line
+            ):
+                return node
             if self.at_op("("):
                 paren = self.peek()
                 args, named = self.call_args()
@@ -881,6 +953,8 @@ class Parser:
                 return A.Bool(t.value == "true", line=t.line, col=t.col)
             if t.value == "missing":
                 return A.Missing(line=t.line, col=t.col)
+            if t.value == "match":
+                return self.match_expr(t)
             if t.value == "fn" and self.at_op("("):
                 self.next()
                 params = self.param_list()

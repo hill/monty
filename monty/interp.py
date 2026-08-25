@@ -173,6 +173,60 @@ def binary(op: str, left, right, line: int):
     raise MontyError(f"unknown operator {op!r}", line)
 
 
+def match_value(pattern, value):
+    """The bindings a refutable pattern takes from a value, or None."""
+    match pattern:
+        case A.PWild():
+            return {}
+        case A.PBind(name=name):
+            return {name: value}
+        case A.PMissing():
+            return {} if value is MISSING else None
+        case A.PLit(value=lit, kind=kind):
+            if value is MISSING:
+                return None
+            expected = Duration(lit) if kind == "dur" else lit
+            return {} if monty_eq(value, expected) else None
+        case A.POr(options=options):
+            for option in options:
+                bound = match_value(option, value)
+                if bound is not None:
+                    return bound
+            return None
+        case A.PRecord(fields=fields, rest=rest):
+            if not isinstance(value, dict):
+                return None
+            out = {}
+            for fname, sub in fields:
+                if fname not in value:
+                    return None
+                bound = match_value(sub, value[fname])
+                if bound is None:
+                    return None
+                out.update(bound)
+            if rest is not None:
+                named = {fname for fname, _ in fields}
+                out[rest.name] = {k: v for k, v in value.items() if k not in named}
+            return out
+        case A.PList(items=items, rest=rest):
+            if not isinstance(value, list):
+                return None
+            if rest is None and len(value) != len(items):
+                return None
+            if rest is not None and len(value) < len(items):
+                return None
+            out = {}
+            for sub, item in zip(items, value):
+                bound = match_value(sub, item)
+                if bound is None:
+                    return None
+                out.update(bound)
+            if rest is not None:
+                out[rest.name] = value[len(items):]
+            return out
+    return None
+
+
 def duration_arith(op: str, left, right, line: int):
     ls = left.seconds if isinstance(left, Duration) else left
     rs = right.seconds if isinstance(right, Duration) else right
@@ -616,6 +670,26 @@ class Interpreter:
                 if isinstance(container, M.MImage):
                     return container.index(key)
                 raise MontyError(f"cannot index {pretty(container)}", node.line)
+            case A.Match(subject=subject, arms=arms):
+                value = self.eval(subject, env)
+                for arm in arms:
+                    bound = match_value(arm.pattern, value)
+                    if bound is None:
+                        continue
+                    inner = Env(env)
+                    for name, item in bound.items():
+                        inner.declare(name, item)
+                    if arm.guard is not None and not truthy(
+                        self.eval(arm.guard, inner), arm.line
+                    ):
+                        continue
+                    if isinstance(arm.body, list):
+                        result = None
+                        for stmt in arm.body:
+                            result = self.exec(stmt, inner)
+                        return result
+                    return self.eval(arm.body, inner)
+                raise MontyError(f"no arm matched {pretty(value)}", node.line)
             case A.Slice(obj=obj, start=start, stop=stop):
                 container = self.eval(obj, env)
                 s = None if start is None else self.eval(start, env)

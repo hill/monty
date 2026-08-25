@@ -211,6 +211,17 @@ def _walk_expression(node, bound: set[str], references: set[str]) -> bool:
             if param.pattern is not None:
                 inner.update(A.pattern_names(param.pattern))
         return effectful | _walk_statements(node.body, inner, references, set())
+    if isinstance(node, A.Match):
+        effectful = _walk_expression(node.subject, bound, references)
+        for arm in node.arms:
+            inner = set(bound) | set(A.pattern_names(arm.pattern))
+            if arm.guard is not None:
+                effectful |= _walk_expression(arm.guard, inner, references)
+            if isinstance(arm.body, list):
+                effectful |= _walk_statements(arm.body, inner, references, set())
+            else:
+                effectful |= _walk_expression(arm.body, inner, references)
+        return effectful
     effectful = False
     if isinstance(node, A.Call) and isinstance(node.fn, A.Name):
         effectful = node.fn.ident in EFFECTFUL_CALLS

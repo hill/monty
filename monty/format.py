@@ -7,6 +7,7 @@ from . import ast as A
 from .cells import parse_notebook
 from .parser import parse
 from .types import pretty_type
+from .values import Duration
 
 RIGHT_ASSOC = {"??"}
 
@@ -86,6 +87,8 @@ class Formatter:
         self.comment_index = 0
         self.lines: list[str] = []
 
+    current_indent = 0
+
     def emit(self, text: str, indent: int) -> None:
         self.lines.append("  " * indent + text)
 
@@ -124,6 +127,7 @@ class Formatter:
             self.statement(statement, indent)
 
     def statement(self, node, indent: int) -> None:
+        self.current_indent = indent
         self.comments_before(node.line, indent)
         self.blank_before(node.line)
         inline_comment = self.comment_at(node.line)
@@ -353,6 +357,8 @@ class Formatter:
             separator = " " if node.op == "not" else ""
             text = f"{node.op}{separator}{self.expression(node.operand, precedence)}"
             return f"({text})" if precedence < parent_precedence else text
+        if isinstance(node, A.Match):
+            return self.match_source(node)
         if isinstance(node, A.Binary):
             precedence = PRECEDENCE[node.op]
             right_assoc = node.op in RIGHT_ASSOC
@@ -403,9 +409,52 @@ class Formatter:
             text += f" = {self.expression(param.default)}"
         return text
 
+    def match_source(self, node: A.Match) -> str:
+        indent = self.current_indent
+        heads = []
+        for arm in node.arms:
+            head = self.pattern_source(arm.pattern)
+            if arm.guard is not None:
+                head += f" if {self.expression(arm.guard)}"
+            heads.append(head)
+        width = max(len(head) for head in heads)
+        rendered = [f"match {self.expression(node.subject)} {{"]
+        for arm, head in zip(node.arms, heads):
+            self.current_indent = indent
+            if isinstance(arm.body, list):
+                saved = self.lines
+                self.lines = []
+                for inner in arm.body:
+                    self.statement(inner, indent + 2)
+                body_lines = self.lines
+                self.lines = saved
+                rendered.append("  " * (indent + 1) + f"{head.ljust(width)} => {{")
+                rendered.extend(body_lines)
+                rendered.append("  " * (indent + 1) + "}")
+            else:
+                body = self.expression(arm.body)
+                rendered.append("  " * (indent + 1) + f"{head.ljust(width)} => {body}")
+        rendered.append("  " * indent + "}")
+        self.current_indent = indent
+        return "\n".join(rendered)
+
     def pattern_source(self, pat) -> str:
         if isinstance(pat, A.PBind):
             return pat.name
+        if isinstance(pat, A.PWild):
+            return "_"
+        if isinstance(pat, A.PMissing):
+            return "missing"
+        if isinstance(pat, A.PLit):
+            if pat.kind == "bool":
+                return "true" if pat.value else "false"
+            if pat.kind == "str":
+                return json.dumps(pat.value, ensure_ascii=False)
+            if pat.kind == "dur":
+                return Duration(pat.value).monty_repr()
+            return _number(pat.value)
+        if isinstance(pat, A.POr):
+            return " or ".join(self.pattern_source(option) for option in pat.options)
         if isinstance(pat, A.PRecord):
             parts = []
             for fname, sub in pat.fields:

@@ -24,15 +24,18 @@ for path in files("examples/receipts/*.jpg") {
   # run. Drop the second name and a bad extraction raises instead.
   let receipt, issues = image(path).ask(Receipt) as Receipt
 
-  if receipt == missing {
-    rejected = rejected + 1
-    print(f"{path} did not read:")
-    for issue in issues {
-      print(f"  {issue.path}: {issue.message}")
+  match receipt {
+    missing => {
+      rejected = rejected + 1
+      print(f"{path} did not read:")
+      for issue in issues {
+        print(f"  {issue.path}: {issue.message}")
+      }
     }
-  } else {
-    print(f"{receipt.vendor}: {charged(receipt)} {receipt.currency}")
-    spent = spent + charged(receipt)
+    r       => {
+      print(f"{r.vendor}: {charged(r)} {r.currency}")
+      spent = spent + charged(r)
+    }
   }
 }
 

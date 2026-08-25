@@ -130,6 +130,46 @@ class PList(Node):
     items: list  # patterns
     rest: object = None  # a PBind gathering the remaining elements
 
+
+# Refutable patterns, which only a match may use.
+
+
+@dataclass
+class PWild(Node):
+    pass
+
+
+@dataclass
+class PLit(Node):
+    value: object
+    kind: str  # num str bool dur
+
+
+@dataclass
+class PMissing(Node):
+    pass
+
+
+@dataclass
+class POr(Node):
+    options: list  # patterns; every option must bind the same names
+
+
+@dataclass
+class Arm(Node):
+    pattern: Node
+    guard: object  # an expression, or None
+    body: object  # an expression, or a list of statements
+
+
+@dataclass
+class Match(Node):
+    """match subject { pattern [if guard] => arm ... }. The first matching
+    arm wins, and the checker proves the arms cover every shape."""
+
+    subject: Node
+    arms: list
+
 @dataclass
 class Let(Node):
     name: str
@@ -271,6 +311,10 @@ def pattern_names(pat):
     match pat:
         case PBind(name=name):
             yield name
+        case POr(options=options):
+            # Every option binds the same names, so the first speaks for all.
+            if options:
+                yield from pattern_names(options[0])
         case PRecord(fields=fields, rest=rest):
             for _, sub in fields:
                 yield from pattern_names(sub)
