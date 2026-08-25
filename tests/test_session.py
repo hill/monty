@@ -1,0 +1,74 @@
+"""Stateful agent sessions: Session, the JSON-lines server and MCP."""
+
+import json
+import subprocess
+import sys
+
+from monty.session import Session, SessionStore
+
+
+def test_bindings_persist_across_evals():
+    session = Session()
+    assert session.eval("let x = 20 to 40")["ok"] is True
+    result = session.eval("p(x > 35)")
+    assert result["ok"] is True
+    assert 0 < float(result["value"]) < 0.5
+
+
+def test_errors_keep_the_session_alive():
+    session = Session()
+    failed = session.eval("nope")
+    assert failed["ok"] is False
+    assert "unknown name" in failed["error"]
+    assert session.eval("1 + 1")["value"] == "2"
+
+
+def test_printed_output_is_captured():
+    result = Session().eval('print("probe")\n2 + 2')
+    assert result["printed"] == "probe\n"
+    assert result["value"] == "4"
+
+
+def test_packages_import_themselves():
+    assert Session().eval("std.first([7, 8])")["value"] == "7"
+
+
+def test_answer_is_one_compact_block():
+    session = Session()
+    assert session.answer('print("a")\n1 + 1') == "a\n2"
+    assert "unknown name" in session.answer("nope")
+    assert session.answer("let quiet = 1") == "()"
+
+
+def test_store_isolates_and_resets_sessions():
+    store = SessionStore()
+    store.get("a").eval("let x = 1")
+    assert store.get("b").eval("x")["ok"] is False
+    assert store.get("a").eval("x")["value"] == "1"
+    store.reset("a")
+    assert store.get("a").eval("x")["ok"] is False
+
+
+def test_session_process_speaks_json_lines():
+    process = subprocess.Popen(
+        [sys.executable, "-m", "monty.cli", "session"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    requests = [
+        {"code": "let x = 2"},
+        {"code": "x * 3"},
+        {"session": "other", "code": "x"},
+        {"reset": True},
+        {"code": "x"},
+    ]
+    out, _ = process.communicate(
+        "\n".join(json.dumps(r) for r in requests) + "\n", timeout=30
+    )
+    replies = [json.loads(line) for line in out.splitlines()]
+    assert replies[1]["value"] == "6"
+    assert replies[2]["ok"] is False
+    assert replies[3]["ok"] is True
+    assert replies[4]["ok"] is False

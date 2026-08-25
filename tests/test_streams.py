@@ -431,3 +431,21 @@ def test_socket_types_and_effects():
     from monty.cells import EFFECTFUL_CALLS
 
     assert {"connect", "serve"} <= EFFECTFUL_CALLS
+
+
+# string matching
+
+
+def test_matches_search_and_replace(run):
+    assert run('"error: bad".matches("^error")') is True
+    assert run('"fine".matches("^error")') is False
+    assert run('"cost 42 dollars".search("[0-9]+")') == "42"
+    assert run('"none here".search("[0-9]+") ?? "none"') == "none"
+    assert run('"a-b-c".replace("-", "+")') == "a+b+c"
+
+
+def test_bad_patterns_and_types_fail_early(run):
+    with pytest.raises(MontyError, match="bad pattern"):
+        run('"x".matches("(")')
+    assert "search" in errors('"x".search(1)')[0]
+    assert errors('let hit: str? = "x".search("y")') == []

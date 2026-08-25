@@ -889,6 +889,18 @@ class Interpreter:
                 if not isinstance(sep, str) or not sep:
                     raise MontyError("split wants a non-empty separator string", line)
                 return target.split(sep)
+            if name in ("matches", "search") and len(args) == 1:
+                import re
+
+                try:
+                    found = re.search(str(args[0]), target)
+                except re.error as error:
+                    raise MontyError(f"bad pattern: {error}", line) from None
+                if name == "matches":
+                    return found is not None
+                return found.group(0) if found is not None else MISSING
+            if name == "replace" and len(args) == 2:
+                return target.replace(str(args[0]), str(args[1]))
         if isinstance(target, list):
             if name == "join" and len(args) == 1:
                 return args[0].join(target)

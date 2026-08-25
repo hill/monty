@@ -65,14 +65,22 @@ search path, so bun's trick collapses to resolution.
 4. Errors SHOULD land on stderr with exit 1, one rendered line per
    diagnostic, no traceback.
 
-## Next
+## The rest of the toolkit
 
-A stateful session for agents, the kernel already speaks JSON lines over
-stdio and the REPL's checker keeps bindings between inputs, so an MCP
-tool holding one interpreter per session is a thin wrapper. After that, a
-`sys` package (`env`, `cwd`, `write`, maybe `sh`) behind the effects
-discipline, string matching so monty can grep, and `--json` diagnostics
-for `monty lint`.
+The follow-on pieces landed with this note.
+
+- `monty session` holds one interpreter per named session and speaks JSON
+  lines over stdio, so a probe builds on the last one. `monty mcp` serves
+  the same store as an MCP tool, `monty_eval(code, session)`, installed
+  with `uv sync --extra mcp` and registered with
+  `claude mcp add monty -- monty mcp`.
+- The `sys` package reads the machine, `sys.env("HOME") ?? "/root"`,
+  `sys.cwd()`, `sys.write(path, text)` and `sys.sh("git status")`
+  returning `{out, err, code}`. All of it counts as effectful in a
+  notebook.
+- Strings can grep. `s.matches("^error")`, `s.search("[0-9]+")` giving
+  `str?`, and literal `s.replace(from, to)`.
+- `monty lint --json` prints findings as one JSON array for agent loops.
 
 ## Sources
 

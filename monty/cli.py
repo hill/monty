@@ -17,11 +17,13 @@ def _print_help():
     print("  repl              start the interactive interpreter")
     print("  run <file.mt>  run a monty program")
     print("  fmt               format all monty files in the current project")
-    print("  lint              check all monty files in the current project")
+    print("  lint [--json]     check all monty files in the current project")
     print("  test [filter]     run the test blocks in all monty files")
     print("  doc <file.mt>     print a file's public names and their docs")
     print("  -e '<code>'       evaluate inline monty and print the trailing value")
     print("  -                 run a program from stdin")
+    print("  session           stateful eval, JSON lines over stdio")
+    print("  mcp               serve monty_eval to agents over MCP")
     print("  notebook <file>   open a reactive, local monty notebook")
     print("  export <file>     render a monty notebook to HTML")
     print("  kernel <file>     serve a notebook kernel over stdio for editors")
@@ -265,30 +267,52 @@ def _test_project(pattern: str | None = None) -> int:
     return int(bool(total_failed))
 
 
-def _lint_project() -> int:
-    failed = False
+def _lint_project(as_json: bool = False) -> int:
+    import json
+
+    findings = []
     for path in _project_files():
         try:
             source = path.read_text()
             document = parse_notebook(source)
             for message in notebook_errors(document):
-                print(f"{path}: error: {message}", file=sys.stderr)
-                failed = True
+                findings.append(
+                    {"path": str(path), "line": 0, "col": 0, "message": message, "hint": None}
+                )
             result = Checker(path=path).check_program(parse(source))
         except (MontyError, OSError) as error:
-            message = error.render() if isinstance(error, MontyError) else str(error)
-            print(f"{path}: {message}", file=sys.stderr)
-            failed = True
+            if isinstance(error, MontyError):
+                findings.append(
+                    {
+                        "path": str(path),
+                        "line": error.line or 0,
+                        "col": 0,
+                        "message": error.message,
+                        "hint": error.hint,
+                    }
+                )
+            else:
+                findings.append(
+                    {"path": str(path), "line": 0, "col": 0, "message": str(error), "hint": None}
+                )
             continue
-        for diagnostic in result.diags:
-            print(
-                f"{path}:{diagnostic.line}:{diagnostic.col}: error: {diagnostic.message}",
-                file=sys.stderr,
+        for d in result.diags:
+            findings.append(
+                {"path": str(path), "line": d.line, "col": d.col, "message": d.message, "hint": d.hint}
             )
-            if diagnostic.hint:
-                print(f"  try: {diagnostic.hint}", file=sys.stderr)
-            failed = True
-    return int(failed)
+    if as_json:
+        print(json.dumps(findings))
+        return int(bool(findings))
+    for finding in findings:
+        where = (
+            f"{finding['path']}:{finding['line']}:{finding['col']}"
+            if finding["line"]
+            else finding["path"]
+        )
+        print(f"{where}: error: {finding['message']}", file=sys.stderr)
+        if finding["hint"]:
+            print(f"  try: {finding['hint']}", file=sys.stderr)
+    return int(bool(findings))
 
 
 def main(argv=None):
@@ -314,6 +338,21 @@ def main(argv=None):
         path = args[1]
     else:
         path = args[0]
+    if args[0] == "session":
+        if len(args) != 1:
+            print("error: `monty session` takes no arguments", file=sys.stderr)
+            sys.exit(2)
+        from .session import serve_session
+
+        serve_session()
+        return
+    if args[0] == "mcp":
+        if len(args) != 1:
+            print("error: `monty mcp` takes no arguments", file=sys.stderr)
+            sys.exit(2)
+        from .session import serve_mcp
+
+        sys.exit(serve_mcp())
     if args[0] == "-e":
         if len(args) != 2:
             print("error: usage: monty -e '<code>'", file=sys.stderr)
@@ -326,12 +365,16 @@ def main(argv=None):
             print("error: usage: monty doc <file.mt>", file=sys.stderr)
             sys.exit(2)
         sys.exit(_doc_file(Path(args[1])))
-    if args[0] in ("fmt", "lint"):
-        if len(args) != 1:
-            print(f"error: `monty {args[0]}` takes no arguments", file=sys.stderr)
+    if args[0] == "lint":
+        if args[1:] not in ([], ["--json"]):
+            print("error: usage: monty lint [--json]", file=sys.stderr)
             sys.exit(2)
-        command = _format_project if args[0] == "fmt" else _lint_project
-        sys.exit(command())
+        sys.exit(_lint_project(as_json=args[1:] == ["--json"]))
+    if args[0] == "fmt":
+        if len(args) != 1:
+            print("error: `monty fmt` takes no arguments", file=sys.stderr)
+            sys.exit(2)
+        sys.exit(_format_project())
     if args[0] in ("notebook", "export", "kernel"):
         if len(args) != 2:
             print(f"error: usage: monty {args[0]} <file.mt>", file=sys.stderr)

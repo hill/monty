@@ -15,7 +15,7 @@ CELL_MARKER = re.compile(
     r"\s*$"
 )
 EFFECTFUL_CALLS = {"print", "image", "audio", "video", "read", "json", "stdin", "tail", "watch", "connect", "serve"}
-EFFECTFUL_METHODS = {"ask", "count", "describe", "find", "frames", "text"}
+EFFECTFUL_METHODS = {"ask", "count", "describe", "find", "frames", "text", "sh", "write", "env", "cwd"}
 
 
 @dataclass(frozen=True)

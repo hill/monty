@@ -200,3 +200,25 @@ def test_a_shebang_line_is_a_comment(capsys, tmp_path, monkeypatch):
     path.write_text("#!/usr/bin/env monty\nprint(2 + 2)\n")
     cli.main([str(path)])
     assert capsys.readouterr().out == "4\n"
+
+
+def test_lint_json_lists_findings(tmp_path, monkeypatch, capsys):
+    (tmp_path / "bad.mt").write_text("let x = nope\n")
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["lint", "--json"])
+    assert exc.value.code == 1
+    import json
+
+    findings = json.loads(capsys.readouterr().out)
+    assert findings[0]["path"] == "bad.mt"
+    assert "unknown name" in findings[0]["message"]
+
+
+def test_lint_json_is_empty_on_a_clean_tree(tmp_path, monkeypatch, capsys):
+    (tmp_path / "good.mt").write_text("let x = 1\n")
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["lint", "--json"])
+    assert exc.value.code == 0
+    assert capsys.readouterr().out.strip() == "[]"

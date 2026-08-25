@@ -1922,12 +1922,30 @@ def _str_fold(c: Checker, node, ot, args, named):
     return STR
 
 
+def _str_matches(c: Checker, node, ot, args, named):
+    if named or len(args) != 1:
+        return c.error(node, f"{node.name} wants one pattern string")
+    c.expect(args[0], c.expr(args[0]), STR, node.name)
+    return BOOL if node.name == "matches" else OptT(STR)
+
+
+def _str_replace(c: Checker, node, ot, args, named):
+    if named or len(args) != 2:
+        return c.error(node, "replace wants (from, to)")
+    for arg in args:
+        c.expect(arg, c.expr(arg), STR, "replace")
+    return STR
+
+
 STR_METHODS = {
     "lines": _str_lines,
     "split": _str_split,
     "lower": _str_fold,
     "upper": _str_fold,
     "trim": _str_fold,
+    "matches": _str_matches,
+    "search": _str_matches,
+    "replace": _str_replace,
 }
 STREAM_METHODS = {"take": _stream_take}
 

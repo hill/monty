@@ -93,6 +93,9 @@ METHODS = {
     "upper": "str.upper() -> str",
     "trim": "str.trim() -> str, without leading or trailing space",
     "take": "Stream[T].take(n) -> Stream[T], bounded to n elements",
+    "matches": 's.matches("^error") -> bool, a regular-expression search',
+    "search": 's.search("[0-9]+") -> str?, the first matching text or missing',
+    "replace": 's.replace("from", "to") -> str, plain text, no patterns',
     "send": "socket.send(text) sends exactly its text, framing is yours",
     "close": "socket.close() ends the conversation",
 }

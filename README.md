@@ -109,7 +109,12 @@ canonical presentation, `monty -` reads a program from stdin, and a
 `#!/usr/bin/env monty` first line makes a file its own command. In eval
 and the REPL a bare package name imports itself when it resolves on the
 search path, so `std` needs no `use` line there. A file keeps its imports
-written down. [`docs/eval.md`](docs/eval.md) has the design.
+written down. State that should survive between calls gets
+`monty session` (JSON lines over stdio) or `monty mcp`, one interpreter
+per named session. The `sys` package covers the machine outside the
+program, `sys.env`, `sys.cwd`, `sys.write` and `sys.sh`, and
+`monty lint --json` reports findings as data.
+[`docs/eval.md`](docs/eval.md) has the design.
 
 Run a file with `monty run examples/dice.mt`. A trailing value is displayed
 with Monty's canonical presentation, just as it is in the REPL. The language
@@ -388,7 +393,9 @@ See [`docs/packages.md`](docs/packages.md).
 ### Text and streams
 
 `read(path)` is a file as a `str`, and `s.lines()` and `s.split(",")`
-take strings apart. Data that arrives, rather than rests, is a
+take strings apart, `s.matches("^error")` and `s.search("[0-9]+")` are a
+small regular-expression surface, and `s.replace(from, to)` is plain
+text. Data that arrives, rather than rests, is a
 `Stream[T]`, a lazy single-use sequence that `for` pulls one element at
 a time: `stdin()` yields piped lines until EOF, `tail("server.log")`
 follows a file forever, and `watch("inbox/*.jpg")` yields each matching

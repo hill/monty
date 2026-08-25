@@ -33,6 +33,8 @@ AREAS = [
     ("dist", "test_dist", "distributions"),
     ("match", "test_match", "pattern matching"),
     ("doc", "test_doc", "doc comments"),
+    ("sys", "test_sys", "the sys package"),
+    ("session", "test_session", "agent sessions"),
     ("media", "test_media", "media"),
     ("schemas", "test_schemas", "schemas and marshalling"),
     ("generics", "test_generics", "generics"),
