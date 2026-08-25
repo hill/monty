@@ -621,6 +621,8 @@ from.
 - [Errors and missing](docs/errors.md), absence, uncertainty and failure kept apart.
 - [Pattern matching](docs/patterns.md), shapes, bindings and exhaustiveness.
 - [Schemas](docs/schemas.md), types as schemas, one door for untyped data.
+- [Doc comments and modules](docs/comments.md), checkable docs, explicit imports.
+- [Guardrails](docs/guardrails.md), mistakes the language refuses to express.
 
 ## Direction
 

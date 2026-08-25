@@ -451,8 +451,8 @@ line of work shows where this goes next, a lazy evaluator that batches and
 cascades model calls. That is future work, along with static evidence
 annotations and real conditioning.
 Design notes with sources for the next ideas, estimates, spatial relations,
-cell identity, the error model, pattern matching and schemas, live in
-[`docs/`](docs/). [`docs/mentat.md`](docs/mentat.md) is the largest of
+cell identity, the error model, pattern matching, schemas, doc comments and
+guardrails, live in [`docs/`](docs/). [`docs/mentat.md`](docs/mentat.md) is the largest of
 them: what a compiler could answer if asking it were free, which is the
 case when the thing asking is a program. [`docs/demos.md`](docs/demos.md) writes the programs those
 notes would allow, so you can read the composition before any of it exists.
