@@ -15,7 +15,7 @@ def _print_help():
     print()
     print("commands:")
     print("  repl              start the interactive interpreter")
-    print("  run <file.mt>  run a monty program")
+    print("  run <file.mt>     run a monty program")
     print("  fmt               format all monty files in the current project")
     print("  lint [--json]     check all monty files in the current project")
     print("  test [filter]     run the test blocks in all monty files")
