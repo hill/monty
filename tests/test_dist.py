@@ -173,7 +173,7 @@ def test_invalid_sample_count_is_one_line(run):
     process = subprocess.run(
         [system.executable, "-c", "import monty.dist"],
         env={"PATH": "/usr/bin:/bin", "MONTY_SAMPLES": "1"},
-        capture_output=True, text=True, cwd=".",
+        capture_output=True, text=True, cwd=".", check=False,
     )
     assert process.returncode == 1
     assert "MONTY_SAMPLES must be at least 2" in process.stderr

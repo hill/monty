@@ -78,7 +78,7 @@ def test_non_object_json_gets_a_polite_reply():
     process = subprocess.run(
         [sys.executable, "-m", "monty.cli", "session"],
         input='"just a string"\n{"code": "1 + 1"}\n',
-        capture_output=True, text=True, timeout=30,
+        capture_output=True, text=True, timeout=30, check=False,
     )
     replies = [json.loads(line) for line in process.stdout.splitlines()]
     assert process.returncode == 0
