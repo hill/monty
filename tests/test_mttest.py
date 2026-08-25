@@ -209,7 +209,7 @@ def test_tests_are_seeded_stably(tmp_path, monkeypatch, capsys):
     capsys.readouterr()
     # The same test in a file with an unrelated edit keeps its draw, because
     # the seed comes from the test's name, not the file's contents.
-    write(tmp_path, "a.mt", '## a new comment\n' + src.replace("assert true", "assert false"))
+    write(tmp_path, "a.mt", '# a new comment\n' + src.replace("assert true", "assert false"))
     cli._test_project()
     first = capsys.readouterr().err
     write(tmp_path, "a.mt", src.replace("assert true", "assert false"))

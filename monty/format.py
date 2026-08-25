@@ -56,7 +56,9 @@ def _comments(src: str) -> list[tuple[int, str]]:
             elif char == '"':
                 in_string = True
             elif char == "#":
-                comments.append((line_number, line[index:].rstrip()))
+                # Line-leading ## blocks are doc comments and live in the AST.
+                if not (line[index : index + 2] == "##" and not line[:index].strip()):
+                    comments.append((line_number, line[index:].rstrip()))
                 break
     return comments
 
@@ -128,8 +130,13 @@ class Formatter:
 
     def statement(self, node, indent: int) -> None:
         self.current_indent = indent
-        self.comments_before(node.line, indent)
-        self.blank_before(node.line)
+        doc = getattr(node, "doc", None)
+        anchor = node.doc_line if doc is not None else node.line
+        self.comments_before(anchor, indent)
+        self.blank_before(anchor)
+        if doc is not None:
+            for line in doc.split("\n"):
+                self.emit(f"## {line}".rstrip(), indent)
         inline_comment = self.comment_at(node.line)
 
         match node:

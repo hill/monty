@@ -66,8 +66,16 @@ def lex(src: str) -> list[Token]:
         elif c in " \t\r":
             i += 1
         elif c == "#":
+            # A line-leading ## is a doc comment and reaches the parser.
+            is_doc = src[i : i + 2] == "##" and not src[line_start:i].strip()
+            start = i
             while i < n and src[i] != "\n":
                 i += 1
+            if is_doc:
+                text = src[start + 2 : i]
+                if text.startswith(" "):
+                    text = text[1:]
+                toks.append(Token("DOC", text.rstrip(), line, col(start)))
         elif c.isdigit() or (c == "." and i + 1 < n and src[i + 1].isdigit()):
             start = i
             j = i

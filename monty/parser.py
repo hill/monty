@@ -77,7 +77,27 @@ class Parser:
         self.next()
         return stmts
 
+    DOCUMENTED = ()  # set below, after the class
+
     def statement(self) -> A.Node:
+        if self.peek().kind == "DOC":
+            doc_t = self.peek()
+            parts = []
+            while self.peek().kind == "DOC":
+                parts.append(self.next().value)
+            node = self.bare_statement()
+            if not isinstance(node, Parser.DOCUMENTED):
+                raise MontyError(
+                    "a ## doc comment sits on a let, fn or type declaration",
+                    doc_t.line,
+                    hint="use # for a remark",
+                )
+            node.doc = "\n".join(parts)
+            node.doc_line = doc_t.line
+            return node
+        return self.bare_statement()
+
+    def bare_statement(self) -> A.Node:
         t = self.peek()
         if self.at_kw("let"):
             self.next()
@@ -993,6 +1013,9 @@ class Parser:
             self.next()
             return A.RecordLit(fields, line=t.line, col=t.col)
         raise MontyError(f"unexpected token {t.value!r}", t.line)
+
+
+Parser.DOCUMENTED = (A.Let, A.LetPattern, A.FnDef, A.TypeDecl, A.NativeFn, A.NativeType)
 
 
 def parse(src: str) -> list:

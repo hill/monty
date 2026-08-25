@@ -32,6 +32,7 @@ AREAS = [
     ("check", "test_check", "checker"),
     ("dist", "test_dist", "distributions"),
     ("match", "test_match", "pattern matching"),
+    ("doc", "test_doc", "doc comments"),
     ("media", "test_media", "media"),
     ("schemas", "test_schemas", "schemas and marshalling"),
     ("generics", "test_generics", "generics"),

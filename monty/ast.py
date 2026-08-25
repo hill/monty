@@ -175,12 +175,16 @@ class Let(Node):
     name: str
     value: Node
     ann: object | None = None
+    doc: str | None = None
+    doc_line: int = 0
 
 @dataclass
 class LetPattern(Node):
     """let {vendor, total} = receipt, or let [a, ...rest] = xs"""
     pattern: object
     value: Node
+    doc: str | None = None
+    doc_line: int = 0
 
 @dataclass
 class LetPair(Node):
@@ -203,6 +207,8 @@ class FnDef(Node):
     body: list
     ret_ann: object | None = None
     tyvars: tuple = ()  # type parameter names, fn head[T](...)
+    doc: str | None = None
+    doc_line: int = 0
 
 @dataclass
 class If(Node):
@@ -273,6 +279,8 @@ class Foreign(Node):
 class NativeType(Node):
     """native type Db: an opaque handle a package's Python half supplies."""
     name: str
+    doc: str | None = None
+    doc_line: int = 0
 
 @dataclass
 class NativeFn(Node):
@@ -283,6 +291,8 @@ class NativeFn(Node):
     params: list
     ret_ann: object | None = None
     tyvars: tuple = ()
+    doc: str | None = None
+    doc_line: int = 0
 
 @dataclass
 class Use(Node):
@@ -346,6 +356,8 @@ class TypeDecl(Node):
     name: str
     type: object  # types.Type, may contain NamedT and AndT
     tyvars: tuple = ()  # type parameter names, type Pair[T] = ...
+    doc: str | None = None
+    doc_line: int = 0
 
 @dataclass
 class ExprStmt(Node):

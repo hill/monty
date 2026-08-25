@@ -437,7 +437,40 @@ class Checker:
 
     # statements
 
+    DOC_REF = None  # compiled below, after the method tables
+
+    def check_doc(self, s, doc: str) -> None:
+        """Resolve every [name] reference a doc comment makes."""
+        import difflib
+        import re
+
+        candidates = None
+        for m in re.finditer(r"\[([A-Za-z_][\w.]*|@|~|\?\?|&)\](?!\()", doc):
+            name = m.group(1)
+            head = name.split(".")[0]
+            if self.lookup(head) is not None or head in self.type_defs:
+                continue
+            if candidates is None:
+                candidates = DOC_TARGETS | set(self.type_defs)
+                for scope in self.scopes:
+                    candidates |= set(scope)
+                for param in getattr(s, "params", ()) or ():
+                    if param.name:
+                        candidates.add(param.name)
+                    elif param.pattern is not None:
+                        candidates |= set(A.pattern_names(param.pattern))
+            if head in candidates:
+                continue
+            close = difflib.get_close_matches(head, sorted(candidates), n=1)
+            self.error(
+                s,
+                f"doc reference [{name}] is unknown",
+                hint=f"[{close[0]}]" if close else "name something in scope",
+            )
+
     def stmt(self, s):
+        if getattr(s, "doc", None) is not None:
+            self.check_doc(s, s.doc)
         match s:
             case A.Let(name=name, value=value, ann=ann):
                 vt = self.expr(value)
@@ -1895,3 +1928,17 @@ STR_METHODS = {
     "trim": _str_fold,
 }
 STREAM_METHODS = {"take": _stream_take}
+
+#: Names a doc comment may reference beyond the scopes and declared types.
+DOC_TARGETS = (
+    set(BUILTINS)
+    | {name for _, name in MEDIA_METHODS}
+    | set(LIST_METHODS)
+    | set(STR_METHODS)
+    | set(STREAM_METHODS)
+    | {"num", "str", "bool", "dur", "Json", "Image", "Region", "Audio", "Video",
+       "Clip", "Transcript", "Stream", "Dist", "list"}
+    | {"match", "missing", "if", "for", "while", "fn", "let", "type", "use",
+       "test", "assert", "yield", "as", "where", "to", "in", "or", "and", "not"}
+    | {"@", "~", "??", "&"}
+)

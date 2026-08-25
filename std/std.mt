@@ -14,6 +14,8 @@
 # ---- streams -------------------------------------------------------
 
 ## Pull a stream into a list, which is where laziness ends.
+##
+##   collect(counting(1).take(3))  #=> [1, 2, 3]
 fn collect[T](source: Stream[T]) -> T[] {
   let out = []
   for value in source {

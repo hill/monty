@@ -19,6 +19,7 @@ def _print_help():
     print("  fmt               format all monty files in the current project")
     print("  lint              check all monty files in the current project")
     print("  test [filter]     run the test blocks in all monty files")
+    print("  doc <file.mt>     print a file's public names and their docs")
     print("  notebook <file>   open a reactive, local monty notebook")
     print("  export <file>     render a monty notebook to HTML")
     print("  kernel <file>     serve a notebook kernel over stdio for editors")
@@ -55,6 +56,64 @@ def _format_project() -> int:
     return 0
 
 
+def _doctests(stmts) -> list[tuple[str, str, int]]:
+    """(expression, expected presentation, line) for every #=> doc example."""
+    found = []
+    for stmt in stmts:
+        doc = getattr(stmt, "doc", None)
+        if doc is None:
+            continue
+        for offset, line in enumerate(doc.split("\n")):
+            if "#=>" not in line:
+                continue
+            expression, _, expected = line.partition("#=>")
+            if expression.strip():
+                found.append(
+                    (expression.strip(), expected.strip(), stmt.doc_line + offset)
+                )
+    return found
+
+
+def _doc_file(path: Path) -> int:
+    from .format import Formatter
+    from .types import pretty_type
+
+    try:
+        stmts = parse(path.read_text())
+    except (MontyError, OSError) as error:
+        message = error.render() if isinstance(error, MontyError) else str(error)
+        print(f"{path}: {message}", file=sys.stderr)
+        return 1
+    formatter = Formatter("")
+    first = True
+    for stmt in stmts:
+        name = getattr(stmt, "name", None)
+        if name is None or name.startswith("_"):
+            continue
+        from . import ast as A
+
+        if isinstance(stmt, (A.FnDef, A.NativeFn)):
+            params = ", ".join(formatter.param_source(p) for p in stmt.params)
+            generics = f"[{', '.join(stmt.tyvars)}]" if stmt.tyvars else ""
+            ret = f" -> {pretty_type(stmt.ret_ann)}" if stmt.ret_ann is not None else ""
+            signature = f"fn {name}{generics}({params}){ret}"
+        elif isinstance(stmt, A.TypeDecl):
+            signature = f"type {name} = {pretty_type(stmt.type)}"
+        elif isinstance(stmt, A.Let):
+            signature = f"let {name}"
+        else:
+            continue
+        if not first:
+            print()
+        first = False
+        print(signature)
+        doc = getattr(stmt, "doc", None)
+        if doc:
+            for line in doc.split("\n"):
+                print(f"  {line}" if line else "")
+    return 0
+
+
 def _run_tests(path: Path, pattern: str | None) -> tuple[list, list]:
     """Run one file's test blocks. Returns (passed names, failures), where a
     failure is (display name, message, captured output)."""
@@ -65,12 +124,14 @@ def _run_tests(path: Path, pattern: str | None) -> tuple[list, list]:
     from . import ast as A
     from . import dist as D
     from .interp import Env, Interpreter
-    from .values import pretty
+    from .values import pretty, pretty_block
 
     source = path.read_text()
     # Look before running: a file with no tests must not be executed at all,
     # or `monty test` would run every program in the tree as a side effect.
-    if not any(isinstance(stmt, A.TestDef) for stmt in parse(source)):
+    stmts = parse(source)
+    doctests = _doctests(stmts)
+    if not doctests and not any(isinstance(stmt, A.TestDef) for stmt in stmts):
         return [], []
 
     interpreter = Interpreter(path=path)
@@ -117,6 +178,31 @@ def _run_tests(path: Path, pattern: str | None) -> tuple[list, list]:
                 failures.append((display, f"error: {error}", output.getvalue()))
             else:
                 passed.append(display)
+    for expression, expected, line in doctests:
+        display = f"doc {expression}"
+        if pattern and pattern not in f"{path}::{display}":
+            continue
+        digest = hashlib.sha256(f"{path}\0{display}".encode()).hexdigest()
+        D.set_seed(int(digest[:16], 16))
+        output = StringIO()
+        try:
+            with redirect_stdout(output):
+                value = interpreter.run(expression)
+            got = pretty_block(value)
+            if got.strip() != expected:
+                failures.append(
+                    (
+                        display,
+                        f"line {line}: expected {expected}\n    got      {got.strip()}",
+                        output.getvalue(),
+                    )
+                )
+            else:
+                passed.append(display)
+        except MontyError as error:
+            failures.append((display, error.render(), output.getvalue()))
+        except Exception as error:  # noqa: BLE001 - a doctest is a boundary
+            failures.append((display, f"error: {error}", output.getvalue()))
     return passed, failures
 
 
@@ -210,6 +296,11 @@ def main(argv=None):
         path = args[1]
     else:
         path = args[0]
+    if args[0] == "doc":
+        if len(args) != 2:
+            print("error: usage: monty doc <file.mt>", file=sys.stderr)
+            sys.exit(2)
+        sys.exit(_doc_file(Path(args[1])))
     if args[0] in ("fmt", "lint"):
         if len(args) != 1:
             print(f"error: `monty {args[0]}` takes no arguments", file=sys.stderr)
