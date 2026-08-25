@@ -1086,6 +1086,14 @@ class Checker:
             for side in (lt, rt):
                 self.check_condition(node, side)
             return BOOL
+        if op == "to":
+            if lt == NUM and rt == NUM:
+                return DistT(NUM)
+            return self.error(
+                node,
+                f"'to' wants two numbers, got {self.pretty(lt)} and {self.pretty(rt)}",
+                hint="10 to 100",
+            )
         if op in ("+", "-", "*", "/", "%"):
             return self.arith(node, op, lt, rt)
         if op in ("==", "!="):

@@ -96,6 +96,12 @@ for issue in issues {
 let die = choice([1, 2, 3, 4, 5, 6])
 let height = gauss(170, 10)
 
+# An estimate you state is a distribution too. `a to b` spans a 90%
+# interval, lognormal when both ends are positive, so a commute is
+# never negative.
+let commute = 20 to 40
+print("p(commute over 35 min):", p(commute > 35))
+
 # Arithmetic lifts automatically. This is a distribution over sums.
 let two_dice = die + choice([1, 2, 3, 4, 5, 6])
 print("mean:", mean(two_dice), "sd:", sd(two_dice))

@@ -103,3 +103,10 @@ fn double(x: num) { return x * 2 }
 [1, 2, 3].map(double)
 """
     assert run(src) == [2.0, 4.0, 6.0]
+
+
+def test_to_is_reserved_and_does_not_chain(run):
+    with pytest.raises(MontyError, match="expected a name"):
+        run("let to = 1")
+    with pytest.raises(MontyError, match="does not chain"):
+        run("1 to 2 to 3")

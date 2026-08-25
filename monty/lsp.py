@@ -20,7 +20,7 @@ from .types import pretty_type
 NOTEBOOK_TYPE = "monty-notebook"
 
 KEYWORDS = ["let", "fn", "if", "else", "for", "while", "in", "return", "break", "and", "or", "not",
-            "true", "false", "missing", "type", "as", "where", "each", "yield", "test", "assert", "before", "after", "use", "native", "foreign"]
+            "true", "false", "missing", "type", "as", "where", "each", "yield", "test", "assert", "before", "after", "use", "native", "foreign", "to"]
 
 BUILTINS = {
     "print": "print(values...) writes to stdout",
@@ -98,6 +98,7 @@ OPERATOR_DOCS = {
     "@": "confidence: evidence @ 0.9 -> bool, or regions @ 0.9 -> filtered list",
     "??": "default: (T? ?? T) -> T; the right side runs only when the left is missing",
     "&": "record composition in a type: Receipt & {seen: dur}",
+    "to": "estimate: 20 to 40 -> Dist[num], a stated 90% interval, lognormal when both ends are positive",
 }
 
 server = LanguageServer(

@@ -135,3 +135,32 @@ def test_sample_count_comes_from_the_environment(monkeypatch):
         D._sample_count()
     monkeypatch.setattr(D, "N_SAMPLES", 50)
     assert len(D.gauss(0, 1).samples()) == 50
+
+
+def test_estimate_spans_its_ninety_percent_interval(run):
+    d = run("10 to 100")
+    ordered = sorted(d.samples())
+    low, high = ordered[len(ordered) // 20], ordered[-len(ordered) // 20]
+    assert low == pytest.approx(10, rel=0.2)
+    assert high == pytest.approx(100, rel=0.2)
+    assert min(ordered) > 0
+    assert d.monty_repr() == "10 to 100"
+
+
+def test_estimate_falls_back_to_normal_when_not_positive(run):
+    d = run("-5 to 5")
+    assert D.mean(d) == pytest.approx(0, abs=0.3)
+    assert min(d.samples()) < -3
+
+
+def test_estimate_composes_with_the_distribution_tools(run):
+    assert 0 < run("p((20 to 40) > 35)") < 0.5
+    assert run("mean((20 to 40) + (5 to 10))") == pytest.approx(36.5, abs=3)
+    assert run("let c = 20 to 40\nsd(c - c)") == 0
+
+
+def test_estimate_rejects_reversed_or_equal_bounds(run):
+    with pytest.raises(MontyError, match="smaller number first"):
+        run("5 to 1")
+    with pytest.raises(MontyError, match="smaller number first"):
+        run("5 to 5")

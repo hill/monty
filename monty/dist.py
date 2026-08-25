@@ -90,6 +90,29 @@ def bernoulli(p: float, via=None) -> Dist:
     return Dist(lambda r: r.random() < p, label=f"bernoulli({p:.2f})", via=via)
 
 
+Z90 = 1.6448536269514722  # the 95th percentile of the standard normal
+
+
+def estimate(low, high, line: int | None = None) -> Dist:
+    """The `to` operator. A stated 90% interval, so the 5th percentile is
+    low and the 95th is high. Lognormal when both ends are positive,
+    because estimated quantities spread out on the high side and never go
+    negative; normal otherwise."""
+    for side in (low, high):
+        if not isinstance(side, (int, float)) or isinstance(side, bool):
+            raise MontyError("'to' wants two numbers", line, hint="10 to 100")
+    if not low < high:
+        raise MontyError("'to' wants the smaller number first", line, hint="10 to 100")
+    label = f"{low:g} to {high:g}"
+    if low > 0:
+        mu = (math.log(low) + math.log(high)) / 2
+        sigma = (math.log(high) - math.log(low)) / (2 * Z90)
+        return Dist(lambda r: r.lognormvariate(mu, sigma), label=label)
+    mu = (low + high) / 2
+    sigma = (high - low) / (2 * Z90)
+    return Dist(lambda r: r.gauss(mu, sigma), label=label)
+
+
 def choice(options: list) -> Dist:
     if not options:
         raise MontyError("choice needs a non-empty list")

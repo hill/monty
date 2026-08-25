@@ -759,10 +759,19 @@ class Parser:
         return left
 
     def similarity(self) -> A.Node:
-        left = self.additive()
+        left = self.estimate()
         while self.at_op("~"):
             t = self.next()
-            left = A.Binary("~", left, self.additive(), line=t.line, col=t.col)
+            left = A.Binary("~", left, self.estimate(), line=t.line, col=t.col)
+        return left
+
+    def estimate(self) -> A.Node:
+        left = self.additive()
+        if self.at_kw("to"):
+            t = self.next()
+            left = A.Binary("to", left, self.additive(), line=t.line, col=t.col)
+            if self.at_kw("to"):
+                raise MontyError("'to' does not chain, write one range", self.peek().line)
         return left
 
     def additive(self) -> A.Node:

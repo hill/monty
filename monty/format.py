@@ -25,6 +25,7 @@ PRECEDENCE = {
     "in": 5,
     "??": 5.5,
     "~": 6,
+    "to": 6.5,
     "+": 7,
     "-": 7,
     "*": 8,
@@ -358,6 +359,12 @@ class Formatter:
             left = self.expression(node.left, precedence, right=right_assoc)
             if node.op == "@" and isinstance(node.left, A.Binary):
                 left = f"({self.expression(node.left)})"
+            # A range next to a comparison stays grouped: (20 to 40) > 35.
+            if node.op in ("==", "!=", "<", "<=", ">", ">="):
+                if isinstance(node.left, A.Binary) and node.left.op == "to":
+                    left = f"({self.expression(node.left)})"
+                if isinstance(node.right, A.Binary) and node.right.op == "to":
+                    right_text = f"({self.expression(node.right)})"
             right_text = self.expression(node.right, precedence, right=not right_assoc)
             text = f"{left} {node.op} {right_text}"
             needs_parens = precedence < parent_precedence or (right and precedence == parent_precedence)

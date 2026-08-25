@@ -164,3 +164,10 @@ def test_failed_check_rolls_back_env(run):
 def test_repl_env_persists(run):
     run("let x = 2")
     assert run("x + 1") == 3.0
+
+
+def test_estimate_operator_types():
+    assert top_type("let d = 1 to 10", "d") == "Dist[num]"
+    ok("let d = 1 to 10\nlet q = p(d > 5)")
+    assert "'to' wants two numbers" in errors('"a" to 1')[0]
+    assert "'to' wants two numbers" in errors("(1 to 2) to 3" if False else "let d = gauss(0, 1) to 2")[0]

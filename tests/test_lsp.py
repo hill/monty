@@ -208,3 +208,10 @@ def test_builtin_named_arguments_complete():
     _, result = _analyze("slider(0, 1)")
     labels = {i.label for i in _param_items(result, "slider", "0, 1, ")}
     assert labels == {"value:", "step:", "label:"}
+
+
+def test_to_operator_has_hover_docs():
+    from monty.lsp import KEYWORDS, OPERATOR_DOCS
+
+    assert "to" in KEYWORDS
+    assert "90% interval" in OPERATOR_DOCS["to"]

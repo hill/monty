@@ -172,7 +172,7 @@
         },
         {
           "name": "keyword.operator.logical.monty",
-          "match": "\\b(and|or|not|as|where|each|fails|before|after)\\b"
+          "match": "\\b(and|or|not|as|where|to|each|fails|before|after)\\b"
         }
       ]
     },

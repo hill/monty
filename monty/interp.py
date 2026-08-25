@@ -141,6 +141,8 @@ def binary(op: str, left, right, line: int):
         return similarity(left, right, line)
     if op == "in":
         return contains(left, right, line)
+    if op == "to":
+        return D.estimate(left, right, line)
     lifted = isinstance(left, D.Dist) or isinstance(right, D.Dist)
     if op in ARITH:
         if lifted:

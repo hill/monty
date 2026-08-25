@@ -91,3 +91,8 @@ hist(d)
 let d = gauss(10, 2)
 hist(d)
 """
+
+
+def test_estimate_operator_precedence():
+    source = "let d = (1 to 10) + 1\nlet e = 1 to 10 * 2\nlet f = p((20 to 40) > 35)\n"
+    assert format_source(source) == source
