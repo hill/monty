@@ -1,6 +1,7 @@
 # Demonstrations
 
-> Design note. Nothing here runs.
+> Design note. Estimates and match are implemented, so the first two
+> demos run today. The rest waits.
 
 > The other notes each argue for one feature. These are the programs you
 > could write if all of them landed.
@@ -157,7 +158,7 @@ exhaustive, so there is no path where a rejected export quietly reaches
 
 ```monty
 fn route(r: Receipt) -> str {
-  match r {
+  return match r {
     {tax: missing, total: t} if t > 300 => "no-tax-review"
     {vendor: "ACME", total: t} if t > 10000 => "acme-large"
     {currency: "USD"} => "fx-desk"

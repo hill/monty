@@ -1,6 +1,6 @@
 # Estimates
 
-> Design note. Not implemented.
+> Design note. Implemented.
 
 > An estimate is a distribution the author states, so `Dist[num]` is honest
 > for it.

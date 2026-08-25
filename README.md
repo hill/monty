@@ -234,6 +234,41 @@ and `img.ask(Receipt)` sends the same type to the vision model as a JSON
 schema, with enums, bounds and required fields intact. See
 [`examples/orders.mt`](examples/orders.mt).
 
+### Pattern matching
+
+```
+match receipt {
+  {tax: missing, total: t} if t > 300 => "review"
+  {vendor: "ACME"} => "acme"
+  _ => "auto"
+}
+```
+
+The first matching arm wins, `or` joins alternatives, guards are ordinary
+conditions, and a brace after `=>` opens a block. The checker proves the
+arms cover every shape and names the one they miss, so `match b { true =>
+1 }` on a bool fails with "match does not cover false". An arm for
+`missing` narrows the later arms, which is how an optional field becomes
+usable. [`docs/patterns.md`](docs/patterns.md) has the design.
+
+### Doc comments
+
+```
+## What a receipt actually cost, tax included when there is a tax line.
+##
+##   charged({vendor: "A", total: 10, tax: 2, currency: "AUD"})  #=> 12
+fn charged(r: Receipt) -> num {
+  return r.total + (r.tax ?? 0)
+}
+```
+
+A `##` block sits on a `let`, `fn` or `type` and floats nowhere. `[name]`
+references resolve through the checker, so a doc that names a renamed
+function fails `monty lint`. An indented `#=>` line is a doctest that
+`monty test` runs against the value's canonical presentation, and
+`monty doc file.mt` prints a file's public names with their docs.
+[`docs/comments.md`](docs/comments.md) has the design.
+
 ### Strings and functions
 
 `f"{o.id} owes {o.total}"` interpolates any expression; strings insert
@@ -348,13 +383,17 @@ body collects into. A function containing `yield` is a generator and
 returns a `Stream`, lazily, so filters and transforms over streams are
 three-line functions. Model calls inside a stream loop hit the ordinary
 cache, so a monitor that crashes and restarts repeats no work.
-[`docs/streams.md`](docs/streams.md) has the design, including why
-sockets wait.
+A socket is a conversation, not a stream. `connect(host, port, timeout: 5s)`
+returns a `Socket` whose `send` writes exactly its text, `lines(idle: 10s)`
+reads newline-framed replies lazily, and `close` ends it, while `serve(port)`
+takes one caller at a time on loopback.
+[`docs/streams.md`](docs/streams.md) has the design.
 
 ### Distributions
 
 ```
 let d = gauss(10, 2) + choice([1, 2, 3])
+let commute = 20 to 40 # a stated 90% interval, lognormal when positive
 mean(d)
 sd(d)
 sample(d)
@@ -365,6 +404,11 @@ p(d > 12)             # probability
 p(d > 15 | d > 10)    # conditional probability
 d | d > 10            # the distribution of d conditioned on d > 10
 ```
+
+`a to b` states a 90% interval as a distribution, lognormal when both ends
+are positive so a commute never goes negative, and `examples/napkin.mt`
+prices a training run with nothing else.
+[`docs/estimates.md`](docs/estimates.md) has the design.
 
 Conditioning weights the shared sample vector rather than resampling, so
 `d | a | b` accumulates evidence and the posterior stays correlated with the

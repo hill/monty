@@ -208,7 +208,7 @@
     },
     "builtin": {
       "name": "support.function.builtin.monty",
-      "match": "\\b(print|len|range|files|read|stdin|tail|watch|json|json_text|image|audio|video|gauss|uniform|bernoulli|choice|sample|mean|sd|p|prob|given|observe|ess|hist|seed|sum|min|max|abs|round|floor|str|num)(?=\\s*\\()"
+      "match": "\\b(print|len|range|files|read|stdin|tail|watch|connect|serve|json|json_text|image|audio|video|gauss|uniform|bernoulli|choice|sample|mean|sd|p|prob|given|observe|ess|hist|seed|sum|min|max|abs|round|floor|str|num)(?=\\s*\\()"
     },
     "method": {
       "match": "\\.([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",

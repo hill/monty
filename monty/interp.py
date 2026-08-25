@@ -19,6 +19,7 @@ from .values import (
     Duration,
     JsonValue,
     Module,
+    Socket,
     Stream,
     pretty,
     pretty_block,
@@ -969,6 +970,42 @@ def _parse_json(text: str, path):
         raise MontyError(f"{where}is not valid JSON: {error}")
 
 
+def _connect(host, port, timeout=None):
+    import socket as socketlib
+
+    seconds = timeout.seconds if isinstance(timeout, Duration) else 10.0
+    address = f"{host}:{int(port)}"
+    try:
+        raw = socketlib.create_connection((str(host), int(port)), timeout=seconds)
+    except OSError as error:
+        raise MontyError(f"could not connect to {address}: {error}") from None
+    raw.settimeout(None)
+    return Socket(raw, address)
+
+
+def _serve(port):
+    import socket as socketlib
+
+    server = socketlib.socket()
+    server.setsockopt(socketlib.SOL_SOCKET, socketlib.SO_REUSEADDR, 1)
+    try:
+        # Loopback only, like every other server monty starts.
+        server.bind(("127.0.0.1", int(port)))
+        server.listen()
+    except OSError as error:
+        raise MontyError(f"could not serve on port {int(port)}: {error}") from None
+
+    def gen():
+        try:
+            while True:
+                conn, addr = server.accept()
+                yield Socket(conn, f"{addr[0]}:{addr[1]}")
+        finally:
+            server.close()
+
+    return Stream(f"serve {int(port)}", gen())
+
+
 def _stdin_stream():
     import sys
 
@@ -1044,6 +1081,8 @@ def install_builtins(env: Env):
     reg("range", lambda a, b=None: [float(i) for i in (range(int(a)) if b is None else range(int(a), int(b)))])
     reg("files", lambda pattern: sorted(globlib.glob(str(pattern))))
     reg("read", _read_text)
+    reg("connect", _connect)
+    reg("serve", _serve)
     reg("stdin", _stdin_stream)
     reg("tail", _tail)
     reg("watch", _watch)

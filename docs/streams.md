@@ -1,7 +1,6 @@
 # Streams
 
-> Design note. stdin, tail, watch, Stream[T] and yield generators are
-> implemented; sockets wait.
+> Design note. Implemented, including sockets.
 
 > A stream is a lazy, single-use sequence. `for` pulls one element at a
 > time, so an unbounded source is an ordinary loop.
@@ -122,19 +121,51 @@ loop earns its place.
    call that already succeeded; this is the let-it-crash story from
    `docs/errors.md` applied to monitors.
 
-## Sockets, and why they wait
+## Sockets
 
-A socket is not a stream of lines, it is a conversation. Client
-requests need framing, timeouts, and an error model for the far end
-misbehaving; a server needs concurrent connections, which monty's
-single-threaded interpreter does not have. Bolting `connect(host,
-port) -> Stream[str]` on today would freeze newline-framed TCP into the
-language while the real design questions, request/response shape,
-concurrency, and whether a served notebook and a served socket are the
-same thing, stay open. The note records the intent: sockets arrive as
-part of the lazy-evaluator work the README names under LOTUS and
-Palimpzest, where a stream of requests and a cascade of model calls
-need the same scheduling machinery.
+A socket is not a stream of lines, it is a conversation, so it is a value
+of its own.
+
+```monty
+let sock = connect("127.0.0.1", 8080, timeout: 5s)
+sock.send("ping\n")
+for line in sock.lines(idle: 10s) {
+  print(line)
+}
+sock.close()
+
+for caller in serve(8080) {
+  for line in caller.lines().take(1) {
+    caller.send(f"got {line}\n")
+  }
+  caller.close()
+}
+```
+
+The design answers the questions this note once left open, and names what
+it does not answer.
+
+1. Framing is the caller's. `send` writes exactly its text and nothing
+   more. Reading is newline-framed through `lines()`, one honest choice
+   for v1 rather than the only one forever. A byte or length-framed
+   reader can arrive later without changing `send`.
+2. Timeouts are explicit. `connect` takes `timeout:` for establishment,
+   ten seconds by default, and `lines(idle: 5s)` fails the read when the
+   far end goes silent for longer. A misbehaving far end is a failure and
+   stops the cell, per `errors.md`.
+3. A closed far end ends the stream. `lines()` yields what remains and
+   stops, the same shape as `stdin()` at EOF.
+4. `serve(port)` binds loopback only, like every server monty starts, and
+   yields one `Socket` per caller, sequentially. One conversation at a
+   time is what a single-threaded interpreter can honestly offer, and
+   concurrent connections wait for the evaluator work, as before.
+5. `connect` and `serve` are effectful calls, so a notebook cell that
+   opens a conversation runs only when asked.
+
+What still waits is concurrency, request and response protocols above the
+line level, and whether a served notebook and a served socket are the same
+thing. Those stay with the lazy-evaluator work the README names under
+LOTUS and Palimpzest.
 
 ## Proposed next steps
 
@@ -142,7 +173,7 @@ need the same scheduling machinery.
   generator already does both jobs.
 - `video(path, live: true)` yielding `Stream[Image]` from a camera,
   which makes rule 3 load-bearing.
-- `connect` and `serve`, after the evaluator work.
+- concurrent `serve`, after the evaluator work.
 
 ## Sources
 

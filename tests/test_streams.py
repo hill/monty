@@ -299,3 +299,135 @@ def test_fields_accepts_a_type_parameter():
 
 def test_fields_rejects_a_non_record():
     assert "fields wants a record" in errors("let n = fields(3)")[0]
+
+
+# sockets
+
+
+def _free_port() -> int:
+    import socket as socketlib
+
+    probe = socketlib.socket()
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    return port
+
+
+def test_connect_send_and_lines(run):
+    import socket as socketlib
+    import threading
+
+    port = _free_port()
+    server = socketlib.socket()
+    server.setsockopt(socketlib.SOL_SOCKET, socketlib.SO_REUSEADDR, 1)
+    server.bind(("127.0.0.1", port))
+    server.listen()
+
+    def echo_once():
+        conn, _ = server.accept()
+        data = conn.recv(1024)
+        conn.sendall(b"echo " + data)
+        conn.close()
+
+    worker = threading.Thread(target=echo_once)
+    worker.start()
+    src = (
+        f'let sock = connect("127.0.0.1", {port}, timeout: 5s)\n'
+        'sock.send("ping\\n")\n'
+        "let got = []\n"
+        "for line in sock.lines() {\n"
+        "  got = got + [line]\n"
+        "}\n"
+        "sock.close()\n"
+        "got"
+    )
+    try:
+        assert run(src) == ["echo ping"]
+    finally:
+        worker.join()
+        server.close()
+
+
+def test_connect_refused_is_a_monty_error(run):
+    with pytest.raises(MontyError, match="could not connect"):
+        run(f'connect("127.0.0.1", {_free_port()}, timeout: 1s)')
+
+
+def test_lines_idle_timeout(run):
+    import socket as socketlib
+    import threading
+
+    port = _free_port()
+    server = socketlib.socket()
+    server.setsockopt(socketlib.SOL_SOCKET, socketlib.SO_REUSEADDR, 1)
+    server.bind(("127.0.0.1", port))
+    server.listen()
+
+    def accept_and_hold():
+        conn, _ = server.accept()
+        time.sleep(2)
+        conn.close()
+
+    worker = threading.Thread(target=accept_and_hold)
+    worker.start()
+    src = (
+        f'let sock = connect("127.0.0.1", {port})\n'
+        "for line in sock.lines(idle: 0.2s) {\n"
+        "  print(line)\n"
+        "}"
+    )
+    try:
+        with pytest.raises(MontyError, match="sent nothing for"):
+            run(src)
+    finally:
+        worker.join()
+        server.close()
+
+
+def test_serve_handles_one_caller_at_a_time(run):
+    import socket as socketlib
+    import threading
+
+    port = _free_port()
+
+    def caller():
+        for attempt in range(50):
+            try:
+                client = socketlib.create_connection(("127.0.0.1", port), timeout=1)
+                break
+            except OSError:
+                time.sleep(0.05)
+        client.sendall(b"hello\n")
+        reply = client.recv(1024)
+        client.close()
+        replies.append(reply)
+
+    replies: list = []
+    worker = threading.Thread(target=caller)
+    worker.start()
+    src = (
+        f"let served = []\n"
+        f"for sock in serve({port}).take(1) {{\n"
+        "  for line in sock.lines().take(1) {\n"
+        '    sock.send(f"got {line}\\n")\n'
+        "    served = served + [line]\n"
+        "  }\n"
+        "  sock.close()\n"
+        "}\n"
+        "served"
+    )
+    try:
+        assert run(src) == ["hello"]
+    finally:
+        worker.join()
+    assert replies == [b"got hello\n"]
+
+
+def test_socket_types_and_effects():
+    assert errors('let s = connect("h", 1)\ns.send(2)')[0].startswith("send wants")
+    assert errors('connect("h")')[0] == "connect wants (host, port)"
+    assert errors("serve(1).take(1)") == []
+    from monty.cells import EFFECTFUL_CALLS
+
+    assert {"connect", "serve"} <= EFFECTFUL_CALLS

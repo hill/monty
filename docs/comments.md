@@ -1,6 +1,7 @@
 # Doc comments and modules
 
-> Design note. Not implemented.
+> Design note. The doc-comment half is implemented, with the notes at the
+> end. The modules half is superseded by `packages.md`.
 
 > A doc comment makes three checkable claims, a summary, references and
 > examples. Everything else it could say belongs in a contract or a commit
@@ -149,6 +150,25 @@ change name resolution, which is the checker's ground.
 - Tests. Doc attachment and the floating-block error, reference resolution
   and the unknown-reference hint, a passing and a failing doctest, `use`
   binding, privacy underscore, cycle error, and formatter round trips.
+
+## Implementation notes
+
+The doc-comment half landed with four decisions.
+
+1. A `##` line is a doc token only at the start of a line. A trailing
+   `## remark` after code stays an ordinary comment.
+2. Docs may also sit on `native fn` and `native type`, since packages
+   document their signatures the same way.
+3. A floating doc block is a parse error, not a lint warning, because
+   `##` is syntax now.
+4. `monty doc` prints plain text, one signature per public name with its
+   doc block indented below. HTML can come later.
+
+The modules section above predates the package system and lost. Imports
+are `use "spec" as alias` with namespace records and a search path, and
+`docs/packages.md` is the design of record. The rules about explicit
+naming survive in spirit, every use of a module name is written
+`alias.name` at the call site.
 
 ## Sources
 

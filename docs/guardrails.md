@@ -26,7 +26,7 @@ ones other notes propose, and the lint rules that close the remaining gaps.
 | Comments out code | No block comments | `docs/comments.md` |
 | Shadows a builtin | Shadowing a builtin is a lint error | Proposed below |
 | Depends on the machine | Seed and sample count in the source, models in a lockfile | Proposed below |
-| Trips on grammar ambiguity | A newline ends a postfix chain | Proposed below |
+| Trips on grammar ambiguity | A newline ends a postfix chain | Implemented |
 | Loops over a model call blindly | Effect metadata and `monty plan` | Future, `docs/notebook.md` |
 | Mutates another cell's state | Notebook lint rejects cross-cell mutation | Implemented |
 | Writes in a house style of its own | One formatter, no options | Implemented |
@@ -92,11 +92,12 @@ parses as `3[one, two]` and fails with "expected ']'", far from the cause.
 JavaScript's semicolon insertion has the same hazard with lines that open
 on `[` or `(`, and style guides ban the pattern rather than fix it.
 
-The rule. A postfix `(`, `[` or `.` must start on the same line as the
-expression it extends (`monty/parser.py`, the postfix loop, using the token
-line numbers the lexer already carries). A call or index may still span
-lines once opened. This is Swift's rule for postfix `(`, and it removes
-the trap instead of documenting it.
+The rule, now in the parser's postfix loop. A postfix `(` or `[` must
+start on the same line as the expression it extends, using the token line
+numbers the lexer already carries. A call or index may still span lines
+once opened. `.` stays free, a line cannot start with a member access, so
+it carries no ambiguity. This is Swift's rule for postfix `(`, and it
+removed the trap instead of documenting it.
 
 ## What stays out of reach
 

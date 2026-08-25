@@ -40,6 +40,8 @@ BUILTINS = {
     "range": "range(n) or range(a, b) -> list of nums",
     "files": 'files("photos/*.jpg") -> str[]',
     "read": 'read("notes.txt") -> str, the file as text',
+    "connect": 'connect("host", 8080, timeout: 5s) -> Socket, one TCP conversation',
+    "serve": "serve(8080) -> Stream[Socket], one caller at a time, loopback only",
     "stdin": "stdin() -> Stream[str], lines piped to the process, ends at EOF",
     "tail": 'tail("server.log") -> Stream[str], follows the file from its end',
     "watch": 'watch("inbox/*.jpg") -> Stream[str], paths as files appear',
@@ -84,13 +86,15 @@ METHODS = {
     "frames": "video.frames(every: 2s) -> list[Image]",
     "map": "T[].map(fn(T) -> U) -> U[]",
     "filter": "T[].filter(fn(T) -> bool) -> T[]",
-    "lines": 'str.lines() -> str[], split on line endings',
+    "lines": "str.lines() -> str[]; socket.lines(idle: 5s) -> Stream[str]",
     "split": 'str.split(",") -> str[], split on a separator',
     "join": 'str[].join(", ") -> str, the inverse of split',
     "lower": "str.lower() -> str",
     "upper": "str.upper() -> str",
     "trim": "str.trim() -> str, without leading or trailing space",
     "take": "Stream[T].take(n) -> Stream[T], bounded to n elements",
+    "send": "socket.send(text) sends exactly its text, framing is yours",
+    "close": "socket.close() ends the conversation",
 }
 
 OPERATOR_DOCS = {

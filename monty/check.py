@@ -1716,6 +1716,8 @@ BUILTINS = {
     "range": _range,
     "files": _simple([STR], ListT(STR)),
     "read": _simple([STR], STR),
+    "connect": None,  # replaced below, needs named-argument handling
+    "serve": _simple([NUM], StreamT(T.SOCKET)),
     "stdin": _simple([], StreamT(STR)),
     "tail": _simple([STR], StreamT(STR)),
     "watch": _simple([STR], StreamT(STR)),
@@ -1751,7 +1753,7 @@ BUILTINS = {
     "num": _num_of,
 }
 
-NAMED_BUILTINS = {"slider", "observe"}
+NAMED_BUILTINS = {"slider", "observe", "connect"}
 BUILTIN_DOCS = set(BUILTINS)
 
 
@@ -1928,6 +1930,51 @@ STR_METHODS = {
     "trim": _str_fold,
 }
 STREAM_METHODS = {"take": _stream_take}
+
+def _connect_builtin(c: Checker, node, args, arg_types):
+    if len(args) != 2:
+        return c.error(
+            node, "connect wants (host, port)", hint='connect("127.0.0.1", 8080, timeout: 5s)'
+        )
+    c.expect(args[0], arg_types[0], STR, "connect's host")
+    c.expect(args[1], arg_types[1], NUM, "connect's port")
+    for name, value in node.named:
+        if name != "timeout":
+            return c.error(node, f"connect has no argument {name!r}", hint="timeout: 5s")
+        c.expect(value, c.expr(value), DUR, "connect's timeout")
+    return T.SOCKET
+
+
+BUILTINS["connect"] = _connect_builtin
+
+
+def _socket_send(c: Checker, node, ot, args, named):
+    if named or len(args) != 1:
+        return c.error(node, "send wants one string")
+    c.expect(args[0], c.expr(args[0]), STR, "send")
+    return NIL
+
+
+def _socket_lines(c: Checker, node, ot, args, named):
+    if args:
+        return c.error(node, "lines takes no positional arguments", hint="lines(idle: 5s)")
+    for name, value in named:
+        if name != "idle":
+            return c.error(node, f"lines has no argument {name!r}", hint="lines(idle: 5s)")
+        c.expect(value, c.expr(value), DUR, "lines' idle")
+    return StreamT(STR)
+
+
+def _socket_close(c: Checker, node, ot, args, named):
+    if named or args:
+        return c.error(node, "close takes no arguments")
+    return NIL
+
+
+MEDIA_METHODS[(T.SOCKET, "send")] = _socket_send
+MEDIA_METHODS[(T.SOCKET, "lines")] = _socket_lines
+MEDIA_METHODS[(T.SOCKET, "close")] = _socket_close
+
 
 #: Names a doc comment may reference beyond the scopes and declared types.
 DOC_TARGETS = (

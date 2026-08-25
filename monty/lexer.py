@@ -73,8 +73,7 @@ def lex(src: str) -> list[Token]:
                 i += 1
             if is_doc:
                 text = src[start + 2 : i]
-                if text.startswith(" "):
-                    text = text[1:]
+                text = text.removeprefix(" ")
                 toks.append(Token("DOC", text.rstrip(), line, col(start)))
         elif c.isdigit() or (c == "." and i + 1 < n and src[i + 1].isdigit()):
             start = i

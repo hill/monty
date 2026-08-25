@@ -44,6 +44,7 @@ VIDEO = Opaque("Video")
 CLIP = Opaque("Clip")
 PTR = Opaque("ptr")
 CELL = Opaque("cell")
+SOCKET = Opaque("socket")
 
 SUPERTYPE = {REGION: IMAGE, CLIP: VIDEO}
 

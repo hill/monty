@@ -14,7 +14,7 @@ CELL_MARKER = re.compile(
     r"(?:\s+(?P<name>[A-Za-z0-9][A-Za-z0-9_.-]*))?"
     r"\s*$"
 )
-EFFECTFUL_CALLS = {"print", "image", "audio", "video", "read", "json", "stdin", "tail", "watch"}
+EFFECTFUL_CALLS = {"print", "image", "audio", "video", "read", "json", "stdin", "tail", "watch", "connect", "serve"}
 EFFECTFUL_METHODS = {"ask", "count", "describe", "find", "frames", "text"}
 
 

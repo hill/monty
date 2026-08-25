@@ -1,7 +1,6 @@
 # Pattern matching
 
-> Design note. The irrefutable subset is implemented: destructuring in
-> `let`, parameters and `for`, with `...` rest. `match` waits.
+> Design note. Implemented, with the notes at the end.
 
 > A pattern says what shape a value must have and names the parts. The
 > checker proves that every shape is handled.
@@ -216,6 +215,16 @@ The irrefutable subset landed ahead of `match`, with two decisions.
    `let [a, b] = xs` is sugar for `let a = xs[0]` and friends, and
    indexing out of range is already a runtime failure. `match` remains
    the checked path once it exists.
+
+`match` landed with three more decisions.
+
+3. A brace after `=>` opens a block, so an arm that yields a record needs
+   parentheses. Blocks return their trailing expression.
+4. `_` is a wildcard only in refutable position. In `let`, `for` and
+   parameters it stays an ordinary name.
+5. A postfix `(` or `[` must open on the line it extends, which is what
+   lets one arm's expression end where the next arm's list pattern
+   starts. `yield` cannot suspend inside an arm, use `if`.
 
 Destructuring works in `let`, in parameters
 (`fn line_total({qty, unit}: Item)`), and in `for` loops

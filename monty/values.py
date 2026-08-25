@@ -56,6 +56,68 @@ class Module:
         return f"<module {self.name}>"
 
 
+class Socket:
+    """One TCP conversation. send writes exactly its text, lines() reads
+    newline-framed text lazily, close ends it. The framing is the
+    caller's, monty adds nothing on the wire."""
+
+    def __init__(self, raw, label: str):
+        self.raw = raw
+        self.label = label
+        self.closed = False
+
+    def m_send(self, text):
+        from .errors import MontyError
+
+        if self.closed:
+            raise MontyError("the socket is closed")
+        try:
+            self.raw.sendall(str(text).encode())
+        except OSError as error:
+            raise MontyError(f"send to {self.label} failed: {error}") from None
+
+    def m_lines(self, idle=None):
+
+        from .errors import MontyError
+
+        wait = idle.seconds if isinstance(idle, Duration) else idle
+
+        def gen():
+            buffer = b""
+            while True:
+                try:
+                    self.raw.settimeout(wait)
+                    chunk = self.raw.recv(4096)
+                except TimeoutError:
+                    raise MontyError(
+                        f"{self.label} sent nothing for {Duration(wait).monty_repr()}"
+                    ) from None
+                except OSError as error:
+                    if self.closed:
+                        return
+                    raise MontyError(f"read from {self.label} failed: {error}") from None
+                if not chunk:
+                    if buffer:
+                        yield buffer.decode(errors="replace")
+                    return
+                buffer += chunk
+                while b"\n" in buffer:
+                    line, _, buffer = buffer.partition(b"\n")
+                    yield line.decode(errors="replace").rstrip("\r")
+
+        return Stream(f"lines {self.label}", gen())
+
+    def m_close(self):
+        self.closed = True
+        try:
+            self.raw.close()
+        except OSError:
+            pass
+
+    def monty_repr(self) -> str:
+        return f"<socket {self.label}>"
+
+
 class Stream:
     """A lazy, single-use sequence. A for loop pulls one element at a
     time, so an unbounded source works; take(n) bounds one."""
