@@ -149,3 +149,54 @@ def test_export_command_writes_html(monkeypatch, capsys):
     cli.main(["export", "analysis.mt"])
 
     assert capsys.readouterr().out == "analysis.mt.html\n"
+
+
+# inline evaluation
+
+
+def test_eval_prints_the_trailing_value(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["-e", "1 + 2"])
+    assert exc.value.code == 0
+    assert capsys.readouterr().out == "3\n"
+
+
+def test_eval_auto_imports_packages_on_the_search_path(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["-e", "std.collect(std.counting(1).take(2))"])
+    assert exc.value.code == 0
+    assert capsys.readouterr().out == "[1, 2]\n"
+
+
+def test_eval_reports_errors_on_stderr(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["-e", "nope"])
+    assert exc.value.code == 1
+    assert "unknown name 'nope'" in capsys.readouterr().err
+
+
+def test_stdin_runs_a_program(capsys, monkeypatch):
+    import io
+
+    monkeypatch.setattr("sys.stdin", io.StringIO("let x = 2\nx * 3"))
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["-"])
+    assert exc.value.code == 0
+    assert capsys.readouterr().out == "6\n"
+
+
+def test_files_keep_their_imports_explicit(tmp_path):
+    from monty.errors import MontyError
+    from monty.interp import Interpreter
+
+    path = tmp_path / "a.mt"
+    path.write_text("std.first([1])\n")
+    with pytest.raises(MontyError, match="unknown name"):
+        Interpreter(path=path).run(path.read_text())
+
+
+def test_a_shebang_line_is_a_comment(capsys, tmp_path, monkeypatch):
+    path = tmp_path / "tool.mt"
+    path.write_text("#!/usr/bin/env monty\nprint(2 + 2)\n")
+    cli.main([str(path)])
+    assert capsys.readouterr().out == "4\n"

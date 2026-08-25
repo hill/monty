@@ -623,6 +623,7 @@ from.
 - [Schemas](docs/schemas.md), types as schemas, one door for untyped data.
 - [Doc comments and modules](docs/comments.md), checkable docs, explicit imports.
 - [Guardrails](docs/guardrails.md), mistakes the language refuses to express.
+- [Inline evaluation](docs/eval.md), one-liners with self-importing packages.
 
 ## Direction
 

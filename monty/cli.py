@@ -20,6 +20,8 @@ def _print_help():
     print("  lint              check all monty files in the current project")
     print("  test [filter]     run the test blocks in all monty files")
     print("  doc <file.mt>     print a file's public names and their docs")
+    print("  -e '<code>'       evaluate inline monty and print the trailing value")
+    print("  -                 run a program from stdin")
     print("  notebook <file>   open a reactive, local monty notebook")
     print("  export <file>     render a monty notebook to HTML")
     print("  kernel <file>     serve a notebook kernel over stdio for editors")
@@ -72,6 +74,22 @@ def _doctests(stmts) -> list[tuple[str, str, int]]:
                     (expression.strip(), expected.strip(), stmt.doc_line + offset)
                 )
     return found
+
+
+def _eval(code: str) -> int:
+    """Run inline monty as the REPL would, one process, one answer."""
+    from .display import render
+    from .interp import Interpreter
+
+    interpreter = Interpreter(path=Path.cwd() / "-")
+    try:
+        result = interpreter.run(code, autouse=True)
+    except MontyError as error:
+        print(error.render(), file=sys.stderr)
+        return 1
+    if result is not None:
+        print(render(result).text)
+    return 0
 
 
 def _doc_file(path: Path) -> int:
@@ -296,6 +314,13 @@ def main(argv=None):
         path = args[1]
     else:
         path = args[0]
+    if args[0] == "-e":
+        if len(args) != 2:
+            print("error: usage: monty -e '<code>'", file=sys.stderr)
+            sys.exit(2)
+        sys.exit(_eval(args[1]))
+    if args[0] == "-":
+        sys.exit(_eval(sys.stdin.read()))
     if args[0] == "doc":
         if len(args) != 2:
             print("error: usage: monty doc <file.mt>", file=sys.stderr)

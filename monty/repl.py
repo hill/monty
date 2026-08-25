@@ -31,7 +31,7 @@ def repl():
         if not src.strip():
             continue
         try:
-            result = interp.run(src)
+            result = interp.run(src, autouse=True)
             if result is not None:
                 print(render(result).text)
         except MontyError as e:

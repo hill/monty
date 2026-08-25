@@ -96,6 +96,21 @@ Without that, the editor's language server keeps running whatever was
 installed when you last ran `uv tool install`, and reports parse errors
 for syntax the checkout has since gained.
 
+One-liners skip the file.
+
+```sh
+monty -e 'mean(20 to 40)'                       # 29.6
+monty -e 'std.collect(std.counting(1).take(3))' # [1, 2, 3]
+echo 'p(gauss(10, 2) > 12)' | monty -           # 0.17
+```
+
+`monty -e` evaluates inline code and prints the trailing value in its
+canonical presentation, `monty -` reads a program from stdin, and a
+`#!/usr/bin/env monty` first line makes a file its own command. In eval
+and the REPL a bare package name imports itself when it resolves on the
+search path, so `std` needs no `use` line there. A file keeps its imports
+written down. [`docs/eval.md`](docs/eval.md) has the design.
+
 Run a file with `monty run examples/dice.mt`. A trailing value is displayed
 with Monty's canonical presentation, just as it is in the REPL. The language
 and distribution core have no model dependencies.

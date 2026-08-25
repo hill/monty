@@ -135,6 +135,31 @@ def load_native(target: Path):
     return module
 
 
+def autouse(stmts: list, importer: Path | None) -> list:
+    """Implicit `use` for eval and the REPL. A bare unknown name that
+    resolves as a package on the search path imports itself, which is
+    bun's auto-install without the network. Files stay explicit."""
+    from . import ast as A
+    from .cells import _walk_statements
+
+    references: set = set()
+    try:
+        _walk_statements(stmts, set(), references, set())
+    except Exception:  # noqa: BLE001 - a walk failure just means no sugar
+        return stmts
+    declared = {stmt.alias for stmt in stmts if isinstance(stmt, A.Use)}
+    uses = []
+    for name in sorted(references - declared):
+        if not name.isidentifier():
+            continue
+        try:
+            resolve(name, importer)
+        except MontyError:
+            continue
+        uses.append(A.Use(name, name))
+    return uses + stmts
+
+
 class ImportCycle(MontyError):
     """Raised through every enclosing module unwrapped, because the cycle
     is the whole story and each wrapper would bury it deeper."""

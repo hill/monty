@@ -284,11 +284,19 @@ class Interpreter:
             )
         return found
 
-    def run(self, src: str):
-        """Check then execute a program. Returns a trailing expression's value."""
+    def run(self, src: str, autouse: bool = False):
+        """Check then execute a program. Returns a trailing expression's value.
+
+        autouse is for eval and the REPL only: a bare package name on the
+        search path imports itself. A file keeps its imports written down.
+        """
         from .errors import MontyCheckError
 
         stmts = parse(src)
+        if autouse:
+            from .modules import autouse as _autouse
+
+            stmts = _autouse(stmts, self.path)
         check = self.checker.check_program(stmts)
         if check.diags:
             raise MontyCheckError(check.diags)
