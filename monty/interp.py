@@ -292,11 +292,12 @@ class Interpreter:
         """
         from .errors import MontyCheckError
 
+        before = set(self.checker.module)
         stmts = parse(src)
         if autouse:
             from .modules import autouse as _autouse
 
-            stmts = _autouse(stmts, self.path)
+            stmts = _autouse(stmts, self.path, known=set(self.globals.vars))
         check = self.checker.check_program(stmts)
         if check.diags:
             raise MontyCheckError(check.diags)
@@ -316,8 +317,16 @@ class Interpreter:
                         if not tolerant:
                             raise
         result = None
-        for stmt in stmts:
-            result = self.exec(stmt, self.globals)
+        try:
+            for stmt in stmts:
+                result = self.exec(stmt, self.globals)
+        except Exception:
+            # A failed entry must not leave the checker believing in
+            # names the runtime never bound.
+            for name in set(self.checker.module) - before:
+                if name not in self.globals.vars:
+                    del self.checker.module[name]
+            raise
         return result
 
     def exec(self, stmt, env: Env):

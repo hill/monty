@@ -222,3 +222,82 @@ def test_lint_json_is_empty_on_a_clean_tree(tmp_path, monkeypatch, capsys):
         cli.main(["lint", "--json"])
     assert exc.value.code == 0
     assert capsys.readouterr().out.strip() == "[]"
+
+
+# the error boundary and DX fixes
+
+
+def test_interrupt_and_pipe_exit_quietly():
+    import signal
+    import subprocess
+    import sys as system
+    import time
+
+    monty = [system.executable, "-m", "monty.cli"]
+    p = subprocess.Popen(monty + ["-e", "let x = 0\nwhile true { x = x + 1 }"],
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    time.sleep(0.8)
+    p.send_signal(signal.SIGINT)
+    _, err = p.communicate(timeout=10)
+    assert p.returncode == 130
+    assert "Traceback" not in err
+
+    p = subprocess.Popen(monty + ["-e", "for i in range(100000) { print(i) }"],
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    p.stdout.read(10)
+    p.stdout.close()
+    p.wait(timeout=10)
+    err = p.stderr.read()
+    assert p.returncode == 141
+    assert "Traceback" not in err
+
+
+def test_host_errors_render_as_one_line(tmp_path, capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["run", str(tmp_path)])
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert "is a directory" in err
+    assert "Traceback" not in err
+
+
+def test_mistyped_subcommand_suggests_the_nearest(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["tets"])
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert "no such command or file 'tets'" in err
+    assert "try: monty test" in err
+
+
+def test_fmt_check_lists_without_writing(tmp_path, monkeypatch, capsys):
+    target = tmp_path / "messy.mt"
+    target.write_text("let x   =   1\n")
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["fmt", "--check"])
+    assert exc.value.code == 1
+    assert "messy.mt" in capsys.readouterr().out
+    assert target.read_text() == "let x   =   1\n"
+
+
+def test_test_filter_isolates_files(tmp_path, monkeypatch, capsys):
+    (tmp_path / "alpha.mt").write_text('test "a" { assert true }\n')
+    (tmp_path / "beta.mt").write_text(
+        'use "sys"\nlet done = sys.write("effect.txt", "ran")\ntest "b" { assert true }\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    assert cli._test_project("alpha") == 0
+    assert not (tmp_path / "effect.txt").exists()
+    assert "1 passed" in capsys.readouterr().out
+
+
+def test_failing_case_table_keeps_other_passes(tmp_path, monkeypatch, capsys):
+    (tmp_path / "t.mt").write_text(
+        'test "fine" { assert true }\ntest "cases" for n in [1 / 0] { assert n > 0 }\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    assert cli._test_project(None) == 1
+    captured = capsys.readouterr()
+    assert "1 passed, 1 failed" in captured.out
+    assert "division by zero" in captured.err

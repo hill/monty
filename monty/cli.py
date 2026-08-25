@@ -16,7 +16,7 @@ def _print_help():
     print("commands:")
     print("  repl              start the interactive interpreter")
     print("  run <file.mt>     run a monty program")
-    print("  fmt               format all monty files in the current project")
+    print("  fmt [--check]      format all monty files, or list what would change")
     print("  lint [--json]     check all monty files in the current project")
     print("  test [filter]     run the test blocks in all monty files")
     print("  doc <file.mt>     print a file's public names and their docs")
@@ -41,7 +41,7 @@ def _project_files() -> list[Path]:
     )
 
 
-def _format_project() -> int:
+def _format_project(check_only: bool = False) -> int:
     rendered = []
     try:
         for path in _project_files():
@@ -53,10 +53,21 @@ def _format_project() -> int:
         print(f"{path_text}{message}", file=sys.stderr)
         return 1
 
-    for path, source, formatted in rendered:
-        if source != formatted:
-            path.write_text(formatted)
+    changed = [(path, formatted) for path, source, formatted in rendered if source != formatted]
+    if check_only:
+        for path, _ in changed:
             print(path)
+        return int(bool(changed))
+    import tempfile
+
+    for path, formatted in changed:
+        # Write beside the file and swap, so a kill never tears a source file.
+        with tempfile.NamedTemporaryFile(
+            "w", dir=path.parent, prefix=f".{path.name}.", delete=False
+        ) as handle:
+            handle.write(formatted)
+        Path(handle.name).replace(path)
+        print(path)
     return 0
 
 
@@ -117,6 +128,8 @@ def _doc_file(path: Path) -> int:
             generics = f"[{', '.join(stmt.tyvars)}]" if stmt.tyvars else ""
             ret = f" -> {pretty_type(stmt.ret_ann)}" if stmt.ret_ann is not None else ""
             signature = f"fn {name}{generics}({params}){ret}"
+        elif isinstance(stmt, A.NativeType):
+            signature = f"native type {name}"
         elif isinstance(stmt, A.TypeDecl):
             signature = f"type {name} = {pretty_type(stmt.type)}"
         elif isinstance(stmt, A.Let):
@@ -154,6 +167,19 @@ def _run_tests(path: Path, pattern: str | None) -> tuple[list, list]:
     if not doctests and not any(isinstance(stmt, A.TestDef) for stmt in stmts):
         return [], []
 
+    if pattern:
+        # A filtered run must not execute unrelated files. A filter that
+        # names only a parameterized case value still needs its file or
+        # test name to appear in the pattern's text.
+        names = [stmt.name for stmt in stmts if isinstance(stmt, A.TestDef)]
+        doc_names = [f"doc {expression}" for expression, _, _ in doctests]
+        candidates = [f"{path}::{name}" for name in names + doc_names]
+        if pattern not in str(path) and not any(
+            pattern in candidate or name in pattern
+            for candidate, name in zip(candidates, names + doc_names)
+        ):
+            return [], []
+
     interpreter = Interpreter(path=path)
     interpreter.collect_tests = []
     with redirect_stdout(StringIO()):
@@ -163,7 +189,11 @@ def _run_tests(path: Path, pattern: str | None) -> tuple[list, list]:
     for node in interpreter.collect_tests:
         cases = [(node.name, None)]
         if node.cases is not None:
-            values = interpreter.eval(node.cases, interpreter.globals)
+            try:
+                values = interpreter.eval(node.cases, interpreter.globals)
+            except MontyError as error:
+                failures.append((node.name, error.render(), ""))
+                continue
             cases = [(f"{node.name} {pretty(value)}", value) for value in values]
         for display, value in cases:
             if pattern and pattern not in f"{path}::{display}":
@@ -304,18 +334,49 @@ def _lint_project(as_json: bool = False) -> int:
         print(json.dumps(findings))
         return int(bool(findings))
     for finding in findings:
-        where = (
-            f"{finding['path']}:{finding['line']}:{finding['col']}"
-            if finding["line"]
-            else finding["path"]
-        )
+        where = finding["path"]
+        if finding["line"]:
+            where += f":{finding['line']}"
+            if finding["col"]:
+                where += f":{finding['col']}"
         print(f"{where}: error: {finding['message']}", file=sys.stderr)
         if finding["hint"]:
             print(f"  try: {finding['hint']}", file=sys.stderr)
     return int(bool(findings))
 
 
+COMMANDS = [
+    "repl", "run", "fmt", "lint", "test", "doc", "session", "mcp",
+    "notebook", "export", "kernel", "setup",
+]
+
+
 def main(argv=None):
+    """One boundary for the whole CLI: monty errors render as one line,
+    interrupts and closed pipes exit quietly, and only MONTY_DEBUG=1
+    shows a host traceback."""
+    import os
+
+    try:
+        _dispatch(argv)
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except BrokenPipeError:
+        # The reader has gone; go quietly, and stop the shutdown flush
+        # from raising the same error again.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(141)
+    except MontyError as error:
+        print(error.render(), file=sys.stderr)
+        sys.exit(1)
+    except Exception as error:
+        if os.environ.get("MONTY_DEBUG"):
+            raise
+        print(f"error: {error}", file=sys.stderr)
+        sys.exit(1)
+
+
+def _dispatch(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
     if not args or args == ["repl"]:
         repl()
@@ -371,10 +432,10 @@ def main(argv=None):
             sys.exit(2)
         sys.exit(_lint_project(as_json=args[1:] == ["--json"]))
     if args[0] == "fmt":
-        if len(args) != 1:
-            print("error: `monty fmt` takes no arguments", file=sys.stderr)
+        if args[1:] not in ([], ["--check"]):
+            print("error: usage: monty fmt [--check]", file=sys.stderr)
             sys.exit(2)
-        sys.exit(_format_project())
+        sys.exit(_format_project(check_only=args[1:] == ["--check"]))
     if args[0] in ("notebook", "export", "kernel"):
         if len(args) != 2:
             print(f"error: usage: monty {args[0]} <file.mt>", file=sys.stderr)
@@ -410,7 +471,23 @@ def main(argv=None):
         print(e.render(), file=sys.stderr)
         sys.exit(1)
     except FileNotFoundError:
-        print(f"error: no such file {path!r}", file=sys.stderr)
+        import difflib
+
+        hint = None
+        if "/" not in path and "." not in path:
+            close = difflib.get_close_matches(path, COMMANDS, n=1)
+            if close:
+                hint = f"monty {close[0]}"
+        message = f"error: no such command or file {path!r}" if hint else f"error: no such file {path!r}"
+        print(message, file=sys.stderr)
+        if hint:
+            print(f"  try: {hint}", file=sys.stderr)
+        sys.exit(1)
+    except IsADirectoryError:
+        print(f"error: {path!r} is a directory, not a monty file", file=sys.stderr)
+        sys.exit(1)
+    except PermissionError:
+        print(f"error: cannot read {path!r}: permission denied", file=sys.stderr)
         sys.exit(1)
 
 

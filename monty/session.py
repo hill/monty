@@ -27,6 +27,9 @@ class Session:
                 result = self.interpreter.run(code, autouse=True)
         except MontyError as error:
             return {"ok": False, "error": error.render(), "printed": output.getvalue()}
+        except KeyboardInterrupt:
+            # One interrupted probe must not cost every session its state.
+            return {"ok": False, "error": "interrupted", "printed": output.getvalue()}
         except Exception as error:  # noqa: BLE001 - a session survives its inputs
             return {"ok": False, "error": f"error: {error}", "printed": output.getvalue()}
         return {
@@ -79,6 +82,9 @@ def serve_session() -> None:
             request = json.loads(line)
         except json.JSONDecodeError as error:
             send({"ok": False, "error": f"malformed request: {error}", "printed": ""})
+            continue
+        if not isinstance(request, dict):
+            send({"ok": False, "error": "a request is a JSON object", "printed": ""})
             continue
         name = str(request.get("session", "default"))
         if request.get("reset"):

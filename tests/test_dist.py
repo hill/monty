@@ -164,3 +164,17 @@ def test_estimate_rejects_reversed_or_equal_bounds(run):
         run("5 to 1")
     with pytest.raises(MontyError, match="smaller number first"):
         run("5 to 5")
+
+
+def test_invalid_sample_count_is_one_line(run):
+    import subprocess
+    import sys as system
+
+    process = subprocess.run(
+        [system.executable, "-c", "import monty.dist"],
+        env={"PATH": "/usr/bin:/bin", "MONTY_SAMPLES": "1"},
+        capture_output=True, text=True, cwd=".",
+    )
+    assert process.returncode == 1
+    assert "MONTY_SAMPLES must be at least 2" in process.stderr
+    assert "Traceback" not in process.stderr

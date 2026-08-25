@@ -189,6 +189,15 @@ def _block(v, depth: int, width: int) -> str:
     return f"{open_}\n{body},\n{'  ' * depth}{close}"
 
 
+def escape_string(value: str) -> str:
+    """A string as the lexer would read it back, quotes and all."""
+    out = []
+    escapes = {"\\": "\\\\", '"': '\\"', "\n": "\\n", "\t": "\\t", "\r": "\\r"}
+    for ch in value:
+        out.append(escapes.get(ch, ch))
+    return '"' + "".join(out) + '"'
+
+
 def pretty(v) -> str:
     if v is None:
         return "()"
@@ -199,7 +208,7 @@ def pretty(v) -> str:
     if isinstance(v, int):
         return str(v)
     if isinstance(v, str):
-        return f'"{v}"'
+        return escape_string(v)
     if isinstance(v, list):
         return "[" + ", ".join(pretty(x) for x in v) + "]"
     if isinstance(v, dict):

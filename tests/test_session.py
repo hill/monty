@@ -72,3 +72,16 @@ def test_session_process_speaks_json_lines():
     assert replies[2]["ok"] is False
     assert replies[3]["ok"] is True
     assert replies[4]["ok"] is False
+
+
+def test_non_object_json_gets_a_polite_reply():
+    process = subprocess.run(
+        [sys.executable, "-m", "monty.cli", "session"],
+        input='"just a string"\n{"code": "1 + 1"}\n',
+        capture_output=True, text=True, timeout=30,
+    )
+    replies = [json.loads(line) for line in process.stdout.splitlines()]
+    assert process.returncode == 0
+    assert replies[0]["ok"] is False
+    assert "JSON object" in replies[0]["error"]
+    assert replies[1]["value"] == "2"

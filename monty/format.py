@@ -5,6 +5,7 @@ from dataclasses import fields, is_dataclass
 
 from . import ast as A
 from .cells import parse_notebook
+from .errors import MontyError
 from .parser import parse
 from .types import pretty_type
 from .values import Duration
@@ -526,7 +527,14 @@ def format_source(src: str) -> str:
         for cell in document.cells:
             if cell.kind != "code":
                 continue
-            formatted = Formatter(cell.source).program(parse(cell.source))
+            try:
+                formatted = Formatter(cell.source).program(parse(cell.source))
+            except MontyError as error:
+                # A cell parses in isolation, so its lines restart at one;
+                # the reader has the whole file open.
+                if error.line:
+                    error.line += cell.start_line - 1
+                raise
             replacements.append((cell.content_start, cell.content_end, formatted))
         for start, end, formatted in reversed(replacements):
             src = src[:start] + formatted + src[end:]

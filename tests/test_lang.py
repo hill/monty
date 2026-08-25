@@ -110,3 +110,18 @@ def test_to_is_reserved_and_does_not_chain(run):
         run("let to = 1")
     with pytest.raises(MontyError, match="does not chain"):
         run("1 to 2 to 3")
+
+
+def test_string_presentation_round_trips(run):
+    from monty.values import pretty
+
+    assert pretty('a"b') == '"a\\"b"'
+    assert pretty("line\nbreak") == '"line\\nbreak"'
+    assert run(pretty('a"b\n\t')) == 'a"b\n\t'
+
+
+def test_shadowed_builtin_error_names_the_binding(run):
+    from monty.errors import MontyError
+
+    with pytest.raises(MontyError, match="shadowing the builtin 'p'"):
+        run("let p = 0.5\np(gauss(0, 1) > 0)")

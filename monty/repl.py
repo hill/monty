@@ -36,6 +36,9 @@ def repl():
                 print(render(result).text)
         except MontyError as e:
             print(e.render())
+        except KeyboardInterrupt:
+            # The entry dies; the session and its bindings live on.
+            print("interrupted")
 
 
 def _unclosed(src: str) -> bool:

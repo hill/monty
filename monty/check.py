@@ -936,7 +936,7 @@ class Checker:
             return self.error(
                 node,
                 f"match on a distribution ({self.pretty(st)}) needs a confidence level first",
-                hint=EVIDENCE_HINT,
+                hint="match (d > 3) @ 0.9 { true => ... }",
             )
         if wst in (REGION, CLIP):
             return self.error(
@@ -1464,7 +1464,19 @@ class Checker:
             if named and fn.ident not in NAMED_BUILTINS:
                 self.error(node, f"{fn.ident} does not take named arguments")
             return BUILTINS[fn.ident](self, node, args, arg_types)
-        return self.apply(node, resolve(self.expr(fn), self.subst), args, named)
+        ft = resolve(self.expr(fn), self.subst)
+        if (
+            not isinstance(ft, (FnT, Var))
+            and isinstance(fn, A.Name)
+            and fn.ident in BUILTIN_DOCS
+        ):
+            return self.error(
+                node,
+                f"'{fn.ident}' is a {self.pretty(ft)} here, shadowing the"
+                f" builtin '{fn.ident}'",
+                hint="rename the binding",
+            )
+        return self.apply(node, ft, args, named)
 
     def apply(self, node, ft: T.Type, args, named) -> T.Type:
         """Check a call against an already-known callable type."""

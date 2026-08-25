@@ -135,7 +135,7 @@ def load_native(target: Path):
     return module
 
 
-def autouse(stmts: list, importer: Path | None) -> list:
+def autouse(stmts: list, importer: Path | None, known=frozenset()) -> list:
     """Implicit `use` for eval and the REPL. A bare unknown name that
     resolves as a package on the search path imports itself, which is
     bun's auto-install without the network. Files stay explicit."""
@@ -147,7 +147,7 @@ def autouse(stmts: list, importer: Path | None) -> list:
         _walk_statements(stmts, set(), references, set())
     except Exception:  # noqa: BLE001 - a walk failure just means no sugar
         return stmts
-    declared = {stmt.alias for stmt in stmts if isinstance(stmt, A.Use)}
+    declared = {stmt.alias for stmt in stmts if isinstance(stmt, A.Use)} | set(known)
     uses = []
     for name in sorted(references - declared):
         if not name.isidentifier():

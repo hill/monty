@@ -18,7 +18,10 @@ def _sample_count() -> int:
 
 # Every distribution in a process shares one sample count, because lifted
 # operations and conditioning pair samples by index.
-N_SAMPLES = _sample_count()
+try:
+    N_SAMPLES = _sample_count()
+except MontyError as _error:
+    raise SystemExit(_error.render()) from None
 _rng = random.Random(1)
 
 

@@ -1015,7 +1015,9 @@ class Parser:
         raise MontyError(f"unexpected token {t.value!r}", t.line)
 
 
-Parser.DOCUMENTED = (A.Let, A.LetPattern, A.FnDef, A.TypeDecl, A.NativeFn, A.NativeType)
+Parser.DOCUMENTED = (
+    A.Let, A.LetPattern, A.LetPair, A.FnDef, A.TypeDecl, A.NativeFn, A.NativeType,
+)
 
 
 def parse(src: str) -> list:
