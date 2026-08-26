@@ -116,6 +116,11 @@ program, `sys.env`, `sys.cwd`, `sys.write` and `sys.sh`, and
 `monty lint --json` reports findings as data.
 [`docs/eval.md`](docs/eval.md) has the design.
 
+The REPL completes names with tab (bindings, builtins, keywords, and
+members after a dot), colours what you typed and its errors, keeps
+history in `~/.monty/history`, and leaves on ctrl-d or a double ctrl-c.
+An interrupted entry dies alone; the session and its bindings survive.
+
 Run a file with `monty run examples/dice.mt`. A trailing value is displayed
 with Monty's canonical presentation, just as it is in the REPL. The language
 and distribution core have no model dependencies.

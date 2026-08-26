@@ -301,3 +301,83 @@ def test_failing_case_table_keeps_other_passes(tmp_path, monkeypatch, capsys):
     captured = capsys.readouterr()
     assert "1 passed, 1 failed" in captured.out
     assert "division by zero" in captured.err
+
+
+# the interactive REPL's completion, highlighting and exits
+
+
+def test_highlight_colours_keywords_literals_and_comments():
+    from monty.repl import RESET, highlight
+
+    painted = highlight('let d = gauss(10, 2)  # note "quoted"')
+    assert "\x1b[35mlet\x1b[0m" in painted
+    assert "\x1b[36m10\x1b[0m" in painted
+    assert '\x1b[2m# note "quoted"\x1b[0m' in painted
+    assert highlight("plain + words") == "plain + words"
+    inside = highlight('let s = "has # inside"')
+    assert '\x1b[32m"has # inside"\x1b[0m' in inside
+    assert RESET in inside
+
+
+def test_completion_offers_scope_keywords_and_members():
+    from monty.interp import Interpreter
+    from monty.repl import completion_candidates
+
+    interpreter = Interpreter()
+    interpreter.run("let crowd = 1", autouse=True)
+    interpreter.run("std.first([1])", autouse=True)
+    interpreter.run('let receipt = {vendor: "a", total: 2}')
+    assert "crowd" in completion_candidates("cr", "cr", interpreter)
+    assert "match" in completion_candidates("mat", "mat", interpreter)
+    assert completion_candidates("sp", '"a,b".sp', interpreter) == ["split"]
+    assert "collect" in completion_candidates("", "std.", interpreter)
+    assert completion_candidates("", "receipt.", interpreter) == ["total", "vendor"]
+    assert "_hidden" not in completion_candidates("", "", interpreter)
+
+
+def test_piped_repl_stays_plain(capsys, monkeypatch):
+    import io
+
+    monkeypatch.setattr("sys.stdin", io.StringIO("let x = 2\nx + 1\n"))
+    from monty import repl as repl_module
+
+    repl_module.repl()
+    out = capsys.readouterr().out
+    assert "3" in out
+    assert "\x1b[" not in out
+
+
+def test_double_interrupt_leaves_the_repl(capsys, monkeypatch):
+    from monty import repl as repl_module
+
+    prompts = []
+
+    def fake_input(prompt):
+        prompts.append(prompt)
+        if len(prompts) == 1:
+            return "let x = 1"
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("builtins.input", fake_input)
+    repl_module.repl()
+    out = capsys.readouterr().out
+    assert "press ctrl-c again" in out
+    assert len(prompts) == 3  # an entry, then the two interrupts
+
+
+def test_one_interrupt_only_clears_the_buffer(capsys, monkeypatch):
+    from monty import repl as repl_module
+
+    feed = iter(["let a = [1,", KeyboardInterrupt, "2 + 2", EOFError])
+
+    def fake_input(prompt):
+        step = next(feed)
+        if isinstance(step, str):
+            return step
+        raise step
+
+    monkeypatch.setattr("builtins.input", fake_input)
+    repl_module.repl()
+    out = capsys.readouterr().out
+    assert "4" in out  # the session survived the interrupt
+    assert "press ctrl-c again" not in out  # a non-empty buffer just clears
