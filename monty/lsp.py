@@ -75,6 +75,7 @@ BUILTINS = {
     "floor": "floor(num | Dist[num])",
     "str": "str(value) -> str",
     "num": "num(str | num) -> num",
+    "near": "near(a, b) -> bool, true within one part in a million; near(a, b, within: 0.01) sets the tolerance",
     "ord": 'ord("A") -> num, the code point of one character',
     "chr": "chr(65) -> str, the character of one code point",
     "json_str": "json_str(json) -> str, the inverse of json_text",

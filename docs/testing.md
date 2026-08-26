@@ -87,6 +87,15 @@ are legal outside a test too, where they are an ordinary failure.
 so this is the only way to test an error path, and error paths are most
 of what a marshalling or driver test wants to cover.
 
+`near(a, b)` is approximate equality for numbers and durations, because
+a num is a float and `0.1 + 0.2 == 0.3` is false while both sides print
+as `0.3`. The default tolerance is one part in a million, relative to
+the larger value, with a 1e-12 floor so comparisons against zero pass.
+`near(a, b, within: 0.01)` states a tolerance instead. A failed
+`assert near(a, b)` prints both sides, the same as a comparison. Use it
+for anything that went through arithmetic, `mean`, `sd`, `p()` or an
+estimate. Exact `==` stays right for counts, indexes and strings.
+
 ## Setup
 
 `before` and `after` blocks run around each test, in the test's own

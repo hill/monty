@@ -1766,9 +1766,10 @@ BUILTINS = {
     "ord": _simple([STR], NUM),
     "chr": _simple([NUM], STR),
     "json_str": _simple([JSONT], STR),
+    "near": None,  # replaced below, needs named-argument handling
 }
 
-NAMED_BUILTINS = {"slider", "observe", "connect"}
+NAMED_BUILTINS = {"slider", "observe", "connect", "near"}
 BUILTIN_DOCS = set(BUILTINS)
 
 
@@ -1984,6 +1985,23 @@ def _connect_builtin(c: Checker, node, args, arg_types):
 
 
 BUILTINS["connect"] = _connect_builtin
+
+
+def _near_builtin(c: Checker, node, args, arg_types):
+    if len(args) != 2:
+        return c.error(node, "near wants (a, b)", hint="near(0.1 + 0.2, 0.3)")
+    # Two durations compare as durations; anything else must be numbers.
+    kind = DUR if all(t == DUR for t in arg_types) else NUM
+    c.expect(args[0], arg_types[0], kind, "near")
+    c.expect(args[1], arg_types[1], kind, "near")
+    for name, value in node.named:
+        if name != "within":
+            return c.error(node, f"near has no argument {name!r}", hint="within: 0.01")
+        c.expect(value, c.expr(value), kind, "near's within")
+    return BOOL
+
+
+BUILTINS["near"] = _near_builtin
 
 
 def _socket_send(c: Checker, node, ot, args, named):

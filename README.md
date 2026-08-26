@@ -152,7 +152,11 @@ test "owed subtracts a discount" for {discount, want} in [
 The `for` clause is the ordinary loop clause, so each case is a separate
 test named by its own presentation. `assert` shows both sides of a failed
 comparison, `assert fails { ... }` checks an error path, and `before`/`after`
-blocks wrap each test in its own scope. See
+blocks wrap each test in its own scope. `near(a, b)` is approximate
+equality for anything that went through arithmetic, one part in a million
+by default, `near(a, b, within: 0.01)` to say how close, because
+`0.1 + 0.2 == 0.3` is false in every float language and monty would
+rather you never discover that in a test. See
 [`docs/testing.md`](docs/testing.md).
 
 `just test` runs the Python suite and ends with a line per area of the language,

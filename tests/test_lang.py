@@ -141,3 +141,34 @@ def test_json_str_serialises(run):
     assert run('json_str(json_of({a: 1, b: "x"}))') == '{"a": 1, "b": "x"}'
     assert run('json_str(json_text("[1.5, null]"))') == "[1.5, null]"
     assert run('json_str(json_text("{\\"deep\\": [1, 2]}"))') == '{"deep": [1, 2]}'
+
+
+def test_near_is_approximate_equality(run):
+    assert run("near(0.1 + 0.2, 0.3)") is True
+    assert run("0.1 + 0.2 == 0.3") is False
+    assert run("near(3.5, 3.4)") is False
+    assert run("near(1000000, 1000001)") is True
+    assert run("near(0, 0)") is True
+    assert run("near(3.5, 3.4, within: 0.2)") is True
+    assert run("near(3.5, 3.4, within: 0.05)") is False
+    assert run("near(90s, 90.00001s)") is True
+    assert run("near(1s, 2s, within: 0.5s)") is False
+
+
+def test_near_refuses_mismatched_kinds(run):
+    from monty.errors import MontyCheckError
+
+    with pytest.raises(MontyCheckError, match="near wants num, got dur"):
+        run("near(2s, 2)")
+    with pytest.raises(MontyCheckError, match="no argument 'wobble'"):
+        run("near(1, 2, wobble: 3)")
+    with pytest.raises(MontyCheckError, match="near wants"):
+        run('near("a", "b")')
+
+
+def test_a_failed_near_assert_shows_both_values(run):
+    with pytest.raises(MontyError) as caught:
+        run("assert near(0.31, 0.3)")
+    message = str(caught.value)
+    assert "left:  0.31" in message
+    assert "right: 0.3" in message

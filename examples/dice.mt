@@ -26,8 +26,7 @@ test "two dice never leave their range" {
 }
 
 test "the mean of two fair dice is seven, near enough" {
-  assert mean(two) > 6.5
-  assert mean(two) < 7.5
+  assert near(mean(two), 7, within: 0.5)
 }
 
 test "reuse stays correlated, so a value minus itself is exactly zero" {

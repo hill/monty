@@ -478,6 +478,14 @@ class Interpreter:
         elif isinstance(node, A.Binary) and node.op in COMPARE:
             lines.append(f"  left:  {pretty_block(self.eval(node.left, env))}")
             lines.append(f"  right: {pretty_block(self.eval(node.right, env))}")
+        elif (
+            isinstance(node, A.Call)
+            and isinstance(node.fn, A.Name)
+            and node.fn.ident == "near"
+            and len(node.args) == 2
+        ):
+            lines.append(f"  left:  {pretty_block(self.eval(node.args[0], env))}")
+            lines.append(f"  right: {pretty_block(self.eval(node.args[1], env))}")
         elif node is not expr:
             lines.append(f"  {render(node)} is false")
         return "\n".join(lines)
@@ -1056,6 +1064,19 @@ def _chr(code):
     return chr(n)
 
 
+def _near(a, b, within=None):
+    if isinstance(a, Duration) != isinstance(b, Duration):
+        raise MontyError(f"near cannot compare {pretty(a)} and {pretty(b)}")
+    x = a.seconds if isinstance(a, Duration) else a
+    y = b.seconds if isinstance(b, Duration) else b
+    tolerance = within.seconds if isinstance(within, Duration) else within
+    if tolerance is None:
+        # One part in a million, with an absolute floor so comparisons
+        # against zero do not demand exactness.
+        tolerance = max(1e-6 * max(abs(x), abs(y)), 1e-12)
+    return abs(x - y) <= tolerance
+
+
 def _json_str(value):
     import json as jsonlib
 
@@ -1187,6 +1208,7 @@ def install_builtins(env: Env):
     reg("ord", _ord)
     reg("chr", _chr)
     reg("json_str", _json_str)
+    reg("near", _near)
 
 
 def run_file(path: str):
