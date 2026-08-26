@@ -412,7 +412,11 @@ See [`docs/packages.md`](docs/packages.md).
 `read(path)` is a file as a `str`, and `s.lines()` and `s.split(",")`
 take strings apart, `s.matches("^error")` and `s.search("[0-9]+")` are a
 small regular-expression surface, and `s.replace(from, to)` is plain
-text. Data that arrives, rather than rests, is a
+text. `starts_with`, `ends_with`, `index_of` (a `num?`, so `?? -1` is
+the old-school spelling), `repeat`, `pad_start`/`pad_end` and
+`trim_start`/`trim_end` round out the everyday set, `ord` and `chr`
+reach character codes, and `round(x, 2)` finally says how many decimals
+you meant. Data that arrives, rather than rests, is a
 `Stream[T]`, a lazy single-use sequence that `for` pulls one element at
 a time: `stdin()` yields piped lines until EOF, `tail("server.log")`
 follows a file forever, and `watch("inbox/*.jpg")` yields each matching

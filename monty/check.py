@@ -1599,6 +1599,17 @@ def _numeric_lift(c: Checker, node, args, arg_types):
     return c.error(node, f"wanted num or Dist[num], got {c.pretty(at)}")
 
 
+def _round_builtin(c: Checker, node, args, arg_types):
+    if len(arg_types) not in (1, 2):
+        return c.error(node, "round wants (value) or (value, places)")
+    at = arg_types[0]
+    if at not in (NUM, DistT(NUM)):
+        return c.error(node, f"round wants num or Dist[num], got {c.pretty(at)}")
+    if len(args) == 2:
+        c.expect(args[1], arg_types[1], NUM, "round's places")
+    return at
+
+
 def _choice(c: Checker, node, args, arg_types):
     if len(arg_types) != 1 or not isinstance(arg_types[0], ListT):
         return c.error(node, "choice wants a list")
@@ -1788,7 +1799,7 @@ BUILTINS = {
     "min": _minmax("min"),
     "max": _minmax("max"),
     "abs": _numeric_lift,
-    "round": _numeric_lift,
+    "round": _round_builtin,
     "floor": _numeric_lift,
     "str": _str_of,
     "num": _num_of,
@@ -1981,15 +1992,54 @@ def _str_replace(c: Checker, node, ot, args, named):
     return STR
 
 
+def _str_affix(c: Checker, node, ot, args, named):
+    if named or len(args) != 1:
+        what = "prefix" if node.name == "starts_with" else "suffix"
+        return c.error(node, f"{node.name} wants one {what} string")
+    c.expect(args[0], c.expr(args[0]), STR, node.name)
+    return BOOL
+
+
+def _str_index_of(c: Checker, node, ot, args, named):
+    if named or len(args) != 1:
+        return c.error(node, "index_of wants one string to look for")
+    c.expect(args[0], c.expr(args[0]), STR, "index_of")
+    return OptT(NUM)
+
+
+def _str_repeat(c: Checker, node, ot, args, named):
+    if named or len(args) != 1:
+        return c.error(node, "repeat wants a count")
+    c.expect(args[0], c.expr(args[0]), NUM, "repeat")
+    return STR
+
+
+def _str_pad(c: Checker, node, ot, args, named):
+    if named or len(args) not in (1, 2):
+        return c.error(node, f"{node.name} wants (width) or (width, fill)")
+    c.expect(args[0], c.expr(args[0]), NUM, f"{node.name}'s width")
+    if len(args) == 2:
+        c.expect(args[1], c.expr(args[1]), STR, f"{node.name}'s fill")
+    return STR
+
+
 STR_METHODS = {
     "lines": _str_lines,
     "split": _str_split,
     "lower": _str_fold,
     "upper": _str_fold,
     "trim": _str_fold,
+    "trim_start": _str_fold,
+    "trim_end": _str_fold,
     "matches": _str_matches,
     "search": _str_matches,
     "replace": _str_replace,
+    "starts_with": _str_affix,
+    "ends_with": _str_affix,
+    "index_of": _str_index_of,
+    "repeat": _str_repeat,
+    "pad_start": _str_pad,
+    "pad_end": _str_pad,
 }
 STREAM_METHODS = {"take": _stream_take}
 

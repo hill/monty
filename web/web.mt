@@ -398,7 +398,7 @@ fn _resolve(base: {authority: str, host: str, path: str, port: num, tls: bool}, 
     scheme = "https"
   }
   let origin = f"{scheme}://{base.authority}"
-  if target[0:1] == "/" {
+  if target.starts_with("/") {
     return origin + target
   }
   let dir = base.path.split("?")[0]
@@ -653,7 +653,7 @@ fn events(url: str, headers: str[] = [], timeout: dur = 300s) -> Stream[Event] {
       if len(line) > len(field) + 1 {
         value = line[len(field) + 1:]
       }
-      if value[0:1] == " " {
+      if value.starts_with(" ") {
         value = value[1:]
       }
       if field == "data" {
@@ -839,7 +839,7 @@ fn _entities(text: str) -> str {
         ch = "'"
       } else if name == "nbsp" {
         ch = " "
-      } else if name[0:1] == "#" and len(name) > 1 {
+      } else if name.starts_with("#") and len(name) > 1 {
         let code = -1
         if (name[1:2] == "x" or name[1:2] == "X") and len(name) > 2 {
           code = _hex_num(name[2:])
@@ -897,7 +897,7 @@ fn _ends_line(parts: str[]) -> bool {
   while i >= 0 {
     if parts[i] != "" {
       let last = parts[i]
-      return last[len(last) - 1:] == "\n"
+      return last.ends_with("\n")
     }
     i = i - 1
   }
@@ -945,7 +945,7 @@ fn to_markdown(html: str) -> str {
       if len(gt) > 1 {
         text = gt[1:].join(">")
       }
-      let closing = tag[0:1] == "/"
+      let closing = tag.starts_with("/")
       let inner = tag
       if closing {
         inner = ""
@@ -954,7 +954,7 @@ fn to_markdown(html: str) -> str {
         }
       }
       let name = inner.lower().split(" ")[0].split("\n")[0].split("\t")[0].split("/")[0]
-      if name == "" or name[0:1] == "!" or name[0:1] == "?" {
+      if name == "" or name.starts_with("!") or name.starts_with("?") {
         let ignored = 0
       } else if _in_words(name, _dropped) {
         if closing {
@@ -970,7 +970,7 @@ fn to_markdown(html: str) -> str {
             out = out + ["\n\n"]
           } else {
             let level = name[1:] as? num ?? 1
-            out = out + ["\n\n" + "######"[0:level] + " "]
+            out = out + ["\n\n" + "#".repeat(level) + " "]
           }
         } else if name == "p" or name == "div" or name == "section" or name == "article" or name == "main" or name == "body" or name == "figure" {
           out = out + ["\n\n"]
@@ -1018,12 +1018,7 @@ fn to_markdown(html: str) -> str {
         } else if name == "li" {
           if not closing {
             let depth = len(lists)
-            let pad = ""
-            let d = 1
-            while d < depth {
-              pad = pad + "  "
-              d = d + 1
-            }
+            let pad = "  ".repeat(max(depth - 1, 0))
             if depth > 0 and lists[depth - 1] == "ol" {
               counts[depth - 1] = counts[depth - 1] + 1
               out = out + ["\n" + pad + str(counts[depth - 1]) + ". "]

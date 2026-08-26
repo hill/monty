@@ -107,3 +107,132 @@ def test_anonymous_fn_return_type_checks():
 def test_reduce_type_mismatch():
     bad = '[1, 2].reduce(fn(a: num, x: num) -> num { return a + x }, "zero")'
     assert any("reduce" in m or "wants" in m for m in errors(bad))
+
+
+# the string method surface
+
+
+def test_starts_with_and_ends_with(run):
+    assert run('"http://x".starts_with("http")') is True
+    assert run('"http://x".starts_with("https")') is False
+    assert run('"notes.mt".ends_with(".mt")') is True
+    assert run('"notes.mt".ends_with(".py")') is False
+    assert run('"abc".starts_with("")') is True
+    assert run('"abc".ends_with("")') is True
+    assert run('"".starts_with("a")') is False
+    assert run('"ab".starts_with("abc")') is False
+    assert run('"héllo".starts_with("hé")') is True
+    assert run('"x🎉".ends_with("🎉")') is True
+
+
+def test_index_of_positions_are_characters(run, MISSING=None):
+    from monty.values import MISSING
+
+    assert run('"a,b,c".index_of(",")') == 1.0
+    assert run('"abc".index_of("a")') == 0.0
+    assert run('"abc".index_of("z")') is MISSING
+    assert run('"abc".index_of("z") ?? -1') == -1.0
+    assert run('"abc".index_of("")') == 0.0
+    # Characters, not bytes: the emoji counts as one.
+    assert run('"🎉x".index_of("x")') == 1.0
+    assert run('let hit: num? = "ab".index_of("b")\nhit ?? -1') == 1.0
+
+
+def test_index_of_finds_the_first_occurrence(run):
+    assert run('"a:b:c".index_of(":")') == 1.0
+    src = 'let line = "Host: example.org"\nlet at = line.index_of(":") ?? -1\nline[at + 2:]'
+    assert run(src) == "example.org"
+
+
+def test_repeat(run):
+    assert run('"-".repeat(5)') == "-----"
+    assert run('"ab".repeat(3)') == "ababab"
+    assert run('"x".repeat(0)') == ""
+    assert run('"".repeat(9)') == ""
+    assert run('"  ".repeat(2) + "end"') == "    end"
+
+
+def test_repeat_refuses_broken_counts(run):
+    with pytest.raises(MontyError, match="whole number of copies"):
+        run('"x".repeat(1.5)')
+    with pytest.raises(MontyError, match="whole number of copies"):
+        run('"x".repeat(-1)')
+
+
+def test_padding(run):
+    assert run('"7".pad_start(3)') == "  7"
+    assert run('"7".pad_start(3, "0")') == "007"
+    assert run('"ab".pad_end(4, ".")') == "ab.."
+    assert run('"ab".pad_end(4)') == "ab  "
+    # A string already wide enough is untouched, never truncated.
+    assert run('"hello".pad_start(3)') == "hello"
+    assert run('"hello".pad_end(0)') == "hello"
+    # Width counts characters, not bytes.
+    assert run('"🎉".pad_start(3, ".")') == "..🎉"
+    assert run('str(7).pad_start(2, "0")') == "07"
+
+
+def test_padding_refuses_broken_fills(run):
+    with pytest.raises(MontyError, match="single fill character"):
+        run('"x".pad_start(3, "ab")')
+    with pytest.raises(MontyError, match="single fill character"):
+        run('"x".pad_end(3, "")')
+    with pytest.raises(MontyError, match="whole width"):
+        run('"x".pad_start(2.5)')
+    with pytest.raises(MontyError, match="whole width"):
+        run('"x".pad_end(-2)')
+
+
+def test_one_sided_trims(run):
+    assert run('"  a  ".trim_start()') == "a  "
+    assert run('"  a  ".trim_end()') == "  a"
+    assert run('"\\t\\n a".trim_start()') == "a"
+    assert run('"a \\t\\n".trim_end()') == "a"
+    assert run('"   ".trim_start()') == ""
+    assert run('"".trim_end()') == ""
+    assert run('"  a  ".trim_start().trim_end()') == run('"  a  ".trim()')
+
+
+def test_string_methods_check_their_arguments():
+    assert errors('"x".starts_with()')[0] == "starts_with wants one prefix string"
+    assert errors('"x".ends_with(1)')[0].startswith("ends_with wants str")
+    assert errors('"x".index_of()')[0] == "index_of wants one string to look for"
+    assert errors('"x".index_of(2)')[0].startswith("index_of wants str")
+    assert errors('"x".repeat("3")')[0].startswith("repeat wants num")
+    assert errors('"x".pad_start()')[0] == "pad_start wants (width) or (width, fill)"
+    assert errors('"x".pad_start("wide")')[0].startswith("pad_start's width wants num")
+    assert errors('"x".pad_end(3, 0)')[0].startswith("pad_end's fill wants str")
+    assert errors('"x".trim_start(1)')[0] == "trim_start takes no arguments"
+    assert errors('"x".trim_end(1)')[0] == "trim_end takes no arguments"
+    assert errors('let hit: num? = "ab".index_of("b")') == []
+    assert errors('let flag: bool = "ab".starts_with("a")') == []
+
+
+def test_string_methods_are_not_on_other_types():
+    assert "has no method" in errors("[1].repeat(2)")[0]
+    assert "has no method" in errors("let n = 3\nn.pad_start(2)")[0]
+
+
+# round with places
+
+
+def test_round_keeps_the_asked_decimals(run):
+    assert run("round(3.14159, 2)") == 3.14
+    assert run("round(3.14159, 4)") == 3.1416
+    assert run("round(3.14159, 0)") == 3.0
+    assert run("round(3.14159)") == 3.0
+    assert run("round(1234.5678, -2)") == 1200.0
+    assert run("round(-2.675, 1)") == -2.7
+
+
+def test_round_lifts_over_distributions(run):
+    assert run("sample(round(gauss(10, 0.001), 1))") == 10.0
+    assert run("p(round(uniform(0.9, 1.1), 0) near 1) == 1") is True
+
+
+def test_round_refuses_broken_places(run):
+    with pytest.raises(MontyError, match="whole number of places"):
+        run("round(3.14, 0.5)")
+    assert errors("round(3.14, 1, 2)")[0] == "round wants (value) or (value, places)"
+    assert errors('round(3.14, "2")')[0].startswith("round's places wants num")
+    assert errors('round("x")')[0].startswith("round wants num")

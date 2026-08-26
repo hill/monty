@@ -917,6 +917,30 @@ class Interpreter:
                 return found.group(0) if found is not None else MISSING
             if name == "replace" and len(args) == 2:
                 return target.replace(str(args[0]), str(args[1]))
+            if name == "trim_start" and not args:
+                return target.lstrip()
+            if name == "trim_end" and not args:
+                return target.rstrip()
+            if name in ("starts_with", "ends_with") and len(args) == 1:
+                probe = target.startswith if name == "starts_with" else target.endswith
+                return probe(str(args[0]))
+            if name == "index_of" and len(args) == 1:
+                position = target.find(str(args[0]))
+                return MISSING if position < 0 else float(position)
+            if name == "repeat" and len(args) == 1:
+                count = args[0]
+                if not isinstance(count, float) or not count.is_integer() or count < 0:
+                    raise MontyError(f"repeat wants a whole number of copies, got {pretty(count)}", line)
+                return target * int(count)
+            if name in ("pad_start", "pad_end") and len(args) in (1, 2):
+                width = args[0]
+                if not isinstance(width, float) or not width.is_integer() or width < 0:
+                    raise MontyError(f"{name} wants a whole width, got {pretty(width)}", line)
+                fill = args[1] if len(args) == 2 else " "
+                if not isinstance(fill, str) or len(fill) != 1:
+                    raise MontyError(f"{name} wants a single fill character, got {pretty(fill)}", line)
+                pad = target.rjust if name == "pad_start" else target.ljust
+                return pad(int(width), fill)
         if isinstance(target, list):
             if name == "join" and len(args) == 1:
                 return args[0].join(target)
@@ -1063,6 +1087,19 @@ def _chr(code):
     return chr(n)
 
 
+def _round(value, places=None):
+    if places is not None:
+        digits = places
+        if not isinstance(digits, float) or not digits.is_integer():
+            raise MontyError(f"round wants a whole number of places, got {pretty(places)}")
+        if isinstance(value, D.Dist):
+            return D.lift1(lambda v: round(v, int(digits)), value)
+        return float(round(value, int(digits)))
+    if isinstance(value, D.Dist):
+        return D.lift1(round, value)
+    return float(round(value))
+
+
 def _near(a, b, within=None):
     if isinstance(a, Duration) != isinstance(b, Duration):
         raise MontyError(f"near cannot compare {pretty(a)} and {pretty(b)}")
@@ -1200,7 +1237,7 @@ def install_builtins(env: Env):
     reg("min", lambda *a: min(a[0]) if len(a) == 1 and isinstance(a[0], list) else min(a))
     reg("max", lambda *a: max(a[0]) if len(a) == 1 and isinstance(a[0], list) else max(a))
     reg("abs", lambda v: D.lift1(abs, v) if isinstance(v, D.Dist) else abs(v))
-    reg("round", lambda v: D.lift1(round, v) if isinstance(v, D.Dist) else float(round(v)))
+    reg("round", _round)
     reg("floor", lambda v: D.lift1(math.floor, v) if isinstance(v, D.Dist) else float(math.floor(v)))
     reg("str", lambda v: v if isinstance(v, str) else pretty(v))
     reg("num", lambda v: float(v))
