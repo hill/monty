@@ -34,6 +34,7 @@ AREAS = [
     ("match", "test_match", "pattern matching"),
     ("doc", "test_doc", "doc comments"),
     ("sys", "test_sys", "the sys package"),
+    ("web", "test_web", "the web package"),
     ("session", "test_session", "agent sessions"),
     ("media", "test_media", "media"),
     ("schemas", "test_schemas", "schemas and marshalling"),

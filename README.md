@@ -419,8 +419,32 @@ cache, so a monitor that crashes and restarts repeats no work.
 A socket is a conversation, not a stream. `connect(host, port, timeout: 5s)`
 returns a `Socket` whose `send` writes exactly its text, `lines(idle: 10s)`
 reads newline-framed replies lazily, and `close` ends it, while `serve(port)`
-takes one caller at a time on loopback.
+takes one caller at a time on loopback. `connect` also takes `tls: true`,
+and byte-honest reads, `read_line()`, `read(n)`, `read_all()`, `read_raw(n)`
+and `send_raw(bytes)`, carry framed protocols.
 [`docs/streams.md`](docs/streams.md) has the design.
+
+### The web
+
+```
+use "web"
+let r = web.get("https://example.org")     # -> {status, ok, headers, body, url}
+web.json("https://api.example/data") as {name: str, stars: num}
+web.markdown("https://blog.example/post")  # the page as markdown, for reading
+for e in web.events(url) { print(e.data) } # server-sent events, lazily
+let s = web.ws("wss://echo.example")       # websocket, handshake verified
+web.ws_send(s, "hi")
+for m in web.ws_messages(s) { print(m) }
+for r in web.listen(8080) {                # a tiny loopback server
+  web.reply(r, 200, "hello")
+}
+```
+
+The whole package is monty code in [`web/web.mt`](web/web.mt), HTTP/1.1
+and chunked framing and redirects and SSE and websocket frames and an
+HTML-to-markdown converter, sitting on nothing but sockets, `ord`/`chr`
+and `sys.random`. A non-2xx status is data on the record, not a failure.
+[`docs/web.md`](docs/web.md) has the design and the boundary rule.
 
 ### Distributions
 

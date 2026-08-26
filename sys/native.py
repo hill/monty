@@ -21,6 +21,10 @@ def write(path, text):
     target.write_text(str(text))
 
 
+def random(n):
+    return [float(b) for b in os.urandom(int(n))]
+
+
 def sh(command):
     try:
         done = subprocess.run(

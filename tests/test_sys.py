@@ -37,3 +37,11 @@ def test_sys_calls_are_effectful_for_cells():
 
     document = parse_notebook('# %% one\nuse "sys"\nlet done = sys.sh("ls")\n')
     assert analyze_cell(document.cells[0]).effectful
+
+
+def test_random_bytes_come_from_the_machine(run):
+    out = run('use "sys"\nsys.random(16)')
+    assert len(out) == 16
+    assert all(0 <= b <= 255 and float(b).is_integer() for b in out)
+    again = run('use "sys"\nsys.random(16)')
+    assert out != again

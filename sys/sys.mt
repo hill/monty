@@ -12,3 +12,8 @@ native fn write(path: str, text: str) -> nil
 
 ## Run [command] through the shell and capture what it did.
 native fn sh(command: str) -> {code: num, err: str, out: str}
+
+## [n] bytes of entropy from the operating system, each 0 to 255. The
+## in-language distributions are seeded and repeatable on purpose, so a
+## nonce or key must come from here.
+native fn random(n: num where it >= 1) -> num[]

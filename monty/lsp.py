@@ -40,7 +40,7 @@ BUILTINS = {
     "range": "range(n) or range(a, b) -> list of nums",
     "files": 'files("photos/*.jpg") -> str[]',
     "read": 'read("notes.txt") -> str, the file as text',
-    "connect": 'connect("host", 8080, timeout: 5s) -> Socket, one TCP conversation',
+    "connect": 'connect("host", 8080, timeout: 5s, tls: true) -> Socket, one TCP conversation',
     "serve": "serve(8080) -> Stream[Socket], one caller at a time, loopback only",
     "stdin": "stdin() -> Stream[str], lines piped to the process, ends at EOF",
     "tail": 'tail("server.log") -> Stream[str], follows the file from its end',
@@ -75,6 +75,9 @@ BUILTINS = {
     "floor": "floor(num | Dist[num])",
     "str": "str(value) -> str",
     "num": "num(str | num) -> num",
+    "ord": 'ord("A") -> num, the code point of one character',
+    "chr": "chr(65) -> str, the character of one code point",
+    "json_str": "json_str(json) -> str, the inverse of json_text",
 }
 
 METHODS = {
@@ -97,6 +100,11 @@ METHODS = {
     "search": 's.search("[0-9]+") -> str?, the first matching text or missing',
     "replace": 's.replace("from", "to") -> str, plain text, no patterns',
     "send": "socket.send(text) sends exactly its text, framing is yours",
+    "send_raw": "socket.send_raw(bytes) sends numbers 0 to 255 verbatim",
+    "read_line": "socket.read_line() -> str?, one line, missing at EOF",
+    "read": 'read("notes.txt") -> str; socket.read(n) -> str, exactly n bytes',
+    "read_all": "socket.read_all() -> str, everything until the far end closes",
+    "read_raw": "socket.read_raw(n) -> num[], n bytes as numbers",
     "close": "socket.close() ends the conversation",
 }
 

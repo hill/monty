@@ -449,3 +449,136 @@ def test_bad_patterns_and_types_fail_early(run):
         run('"x".matches("(")')
     assert "search" in errors('"x".search(1)')[0]
     assert errors('let hit: str? = "x".search("y")') == []
+
+
+def test_byte_reads_share_one_buffer(run):
+    import socket as socketlib
+    import threading
+
+    port = _free_port()
+    server = socketlib.socket()
+    server.setsockopt(socketlib.SOL_SOCKET, socketlib.SO_REUSEADDR, 1)
+    server.bind(("127.0.0.1", port))
+    server.listen()
+
+    def send_once():
+        conn, _ = server.accept()
+        conn.sendall(b"first\r\nsecond\r\n\r\nBODYBYTES-\xf0\x9f\x8e\x89-end")
+        conn.close()
+
+    worker = threading.Thread(target=send_once)
+    worker.start()
+    src = (
+        f'let sock = connect("127.0.0.1", {port}, timeout: 5s)\n'
+        "let a = sock.read_line() ?? \"?\"\n"
+        "let b = sock.read_line() ?? \"?\"\n"
+        "let blank = sock.read_line() ?? \"?\"\n"
+        "let body = sock.read(12)\n"
+        "let rest = sock.read_all()\n"
+        "sock.close()\n"
+        "[a, b, blank, body, rest]"
+    )
+    try:
+        out = run(src)
+    finally:
+        worker.join()
+        server.close()
+    # read(12) stops two bytes into the emoji; the shared incremental
+    # decoder keeps them so read_all resumes without corruption.
+    assert out == ["first", "second", "", "BODYBYTES-", "🎉-end"]
+
+
+def test_raw_bytes_round_trip(run):
+    import socket as socketlib
+    import threading
+
+    port = _free_port()
+    server = socketlib.socket()
+    server.setsockopt(socketlib.SOL_SOCKET, socketlib.SO_REUSEADDR, 1)
+    server.bind(("127.0.0.1", port))
+    server.listen()
+    seen = {}
+
+    def echo_bytes():
+        conn, _ = server.accept()
+        seen["got"] = conn.recv(4)
+        conn.sendall(bytes([0, 127, 128, 255]))
+        conn.close()
+
+    worker = threading.Thread(target=echo_bytes)
+    worker.start()
+    src = (
+        f'let sock = connect("127.0.0.1", {port}, timeout: 5s)\n'
+        "sock.send_raw([1, 2, 254, 255])\n"
+        "let got = sock.read_raw(4)\n"
+        "sock.close()\n"
+        "got"
+    )
+    try:
+        out = run(src)
+    finally:
+        worker.join()
+        server.close()
+    assert seen["got"] == bytes([1, 2, 254, 255])
+    assert out == [0.0, 127.0, 128.0, 255.0]
+
+
+def test_a_short_read_fails_loudly(run):
+    import socket as socketlib
+    import threading
+
+    port = _free_port()
+    server = socketlib.socket()
+    server.setsockopt(socketlib.SOL_SOCKET, socketlib.SO_REUSEADDR, 1)
+    server.bind(("127.0.0.1", port))
+    server.listen()
+
+    def send_little():
+        conn, _ = server.accept()
+        conn.sendall(b"abc")
+        conn.close()
+
+    worker = threading.Thread(target=send_little)
+    worker.start()
+    try:
+        with pytest.raises(MontyError, match="closed after 3 of 10 bytes"):
+            run(f'connect("127.0.0.1", {port}, timeout: 5s).read(10)')
+    finally:
+        worker.join()
+        server.close()
+
+
+def test_tls_against_a_plain_server_fails_loudly(run):
+    import socket as socketlib
+    import threading
+
+    port = _free_port()
+    server = socketlib.socket()
+    server.setsockopt(socketlib.SOL_SOCKET, socketlib.SO_REUSEADDR, 1)
+    server.bind(("127.0.0.1", port))
+    server.listen()
+
+    def accept_once():
+        try:
+            conn, _ = server.accept()
+            conn.recv(1024)
+            conn.close()
+        except OSError:
+            pass
+
+    worker = threading.Thread(target=accept_once)
+    worker.start()
+    try:
+        with pytest.raises(MontyError, match="could not secure the connection"):
+            run(f'connect("127.0.0.1", {port}, timeout: 2s, tls: true)')
+    finally:
+        worker.join()
+        server.close()
+
+
+def test_byte_read_types(run):
+    assert errors('let s = connect("h", 1)\nlet line: str? = s.read_line()') == []
+    assert errors('let s = connect("h", 1)\nlet body: str = s.read(4)') == []
+    assert errors('let s = connect("h", 1)\nlet data: num[] = s.read_raw(4)') == []
+    assert errors('let s = connect("h", 1)\ns.send_raw("no")')[0].startswith("send_raw wants")
+    assert errors('connect("h", 1, tls: 3)')[0].startswith("connect's tls wants")

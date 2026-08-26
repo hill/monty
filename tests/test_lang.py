@@ -125,3 +125,19 @@ def test_shadowed_builtin_error_names_the_binding(run):
 
     with pytest.raises(MontyError, match="shadowing the builtin 'p'"):
         run("let p = 0.5\np(gauss(0, 1) > 0)")
+
+
+def test_ord_and_chr_are_inverses(run):
+    assert run('ord("A")') == 65.0
+    assert run("chr(233)") == "é"
+    assert run('chr(ord("🎉"))') == "🎉"
+    with pytest.raises(MontyError, match="single character"):
+        run('ord("ab")')
+    with pytest.raises(MontyError, match="no character"):
+        run("chr(-1)")
+
+
+def test_json_str_serialises(run):
+    assert run('json_str(json_of({a: 1, b: "x"}))') == '{"a": 1, "b": "x"}'
+    assert run('json_str(json_text("[1.5, null]"))') == "[1.5, null]"
+    assert run('json_str(json_text("{\\"deep\\": [1, 2]}"))') == '{"deep": [1, 2]}'

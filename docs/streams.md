@@ -147,8 +147,10 @@ it does not answer.
 
 1. Framing is the caller's. `send` writes exactly its text and nothing
    more. Reading is newline-framed through `lines()`, one honest choice
-   for v1 rather than the only one forever. A byte or length-framed
-   reader can arrive later without changing `send`.
+   for v1 rather than the only one forever. Byte and length-framed
+   reads exist beside it, `read_line()`, `read(n)`, `read_all()`,
+   `read_raw(n)` and `send_raw(bytes)` share one buffer and leave
+   `send` unchanged. `docs/web.md` builds HTTP on them.
 2. Timeouts are explicit. `connect` takes `timeout:` for establishment,
    ten seconds by default, and `lines(idle: 5s)` fails the read when the
    far end goes silent for longer. A misbehaving far end is a failure and

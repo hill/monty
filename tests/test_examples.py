@@ -9,10 +9,15 @@ from monty.check import Checker
 from monty.interp import Interpreter
 from monty.parser import parse
 
-EXAMPLES = sorted(Path("examples").glob("*.mt")) + sorted(Path("std").glob("*.mt"))
-# These need something built or downloaded first, so they are checked but
-# not run: a model for the media ones, `just rust-demo` for the Rust one.
-NEEDS_SETUP = {"meeting.mt", "street.mt", "tour.mt", "ffi_rust.mt"}
+EXAMPLES = (
+    sorted(Path("examples").glob("*.mt"))
+    + sorted(Path("std").glob("*.mt"))
+    + sorted(Path("web").glob("*.mt"))
+)
+# These need something built, downloaded or reachable first, so they are
+# checked but not run: a model for the media ones, `just rust-demo` for the
+# Rust one, the network for the web one.
+NEEDS_SETUP = {"meeting.mt", "street.mt", "tour.mt", "ffi_rust.mt", "fetch.mt"}
 
 
 @pytest.mark.parametrize("path", EXAMPLES, ids=lambda p: p.name)

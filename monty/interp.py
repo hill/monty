@@ -999,7 +999,7 @@ def _parse_json(text: str, path):
         raise MontyError(f"{where}is not valid JSON: {error}")
 
 
-def _connect(host, port, timeout=None):
+def _connect(host, port, timeout=None, tls=False):
     import socket as socketlib
 
     seconds = timeout.seconds if isinstance(timeout, Duration) else 10.0
@@ -1008,7 +1008,15 @@ def _connect(host, port, timeout=None):
         raw = socketlib.create_connection((str(host), int(port)), timeout=seconds)
     except OSError as error:
         raise MontyError(f"could not connect to {address}: {error}") from None
-    raw.settimeout(None)
+    if tls:
+        import ssl
+
+        try:
+            raw = ssl.create_default_context().wrap_socket(raw, server_hostname=str(host))
+        except (OSError, ssl.SSLError) as error:
+            raise MontyError(f"could not secure the connection to {address}: {error}") from None
+    # The timeout stays on the socket, so byte reads fail loudly rather
+    # than hang. lines() manages its own idle deadline per recv.
     return Socket(raw, address)
 
 
@@ -1033,6 +1041,37 @@ def _serve(port):
             server.close()
 
     return Stream(f"serve {int(port)}", gen())
+
+
+def _ord(ch):
+    if not isinstance(ch, str) or len(ch) != 1:
+        raise MontyError(f"ord wants a single character, got {pretty(ch)}")
+    return float(ord(ch))
+
+
+def _chr(code):
+    n = int(code)
+    if n < 0 or n > 0x10FFFF or 0xD800 <= n <= 0xDFFF:
+        raise MontyError(f"chr has no character for {n}")
+    return chr(n)
+
+
+def _json_str(value):
+    import json as jsonlib
+
+    def plain(v):
+        # A whole number leaves as an integer, matching how monty
+        # presents it everywhere else.
+        if isinstance(v, float) and v.is_integer():
+            return int(v)
+        if isinstance(v, dict):
+            return {k: plain(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [plain(x) for x in v]
+        return v
+
+    data = value.data if isinstance(value, JsonValue) else value
+    return jsonlib.dumps(plain(data), ensure_ascii=False)
 
 
 def _stdin_stream():
@@ -1145,6 +1184,9 @@ def install_builtins(env: Env):
     reg("floor", lambda v: D.lift1(math.floor, v) if isinstance(v, D.Dist) else float(math.floor(v)))
     reg("str", lambda v: v if isinstance(v, str) else pretty(v))
     reg("num", lambda v: float(v))
+    reg("ord", _ord)
+    reg("chr", _chr)
+    reg("json_str", _json_str)
 
 
 def run_file(path: str):

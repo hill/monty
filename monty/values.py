@@ -59,12 +59,19 @@ class Module:
 class Socket:
     """One TCP conversation. send writes exactly its text, lines() reads
     newline-framed text lazily, close ends it. The framing is the
-    caller's, monty adds nothing on the wire."""
+    caller's, monty adds nothing on the wire.
+
+    The byte-exact readers (read, read_line, read_all, read_raw) share
+    one buffer, so a program can read a header line and then a counted
+    body from the same conversation. lines() keeps its own buffer and
+    cannot be mixed with them."""
 
     def __init__(self, raw, label: str):
         self.raw = raw
         self.label = label
         self.closed = False
+        self._buffer = b""
+        self._decoder = None
 
     def m_send(self, text):
         from .errors import MontyError
@@ -75,6 +82,87 @@ class Socket:
             self.raw.sendall(str(text).encode())
         except OSError as error:
             raise MontyError(f"send to {self.label} failed: {error}") from None
+
+    def m_send_raw(self, data):
+        from .errors import MontyError
+
+        if self.closed:
+            raise MontyError("the socket is closed")
+        try:
+            payload = bytes(int(v) for v in data)
+        except ValueError:
+            raise MontyError("send_raw wants numbers from 0 to 255") from None
+        try:
+            self.raw.sendall(payload)
+        except OSError as error:
+            raise MontyError(f"send to {self.label} failed: {error}") from None
+
+    def _fill(self) -> bool:
+        """Pull one chunk into the shared buffer. False means EOF."""
+        from .errors import MontyError
+
+        try:
+            chunk = self.raw.recv(4096)
+        except TimeoutError:
+            wait = self.raw.gettimeout()
+            raise MontyError(
+                f"{self.label} sent nothing for {Duration(wait).monty_repr()}"
+            ) from None
+        except OSError as error:
+            if self.closed:
+                return False
+            raise MontyError(f"read from {self.label} failed: {error}") from None
+        if not chunk:
+            return False
+        self._buffer += chunk
+        return True
+
+    def _decode(self, data: bytes) -> str:
+        import codecs
+
+        if self._decoder is None:
+            self._decoder = codecs.getincrementaldecoder("utf-8")("replace")
+        return self._decoder.decode(data)
+
+    def m_read_line(self):
+        while b"\n" not in self._buffer:
+            if not self._fill():
+                if not self._buffer:
+                    return MISSING
+                line, self._buffer = self._buffer, b""
+                return self._decode(line).rstrip("\r")
+        line, _, self._buffer = self._buffer.partition(b"\n")
+        return self._decode(line.rstrip(b"\r"))
+
+    def m_read(self, n):
+        from .errors import MontyError
+
+        want = int(n)
+        while len(self._buffer) < want:
+            if not self._fill():
+                raise MontyError(
+                    f"{self.label} closed after {len(self._buffer)} of {want} bytes"
+                )
+        data, self._buffer = self._buffer[:want], self._buffer[want:]
+        return self._decode(data)
+
+    def m_read_all(self):
+        while self._fill():
+            pass
+        data, self._buffer = self._buffer, b""
+        return self._decode(data)
+
+    def m_read_raw(self, n):
+        from .errors import MontyError
+
+        want = int(n)
+        while len(self._buffer) < want:
+            if not self._fill():
+                raise MontyError(
+                    f"{self.label} closed after {len(self._buffer)} of {want} bytes"
+                )
+        data, self._buffer = self._buffer[:want], self._buffer[want:]
+        return [float(b) for b in data]
 
     def m_lines(self, idle=None):
 

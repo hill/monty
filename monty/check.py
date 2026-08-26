@@ -1763,6 +1763,9 @@ BUILTINS = {
     "floor": _numeric_lift,
     "str": _str_of,
     "num": _num_of,
+    "ord": _simple([STR], NUM),
+    "chr": _simple([NUM], STR),
+    "json_str": _simple([JSONT], STR),
 }
 
 NAMED_BUILTINS = {"slider", "observe", "connect"}
@@ -1969,9 +1972,14 @@ def _connect_builtin(c: Checker, node, args, arg_types):
     c.expect(args[0], arg_types[0], STR, "connect's host")
     c.expect(args[1], arg_types[1], NUM, "connect's port")
     for name, value in node.named:
-        if name != "timeout":
-            return c.error(node, f"connect has no argument {name!r}", hint="timeout: 5s")
-        c.expect(value, c.expr(value), DUR, "connect's timeout")
+        if name == "timeout":
+            c.expect(value, c.expr(value), DUR, "connect's timeout")
+        elif name == "tls":
+            c.expect(value, c.expr(value), BOOL, "connect's tls")
+        else:
+            return c.error(
+                node, f"connect has no argument {name!r}", hint="timeout: 5s, tls: true"
+            )
     return T.SOCKET
 
 
@@ -2001,9 +2009,40 @@ def _socket_close(c: Checker, node, ot, args, named):
     return NIL
 
 
+def _socket_read_line(c: Checker, node, ot, args, named):
+    if named or args:
+        return c.error(node, "read_line takes no arguments")
+    return OptT(STR)
+
+
+def _socket_read(c: Checker, node, ot, args, named):
+    if named or len(args) != 1:
+        return c.error(node, f"{node.name} wants a byte count")
+    c.expect(args[0], c.expr(args[0]), NUM, node.name)
+    return STR if node.name == "read" else ListT(NUM)
+
+
+def _socket_read_all(c: Checker, node, ot, args, named):
+    if named or args:
+        return c.error(node, "read_all takes no arguments")
+    return STR
+
+
+def _socket_send_raw(c: Checker, node, ot, args, named):
+    if named or len(args) != 1:
+        return c.error(node, "send_raw wants a list of bytes")
+    c.expect(args[0], c.expr(args[0]), ListT(NUM), "send_raw")
+    return NIL
+
+
 MEDIA_METHODS[(T.SOCKET, "send")] = _socket_send
 MEDIA_METHODS[(T.SOCKET, "lines")] = _socket_lines
 MEDIA_METHODS[(T.SOCKET, "close")] = _socket_close
+MEDIA_METHODS[(T.SOCKET, "read_line")] = _socket_read_line
+MEDIA_METHODS[(T.SOCKET, "read")] = _socket_read
+MEDIA_METHODS[(T.SOCKET, "read_raw")] = _socket_read
+MEDIA_METHODS[(T.SOCKET, "read_all")] = _socket_read_all
+MEDIA_METHODS[(T.SOCKET, "send_raw")] = _socket_send_raw
 
 
 #: Names a doc comment may reference beyond the scopes and declared types.

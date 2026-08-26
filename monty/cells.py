@@ -15,7 +15,14 @@ CELL_MARKER = re.compile(
     r"\s*$"
 )
 EFFECTFUL_CALLS = {"print", "image", "audio", "video", "read", "json", "stdin", "tail", "watch", "connect", "serve"}
-EFFECTFUL_METHODS = {"ask", "count", "describe", "find", "frames", "text", "sh", "write", "env", "cwd"}
+EFFECTFUL_METHODS = {
+    "ask", "count", "describe", "find", "frames", "text", "sh", "write", "env", "cwd",
+    # sys entropy and the web package. Module calls parse as methods, so
+    # these names keep notebook cells from running network code unasked.
+    "random",
+    "get", "post", "request", "json", "markdown", "events",
+    "ws", "ws_send", "ws_messages", "listen", "reply",
+}
 
 
 @dataclass(frozen=True)
