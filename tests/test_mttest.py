@@ -251,3 +251,52 @@ def test_long_case_tables_break_one_per_line():
     assert "in [\n" in out
     assert "  {alpha: 1, beta: 2, gamma: 3},\n" in out
     assert format_source(out) == out
+
+
+# live colour output
+
+
+def test_live_grid_marks_passes_green(tmp_path, monkeypatch, capsys):
+    write(tmp_path, "a.mt", 'test "one" {\n  assert true\n}\ntest "two" {\n  assert true\n}')
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("MONTY_COLOR", "1")
+    assert cli._test_project() == 0
+    out = capsys.readouterr().out
+    assert out.count("\x1b[32m●\x1b[0m") == 2
+    assert "a.mt" in out
+    assert "\x1b[1m\x1b[32m2 passed\x1b[0m" in out
+
+
+def test_live_grid_marks_failures_red_and_details_follow(tmp_path, monkeypatch, capsys):
+    write(tmp_path, "a.mt", 'test "good" {\n  assert true\n}\ntest "bad" {\n  assert 1 == 2\n}')
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("MONTY_COLOR", "1")
+    assert cli._test_project() == 1
+    out = capsys.readouterr().out
+    assert "\x1b[31m✗\x1b[0m" in out
+    assert "a.mt :: bad" in out
+    assert "left:  1" in out
+    assert "\x1b[1m\x1b[31m1 passed, 1 failed\x1b[0m" in out
+    # The grid comes first, the details after, the summary last.
+    assert out.index("1 failed\x1b[0m\n") < out.index(":: bad")
+    assert out.index(":: bad") < out.index("1 passed, 1 failed")
+
+
+def test_live_grid_names_a_file_that_did_not_run(tmp_path, monkeypatch, capsys):
+    write(tmp_path, "a.mt", 'test "fine" {\n  assert true\n}')
+    write(tmp_path, "broken.mt", "let = nope")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("MONTY_COLOR", "1")
+    assert cli._test_project() == 1
+    out = capsys.readouterr().out
+    assert "did not run" in out
+    assert "broken.mt" in out
+
+
+def test_no_color_wins_over_monty_color(tmp_path, monkeypatch, capsys):
+    write(tmp_path, "a.mt", 'test "one" {\n  assert true\n}')
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("MONTY_COLOR", "1")
+    monkeypatch.setenv("NO_COLOR", "1")
+    assert cli._test_project() == 0
+    assert "\x1b[" not in capsys.readouterr().out

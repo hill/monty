@@ -135,6 +135,13 @@ you what is in scope.
 6. `test` and `assert` are reserved. `before`, `after` and `fails` are
    not: they are recognised only where nothing else can appear, because
    they are too useful as ordinary names to take.
+7. On a terminal the runner draws one row per file and fills a green
+   dot or a red cross the moment each test settles, with the failure
+   details after the grid and the summary last. A file that cannot
+   start at all reads "did not run", which separates a broken
+   environment from a failing assertion. Pipes get plain text so
+   captured output stays stable, `MONTY_COLOR=1` forces the colour
+   path and `NO_COLOR` wins over everything.
 
 ## Limitations
 

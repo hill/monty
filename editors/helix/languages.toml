@@ -7,8 +7,7 @@ scope = "source.monty"
 injection-regex = "monty"
 file-types = ["mt"]
 roots = ["pyproject.toml", ".git"]
-comment-tokens = ["#"]
-block-comment-tokens = { start = "##", end = "" }
+comment-tokens = ["#", "##"]
 indent = { tab-width = 2, unit = "  " }
 language-servers = ["monty-lsp"]
 auto-format = false

@@ -147,9 +147,10 @@ def _doc_file(path: Path) -> int:
     return 0
 
 
-def _run_tests(path: Path, pattern: str | None) -> tuple[list, list]:
+def _run_tests(path: Path, pattern: str | None, report=None) -> tuple[list, list]:
     """Run one file's test blocks. Returns (passed names, failures), where a
-    failure is (display name, message, captured output)."""
+    failure is (display name, message, captured output). report, when given,
+    hears (display, failed) the moment each test settles, for live output."""
     import hashlib
     from contextlib import redirect_stdout
     from io import StringIO
@@ -186,13 +187,24 @@ def _run_tests(path: Path, pattern: str | None) -> tuple[list, list]:
         interpreter.run(source)
 
     passed, failures = [], []
+
+    def note_pass(display):
+        passed.append(display)
+        if report:
+            report(display, False)
+
+    def note_fail(display, message, output):
+        failures.append((display, message, output))
+        if report:
+            report(display, True)
+
     for node in interpreter.collect_tests:
         cases = [(node.name, None)]
         if node.cases is not None:
             try:
                 values = interpreter.eval(node.cases, interpreter.globals)
             except MontyError as error:
-                failures.append((node.name, error.render(), ""))
+                note_fail(node.name, error.render(), "")
                 continue
             cases = [(f"{node.name} {pretty(value)}", value) for value in values]
         for display, value in cases:
@@ -223,11 +235,11 @@ def _run_tests(path: Path, pattern: str | None) -> tuple[list, list]:
                         for hook in afters:
                             interpreter.exec_block(hook, env)
             except MontyError as error:
-                failures.append((display, error.render(), output.getvalue()))
+                note_fail(display, error.render(), output.getvalue())
             except Exception as error:  # noqa: BLE001 - a test is a boundary
-                failures.append((display, f"error: {error}", output.getvalue()))
+                note_fail(display, f"error: {error}", output.getvalue())
             else:
-                passed.append(display)
+                note_pass(display)
     for expression, expected, line in doctests:
         display = f"doc {expression}"
         if pattern and pattern not in f"{path}::{display}":
@@ -240,23 +252,117 @@ def _run_tests(path: Path, pattern: str | None) -> tuple[list, list]:
                 value = interpreter.run(expression)
             got = pretty_block(value)
             if got.strip() != expected:
-                failures.append(
-                    (
-                        display,
-                        f"line {line}: expected {expected}\n    got      {got.strip()}",
-                        output.getvalue(),
-                    )
+                note_fail(
+                    display,
+                    f"line {line}: expected {expected}\n    got      {got.strip()}",
+                    output.getvalue(),
                 )
             else:
-                passed.append(display)
+                note_pass(display)
         except MontyError as error:
-            failures.append((display, error.render(), output.getvalue()))
+            note_fail(display, error.render(), output.getvalue())
         except Exception as error:  # noqa: BLE001 - a doctest is a boundary
-            failures.append((display, f"error: {error}", output.getvalue()))
+            note_fail(display, f"error: {error}", output.getvalue())
     return passed, failures
 
 
+GREEN, RED, CYAN, DIM, BOLD, RESET = (
+    "\x1b[32m", "\x1b[31m", "\x1b[36m", "\x1b[2m", "\x1b[1m", "\x1b[0m",
+)
+
+
+def _colour_enabled() -> bool:
+    """Live coloured test output. On for a terminal, forced by MONTY_COLOR=1,
+    killed by NO_COLOR, and off for pipes so captured output stays plain."""
+    import os
+
+    if os.environ.get("NO_COLOR"):
+        return False
+    if os.environ.get("MONTY_COLOR"):
+        return True
+    return sys.stdout.isatty()
+
+
+def _failure_body(message: str, output: str) -> None:
+    for line in message.splitlines():
+        if line.strip().startswith("try:"):
+            print(f"    {CYAN}{line.strip()}{RESET}")
+        else:
+            print(f"    {line}")
+    if output.strip():
+        for line in output.rstrip().splitlines():
+            print(f"    {DIM}| {line}{RESET}")
+
+
+def _test_project_live(pattern: str | None) -> int:
+    """One row per file, a cell per test, filled in as each test settles."""
+    files = _project_files()
+    width = max((len(str(p)) for p in files), default=0)
+    total_passed, total_failed = 0, 0
+    test_failures = []  # (path, display, message, output)
+    file_errors = []  # (path, message)
+    rows = 0
+    def row_for(label: str):
+        state = {"started": False}
+
+        def begin():
+            if not state["started"]:
+                print(f"  {label:<{width}}  ", end="", flush=True)
+                state["started"] = True
+
+        def report(display, failed):
+            begin()
+            print(f"{RED}✗{RESET}" if failed else f"{GREEN}●{RESET}", end="", flush=True)
+
+        return state, begin, report
+
+    for path in files:
+        state, begin_row, report = row_for(str(path))
+        try:
+            passed, failures = _run_tests(path, pattern, report=report)
+        except KeyboardInterrupt:
+            print(flush=True)
+            raise
+        except (MontyError, OSError) as error:
+            message = error.render() if isinstance(error, MontyError) else str(error)
+            begin_row()
+            print(f"{RED}✗  did not run{RESET}")
+            file_errors.append((path, message))
+            total_failed += 1
+            rows += 1
+            continue
+        if not state["started"]:
+            continue
+        rows += 1
+        counts = f"  {DIM}{len(passed)}{RESET}"
+        if failures:
+            counts += f"  {RED}{len(failures)} failed{RESET}"
+        print(counts)
+        test_failures.extend((path, d, m, o) for d, m, o in failures)
+        total_passed += len(passed)
+        total_failed += len(failures)
+    if not rows:
+        print("no tests found")
+        return 0
+    if file_errors or test_failures:
+        print()
+        for path, message in file_errors:
+            print(f"{RED}✗ {path} did not run{RESET}")
+            _failure_body(message, "")
+        for path, display, message, output in test_failures:
+            print(f"{RED}✗ {path} :: {display}{RESET}")
+            _failure_body(message, output)
+    summary = f"{total_passed} passed"
+    if total_failed:
+        summary += f", {total_failed} failed"
+    tint = RED if total_failed else GREEN
+    print(f"\n{BOLD}{tint}{summary}{RESET}")
+    return int(bool(total_failed))
+
+
 def _test_project(pattern: str | None = None) -> int:
+    if _colour_enabled():
+        return _test_project_live(pattern)
     total_passed, total_failed = 0, 0
     tallies = []
     for path in _project_files():

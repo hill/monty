@@ -169,7 +169,16 @@ def library(name: str, base=None) -> ctypes.CDLL:
 
     if name.startswith(("./", "../")) or "/" in name:
         root = Path.cwd() if base is None else Path(base).resolve().parent
-        found = str((root / name).resolve())
+        target = (root / name).resolve()
+        if not target.exists():
+            # The same declaration should load on every platform, so a
+            # missing .so is allowed to mean the .dylib or .dll beside it.
+            for suffix in (".so", ".dylib", ".dll"):
+                sibling = target.with_suffix(suffix)
+                if sibling.exists():
+                    target = sibling
+                    break
+        found = str(target)
         hint = "build it first"
     else:
         found = ctypes.util.find_library(name) or name
@@ -179,6 +188,11 @@ def library(name: str, base=None) -> ctypes.CDLL:
     try:
         _LIBRARIES[found] = ctypes.CDLL(found)
     except OSError as error:
+        # dlopen repeats every path it tried; when the file simply is not
+        # there, one line says more.
+        if not Path(found).exists():
+            missing = f"there is no library at {found}" if "/" in found else f"cannot find the library {name!r}"
+            raise MontyError(missing, hint=hint) from error
         raise MontyError(f"cannot load the library {name!r}: {error}", hint=hint) from error
     return _LIBRARIES[found]
 
