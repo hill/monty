@@ -37,6 +37,7 @@ class FnExpr(Node):
     params: list  # of Param
     body: list
     ret_ann: object | None = None
+    arrow: bool = False  # written fn(x) => expr; body is [Return(expr)]
 
 @dataclass
 class Name(Node):
@@ -207,6 +208,7 @@ class FnDef(Node):
     body: list
     ret_ann: object | None = None
     tyvars: tuple = ()  # type parameter names, fn head[T](...)
+    arrow: bool = False  # written fn name(x) => expr; body is [Return(expr)]
     doc: str | None = None
     doc_line: int = 0
 

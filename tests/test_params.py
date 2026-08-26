@@ -164,3 +164,42 @@ def test_patterns_format_canonically():
         "}\n"
     )
     assert format_source(src) == src
+
+
+# expression-bodied functions
+
+
+def test_arrow_lambdas_run(run):
+    src = 'let kept = "a\\nbb\\n\\nccc".split("\\n").filter(fn(line: str) => len(line) > 0)\nkept'
+    assert run(src) == ["a", "bb", "ccc"]
+    assert run("let add = fn(a: num, b: num) => a + b\nadd(2, 3)") == 5
+
+
+def test_arrow_named_functions_run(run):
+    assert run("fn double(n: num) => n * 2\ndouble(21)") == 42
+
+
+def test_arrow_body_may_be_a_record(run):
+    assert run("let make = fn(n: num) => {value: n}\nmake(3)") == {"value": 3.0}
+
+
+def test_arrow_bodies_are_type_checked():
+    assert "return type mismatch" in errors("fn bad(n: num) -> num => \"text\"")[0]
+
+
+def test_arrow_and_block_forms_format_as_written():
+    src = (
+        "fn double(n: num) => n * 2\n"
+        "\n"
+        "fn triple(n: num) -> num {\n"
+        "  return n * 3\n"
+        "}\n"
+        "\n"
+        "let kept = xs.filter(fn(line: str) => len(line) > 0)\n"
+    )
+    assert format_source(src) == src
+
+
+def test_arrow_takes_one_expression_only(run):
+    with pytest.raises(MontyError):
+        run("fn f(n: num) => let x = 1")

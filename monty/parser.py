@@ -137,8 +137,9 @@ class Parser:
             if self.at_op("->"):
                 self.next()
                 ret_ann = self.type_expr()
+            body, arrow = self.fn_body(name.line)
             return A.FnDef(
-                name.value, params, self.block(), ret_ann=ret_ann, tyvars=tyvars,
+                name.value, params, body, ret_ann=ret_ann, tyvars=tyvars, arrow=arrow,
                 line=name.line, col=name.col,
             )
         if self.at_kw("type"):
@@ -402,6 +403,14 @@ class Parser:
             label.value, self.block(), var=var, var_col=var_col,
             pattern=pattern, cases=cases, line=t.line, col=t.col,
         )
+
+    def fn_body(self, line: int) -> tuple[list, bool]:
+        """A block, or `=> expr` sugar for a body of one return."""
+        if self.at_op("=>"):
+            t = self.next()
+            value = self.expression()
+            return [A.Return(value, line=t.line, col=t.col)], True
+        return self.block(), False
 
     def match_expr(self, t) -> A.Node:
         subject = self.expression()
@@ -982,7 +991,8 @@ class Parser:
                 if self.at_op("->"):
                     self.next()
                     ret_ann = self.type_expr()
-                return A.FnExpr(params, self.block(), ret_ann=ret_ann, line=t.line, col=t.col)
+                body, arrow = self.fn_body(t.line)
+                return A.FnExpr(params, body, ret_ann=ret_ann, arrow=arrow, line=t.line, col=t.col)
             raise MontyError(f"unexpected keyword {t.value!r}", t.line)
         if t.kind == "OP" and t.value == "(":
             expr = self.expression()

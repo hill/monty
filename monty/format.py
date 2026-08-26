@@ -163,6 +163,13 @@ class Formatter:
                 rendered_params = ", ".join(self.param_source(param) for param in params)
                 generics = f"[{', '.join(tyvars)}]" if tyvars else ""
                 returns = f" -> {pretty_type(ret_ann)}" if ret_ann is not None else ""
+                if node.arrow:
+                    value = self.expression(body[0].value)
+                    self.emit(
+                        f"fn {name}{generics}({rendered_params}){returns} => {value}{inline_comment}",
+                        indent,
+                    )
+                    return
                 self.emit(
                     f"fn {name}{generics}({rendered_params}){returns} {{{inline_comment}", indent
                 )
@@ -343,6 +350,8 @@ class Formatter:
         if isinstance(node, A.FnExpr):
             rendered = ", ".join(self.param_source(p) for p in node.params)
             returns = f" -> {pretty_type(node.ret_ann)}" if node.ret_ann is not None else ""
+            if node.arrow:
+                return f"fn({rendered}){returns} => {self.expression(node.body[0].value)}"
             body = " ".join(self.inline_statement(s) for s in node.body)
             return f"fn({rendered}){returns} {{ {body} }}"
         if isinstance(node, A.Bool):

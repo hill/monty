@@ -40,7 +40,7 @@ fn until[T](source: Stream[T], stop: fn(T) -> bool) -> Stream[T] {
   }
 }
 
-let small = until(counting(10), fn(n: num) -> bool { return n > 13 })
+let small = until(counting(10), fn(n: num) => n > 13)
 print("counted while small:", std.collect(small))
 
 test "a stream is lazy: an infinite source is fine if you stop pulling" {

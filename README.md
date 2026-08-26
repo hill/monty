@@ -296,6 +296,12 @@ function fails `monty lint`. An indented `#=>` line is a doctest that
 
 ### Strings and functions
 
+A function whose body is one expression can say so: `fn double(n: num)
+=> n * 2`, and inline, `xs.filter(fn(line: str) => len(line) > 0)`. The
+`=>` is the same arrow a match arm uses, a block body keeps its explicit
+`return`, and `fn(n: num) => {value: n}` returns the record a block
+could not.
+
 `f"{o.id} owes {o.total}"` interpolates any expression; strings insert
 raw and every other value uses its canonical presentation, so there is
 no format-specifier language to learn. `+` concatenates two strings and
