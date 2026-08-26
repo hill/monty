@@ -33,7 +33,7 @@ KEYWORDS = {
     "let", "fn", "if", "else", "for", "while", "in", "return", "break",
     "true", "false", "missing", "and", "or", "not",
     "type", "as", "where", "yield", "test", "assert", "use", "native", "foreign",
-    "to", "match",
+    "to", "match", "near", "within",
 }
 
 TWO_CHAR = {"==", "!=", "<=", ">=", "->", "??", "=>"}

@@ -1,0 +1,219 @@
+================================================================================
+union and intersection
+================================================================================
+
+type A = num or str
+type B = Named & Timed
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (type_decl
+    (type_identifier)
+    (union_type
+      (type_identifier)
+      (type_identifier)))
+  (type_decl
+    (type_identifier)
+    (and_type
+      (type_identifier)
+      (type_identifier))))
+
+================================================================================
+refinement and membership
+================================================================================
+
+type Port = num where it >= 1
+type Level = str in ["low", "high"]
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (type_decl
+    (type_identifier)
+    (refined_type
+      (type_identifier)
+      (binary
+        (identifier)
+        (number))))
+  (type_decl
+    (type_identifier)
+    (membership_type
+      (type_identifier)
+      (literal_type
+        (string
+          (string_content)))
+      (literal_type
+        (string
+          (string_content))))))
+
+================================================================================
+optional and list
+================================================================================
+
+type A = num?
+type B = num[]
+type C = num[][]
+type D = list[num]
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (type_decl
+    (type_identifier)
+    (optional_type
+      (type_identifier)))
+  (type_decl
+    (type_identifier)
+    (list_type
+      (type_identifier)))
+  (type_decl
+    (type_identifier)
+    (list_type
+      (list_type
+        (type_identifier))))
+  (type_decl
+    (type_identifier)
+    (list_type
+      (type_identifier)
+      (type_identifier))))
+
+================================================================================
+generic application and a dotted name
+================================================================================
+
+type A = Pair[num, str]
+type B = sqlite.Db
+type C = Stream[str]
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (type_decl
+    (type_identifier)
+    (generic_type
+      (type_identifier)
+      (type_identifier)
+      (type_identifier)))
+  (type_decl
+    (type_identifier)
+    (qualified_type
+      (identifier)
+      (type_identifier)))
+  (type_decl
+    (type_identifier)
+    (generic_type
+      (type_identifier)
+      (type_identifier))))
+
+================================================================================
+function type
+================================================================================
+
+type A = fn(num, str) -> bool
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (type_decl
+    (type_identifier)
+    (fn_type
+      (type_identifier)
+      (type_identifier)
+      (type_identifier))))
+
+================================================================================
+record type with a default
+================================================================================
+
+type A = {
+  name: str,
+  count: num = 0,
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (type_decl
+    (type_identifier)
+    (record_type
+      (record_type_field
+        (identifier)
+        (type_identifier))
+      (record_type_field
+        (identifier)
+        (type_identifier)
+        (number)))))
+
+================================================================================
+literal type
+================================================================================
+
+type A = 1 or 2 or "three"
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (type_decl
+    (type_identifier)
+    (union_type
+      (union_type
+        (literal_type
+          (number))
+        (literal_type
+          (number)))
+      (literal_type
+        (string
+          (string_content))))))
+
+================================================================================
+generic declaration
+================================================================================
+
+type Box[T] = {value: T}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (type_decl
+    (type_identifier)
+    (type_parameters
+      (type_identifier))
+    (record_type
+      (record_type_field
+        (identifier)
+        (type_identifier)))))
+
+================================================================================
+record return type before the body
+================================================================================
+
+fn parse(u: str) -> {host: str, port: num} {
+  return {host: u, port: 80}
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (fn_def
+    (identifier)
+    (parameter_list
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (record_type
+      (record_type_field
+        (identifier)
+        (type_identifier))
+      (record_type_field
+        (identifier)
+        (type_identifier)))
+    (block
+      (return_stmt
+        (record_lit
+          (record_entry
+            (identifier)
+            (identifier))
+          (record_entry
+            (identifier)
+            (number)))))))

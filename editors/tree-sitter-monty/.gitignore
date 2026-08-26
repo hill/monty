@@ -1,0 +1,6 @@
+*.so
+*.dylib
+*.wasm
+build/
+target/
+bindings/

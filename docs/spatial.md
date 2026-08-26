@@ -87,6 +87,9 @@ edges is smaller than half the longer side of the larger box. The rule is
 scale-relative, so it works the same on a thumbnail and a 4K frame, and it
 takes no parameter, because an operator with a tolerance argument is a
 function. Programs that need a specific distance can wait for box attributes.
+The word already exists at comparison precedence for numbers and durations,
+`docs/near.md`, so the region case extends that operator rather than adding
+one, the same type dispatch `in` and `overlaps` use.
 
 ## Evidence
 

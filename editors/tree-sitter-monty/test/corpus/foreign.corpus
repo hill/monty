@@ -1,0 +1,110 @@
+================================================================================
+foreign block
+================================================================================
+
+foreign "libc" {
+  struct Point {
+    x: num,
+    y: num,
+  }
+  fn qsort(ptr, num, num, fn(ptr, ptr) -> num)
+  fn strlen(s: ptr) -> num
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (foreign_block
+    (string
+      (string_content))
+    (foreign_struct
+      (foreign_keyword)
+      (type_identifier)
+      (foreign_field
+        (identifier)
+        (type_identifier))
+      (foreign_field
+        (identifier)
+        (type_identifier)))
+    (foreign_fn
+      (identifier)
+      (foreign_parameter
+        (type_identifier))
+      (foreign_parameter
+        (type_identifier))
+      (foreign_parameter
+        (type_identifier))
+      (foreign_parameter
+        (foreign_callback
+          (foreign_parameter
+            (type_identifier))
+          (foreign_parameter
+            (type_identifier))
+          (type_identifier))))
+    (foreign_fn
+      (identifier)
+      (foreign_parameter
+        (identifier)
+        (type_identifier))
+      (type_identifier))))
+
+================================================================================
+native declarations
+================================================================================
+
+native type Handle
+native fn random(n: num where it >= 1) -> num[]
+native fn open[T](path: str) -> T
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (native_type
+    (type_identifier))
+  (native_fn
+    (identifier)
+    (parameter_list
+      (parameter
+        (identifier)
+        (refined_type
+          (type_identifier)
+          (binary
+            (identifier)
+            (number)))))
+    (list_type
+      (type_identifier)))
+  (native_fn
+    (identifier)
+    (type_parameters
+      (type_identifier))
+    (parameter_list
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)))
+
+================================================================================
+keywords as field names
+================================================================================
+
+type Row = {
+  type: str,
+  in: num,
+  match: bool,
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (type_decl
+    (type_identifier)
+    (record_type
+      (record_type_field
+        (identifier)
+        (type_identifier))
+      (record_type_field
+        (identifier)
+        (type_identifier))
+      (record_type_field
+        (identifier)
+        (type_identifier)))))

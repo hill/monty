@@ -1172,6 +1172,8 @@ class Checker:
                 return T.record(out)
             case A.Unary(op=op, operand=operand):
                 return self.unary(node, op, T.widen(resolve(self.expr(operand), self.subst)))
+            case A.Near(left=left, right=right, within=within):
+                return self.near_op(node, left, right, within)
             case A.Binary(op=op, left=left, right=right):
                 lt = resolve(self.expr(left), self.subst)
                 rt = resolve(self.expr(right), self.subst)
@@ -1274,6 +1276,33 @@ class Checker:
         if op in ("<", "<=", ">", ">="):
             return self.ordering(node, lt, rt)
         return self.error(node, f"unknown operator {op!r}")
+
+    def near_op(self, node, left, right, within) -> T.Type:
+        lt, rt = T.widen(self.expr(left)), T.widen(self.expr(right))
+        if isinstance(lt, Var) or isinstance(rt, Var):
+            if within is not None:
+                self.expr(within)
+            return Var()
+        lifted = isinstance(lt, DistT) or isinstance(rt, DistT)
+        lp = lt.payload if isinstance(lt, DistT) else lt
+        rp = rt.payload if isinstance(rt, DistT) else rt
+        if lp == STR and rp == STR:
+            return self.error(
+                node,
+                "meaning has no default tolerance, state one against the similarity",
+                hint='"cat" ~ "kitten" > 0.8',
+            )
+        if lp == REGION and rp == REGION:
+            return self.error(
+                node,
+                "near on regions is designed but not built, docs/spatial.md has the plan",
+            )
+        kind = DUR if (lp == DUR and rp == DUR) else NUM
+        self.expect(left, lp, kind, "near")
+        self.expect(right, rp, kind, "near")
+        if within is not None:
+            self.expect(within, self.expr(within), kind, "near's within")
+        return DistT(BOOL) if lifted else BOOL
 
     def condition(self, node, lt: T.Type, rt: T.Type) -> T.Type:
         if not isinstance(lt, DistT):
@@ -1766,10 +1795,9 @@ BUILTINS = {
     "ord": _simple([STR], NUM),
     "chr": _simple([NUM], STR),
     "json_str": _simple([JSONT], STR),
-    "near": None,  # replaced below, needs named-argument handling
 }
 
-NAMED_BUILTINS = {"slider", "observe", "connect", "near"}
+NAMED_BUILTINS = {"slider", "observe", "connect"}
 BUILTIN_DOCS = set(BUILTINS)
 
 
@@ -1987,23 +2015,6 @@ def _connect_builtin(c: Checker, node, args, arg_types):
 BUILTINS["connect"] = _connect_builtin
 
 
-def _near_builtin(c: Checker, node, args, arg_types):
-    if len(args) != 2:
-        return c.error(node, "near wants (a, b)", hint="near(0.1 + 0.2, 0.3)")
-    # Two durations compare as durations; anything else must be numbers.
-    kind = DUR if all(t == DUR for t in arg_types) else NUM
-    c.expect(args[0], arg_types[0], kind, "near")
-    c.expect(args[1], arg_types[1], kind, "near")
-    for name, value in node.named:
-        if name != "within":
-            return c.error(node, f"near has no argument {name!r}", hint="within: 0.01")
-        c.expect(value, c.expr(value), kind, "near's within")
-    return BOOL
-
-
-BUILTINS["near"] = _near_builtin
-
-
 def _socket_send(c: Checker, node, ot, args, named):
     if named or len(args) != 1:
         return c.error(node, "send wants one string")
@@ -2073,6 +2084,7 @@ DOC_TARGETS = (
     | {"num", "str", "bool", "dur", "Json", "Image", "Region", "Audio", "Video",
        "Clip", "Transcript", "Stream", "Dist", "list"}
     | {"match", "missing", "if", "for", "while", "fn", "let", "type", "use",
-       "test", "assert", "yield", "as", "where", "to", "in", "or", "and", "not"}
+       "test", "assert", "yield", "as", "where", "to", "in", "or", "and", "not",
+       "near", "within"}
     | {"@", "~", "??", "&"}
 )

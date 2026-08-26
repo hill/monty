@@ -625,6 +625,7 @@ from.
 - [Guardrails](docs/guardrails.md), mistakes the language refuses to express.
 - [Inline evaluation](docs/eval.md), one-liners with self-importing packages.
 - [The web package](docs/web.md), HTTP, SSE and websockets written in monty.
+- [near](docs/near.md), `~` measures similarity, `near` judges closeness.
 
 ## Direction
 

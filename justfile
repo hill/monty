@@ -24,6 +24,42 @@ rust-demo:
 lint:
     uv run ruff check monty tests
 
+# Regenerate the tree-sitter parser from grammar.js.
+grammar:
+    cd editors/tree-sitter-monty && bunx tree-sitter-cli@0.25 generate
+
+# The corpus, then every .mt file in the repo. A file that parses under
+# monty/parser.py and not under the grammar is a grammar bug.
+grammar-test: grammar
+    #!/usr/bin/env bash
+    set -euo pipefail
+    root=$PWD
+    cd editors/tree-sitter-monty
+    bunx tree-sitter-cli@0.25 test
+    fail=0
+    for f in $(git -C "$root" ls-files '*.mt'); do
+      if bunx tree-sitter-cli@0.25 parse -q "$root/$f" 2>&1 | grep -qE 'ERROR|MISSING'; then
+        echo "parse failed: $f"
+        fail=1
+      fi
+    done
+    exit $fail
+
+# Build the grammar into Helix's runtime and link the queries, both tracking
+# this checkout.
+helix: grammar
+    #!/usr/bin/env bash
+    set -euo pipefail
+    runtime=~/.config/helix/runtime
+    mkdir -p "$runtime/grammars"
+    rm -rf "$runtime/queries/monty"
+    mkdir -p "$runtime/queries"
+    ln -s "$PWD/editors/tree-sitter-monty/queries" "$runtime/queries/monty"
+    cc -shared -fPIC -O2 -I editors/tree-sitter-monty/src \
+      editors/tree-sitter-monty/src/parser.c editors/tree-sitter-monty/src/scanner.c \
+      -o "$runtime/grammars/monty.so"
+    echo "add editors/helix/languages.toml to ~/.config/helix/languages.toml"
+
 # Pull the local model weights the media providers use.
 models:
     ollama pull qwen3-vl:4b

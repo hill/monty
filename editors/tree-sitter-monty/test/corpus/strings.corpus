@@ -1,0 +1,146 @@
+================================================================================
+a hash inside a string is not a comment
+================================================================================
+
+let a = url.split("#")[0]
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (index
+      (call
+        (attr
+          (identifier)
+          (identifier))
+        (argument_list
+          (string
+            (string_content))))
+      (number))))
+
+================================================================================
+escapes
+================================================================================
+
+let a = "tab\there\né\x41\\"
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (string
+      (string_content)
+      (escape_sequence)
+      (string_content)
+      (escape_sequence)
+      (string_content)
+      (escape_sequence)
+      (escape_sequence))))
+
+================================================================================
+f-string with an expression
+================================================================================
+
+let a = f"{len(xs)} of {rows.map(double)} at {n}s"
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (fstring
+      (interpolation
+        (call
+          (identifier)
+          (argument_list
+            (identifier))))
+      (string_content)
+      (interpolation
+        (call
+          (attr
+            (identifier)
+            (identifier))
+          (argument_list
+            (identifier))))
+      (string_content)
+      (interpolation
+        (identifier))
+      (string_content))))
+
+================================================================================
+f-string with doubled braces
+================================================================================
+
+let a = f"{{literal}} and {value}"
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (fstring
+      (escape_sequence)
+      (string_content)
+      (escape_sequence)
+      (string_content)
+      (interpolation
+        (identifier)))))
+
+================================================================================
+string spanning lines
+================================================================================
+
+let a = "one
+two"
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (string
+      (string_content))))
+
+================================================================================
+durations against numbers
+================================================================================
+
+let a = 3.5s
+let b = 3.5
+let c = .5s
+let d = xs
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (duration))
+  (let_stmt
+    (identifier)
+    (number))
+  (let_stmt
+    (identifier)
+    (duration))
+  (let_stmt
+    (identifier)
+    (identifier)))
+
+================================================================================
+doc comment against a plain comment
+================================================================================
+
+## documented
+# ordinary
+let a = 1
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (doc_comment)
+  (comment)
+  (let_stmt
+    (identifier)
+    (number)))

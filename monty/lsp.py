@@ -20,7 +20,7 @@ from .types import pretty_type
 NOTEBOOK_TYPE = "monty-notebook"
 
 KEYWORDS = ["let", "fn", "if", "else", "for", "while", "in", "return", "break", "and", "or", "not",
-            "true", "false", "missing", "type", "as", "where", "each", "yield", "test", "assert", "before", "after", "use", "native", "foreign", "to", "match"]
+            "true", "false", "missing", "type", "as", "where", "each", "yield", "test", "assert", "before", "after", "use", "native", "foreign", "to", "match", "near", "within"]
 
 BUILTINS = {
     "print": "print(values...) writes to stdout",
@@ -75,7 +75,6 @@ BUILTINS = {
     "floor": "floor(num | Dist[num])",
     "str": "str(value) -> str",
     "num": "num(str | num) -> num",
-    "near": "near(a, b) -> bool, true within one part in a million; near(a, b, within: 0.01) sets the tolerance",
     "ord": 'ord("A") -> num, the code point of one character',
     "chr": "chr(65) -> str, the character of one code point",
     "json_str": "json_str(json) -> str, the inverse of json_text",
@@ -115,6 +114,8 @@ OPERATOR_DOCS = {
     "??": "default: (T? ?? T) -> T; the right side runs only when the left is missing",
     "&": "record composition in a type: Receipt & {seen: dur}",
     "to": "estimate: 20 to 40 -> Dist[num], a stated 90% interval, lognormal when both ends are positive",
+    "near": "close enough: a near b -> bool, one part in a million by default; lifts over Dist",
+    "within": "the tolerance for near: cost near 3.5 within 0.2",
 }
 
 server = LanguageServer(

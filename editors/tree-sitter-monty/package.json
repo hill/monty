@@ -1,0 +1,25 @@
+{
+  "name": "tree-sitter-monty",
+  "version": "0.1.0",
+  "description": "monty grammar for tree-sitter",
+  "license": "MIT",
+  "keywords": ["parser", "tree-sitter", "monty"],
+  "files": ["grammar.js", "queries/*", "src/**"],
+  "devDependencies": {
+    "tree-sitter-cli": "^0.25.0"
+  },
+  "scripts": {
+    "generate": "tree-sitter generate",
+    "test": "tree-sitter test"
+  },
+  "tree-sitter": [
+    {
+      "scope": "source.monty",
+      "path": ".",
+      "file-types": ["mt"],
+      "highlights": "queries/highlights.scm",
+      "injections": "queries/injections.scm",
+      "locals": "queries/locals.scm"
+    }
+  ]
+}

@@ -1,0 +1,308 @@
+================================================================================
+precedence ladder
+================================================================================
+
+let a = 1 + 2 * 3 - 4 / 5 % 6
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (binary
+      (binary
+        (number)
+        (binary
+          (number)
+          (number)))
+      (binary
+        (binary
+          (number)
+          (number))
+        (number)))))
+
+================================================================================
+coalesce is right associative
+================================================================================
+
+let a = x ?? y ?? z
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (binary
+      (identifier)
+      (binary
+        (identifier)
+        (identifier)))))
+
+================================================================================
+pipe, similarity and estimate
+================================================================================
+
+let a = rows | filter | count
+let b = clip ~ query
+let c = 3 to 5
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (binary
+      (binary
+        (identifier)
+        (identifier))
+      (identifier)))
+  (let_stmt
+    (identifier)
+    (binary
+      (identifier)
+      (identifier)))
+  (let_stmt
+    (identifier)
+    (binary
+      (number)
+      (number))))
+
+================================================================================
+confidence and sift share the at sign
+================================================================================
+
+let a = guess @ 0.9
+let b = json("f") @ Row[]
+let c = rows @ list[Row]
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (binary
+      (identifier)
+      (number)))
+  (let_stmt
+    (identifier)
+    (sift
+      (call
+        (identifier)
+        (argument_list
+          (string
+            (string_content))))
+      (list_type
+        (type_identifier))))
+  (let_stmt
+    (identifier)
+    (sift
+      (identifier)
+      (list_type
+        (type_identifier)
+        (type_identifier)))))
+
+================================================================================
+postfix chain
+================================================================================
+
+let a = rows[1:].join("/").split(":")[0].name
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (attr
+      (index
+        (call
+          (attr
+            (call
+              (attr
+                (slice
+                  (identifier)
+                  (number))
+                (identifier))
+              (argument_list
+                (string
+                  (string_content))))
+            (identifier))
+          (argument_list
+            (string
+              (string_content))))
+        (number))
+      (identifier))))
+
+================================================================================
+cast, fallible cast
+================================================================================
+
+let a = text as num
+let b = text as? num
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (cast
+      (identifier)
+      (type_identifier)))
+  (let_stmt
+    (identifier)
+    (cast
+      (identifier)
+      (type_identifier))))
+
+================================================================================
+named arguments
+================================================================================
+
+near(a, b, within: 0.01)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (expr_stmt
+    (call
+      (identifier)
+      (argument_list
+        (identifier)
+        (identifier)
+        (named_argument
+          (identifier)
+          (number))))))
+
+================================================================================
+record literal with a spread
+================================================================================
+
+let a = {...base, name: "x", "quoted key": 1}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (record_lit
+      (spread
+        (identifier))
+      (record_entry
+        (identifier)
+        (string
+          (string_content)))
+      (record_entry
+        (string
+          (string_content))
+        (number)))))
+
+================================================================================
+function expression
+================================================================================
+
+let f = fn(x: num) -> num => x + 1
+let g = fn(x) { return x }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (fn_expr
+      (parameter_list
+        (parameter
+          (identifier)
+          (type_identifier)))
+      (type_identifier)
+      (arrow_body
+        (binary
+          (identifier)
+          (number)))))
+  (let_stmt
+    (identifier)
+    (fn_expr
+      (parameter_list
+        (parameter
+          (identifier)))
+      (block
+        (return_stmt
+          (identifier))))))
+
+================================================================================
+match with a guard and a record result
+================================================================================
+
+let a = match row {
+  {kind: "a"} if row.n > 0 => 1
+  [first, ...rest] => first
+  1 or 2 => 3
+  other => ({wrapped: other})
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (match_expr
+      (identifier)
+      (match_arm
+        (pattern_record
+          (pattern_field
+            (identifier)
+            (pattern_literal
+              (string
+                (string_content)))))
+        (binary
+          (attr
+            (identifier)
+            (identifier))
+          (number))
+        (number))
+      (match_arm
+        (pattern_list
+          (pattern_bind
+            (identifier))
+          (pattern_rest
+            (identifier)))
+        (identifier))
+      (match_arm
+        (pattern_or
+          (pattern_literal
+            (number))
+          (pattern_literal
+            (number)))
+        (number))
+      (match_arm
+        (pattern_bind
+          (identifier))
+        (parenthesized
+          (record_lit
+            (record_entry
+              (identifier)
+              (identifier))))))))
+
+================================================================================
+a record head needs parens
+================================================================================
+
+if ({a: 1}).a {
+  print(1)
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (if_stmt
+    (attr
+      (parenthesized
+        (record_lit
+          (record_entry
+            (identifier)
+            (number))))
+      (identifier))
+    (block
+      (expr_stmt
+        (call
+          (identifier)
+          (argument_list
+            (number)))))))

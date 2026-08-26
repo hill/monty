@@ -475,17 +475,9 @@ class Interpreter:
             node = node.left if not truthy(left, node.line) else node.right
         if isinstance(node, A.Unary) and node.op == "not":
             lines.append(f"  {render(node.operand)} is {pretty(self.eval(node.operand, env))}")
-        elif isinstance(node, A.Binary) and node.op in COMPARE:
+        elif (isinstance(node, A.Binary) and node.op in COMPARE) or isinstance(node, A.Near):
             lines.append(f"  left:  {pretty_block(self.eval(node.left, env))}")
             lines.append(f"  right: {pretty_block(self.eval(node.right, env))}")
-        elif (
-            isinstance(node, A.Call)
-            and isinstance(node.fn, A.Name)
-            and node.fn.ident == "near"
-            and len(node.args) == 2
-        ):
-            lines.append(f"  left:  {pretty_block(self.eval(node.args[0], env))}")
-            lines.append(f"  right: {pretty_block(self.eval(node.args[1], env))}")
         elif node is not expr:
             lines.append(f"  {render(node)} is false")
         return "\n".join(lines)
@@ -624,6 +616,13 @@ class Interpreter:
             case A.Sift(expr=inner, type=ann):
                 good, _ = self.eval_sift(inner, ann, env, node.line)
                 return good
+            case A.Near(left=left, right=right, within=within):
+                lv = self.eval(left, env)
+                rv = self.eval(right, env)
+                wv = self.eval(within, env) if within is not None else None
+                if isinstance(lv, D.Dist) or isinstance(rv, D.Dist):
+                    return D.lift2(lambda a, b: _near(a, b, wv), lv, rv)
+                return _near(lv, rv, wv)
             case A.Binary(op=op, left=left, right=right):
                 if op == "??":
                     lv = self.eval(left, env)
@@ -1208,7 +1207,6 @@ def install_builtins(env: Env):
     reg("ord", _ord)
     reg("chr", _chr)
     reg("json_str", _json_str)
-    reg("near", _near)
 
 
 def run_file(path: str):

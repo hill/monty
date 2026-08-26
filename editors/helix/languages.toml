@@ -1,0 +1,21 @@
+# Merge into ~/.config/helix/languages.toml, then run `just helix` from the
+# repo root to link the queries and build the grammar.
+
+[[language]]
+name = "monty"
+scope = "source.monty"
+injection-regex = "monty"
+file-types = ["mt"]
+roots = ["pyproject.toml", ".git"]
+comment-tokens = ["#"]
+block-comment-tokens = { start = "##", end = "" }
+indent = { tab-width = 2, unit = "  " }
+language-servers = ["monty-lsp"]
+auto-format = false
+
+[language-server.monty-lsp]
+command = "monty-lsp"
+
+[[grammar]]
+name = "monty"
+source = { git = "https://github.com/hill/monty", rev = "main", subpath = "editors/tree-sitter-monty" }

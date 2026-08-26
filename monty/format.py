@@ -25,6 +25,7 @@ PRECEDENCE = {
     ">": 5,
     ">=": 5,
     "in": 5,
+    "near": 5,
     "??": 5.5,
     "~": 6,
     "to": 6.5,
@@ -376,11 +377,27 @@ class Formatter:
             return f"({text})" if precedence < parent_precedence else text
         if isinstance(node, A.Match):
             return self.match_source(node)
+        if isinstance(node, A.Near):
+            precedence = PRECEDENCE["near"]
+            left = self.expression(node.left, precedence)
+            # A range next to near stays grouped: (20 to 40) near 30.
+            if isinstance(node.left, A.Binary) and node.left.op == "to":
+                left = f"({self.expression(node.left)})"
+            right_text = self.expression(node.right, precedence, right=True)
+            if isinstance(node.right, A.Binary) and node.right.op == "to":
+                right_text = f"({self.expression(node.right)})"
+            text = f"{left} near {right_text}"
+            if node.within is not None:
+                text += f" within {self.expression(node.within, precedence, right=True)}"
+            needs_parens = precedence < parent_precedence or (right and precedence == parent_precedence)
+            return f"({text})" if needs_parens else text
         if isinstance(node, A.Binary):
             precedence = PRECEDENCE[node.op]
             right_assoc = node.op in RIGHT_ASSOC
-            left = self.expression(node.left, precedence, right=right_assoc)
-            if node.op == "@" and isinstance(node.left, A.Binary):
+            # to does not chain, so an equal-precedence operand needs
+            # parentheses on either side to parse back.
+            left = self.expression(node.left, precedence, right=right_assoc or node.op == "to")
+            if node.op == "@" and isinstance(node.left, (A.Binary, A.Near)):
                 left = f"({self.expression(node.left)})"
             # A range next to a comparison stays grouped: (20 to 40) > 35.
             if node.op in ("==", "!=", "<", "<=", ">", ">="):

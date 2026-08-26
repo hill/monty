@@ -144,31 +144,38 @@ def test_json_str_serialises(run):
 
 
 def test_near_is_approximate_equality(run):
-    assert run("near(0.1 + 0.2, 0.3)") is True
+    assert run("0.1 + 0.2 near 0.3") is True
     assert run("0.1 + 0.2 == 0.3") is False
-    assert run("near(3.5, 3.4)") is False
-    assert run("near(1000000, 1000001)") is True
-    assert run("near(0, 0)") is True
-    assert run("near(3.5, 3.4, within: 0.2)") is True
-    assert run("near(3.5, 3.4, within: 0.05)") is False
-    assert run("near(90s, 90.00001s)") is True
-    assert run("near(1s, 2s, within: 0.5s)") is False
+    assert run("3.5 near 3.4") is False
+    assert run("1000000 near 1000001") is True
+    assert run("0 near 0") is True
+    assert run("3.5 near 3.4 within 0.2") is True
+    assert run("3.5 near 3.4 within 0.05") is False
+    assert run("90s near 90.00001s") is True
+    assert run("1s near 2s within 0.5s") is False
 
 
-def test_near_refuses_mismatched_kinds(run):
+def test_near_lifts_over_distributions(run):
+    assert run("p((1 to 9) near 5 within 100)") == 1.0
+    assert run("p(gauss(0, 1) near 1000 within 0.1)") == 0.0
+
+
+def test_near_refuses_what_has_no_default(run):
     from monty.errors import MontyCheckError
 
     with pytest.raises(MontyCheckError, match="near wants num, got dur"):
-        run("near(2s, 2)")
-    with pytest.raises(MontyCheckError, match="no argument 'wobble'"):
-        run("near(1, 2, wobble: 3)")
-    with pytest.raises(MontyCheckError, match="near wants"):
-        run('near("a", "b")')
+        run("2s near 2")
+    with pytest.raises(MontyCheckError, match="near's within wants dur"):
+        run("2s near 3s within 1")
+    with pytest.raises(MontyCheckError, match="meaning has no default tolerance"):
+        run('"cat" near "kitten"')
+    with pytest.raises(MontyCheckError, match="near wants num, got bool"):
+        run("1 near 2 near 3")
 
 
 def test_a_failed_near_assert_shows_both_values(run):
     with pytest.raises(MontyError) as caught:
-        run("assert near(0.31, 0.3)")
+        run("assert 0.31 near 0.3")
     message = str(caught.value)
     assert "left:  0.31" in message
     assert "right: 0.3" in message

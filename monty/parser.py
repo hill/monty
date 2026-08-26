@@ -837,9 +837,17 @@ class Parser:
 
     def comparison(self) -> A.Node:
         left = self.coalesce()
-        while self.at_op("==", "!=", "<", "<=", ">", ">=") or self.at_kw("in"):
+        while self.at_op("==", "!=", "<", "<=", ">", ">=") or self.at_kw("in", "near"):
             t = self.next()
-            left = A.Binary(t.value, left, self.coalesce(), line=t.line, col=t.col)
+            if t.value == "near":
+                right = self.coalesce()
+                within = None
+                if self.at_kw("within"):
+                    self.next()
+                    within = self.coalesce()
+                left = A.Near(left, right, within, line=t.line, col=t.col)
+            else:
+                left = A.Binary(t.value, left, self.coalesce(), line=t.line, col=t.col)
         return left
 
     def coalesce(self) -> A.Node:

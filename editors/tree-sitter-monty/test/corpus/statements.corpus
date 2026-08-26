@@ -1,0 +1,269 @@
+================================================================================
+let with a type
+================================================================================
+
+let n: num = 1
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (type_identifier)
+    (number)))
+
+================================================================================
+let pair
+================================================================================
+
+let rows, issues = read("f.json") as Row[]
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_pair
+    (identifier)
+    (identifier)
+    (cast
+      (call
+        (identifier)
+        (argument_list
+          (string
+            (string_content))))
+      (list_type
+        (type_identifier)))))
+
+================================================================================
+let destructuring
+================================================================================
+
+let {a, b} = point
+let [x, y] = pair
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_pattern
+    (pattern_record
+      (pattern_field
+        (identifier))
+      (pattern_field
+        (identifier)))
+    (identifier))
+  (let_pattern
+    (pattern_list
+      (pattern_bind
+        (identifier))
+      (pattern_bind
+        (identifier)))
+    (identifier)))
+
+================================================================================
+function with an arrow body
+================================================================================
+
+fn double(x: num) => x * 2
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (fn_def
+    (identifier)
+    (parameter_list
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (arrow_body
+      (binary
+        (identifier)
+        (number)))))
+
+================================================================================
+generic function
+================================================================================
+
+fn first_of[T](items: T[]) -> T {
+  return items[0]
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (fn_def
+    (identifier)
+    (type_parameters
+      (type_identifier))
+    (parameter_list
+      (parameter
+        (identifier)
+        (list_type
+          (type_identifier))))
+    (type_identifier)
+    (block
+      (return_stmt
+        (index
+          (identifier)
+          (number))))))
+
+================================================================================
+hook
+================================================================================
+
+before {
+  print("start")
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (hook
+    (hook_keyword)
+    (block
+      (expr_stmt
+        (call
+          (identifier)
+          (argument_list
+            (string
+              (string_content))))))))
+
+================================================================================
+before as an ordinary name
+================================================================================
+
+let before = 1
+print(before)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (number))
+  (expr_stmt
+    (call
+      (identifier)
+      (argument_list
+        (identifier)))))
+
+================================================================================
+control flow
+================================================================================
+
+for row in rows {
+  if row.ok {
+    yield row
+  } else if row.retry {
+    break
+  }
+}
+while more {
+  assert count > 0
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (for_stmt
+    (identifier)
+    (identifier)
+    (block
+      (if_stmt
+        (attr
+          (identifier)
+          (identifier))
+        (block
+          (yield_stmt
+            (identifier)))
+        (if_stmt
+          (attr
+            (identifier)
+            (identifier))
+          (block
+            (break_stmt))))))
+  (while_stmt
+    (identifier)
+    (block
+      (assert_stmt
+        (binary
+          (identifier)
+          (number))))))
+
+================================================================================
+assert fails
+================================================================================
+
+assert fails {
+  boom()
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assert_fails
+    (fails_keyword)
+    (block
+      (expr_stmt
+        (call
+          (identifier)
+          (argument_list))))))
+
+================================================================================
+test with cases
+================================================================================
+
+test "doubles" for {input, want} in cases {
+  assert double(input) == want
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (test_def
+    (string
+      (string_content))
+    (pattern_record
+      (pattern_field
+        (identifier))
+      (pattern_field
+        (identifier)))
+    (identifier)
+    (block
+      (assert_stmt
+        (binary
+          (call
+            (identifier)
+            (argument_list
+              (identifier)))
+          (identifier))))))
+
+================================================================================
+use with an alias
+================================================================================
+
+use "sys" as system
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (use_stmt
+    (string
+      (string_content))
+    (identifier)))
+
+================================================================================
+a bracket opening a line starts a statement
+================================================================================
+
+let a = f
+[1, 2]
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (identifier))
+  (expr_stmt
+    (list_lit
+      (number)
+      (number))))

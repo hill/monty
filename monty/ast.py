@@ -63,6 +63,15 @@ class Binary(Node):
     right: Node
 
 @dataclass
+class Near(Node):
+    """a near b, close enough to act on. The optional within clause
+    states the tolerance; without it each kind supplies an honest
+    default."""
+    left: Node
+    right: Node
+    within: object = None  # Node | None
+
+@dataclass
 class Call(Node):
     fn: Node
     args: list
