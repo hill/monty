@@ -188,7 +188,7 @@ def repl():
             message = e.render()
             if colours:
                 message = re.sub(r"^error", f"{RED}error{RESET}", message)
-                message = re.sub(r"^(  try:.*)$", f"{DIM}\\1{RESET}", message, flags=re.M)
+                message = re.sub(r"^(  try:.*)$", f"{DIM}\\1{RESET}", message, flags=re.MULTILINE)
             print(message)
         except KeyboardInterrupt:
             # The entry dies; the session and its bindings live on.
