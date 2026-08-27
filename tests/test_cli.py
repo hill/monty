@@ -303,6 +303,198 @@ def test_failing_case_table_keeps_other_passes(tmp_path, monkeypatch, capsys):
     assert "division by zero" in captured.err
 
 
+# every subcommand reaches its handler
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["test", "one", "two"],
+        ["session", "extra"],
+        ["mcp", "extra"],
+        ["-e"],
+        ["doc"],
+        ["doc", "one", "two"],
+        ["kernel"],
+        ["setup", "extra"],
+    ],
+)
+def test_more_invalid_command_arguments_exit_with_usage(args, capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(args)
+
+    assert exc.value.code == 2
+    assert "error:" in capsys.readouterr().err
+
+
+def test_test_command_passes_its_filter(monkeypatch):
+    seen = []
+    monkeypatch.setattr(cli, "_test_project", lambda pattern: seen.append(pattern) or 0)
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["test", "alpha"])
+
+    assert exc.value.code == 0
+    assert seen == ["alpha"]
+
+
+def test_session_command_serves_stdio(monkeypatch):
+    called = []
+    monkeypatch.setattr("monty.session.serve_session", lambda: called.append(True))
+
+    cli.main(["session"])
+
+    assert called == [True]
+
+
+def test_mcp_command_serves_agents(monkeypatch):
+    monkeypatch.setattr("monty.session.serve_mcp", lambda: 0)
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["mcp"])
+
+    assert exc.value.code == 0
+
+
+def test_kernel_command_serves_an_editor(monkeypatch):
+    called = []
+    monkeypatch.setattr("monty.kernel.serve_kernel", called.append)
+
+    cli.main(["kernel", "analysis.mt"])
+
+    assert called == ["analysis.mt"]
+
+
+def test_doc_command_prints_a_file(tmp_path, capsys):
+    path = tmp_path / "lib.mt"
+    path.write_text("## Adds one.\nfn inc(n: num) -> num { return n + 1 }\n")
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["doc", str(path)])
+
+    assert exc.value.code == 0
+    assert "fn inc(n: num) -> num" in capsys.readouterr().out
+
+
+def test_setup_command_installs_dependencies(monkeypatch):
+    monkeypatch.setattr("monty.setup.main", lambda: 0)
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["setup"])
+
+    assert exc.value.code == 0
+
+
+def test_a_notebook_that_will_not_open_reports_one_line(monkeypatch, capsys):
+    def refuse(_path):
+        raise OSError("no such file")
+
+    monkeypatch.setattr("monty.notebook.serve_notebook", refuse)
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["notebook", "gone.mt"])
+
+    assert exc.value.code == 1
+    assert capsys.readouterr().err == "error: no such file\n"
+
+
+# what happens when a file will not run
+
+
+def test_a_missing_file_is_not_mistaken_for_a_command(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["gone.mt"])
+
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert "no such file 'gone.mt'" in err
+    assert "try:" not in err
+
+
+def test_a_word_that_resembles_no_command_gets_no_hint(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["zzzz"])
+
+    assert exc.value.code == 1
+    assert "no such file 'zzzz'" in capsys.readouterr().err
+
+
+def test_a_file_that_cannot_be_read(monkeypatch, capsys):
+    def refuse(_path):
+        raise PermissionError
+
+    monkeypatch.setattr(cli, "run_file", refuse)
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["locked.mt"])
+
+    assert exc.value.code == 1
+    assert "permission denied" in capsys.readouterr().err
+
+
+def test_a_program_error_renders_without_a_traceback(monkeypatch, capsys):
+    from monty.errors import MontyError
+
+    def refuse(_path):
+        raise MontyError("bad program", 3)
+
+    monkeypatch.setattr(cli, "run_file", refuse)
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["broken.mt"])
+
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert "bad program" in err
+    assert "Traceback" not in err
+
+
+def test_an_interrupt_leaves_no_traceback(monkeypatch, capsys):
+    def interrupt(_argv):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "_dispatch", interrupt)
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main([])
+
+    assert exc.value.code == 130
+    assert capsys.readouterr().err == ""
+
+
+def test_a_monty_error_escaping_a_subcommand_still_renders(monkeypatch, capsys):
+    from monty.errors import MontyError
+
+    def refuse(_argv):
+        raise MontyError("nothing parsed", 1)
+
+    monkeypatch.setattr(cli, "_dispatch", refuse)
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main([])
+
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert "nothing parsed" in err
+    assert "Traceback" not in err
+
+
+def test_a_host_error_is_one_line_unless_debugging(monkeypatch, capsys):
+    def boom(_argv):
+        raise RuntimeError("something gave way")
+
+    monkeypatch.setattr(cli, "_dispatch", boom)
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main([])
+    assert exc.value.code == 1
+    assert capsys.readouterr().err == "error: something gave way\n"
+
+    monkeypatch.setenv("MONTY_DEBUG", "1")
+    with pytest.raises(RuntimeError):
+        cli.main([])
+
+
 # the interactive REPL's completion, highlighting and exits
 
 

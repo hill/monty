@@ -217,6 +217,62 @@ def test_tests_are_seeded_stably(tmp_path, monkeypatch, capsys):
     assert capsys.readouterr().err.split("|")[-1] == first.split("|")[-1]
 
 
+def test_a_case_binds_a_plain_variable(tmp_path, monkeypatch, capsys):
+    write(tmp_path, "a.mt", 'test "sizes" for n in [1, 2] {\n  assert n > 0\n}')
+    monkeypatch.chdir(tmp_path)
+
+    assert cli._test_project() == 0
+    assert "2 passed" in capsys.readouterr().out
+
+
+def test_a_test_that_fails_in_a_way_monty_does_not_model(tmp_path, monkeypatch, capsys):
+    write(
+        tmp_path,
+        "a.mt",
+        "fn deep(n: num) -> num {\n  return deep(n + 1)\n}\n"
+        'test "deep" {\n  assert deep(1) > 0\n}',
+    )
+    monkeypatch.chdir(tmp_path)
+
+    assert cli._test_project() == 1
+    assert "recursion" in capsys.readouterr().err
+
+
+def test_a_filter_that_names_a_test_skips_the_doc_examples(tmp_path, monkeypatch, capsys):
+    write(
+        tmp_path,
+        "a.mt",
+        "## Adds one.\n##\n##   inc(1)  #=> 2\n"
+        "fn inc(n: num) -> num {\n  return n + 1\n}\n"
+        'test "keep" {\n  assert true\n}',
+    )
+    monkeypatch.chdir(tmp_path)
+
+    assert cli._test_project("keep") == 0
+    assert "1 passed" in capsys.readouterr().out
+
+
+def test_a_doc_example_that_does_not_run(tmp_path, monkeypatch, capsys):
+    write(tmp_path, "a.mt", "## A note.\n##\n##   nope  #=> 1\nlet x = 1\n")
+    monkeypatch.chdir(tmp_path)
+
+    assert cli._test_project() == 1
+    assert "unknown name 'nope'" in capsys.readouterr().err
+
+
+def test_a_doc_example_that_fails_in_a_way_monty_does_not_model(tmp_path, monkeypatch, capsys):
+    write(
+        tmp_path,
+        "a.mt",
+        "## Recurses.\n##\n##   deep(1)  #=> 1\n"
+        "fn deep(n: num) -> num {\n  return deep(n + 1)\n}\n",
+    )
+    monkeypatch.chdir(tmp_path)
+
+    assert cli._test_project() == 1
+    assert "recursion" in capsys.readouterr().err
+
+
 # formatting
 
 

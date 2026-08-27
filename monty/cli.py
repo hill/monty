@@ -147,18 +147,141 @@ def _doc_file(path: Path) -> int:
     return 0
 
 
+class _Tally:
+    """Where one file's outcomes land. report, when given, hears each test
+    the moment it settles, so a live grid fills in as the file runs."""
+
+    def __init__(self, report=None):
+        self.report = report
+        self.passed = []
+        self.failures = []
+
+    def note_pass(self, display: str) -> None:
+        self.passed.append(display)
+        if self.report:
+            self.report(display, False)
+
+    def note_fail(self, display: str, message: str, output: str = "") -> None:
+        self.failures.append((display, message, output))
+        if self.report:
+            self.report(display, True)
+
+
+def _selected(path: Path, pattern: str, stmts, doctests) -> bool:
+    """Whether a filtered run should execute this file at all. A filter
+    that names only a parameterized case value still needs its file or
+    test name to appear in the pattern's text."""
+    from . import ast as A
+
+    names = [stmt.name for stmt in stmts if isinstance(stmt, A.TestDef)]
+    doc_names = [f"doc {expression}" for expression, _, _ in doctests]
+    candidates = [f"{path}::{name}" for name in names + doc_names]
+    return pattern in str(path) or any(
+        pattern in candidate or name in pattern
+        for candidate, name in zip(candidates, names + doc_names)
+    )
+
+
+def _seed_for(path: Path, display: str) -> None:
+    """A stable per-test seed, derived from the name rather than the file's
+    contents, so a test's samples survive unrelated edits."""
+    import hashlib
+
+    from . import dist as D
+
+    digest = hashlib.sha256(f"{path}\0{display}".encode()).hexdigest()
+    D.set_seed(int(digest[:16], 16))
+
+
+def _cases_of(interpreter, node, tally: _Tally) -> list:
+    """(display name, value) for every case of one test, or nothing when
+    the case table itself will not evaluate."""
+    from .values import pretty
+
+    if node.cases is None:
+        return [(node.name, None)]
+    try:
+        values = interpreter.eval(node.cases, interpreter.globals)
+    except MontyError as error:
+        tally.note_fail(node.name, error.render())
+        return []
+    return [(f"{node.name} {pretty(value)}", value) for value in values]
+
+
+def _run_test_case(interpreter, path: Path, node, display: str, value, tally: _Tally) -> None:
+    from contextlib import redirect_stdout
+    from io import StringIO
+
+    from .interp import Env
+
+    _seed_for(path, display)
+    env = Env(interpreter.globals)
+    if value is not None:
+        if node.pattern is not None:
+            interpreter.destructure(node.pattern, value, env, node.line)
+        else:
+            env.declare(node.var, value)
+    output = StringIO()
+    befores = [b for kind, b in interpreter.hooks if kind == "before"]
+    afters = [b for kind, b in interpreter.hooks if kind == "after"]
+    try:
+        with redirect_stdout(output):
+            for hook in befores:
+                interpreter.exec_block(hook, env)
+            try:
+                interpreter.exec_block(node.body, env)
+            finally:
+                # Teardown runs even when the body failed, so a handle a
+                # before block opened is still released.
+                for hook in afters:
+                    interpreter.exec_block(hook, env)
+    except MontyError as error:
+        tally.note_fail(display, error.render(), output.getvalue())
+    except Exception as error:  # noqa: BLE001 - a test is a boundary
+        tally.note_fail(display, f"error: {error}", output.getvalue())
+    else:
+        tally.note_pass(display)
+
+
+def _run_doctests(interpreter, path: Path, doctests, pattern: str | None, tally: _Tally) -> None:
+    from contextlib import redirect_stdout
+    from io import StringIO
+
+    from .values import pretty_block
+
+    for expression, expected, line in doctests:
+        display = f"doc {expression}"
+        if pattern and pattern not in f"{path}::{display}":
+            continue
+        _seed_for(path, display)
+        output = StringIO()
+        try:
+            with redirect_stdout(output):
+                value = interpreter.run(expression)
+            got = pretty_block(value)
+            if got.strip() != expected:
+                tally.note_fail(
+                    display,
+                    f"line {line}: expected {expected}\n    got      {got.strip()}",
+                    output.getvalue(),
+                )
+            else:
+                tally.note_pass(display)
+        except MontyError as error:
+            tally.note_fail(display, error.render(), output.getvalue())
+        except Exception as error:  # noqa: BLE001 - a doctest is a boundary
+            tally.note_fail(display, f"error: {error}", output.getvalue())
+
+
 def _run_tests(path: Path, pattern: str | None, report=None) -> tuple[list, list]:
     """Run one file's test blocks. Returns (passed names, failures), where a
     failure is (display name, message, captured output). report, when given,
     hears (display, failed) the moment each test settles, for live output."""
-    import hashlib
     from contextlib import redirect_stdout
     from io import StringIO
 
     from . import ast as A
-    from . import dist as D
-    from .interp import Env, Interpreter
-    from .values import pretty, pretty_block
+    from .interp import Interpreter
 
     source = path.read_text()
     # Look before running: a file with no tests must not be executed at all,
@@ -167,103 +290,22 @@ def _run_tests(path: Path, pattern: str | None, report=None) -> tuple[list, list
     doctests = _doctests(stmts)
     if not doctests and not any(isinstance(stmt, A.TestDef) for stmt in stmts):
         return [], []
-
-    if pattern:
-        # A filtered run must not execute unrelated files. A filter that
-        # names only a parameterized case value still needs its file or
-        # test name to appear in the pattern's text.
-        names = [stmt.name for stmt in stmts if isinstance(stmt, A.TestDef)]
-        doc_names = [f"doc {expression}" for expression, _, _ in doctests]
-        candidates = [f"{path}::{name}" for name in names + doc_names]
-        if pattern not in str(path) and not any(
-            pattern in candidate or name in pattern
-            for candidate, name in zip(candidates, names + doc_names)
-        ):
-            return [], []
+    if pattern and not _selected(path, pattern, stmts, doctests):
+        return [], []
 
     interpreter = Interpreter(path=path)
     interpreter.collect_tests = []
     with redirect_stdout(StringIO()):
         interpreter.run(source)
 
-    passed, failures = [], []
-
-    def note_pass(display):
-        passed.append(display)
-        if report:
-            report(display, False)
-
-    def note_fail(display, message, output):
-        failures.append((display, message, output))
-        if report:
-            report(display, True)
-
+    tally = _Tally(report)
     for node in interpreter.collect_tests:
-        cases = [(node.name, None)]
-        if node.cases is not None:
-            try:
-                values = interpreter.eval(node.cases, interpreter.globals)
-            except MontyError as error:
-                note_fail(node.name, error.render(), "")
-                continue
-            cases = [(f"{node.name} {pretty(value)}", value) for value in values]
-        for display, value in cases:
+        for display, value in _cases_of(interpreter, node, tally):
             if pattern and pattern not in f"{path}::{display}":
                 continue
-            # A stable per-test seed, derived from the name rather than the
-            # file's contents, so a test's samples survive unrelated edits.
-            digest = hashlib.sha256(f"{path}\0{display}".encode()).hexdigest()
-            D.set_seed(int(digest[:16], 16))
-            env = Env(interpreter.globals)
-            if value is not None:
-                if node.pattern is not None:
-                    interpreter.destructure(node.pattern, value, env, node.line)
-                else:
-                    env.declare(node.var, value)
-            output = StringIO()
-            befores = [b for kind, b in interpreter.hooks if kind == "before"]
-            afters = [b for kind, b in interpreter.hooks if kind == "after"]
-            try:
-                with redirect_stdout(output):
-                    for hook in befores:
-                        interpreter.exec_block(hook, env)
-                    try:
-                        interpreter.exec_block(node.body, env)
-                    finally:
-                        # Teardown runs even when the body failed, so a
-                        # handle a before block opened is still released.
-                        for hook in afters:
-                            interpreter.exec_block(hook, env)
-            except MontyError as error:
-                note_fail(display, error.render(), output.getvalue())
-            except Exception as error:  # noqa: BLE001 - a test is a boundary
-                note_fail(display, f"error: {error}", output.getvalue())
-            else:
-                note_pass(display)
-    for expression, expected, line in doctests:
-        display = f"doc {expression}"
-        if pattern and pattern not in f"{path}::{display}":
-            continue
-        digest = hashlib.sha256(f"{path}\0{display}".encode()).hexdigest()
-        D.set_seed(int(digest[:16], 16))
-        output = StringIO()
-        try:
-            with redirect_stdout(output):
-                value = interpreter.run(expression)
-            got = pretty_block(value)
-            if got.strip() != expected:
-                note_fail(
-                    display,
-                    f"line {line}: expected {expected}\n    got      {got.strip()}",
-                    output.getvalue(),
-                )
-            else:
-                note_pass(display)
-        except MontyError as error:
-            note_fail(display, error.render(), output.getvalue())
-        except Exception as error:  # noqa: BLE001 - a doctest is a boundary
-            note_fail(display, f"error: {error}", output.getvalue())
-    return passed, failures
+            _run_test_case(interpreter, path, node, display, value, tally)
+    _run_doctests(interpreter, path, doctests, pattern, tally)
+    return tally.passed, tally.failures
 
 
 GREEN, RED, CYAN, DIM, BOLD, RESET = (
@@ -457,6 +499,155 @@ COMMANDS = [
 ]
 
 
+def _refuse(usage: str):
+    print(f"error: {usage}", file=sys.stderr)
+    sys.exit(2)
+
+
+def _exact(args: list, count: int, usage: str) -> None:
+    if len(args) != count:
+        _refuse(usage)
+
+
+def _no_such_file(path: str) -> None:
+    """A mistyped subcommand arrives here as a missing file. Only a bare
+    word could have been meant as a command, so only a bare word is
+    measured against the command list."""
+    import difflib
+
+    hint = None
+    if "/" not in path and "." not in path:
+        close = difflib.get_close_matches(path, COMMANDS, n=1)
+        if close:
+            hint = f"monty {close[0]}"
+    message = f"error: no such command or file {path!r}" if hint else f"error: no such file {path!r}"
+    print(message, file=sys.stderr)
+    if hint:
+        print(f"  try: {hint}", file=sys.stderr)
+    sys.exit(1)
+
+
+def _run_path(path: str) -> None:
+    try:
+        run_file(path)
+    except MontyError as e:
+        print(e.render(), file=sys.stderr)
+        sys.exit(1)
+    except FileNotFoundError:
+        _no_such_file(path)
+    except IsADirectoryError:
+        print(f"error: {path!r} is a directory, not a monty file", file=sys.stderr)
+        sys.exit(1)
+    except PermissionError:
+        print(f"error: cannot read {path!r}: permission denied", file=sys.stderr)
+        sys.exit(1)
+
+
+def _cmd_repl(args: list) -> None:
+    """A bare `monty repl` starts the REPL before the table is reached, so
+    anything arriving here carries arguments the REPL has no use for."""
+    _refuse("`monty repl` takes no arguments")
+
+
+def _cmd_run(args: list) -> None:
+    _exact(args, 2, "usage: monty run <file.mt>")
+    _run_path(args[1])
+
+
+def _cmd_test(args: list) -> None:
+    if len(args) > 2:
+        _refuse("usage: monty test [filter]")
+    sys.exit(_test_project(args[1] if len(args) == 2 else None))
+
+
+def _cmd_session(args: list) -> None:
+    _exact(args, 1, "`monty session` takes no arguments")
+    from .session import serve_session
+
+    serve_session()
+
+
+def _cmd_mcp(args: list) -> None:
+    _exact(args, 1, "`monty mcp` takes no arguments")
+    from .session import serve_mcp
+
+    sys.exit(serve_mcp())
+
+
+def _cmd_eval(args: list) -> None:
+    _exact(args, 2, "usage: monty -e '<code>'")
+    sys.exit(_eval(args[1]))
+
+
+def _cmd_stdin(args: list) -> None:
+    sys.exit(_eval(sys.stdin.read()))
+
+
+def _cmd_doc(args: list) -> None:
+    _exact(args, 2, "usage: monty doc <file.mt>")
+    sys.exit(_doc_file(Path(args[1])))
+
+
+def _cmd_lint(args: list) -> None:
+    if args[1:] not in ([], ["--json"]):
+        _refuse("usage: monty lint [--json]")
+    sys.exit(_lint_project(as_json=args[1:] == ["--json"]))
+
+
+def _cmd_fmt(args: list) -> None:
+    if args[1:] not in ([], ["--check"]):
+        _refuse("usage: monty fmt [--check]")
+    sys.exit(_format_project(check_only=args[1:] == ["--check"]))
+
+
+def _cmd_file_server(args: list) -> None:
+    """notebook, export and kernel each take one file and fail the same
+    way, so the file is opened once here rather than in three places."""
+    _exact(args, 2, f"usage: monty {args[0]} <file.mt>")
+    try:
+        if args[0] == "notebook":
+            from .notebook import serve_notebook
+
+            serve_notebook(args[1])
+        elif args[0] == "kernel":
+            from .kernel import serve_kernel
+
+            serve_kernel(args[1])
+        else:
+            from .notebook import export_notebook
+
+            print(export_notebook(args[1]))
+    except (MontyError, OSError) as error:
+        message = error.render() if isinstance(error, MontyError) else str(error)
+        print(f"error: {message}", file=sys.stderr)
+        sys.exit(1)
+
+
+def _cmd_setup(args: list) -> None:
+    _exact(args, 1, "`monty setup` takes no arguments")
+    from .setup import main as setup_main
+
+    sys.exit(setup_main())
+
+
+HANDLERS = {
+    "repl": _cmd_repl,
+    "run": _cmd_run,
+    "test": _cmd_test,
+    "session": _cmd_session,
+    "mcp": _cmd_mcp,
+    "-e": _cmd_eval,
+    "-": _cmd_stdin,
+    "doc": _cmd_doc,
+    "lint": _cmd_lint,
+    "fmt": _cmd_fmt,
+    "notebook": _cmd_file_server,
+    "export": _cmd_file_server,
+    "kernel": _cmd_file_server,
+    "setup": _cmd_setup,
+}
+
+
 def main(argv=None):
     """One boundary for the whole CLI: monty errors render as one line,
     interrupts and closed pipes exit quietly, and only MONTY_DEBUG=1
@@ -490,111 +681,11 @@ def _dispatch(argv=None):
     if args[0] in ("-h", "--help"):
         _print_help()
         return
-    if args[0] == "repl":
-        print("error: `monty repl` takes no arguments", file=sys.stderr)
-        sys.exit(2)
-    if args[0] == "test":
-        if len(args) > 2:
-            print("error: usage: monty test [filter]", file=sys.stderr)
-            sys.exit(2)
-        sys.exit(_test_project(args[1] if len(args) == 2 else None))
-    if args[0] == "run":
-        if len(args) != 2:
-            print("error: usage: monty run <file.mt>", file=sys.stderr)
-            sys.exit(2)
-        path = args[1]
-    else:
-        path = args[0]
-    if args[0] == "session":
-        if len(args) != 1:
-            print("error: `monty session` takes no arguments", file=sys.stderr)
-            sys.exit(2)
-        from .session import serve_session
-
-        serve_session()
+    handler = HANDLERS.get(args[0])
+    if handler is None:
+        _run_path(args[0])
         return
-    if args[0] == "mcp":
-        if len(args) != 1:
-            print("error: `monty mcp` takes no arguments", file=sys.stderr)
-            sys.exit(2)
-        from .session import serve_mcp
-
-        sys.exit(serve_mcp())
-    if args[0] == "-e":
-        if len(args) != 2:
-            print("error: usage: monty -e '<code>'", file=sys.stderr)
-            sys.exit(2)
-        sys.exit(_eval(args[1]))
-    if args[0] == "-":
-        sys.exit(_eval(sys.stdin.read()))
-    if args[0] == "doc":
-        if len(args) != 2:
-            print("error: usage: monty doc <file.mt>", file=sys.stderr)
-            sys.exit(2)
-        sys.exit(_doc_file(Path(args[1])))
-    if args[0] == "lint":
-        if args[1:] not in ([], ["--json"]):
-            print("error: usage: monty lint [--json]", file=sys.stderr)
-            sys.exit(2)
-        sys.exit(_lint_project(as_json=args[1:] == ["--json"]))
-    if args[0] == "fmt":
-        if args[1:] not in ([], ["--check"]):
-            print("error: usage: monty fmt [--check]", file=sys.stderr)
-            sys.exit(2)
-        sys.exit(_format_project(check_only=args[1:] == ["--check"]))
-    if args[0] in ("notebook", "export", "kernel"):
-        if len(args) != 2:
-            print(f"error: usage: monty {args[0]} <file.mt>", file=sys.stderr)
-            sys.exit(2)
-        try:
-            if args[0] == "notebook":
-                from .notebook import serve_notebook
-
-                serve_notebook(args[1])
-            elif args[0] == "kernel":
-                from .kernel import serve_kernel
-
-                serve_kernel(args[1])
-            else:
-                from .notebook import export_notebook
-
-                print(export_notebook(args[1]))
-        except (MontyError, OSError) as error:
-            message = error.render() if isinstance(error, MontyError) else str(error)
-            print(f"error: {message}", file=sys.stderr)
-            sys.exit(1)
-        return
-    if args[0] == "setup":
-        if len(args) != 1:
-            print("error: `monty setup` takes no arguments", file=sys.stderr)
-            sys.exit(2)
-        from .setup import main as setup_main
-
-        sys.exit(setup_main())
-    try:
-        run_file(path)
-    except MontyError as e:
-        print(e.render(), file=sys.stderr)
-        sys.exit(1)
-    except FileNotFoundError:
-        import difflib
-
-        hint = None
-        if "/" not in path and "." not in path:
-            close = difflib.get_close_matches(path, COMMANDS, n=1)
-            if close:
-                hint = f"monty {close[0]}"
-        message = f"error: no such command or file {path!r}" if hint else f"error: no such file {path!r}"
-        print(message, file=sys.stderr)
-        if hint:
-            print(f"  try: {hint}", file=sys.stderr)
-        sys.exit(1)
-    except IsADirectoryError:
-        print(f"error: {path!r} is a directory, not a monty file", file=sys.stderr)
-        sys.exit(1)
-    except PermissionError:
-        print(f"error: cannot read {path!r}: permission denied", file=sys.stderr)
-        sys.exit(1)
+    handler(args)
 
 
 if __name__ == "__main__":
