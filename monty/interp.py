@@ -64,6 +64,11 @@ class Env:
 NUM_T = T.NUM
 _UNLOADED = object()  # the native half has not been looked for yet
 
+# A while loop that never ends is a mistake, not a program. The limit
+# sits far above any real loop and exists only so the mistake is
+# reported instead of hanging the terminal.
+LOOP_LIMIT = 100_000_000
+
 ARITH = {"+": operator.add, "-": operator.sub, "*": operator.mul,
          "/": operator.truediv, "%": operator.mod}
 COMPARE = {"==": operator.eq, "!=": operator.ne, "<": operator.lt,
@@ -133,99 +138,132 @@ def monty_eq(a, b) -> bool:
     return type(a) is type(b) and a == b if isinstance(a, (bool, str)) else a == b
 
 
+def lifted(left, right) -> bool:
+    """Whether either side is a distribution, in which case the operator
+    applies inside both and the result is a distribution too."""
+    return isinstance(left, D.Dist) or isinstance(right, D.Dist)
+
+
+def numeric_arith(op: str, left, right, line: int):
+    if op in ("/", "%") and right == 0:
+        raise MontyError("division by zero", line)
+    return float(ARITH[op](left, right))
+
+
+def arith(op: str, left, right, line: int):
+    if lifted(left, right):
+        return D.lift2(ARITH[op], left, right)
+    if isinstance(left, Duration) or isinstance(right, Duration):
+        return duration_arith(op, left, right, line)
+    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
+        return numeric_arith(op, left, right, line)
+    # Two strings or two lists join. A string and a list do not.
+    if op == "+" and type(left) is type(right) and isinstance(left, (str, list)):
+        return left + right
+    raise MontyError(f"cannot {op} {pretty(left)} and {pretty(right)}", line)
+
+
+def compare(op: str, left, right, line: int):
+    if lifted(left, right):
+        return D.lift2(COMPARE[op], left, right)
+    if isinstance(left, Duration) and isinstance(right, Duration):
+        return COMPARE[op](left.seconds, right.seconds)
+    if op in ("==", "!="):
+        eq = monty_eq(left, right)
+        return eq if op == "==" else not eq
+    try:
+        return bool(COMPARE[op](left, right))
+    except TypeError:
+        raise MontyError(f"cannot compare {pretty(left)} and {pretty(right)}", line)
+
+
+# An operator whose meaning is a function of its own, rather than
+# arithmetic or an ordering. Each takes the two values and a line.
+SPECIAL = {
+    "@": at_confidence,
+    "|": lambda left, right, line: D.given(left, right),
+    "~": similarity,
+    "in": contains,
+    "to": D.estimate,
+}
+
+
 def binary(op: str, left, right, line: int):
-    if op == "@":
-        return at_confidence(left, right, line)
-    if op == "|":
-        return D.given(left, right)
-    if op == "~":
-        return similarity(left, right, line)
-    if op == "in":
-        return contains(left, right, line)
-    if op == "to":
-        return D.estimate(left, right, line)
-    lifted = isinstance(left, D.Dist) or isinstance(right, D.Dist)
+    special = SPECIAL.get(op)
+    if special is not None:
+        return special(left, right, line)
     if op in ARITH:
-        if lifted:
-            return D.lift2(ARITH[op], left, right)
-        if isinstance(left, Duration) or isinstance(right, Duration):
-            return duration_arith(op, left, right, line)
-        if isinstance(left, str) and isinstance(right, str) and op == "+":
-            return left + right
-        if isinstance(left, list) and isinstance(right, list) and op == "+":
-            return left + right
-        if isinstance(left, (int, float)) and isinstance(right, (int, float)):
-            if op in ("/", "%") and right == 0:
-                raise MontyError("division by zero", line)
-            return float(ARITH[op](left, right))
-        raise MontyError(f"cannot {op} {pretty(left)} and {pretty(right)}", line)
+        return arith(op, left, right, line)
     if op in COMPARE:
-        if lifted:
-            return D.lift2(COMPARE[op], left, right)
-        if isinstance(left, Duration) and isinstance(right, Duration):
-            return COMPARE[op](left.seconds, right.seconds)
-        if op in ("==", "!="):
-            eq = monty_eq(left, right)
-            return eq if op == "==" else not eq
-        try:
-            return bool(COMPARE[op](left, right))
-        except TypeError:
-            raise MontyError(f"cannot compare {pretty(left)} and {pretty(right)}", line)
+        return compare(op, left, right, line)
     raise MontyError(f"unknown operator {op!r}", line)
+
+
+def match_lit(pat, value):
+    if value is MISSING:
+        return None
+    expected = Duration(pat.value) if pat.kind == "dur" else pat.value
+    return {} if monty_eq(value, expected) else None
+
+
+def match_or(pat, value):
+    for option in pat.options:
+        bound = match_value(option, value)
+        if bound is not None:
+            return bound
+    return None
+
+
+def match_record(pat, value):
+    if not isinstance(value, dict):
+        return None
+    out = {}
+    for name, sub in pat.fields:
+        if name not in value:
+            return None
+        bound = match_value(sub, value[name])
+        if bound is None:
+            return None
+        out.update(bound)
+    if pat.rest is not None:
+        named = {name for name, _ in pat.fields}
+        out[pat.rest.name] = {k: v for k, v in value.items() if k not in named}
+    return out
+
+
+def match_list(pat, value):
+    if not isinstance(value, list):
+        return None
+    least = len(pat.items)
+    fits = len(value) >= least if pat.rest is not None else len(value) == least
+    if not fits:
+        return None
+    out = {}
+    for sub, item in zip(pat.items, value):
+        bound = match_value(sub, item)
+        if bound is None:
+            return None
+        out.update(bound)
+    if pat.rest is not None:
+        out[pat.rest.name] = value[least:]
+    return out
+
+
+MATCHERS = {
+    A.PWild: lambda pat, value: {},
+    A.PBind: lambda pat, value: {pat.name: value},
+    A.PMissing: lambda pat, value: {} if value is MISSING else None,
+    A.PLit: match_lit,
+    A.POr: match_or,
+    A.PRecord: match_record,
+    A.PList: match_list,
+}
 
 
 def match_value(pattern, value):
     """The bindings a refutable pattern takes from a value, or None."""
-    match pattern:
-        case A.PWild():
-            return {}
-        case A.PBind(name=name):
-            return {name: value}
-        case A.PMissing():
-            return {} if value is MISSING else None
-        case A.PLit(value=lit, kind=kind):
-            if value is MISSING:
-                return None
-            expected = Duration(lit) if kind == "dur" else lit
-            return {} if monty_eq(value, expected) else None
-        case A.POr(options=options):
-            for option in options:
-                bound = match_value(option, value)
-                if bound is not None:
-                    return bound
-            return None
-        case A.PRecord(fields=fields, rest=rest):
-            if not isinstance(value, dict):
-                return None
-            out = {}
-            for fname, sub in fields:
-                if fname not in value:
-                    return None
-                bound = match_value(sub, value[fname])
-                if bound is None:
-                    return None
-                out.update(bound)
-            if rest is not None:
-                named = {fname for fname, _ in fields}
-                out[rest.name] = {k: v for k, v in value.items() if k not in named}
-            return out
-        case A.PList(items=items, rest=rest):
-            if not isinstance(value, list):
-                return None
-            if rest is None and len(value) != len(items):
-                return None
-            if rest is not None and len(value) < len(items):
-                return None
-            out = {}
-            for sub, item in zip(items, value):
-                bound = match_value(sub, item)
-                if bound is None:
-                    return None
-                out.update(bound)
-            if rest is not None:
-                out[rest.name] = value[len(items):]
-            return out
-    return None
+    matcher = MATCHERS.get(type(pattern))
+    return matcher(pattern, value) if matcher is not None else None
 
 
 def duration_arith(op: str, left, right, line: int):
@@ -331,62 +369,26 @@ class Interpreter:
 
     def exec(self, stmt, env: Env):
         match stmt:
-            case A.Let(name=name, value=value, ann=ann):
-                result = self.eval(value, env)
-                if ann is not None and isinstance(result, JsonValue):
-                    result = self.coerce(result, ann, value, stmt.line)
-                env.declare(name, result)
+            case A.Let():
+                self.exec_let(stmt, env)
             case A.Assign(target=target, value=value):
                 self.assign(target, self.eval(value, env), env)
             case A.FnDef(name=name, params=params, body=body):
-                closure = Closure(
-                    name, [p.name for p in params], body, env,
-                    {p.name: p.default for p in params if p.default is not None},
-                    {i: p.pattern for i, p in enumerate(params) if p.pattern is not None},
-                )
-                closure.is_generator = A.has_yield(body)
-                env.declare(name, closure)
+                env.declare(name, self.closure(name, params, body, env))
             case A.TestDef():
                 # `monty run` ignores tests; `monty test` sets collect_tests
                 # to a list and runs what lands in it.
                 if self.collect_tests is not None:
                     self.collect_tests.append(stmt)
             case A.Foreign(lib=lib, decls=decls):
-                from . import ffi
-
-                for decl in decls:
-                    if isinstance(decl, A.ForeignStruct):
-                        self.types[decl.name] = ffi.monty_param(
-                            ffi.Struct(decl.name, tuple(decl.fields))
-                        )
-                        continue
-                    specs = [spec for _, spec in decl.params]
-                    labels = [label for label, _ in decl.params]
-                    try:
-                        env.declare(
-                            decl.name,
-                            Builtin(
-                                decl.name,
-                                ffi.bind(
-                                    lib, decl.name, specs, decl.ret, self.path, labels
-                                ),
-                            ),
-                        )
-                    except MontyError as error:
-                        raise MontyError(error.message, decl.line, error.hint) from error
+                self.exec_foreign(lib, decls, env)
             case A.NativeType(name=name):
                 self.types[name] = T.Opaque(name)
                 self.native("type", name, stmt.line)
             case A.NativeFn(name=name):
                 env.declare(name, Builtin(name, self.native("fn", name, stmt.line)))
             case A.Use(path=spec, alias=alias):
-                module = self.loader.load(spec, self.path)
-                env.declare(
-                    alias,
-                    Module(alias, {n: module.env.vars[n] for n in module.values}),
-                )
-                for name, t in module.types.items():
-                    self.types[f"{alias}.{name}"] = t
+                self.exec_use(spec, alias, env)
             case A.Hook(kind=kind, body=body):
                 if self.collect_tests is not None:
                     self.hooks.append((kind, body))
@@ -397,57 +399,116 @@ class Interpreter:
                     self.exec_block(then, Env(env))
                 elif other is not None:
                     self.exec_block(other, Env(env))
-            case A.For(var=var, iterable=iterable, body=body):
-                seq = self.eval(iterable, env)
-                if isinstance(seq, str):
-                    seq = list(seq)
-                if not isinstance(seq, (list, Stream)):
-                    raise MontyError(f"cannot loop over {pretty(seq)}", stmt.line)
-                for item in seq:
-                    inner = Env(env)
-                    if stmt.pattern is not None:
-                        self.destructure(stmt.pattern, item, inner, stmt.line)
-                    else:
-                        inner.declare(var, item)
-                    try:
-                        self.exec_block(body, inner)
-                    except BreakSignal:
-                        break
+            case A.For():
+                self.exec_for(stmt, env)
             case A.LetPattern(pattern=pattern, value=value):
                 self.destructure(pattern, self.eval(value, env), env, stmt.line)
-            case A.LetPair(first=first, second=second, value=value):
-                got, issues = self.eval_pair(value, env)
-                env.declare(first, got)
-                env.declare(
-                    second,
-                    [{"path": path or "$", "message": message} for path, message in issues],
-                )
+            case A.LetPair():
+                self.exec_let_pair(stmt, env)
             case A.TypeDecl(name=name, type=t, tyvars=tyvars):
-                try:
-                    if tyvars:
-                        body = T.resolve_named(t, self.types, {v: T.TVar(v) for v in tyvars})
-                        self.types[name] = T.AliasScheme(tyvars, body)
-                    else:
-                        self.types[name] = T.resolve_named(t, self.types)
-                except ValueError as error:
-                    raise MontyError(str(error), stmt.line)
+                self.declare_type(name, t, tyvars, stmt.line)
             case A.Break():
                 raise BreakSignal()
-            case A.While(cond=cond, body=body):
-                guard = 0
-                while truthy(self.eval(cond, env), stmt.line):
-                    try:
-                        self.exec_block(body, Env(env))
-                    except BreakSignal:
-                        break
-                    guard += 1
-                    if guard > 100_000_000:
-                        raise MontyError("this loop does not end", stmt.line)
+            case A.While():
+                self.exec_while(stmt, env)
             case A.Return(value=value):
                 raise ReturnSignal(None if value is None else self.eval(value, env))
             case A.ExprStmt(expr=expr):
                 return self.eval(expr, env)
         return None
+
+    def closure(self, name: str, params: list, body: list, env: Env) -> Closure:
+        made = Closure(
+            name, [p.name for p in params], body, env,
+            {p.name: p.default for p in params if p.default is not None},
+            {i: p.pattern for i, p in enumerate(params) if p.pattern is not None},
+        )
+        made.is_generator = A.has_yield(body)
+        return made
+
+    def exec_let(self, stmt, env: Env):
+        result = self.eval(stmt.value, env)
+        if stmt.ann is not None and isinstance(result, JsonValue):
+            result = self.coerce(result, stmt.ann, stmt.value, stmt.line)
+        env.declare(stmt.name, result)
+
+    def exec_let_pair(self, stmt, env: Env):
+        got, issues = self.eval_pair(stmt.value, env)
+        env.declare(stmt.first, got)
+        env.declare(
+            stmt.second,
+            [{"path": path or "$", "message": message} for path, message in issues],
+        )
+
+    def exec_foreign(self, lib: str, decls: list, env: Env):
+        from . import ffi
+
+        for decl in decls:
+            if isinstance(decl, A.ForeignStruct):
+                self.types[decl.name] = ffi.monty_param(
+                    ffi.Struct(decl.name, tuple(decl.fields))
+                )
+                continue
+            specs = [spec for _, spec in decl.params]
+            labels = [label for label, _ in decl.params]
+            try:
+                bound = ffi.bind(lib, decl.name, specs, decl.ret, self.path, labels)
+            except MontyError as error:
+                # The block names the library; the declaration names the
+                # symbol, and that is the line the reader has to change.
+                raise MontyError(error.message, decl.line, error.hint) from error
+            env.declare(decl.name, Builtin(decl.name, bound))
+
+    def exec_use(self, spec: str, alias: str, env: Env):
+        module = self.loader.load(spec, self.path)
+        env.declare(alias, Module(alias, {n: module.env.vars[n] for n in module.values}))
+        for name, t in module.types.items():
+            self.types[f"{alias}.{name}"] = t
+
+    def declare_type(self, name: str, t, tyvars: list, line: int):
+        try:
+            if tyvars:
+                body = T.resolve_named(t, self.types, {v: T.TVar(v) for v in tyvars})
+                self.types[name] = T.AliasScheme(tyvars, body)
+            else:
+                self.types[name] = T.resolve_named(t, self.types)
+        except ValueError as error:
+            raise MontyError(str(error), line)
+
+    def iterable(self, seq, line: int):
+        """What a for loop walks. A string walks its characters."""
+        if isinstance(seq, str):
+            return list(seq)
+        if not isinstance(seq, (list, Stream)):
+            raise MontyError(f"cannot loop over {pretty(seq)}", line)
+        return seq
+
+    def loop_env(self, stmt, item, env: Env) -> Env:
+        """A fresh scope holding one round's binding."""
+        inner = Env(env)
+        if stmt.pattern is not None:
+            self.destructure(stmt.pattern, item, inner, stmt.line)
+        else:
+            inner.declare(stmt.var, item)
+        return inner
+
+    def exec_for(self, stmt, env: Env):
+        for item in self.iterable(self.eval(stmt.iterable, env), stmt.line):
+            try:
+                self.exec_block(stmt.body, self.loop_env(stmt, item, env))
+            except BreakSignal:
+                break
+
+    def exec_while(self, stmt, env: Env):
+        rounds = 0
+        while truthy(self.eval(stmt.cond, env), stmt.line):
+            try:
+                self.exec_block(stmt.body, Env(env))
+            except BreakSignal:
+                break
+            rounds += 1
+            if rounds > LOOP_LIMIT:
+                raise MontyError("this loop does not end", stmt.line)
 
     def exec_block(self, stmts: list, env: Env):
         for stmt in stmts:
@@ -500,30 +561,26 @@ class Interpreter:
                         yield from self.exec_gen(other, Env(env))
                 case A.Break():
                     raise BreakSignal()
-                case A.While(cond=cond, body=body):
-                    try:
-                        while truthy(self.eval(cond, env), stmt.line):
-                            yield from self.exec_gen(body, Env(env))
-                    except BreakSignal:
-                        pass
-                case A.For(var=var, iterable=iterable, body=body):
-                    seq = self.eval(iterable, env)
-                    if isinstance(seq, str):
-                        seq = list(seq)
-                    if not isinstance(seq, (list, Stream)):
-                        raise MontyError(f"cannot loop over {pretty(seq)}", stmt.line)
-                    try:
-                        for item in seq:
-                            inner = Env(env)
-                            if stmt.pattern is not None:
-                                self.destructure(stmt.pattern, item, inner, stmt.line)
-                            else:
-                                inner.declare(var, item)
-                            yield from self.exec_gen(body, inner)
-                    except BreakSignal:
-                        pass
+                case A.While():
+                    yield from self.gen_while(stmt, env)
+                case A.For():
+                    yield from self.gen_for(stmt, env)
                 case _:
                     self.exec(stmt, env)
+
+    def gen_while(self, stmt, env: Env):
+        try:
+            while truthy(self.eval(stmt.cond, env), stmt.line):
+                yield from self.exec_gen(stmt.body, Env(env))
+        except BreakSignal:
+            pass
+
+    def gen_for(self, stmt, env: Env):
+        try:
+            for item in self.iterable(self.eval(stmt.iterable, env), stmt.line):
+                yield from self.exec_gen(stmt.body, self.loop_env(stmt, item, env))
+        except BreakSignal:
+            pass
 
     def assign(self, target, value, env: Env):
         match target:
@@ -570,91 +627,26 @@ class Interpreter:
             case A.Missing():
                 return MISSING
             case A.FString(parts=parts):
-                out = []
-                for kind, part in parts:
-                    if kind == "text":
-                        out.append(part.value)
-                    else:
-                        v = self.eval(part, env)
-                        out.append(v if isinstance(v, str) else pretty(v))
-                return "".join(out)
+                return self.fstring(parts, env)
             case A.FnExpr(params=params, body=body):
-                closure = Closure(
-                    "fn", [p.name for p in params], body, env,
-                    {p.name: p.default for p in params if p.default is not None},
-                    {i: p.pattern for i, p in enumerate(params) if p.pattern is not None},
-                )
-                closure.is_generator = A.has_yield(body)
-                return closure
+                return self.closure("fn", params, body, env)
             case A.Name(ident=ident):
                 return env.get(ident, node.line)
             case A.ListLit(items=items):
                 return [self.eval(x, env) for x in items]
             case A.RecordLit(fields=fields):
-                out = {}
-                for name, x in fields:
-                    v = self.eval(x, env)
-                    if name is None:
-                        if not isinstance(v, dict):
-                            raise MontyError(
-                                f"can only spread a record, got {pretty(v)}", x.line
-                            )
-                        out.update(v)
-                    else:
-                        out[name] = v
-                return out
-            case A.Unary(op=op, operand=operand):
-                v = self.eval(operand, env)
-                if op == "-":
-                    if isinstance(v, D.Dist):
-                        return D.lift1(operator.neg, v)
-                    if isinstance(v, (int, float)):
-                        return -v
-                    raise MontyError(f"cannot negate {pretty(v)}", node.line)
-                if isinstance(v, D.Dist):
-                    return D.lift1(operator.not_, v)
-                return not truthy(v, node.line)
+                return self.record(fields, env)
+            case A.Unary():
+                return self.eval_unary(node, env)
             case A.As():
                 return self.eval_as(node, env)
             case A.Sift(expr=inner, type=ann):
                 good, _ = self.eval_sift(inner, ann, env, node.line)
                 return good
-            case A.Near(left=left, right=right, within=within):
-                lv = self.eval(left, env)
-                rv = self.eval(right, env)
-                wv = self.eval(within, env) if within is not None else None
-                if isinstance(lv, D.Dist) or isinstance(rv, D.Dist):
-                    return D.lift2(lambda a, b: _near(a, b, wv), lv, rv)
-                return _near(lv, rv, wv)
-            case A.Binary(op=op, left=left, right=right):
-                if op == "??":
-                    lv = self.eval(left, env)
-                    return self.eval(right, env) if lv is MISSING else lv
-                if op in ("and", "or"):
-                    lv = self.eval(left, env)
-                    if isinstance(lv, D.Dist):
-                        rv = self.eval(right, env)
-                        return D.lift2(
-                            (lambda x, y: bool(x) and bool(y))
-                            if op == "and"
-                            else (lambda x, y: bool(x) or bool(y)),
-                            lv,
-                            rv,
-                        )
-                    if op == "and":
-                        if not truthy(lv, node.line):
-                            return False
-                        rv = self.eval(right, env)
-                        if isinstance(rv, D.Dist):
-                            return rv
-                        return truthy(rv, node.line)
-                    if truthy(lv, node.line):
-                        return True
-                    rv = self.eval(right, env)
-                    if isinstance(rv, D.Dist):
-                        return rv
-                    return truthy(rv, node.line)
-                return binary(op, self.eval(left, env), self.eval(right, env), node.line)
+            case A.Near():
+                return self.eval_near(node, env)
+            case A.Binary():
+                return self.eval_binary(node, env)
             case A.Call(fn=fn, args=args, named=named):
                 return self.call(
                     self.eval(fn, env),
@@ -662,74 +654,164 @@ class Interpreter:
                     {k: self.eval(v, env) for k, v in named},
                     node.line,
                 )
-            case A.Method(obj=obj, name=name, args=args, named=named):
-                target = self.eval(obj, env)
-                if name == "ask" and len(args) == 1 and not named:
-                    t = self.type_for(args[0], env)
-                    if isinstance(t, T.RecordT):
-                        return self.method(target, name, [t], {}, node.line)
-                argv = [self.eval(a, env) for a in args]
-                kwargs = {k: self.eval(v, env) for k, v in named}
-                return self.method(target, name, argv, kwargs, node.line)
-            case A.Attr(obj=obj, name=name):
-                target = self.eval(obj, env)
-                if isinstance(target, Module):
-                    if name not in target.fields:
-                        raise MontyError(
-                            f"module {target.name!r} has no {name!r}", node.line
-                        )
-                    return target.fields[name]
-                if isinstance(target, dict):
-                    if name not in target:
-                        raise MontyError(f"record has no field {name!r}", node.line)
-                    return target[name]
-                raise MontyError(f"{pretty(target)} has no field {name!r}", node.line)
-            case A.Index(obj=obj, index=index):
-                container = self.eval(obj, env)
-                key = self.eval(index, env)
-                if isinstance(container, list):
-                    return container[self.list_index(container, key, node.line)]
-                if isinstance(container, str):
-                    return container[self.list_index(container, key, node.line)]
-                if isinstance(container, dict):
-                    if key not in container:
-                        raise MontyError(f"record has no field {key!r}", node.line)
-                    return container[key]
-                if isinstance(container, M.MImage):
-                    return container.index(key)
-                raise MontyError(f"cannot index {pretty(container)}", node.line)
-            case A.Match(subject=subject, arms=arms):
-                value = self.eval(subject, env)
-                for arm in arms:
-                    bound = match_value(arm.pattern, value)
-                    if bound is None:
-                        continue
-                    inner = Env(env)
-                    for name, item in bound.items():
-                        inner.declare(name, item)
-                    if arm.guard is not None and not truthy(
-                        self.eval(arm.guard, inner), arm.line
-                    ):
-                        continue
-                    if isinstance(arm.body, list):
-                        result = None
-                        for stmt in arm.body:
-                            result = self.exec(stmt, inner)
-                        return result
-                    return self.eval(arm.body, inner)
-                raise MontyError(f"no arm matched {pretty(value)}", node.line)
-            case A.Slice(obj=obj, start=start, stop=stop):
-                container = self.eval(obj, env)
-                s = None if start is None else self.eval(start, env)
-                e = None if stop is None else self.eval(stop, env)
-                if isinstance(container, (list, str)):
-                    si = None if s is None else self.list_index(container, s, node.line)
-                    ei = None if e is None else int(e)
-                    return container[si:ei]
-                if isinstance(container, (M.MAudio, M.MVideo)):
-                    return container.slice(s, e)
-                raise MontyError(f"cannot slice {pretty(container)}", node.line)
+            case A.Method():
+                return self.eval_method(node, env)
+            case A.Attr():
+                return self.eval_attr(node, env)
+            case A.Index():
+                return self.eval_index(node, env)
+            case A.Match():
+                return self.eval_match(node, env)
+            case A.Slice():
+                return self.eval_slice(node, env)
         raise MontyError(f"cannot evaluate {type(node).__name__}", getattr(node, "line", 0))
+
+    def fstring(self, parts: list, env: Env) -> str:
+        out = []
+        for kind, part in parts:
+            if kind == "text":
+                out.append(part.value)
+                continue
+            value = self.eval(part, env)
+            out.append(value if isinstance(value, str) else pretty(value))
+        return "".join(out)
+
+    def record(self, fields: list, env: Env) -> dict:
+        out = {}
+        for name, node in fields:
+            value = self.eval(node, env)
+            if name is not None:
+                out[name] = value
+            elif isinstance(value, dict):
+                out.update(value)
+            else:
+                raise MontyError(f"can only spread a record, got {pretty(value)}", node.line)
+        return out
+
+    def eval_unary(self, node, env: Env):
+        value = self.eval(node.operand, env)
+        if node.op != "-":
+            if isinstance(value, D.Dist):
+                return D.lift1(operator.not_, value)
+            return not truthy(value, node.line)
+        if isinstance(value, D.Dist):
+            return D.lift1(operator.neg, value)
+        if isinstance(value, (int, float)):
+            return -value
+        raise MontyError(f"cannot negate {pretty(value)}", node.line)
+
+    def eval_near(self, node, env: Env):
+        left = self.eval(node.left, env)
+        right = self.eval(node.right, env)
+        within = self.eval(node.within, env) if node.within is not None else None
+        if lifted(left, right):
+            return D.lift2(lambda a, b: _near(a, b, within), left, right)
+        return _near(left, right, within)
+
+    def eval_binary(self, node, env: Env):
+        if node.op == "??":
+            left = self.eval(node.left, env)
+            return self.eval(node.right, env) if left is MISSING else left
+        if node.op in ("and", "or"):
+            return self.eval_logical(node, env)
+        return binary(node.op, self.eval(node.left, env), self.eval(node.right, env), node.line)
+
+    def eval_logical(self, node, env: Env):
+        """`and` and `or` stop early, so the right side runs only when the
+        left does not settle the answer. A distribution settles nothing,
+        so both sides are lifted and every combination is weighed."""
+        wants = node.op == "and"
+        left = self.eval(node.left, env)
+        if isinstance(left, D.Dist):
+            combine = (
+                (lambda a, b: bool(a) and bool(b)) if wants
+                else (lambda a, b: bool(a) or bool(b))
+            )
+            return D.lift2(combine, left, self.eval(node.right, env))
+        if truthy(left, node.line) != wants:
+            return not wants
+        right = self.eval(node.right, env)
+        return right if isinstance(right, D.Dist) else truthy(right, node.line)
+
+    def eval_method(self, node, env: Env):
+        target = self.eval(node.obj, env)
+        if node.name == "ask" and len(node.args) == 1 and not node.named:
+            # ask(Order) names a type, not a value, so the argument is
+            # resolved as a type before it is evaluated as one.
+            asked = self.type_for(node.args[0], env)
+            if isinstance(asked, T.RecordT):
+                return self.method(target, node.name, [asked], {}, node.line)
+        return self.method(
+            target,
+            node.name,
+            [self.eval(a, env) for a in node.args],
+            {k: self.eval(v, env) for k, v in node.named},
+            node.line,
+        )
+
+    def eval_attr(self, node, env: Env):
+        target = self.eval(node.obj, env)
+        if isinstance(target, Module):
+            if node.name not in target.fields:
+                raise MontyError(f"module {target.name!r} has no {node.name!r}", node.line)
+            return target.fields[node.name]
+        if isinstance(target, dict):
+            if node.name not in target:
+                raise MontyError(f"record has no field {node.name!r}", node.line)
+            return target[node.name]
+        raise MontyError(f"{pretty(target)} has no field {node.name!r}", node.line)
+
+    def eval_index(self, node, env: Env):
+        container = self.eval(node.obj, env)
+        key = self.eval(node.index, env)
+        if isinstance(container, (list, str)):
+            return container[self.list_index(container, key, node.line)]
+        if isinstance(container, dict):
+            if key not in container:
+                raise MontyError(f"record has no field {key!r}", node.line)
+            return container[key]
+        if isinstance(container, M.MImage):
+            return container.index(key)
+        raise MontyError(f"cannot index {pretty(container)}", node.line)
+
+    def eval_match(self, node, env: Env):
+        value = self.eval(node.subject, env)
+        for arm in node.arms:
+            inner = self.arm_env(arm, value, env)
+            if inner is None:
+                continue
+            if isinstance(arm.body, list):
+                result = None
+                for stmt in arm.body:
+                    result = self.exec(stmt, inner)
+                return result
+            return self.eval(arm.body, inner)
+        raise MontyError(f"no arm matched {pretty(value)}", node.line)
+
+    def arm_env(self, arm, value, env: Env):
+        """The scope an arm's body runs in, or None if the arm declines
+        the value. A guard runs inside that scope, so it can read the
+        names the pattern just bound."""
+        bound = match_value(arm.pattern, value)
+        if bound is None:
+            return None
+        inner = Env(env)
+        for name, item in bound.items():
+            inner.declare(name, item)
+        if arm.guard is not None and not truthy(self.eval(arm.guard, inner), arm.line):
+            return None
+        return inner
+
+    def eval_slice(self, node, env: Env):
+        container = self.eval(node.obj, env)
+        start = None if node.start is None else self.eval(node.start, env)
+        stop = None if node.stop is None else self.eval(node.stop, env)
+        if isinstance(container, (list, str)):
+            first = None if start is None else self.list_index(container, start, node.line)
+            return container[first : None if stop is None else int(stop)]
+        if isinstance(container, (M.MAudio, M.MVideo)):
+            return container.slice(start, stop)
+        raise MontyError(f"cannot slice {pretty(container)}", node.line)
 
     def type_for(self, node, env: Env):
         """A Name argument that denotes a type rather than a value."""
@@ -831,137 +913,199 @@ class Interpreter:
                 if rest is not None:
                     env.declare(rest.name, value[len(items):])
 
+    def guarded(self, fn, name: str, args: list, kwargs: dict, line: int):
+        """A Python callable standing behind a monty name. A TypeError or a
+        ValueError out of it is a mistake in the monty call, not a crash."""
+        try:
+            return fn(*args, **kwargs)
+        except MontyError:
+            raise
+        except (TypeError, ValueError) as error:
+            raise MontyError(f"{name}: {error}", line)
+
     def call(self, fn, args: list, kwargs: dict, line: int):
         if isinstance(fn, Builtin):
-            try:
-                if getattr(fn.fn, "wants_interpreter", False):
-                    # A native that calls back into monty, which is how a
-                    # package wraps a closure in a transaction.
-                    return fn.fn(self, line, *args, **kwargs)
-                return fn.fn(*args, **kwargs)
-            except MontyError:
-                raise
-            except (TypeError, ValueError) as e:
-                raise MontyError(f"{fn.name}: {e}", line)
+            if getattr(fn.fn, "wants_interpreter", False):
+                # A native that calls back into monty, which is how a
+                # package wraps a closure in a transaction.
+                args = [self, line, *args]
+            return self.guarded(fn.fn, fn.name, args, kwargs, line)
         if isinstance(fn, Closure):
-            total = len(fn.params)
-            if len(args) > total:
-                raise MontyError(
-                    f"{fn.name} wants at most {total} arguments, got {len(args)}", line
-                )
-            values = dict(enumerate(args))
-            for key, value in kwargs.items():
-                if key not in fn.params:
-                    raise MontyError(f"{fn.name} has no parameter {key!r}", line)
-                i = fn.params.index(key)
-                if i in values:
-                    raise MontyError(f"parameter {key!r} is given twice", line)
-                values[i] = value
-            defaults = fn.defaults or {}
-            env = Env(fn.env)
-            for i, p in enumerate(fn.params):
-                if i not in values:
-                    if p not in defaults:
-                        raise MontyError(f"{fn.name} is missing argument {p or i + 1!r}", line)
-                    values[i] = self.eval(defaults[p], Env(fn.env))
-                pattern = (fn.patterns or {}).get(i)
-                if pattern is not None:
-                    self.destructure(pattern, values[i], env, line)
-                else:
-                    env.declare(p, values[i])
-            if getattr(fn, "is_generator", False):
-                def gen():
-                    try:
-                        yield from self.exec_gen(fn.body, env)
-                    except ReturnSignal:
-                        return
-
-                return Stream(f"{fn.name}()", gen())
-            try:
-                self.exec_block(fn.body, env)
-            except ReturnSignal as r:
-                return r.value
-            return None
+            return self.call_closure(fn, args, kwargs, line)
         raise MontyError(f"{pretty(fn)} is not callable", line)
+
+    def slotted(self, fn, args: list, kwargs: dict, line: int) -> dict:
+        """Each argument against the parameter position it fills."""
+        if len(args) > len(fn.params):
+            raise MontyError(
+                f"{fn.name} wants at most {len(fn.params)} arguments, got {len(args)}", line
+            )
+        values = dict(enumerate(args))
+        for key, value in kwargs.items():
+            if key not in fn.params:
+                raise MontyError(f"{fn.name} has no parameter {key!r}", line)
+            at = fn.params.index(key)
+            if at in values:
+                raise MontyError(f"parameter {key!r} is given twice", line)
+            values[at] = value
+        return values
+
+    def call_env(self, fn, args: list, kwargs: dict, line: int) -> Env:
+        """The scope a closure's body runs in. A default is evaluated in the
+        closure's own scope, so it can name what was in view where the
+        function was written."""
+        values = self.slotted(fn, args, kwargs, line)
+        defaults = fn.defaults or {}
+        env = Env(fn.env)
+        for at, param in enumerate(fn.params):
+            if at not in values:
+                if param not in defaults:
+                    raise MontyError(f"{fn.name} is missing argument {param or at + 1!r}", line)
+                values[at] = self.eval(defaults[param], Env(fn.env))
+            pattern = (fn.patterns or {}).get(at)
+            if pattern is not None:
+                self.destructure(pattern, values[at], env, line)
+            else:
+                env.declare(param, values[at])
+        return env
+
+    def call_closure(self, fn, args: list, kwargs: dict, line: int):
+        env = self.call_env(fn, args, kwargs, line)
+        if getattr(fn, "is_generator", False):
+            def gen():
+                try:
+                    yield from self.exec_gen(fn.body, env)
+                except ReturnSignal:
+                    return
+
+            return Stream(f"{fn.name}()", gen())
+        try:
+            self.exec_block(fn.body, env)
+        except ReturnSignal as signal:
+            return signal.value
+        return None
 
     def method(self, target, name: str, args: list, kwargs: dict, line: int):
         if isinstance(target, (Module, dict)):
-            fields = target.fields if isinstance(target, Module) else target
-            if name in fields:
-                return self.call(fields[name], args, kwargs, line)
-            what = f"module {target.name!r}" if isinstance(target, Module) else "record"
-            raise MontyError(f"{what} has no {name!r}", line)
+            return self.field_method(target, name, args, kwargs, line)
         handler = getattr(target, "m_" + name, None)
         if handler is not None:
-            try:
-                return handler(*args, **kwargs)
-            except MontyError:
-                raise
-            except (TypeError, ValueError) as e:
-                raise MontyError(f"{name}: {e}", line)
-        if isinstance(target, str):
-            if name == "lower" and not args:
-                return target.lower()
-            if name == "upper" and not args:
-                return target.upper()
-            if name == "trim" and not args:
-                return target.strip()
-            if name == "lines" and not args:
-                return target.splitlines()
-            if name == "split" and len(args) == 1:
-                sep = args[0]
-                if not isinstance(sep, str) or not sep:
-                    raise MontyError("split wants a non-empty separator string", line)
-                return target.split(sep)
-            if name in ("matches", "search") and len(args) == 1:
-                import re
-
-                try:
-                    found = re.search(str(args[0]), target)
-                except re.error as error:
-                    raise MontyError(f"bad pattern: {error}", line) from None
-                if name == "matches":
-                    return found is not None
-                return found.group(0) if found is not None else MISSING
-            if name == "replace" and len(args) == 2:
-                return target.replace(str(args[0]), str(args[1]))
-            if name == "trim_start" and not args:
-                return target.lstrip()
-            if name == "trim_end" and not args:
-                return target.rstrip()
-            if name in ("starts_with", "ends_with") and len(args) == 1:
-                probe = target.startswith if name == "starts_with" else target.endswith
-                return probe(str(args[0]))
-            if name == "index_of" and len(args) == 1:
-                position = target.find(str(args[0]))
-                return MISSING if position < 0 else float(position)
-            if name == "repeat" and len(args) == 1:
-                count = args[0]
-                if not isinstance(count, float) or not count.is_integer() or count < 0:
-                    raise MontyError(f"repeat wants a whole number of copies, got {pretty(count)}", line)
-                return target * int(count)
-            if name in ("pad_start", "pad_end") and len(args) in (1, 2):
-                width = args[0]
-                if not isinstance(width, float) or not width.is_integer() or width < 0:
-                    raise MontyError(f"{name} wants a whole width, got {pretty(width)}", line)
-                fill = args[1] if len(args) == 2 else " "
-                if not isinstance(fill, str) or len(fill) != 1:
-                    raise MontyError(f"{name} wants a single fill character, got {pretty(fill)}", line)
-                pad = target.rjust if name == "pad_start" else target.ljust
-                return pad(int(width), fill)
-        if isinstance(target, list):
-            if name == "join" and len(args) == 1:
-                return args[0].join(target)
-            if name == "map" and len(args) == 1:
-                return [self.call(args[0], [x], {}, line) for x in target]
-            if name == "filter" and len(args) == 1:
-                return [x for x in target if truthy(self.call(args[0], [x], {}, line), line)]
-            if name == "reduce" and len(args) == 2:
-                acc = args[1]
-                for x in target:
-                    acc = self.call(args[0], [acc, x], {}, line)
-                return acc
+            return self.guarded(handler, name, args, kwargs, line)
+        entry = STRING_METHODS.get(name)
+        # Arity is part of the guard, not the body, so "a".lower(1) reads
+        # as no such method rather than as a bad call to one.
+        if isinstance(target, str) and entry is not None and len(args) in entry[0]:
+            return entry[1](target, name, args, line)
+        if isinstance(target, list) and LIST_ARITY.get(name) == len(args):
+            return self.list_method(target, name, args, line)
         raise MontyError(f"{pretty(target)} has no method {name!r}", line)
+
+    def field_method(self, target, name: str, args: list, kwargs: dict, line: int):
+        fields = target.fields if isinstance(target, Module) else target
+        if name in fields:
+            return self.call(fields[name], args, kwargs, line)
+        what = f"module {target.name!r}" if isinstance(target, Module) else "record"
+        raise MontyError(f"{what} has no {name!r}", line)
+
+    def list_method(self, target: list, name: str, args: list, line: int):
+        if name == "join":
+            return args[0].join(target)
+        if name == "map":
+            return [self.call(args[0], [x], {}, line) for x in target]
+        if name == "filter":
+            return [x for x in target if truthy(self.call(args[0], [x], {}, line), line)]
+        acc = args[1]
+        for item in target:
+            acc = self.call(args[0], [acc, item], {}, line)
+        return acc
+
+
+PLAIN_STR = {
+    "lower": str.lower,
+    "upper": str.upper,
+    "trim": str.strip,
+    "trim_start": str.lstrip,
+    "trim_end": str.rstrip,
+    "lines": str.splitlines,
+}
+
+
+def str_plain(target: str, name: str, args: list, line: int):
+    return PLAIN_STR[name](target)
+
+
+def str_split(target: str, name: str, args: list, line: int):
+    sep = args[0]
+    if not isinstance(sep, str) or not sep:
+        raise MontyError("split wants a non-empty separator string", line)
+    return target.split(sep)
+
+
+def str_search(target: str, name: str, args: list, line: int):
+    import re
+
+    try:
+        found = re.search(str(args[0]), target)
+    except re.error as error:
+        raise MontyError(f"bad pattern: {error}", line) from None
+    if name == "matches":
+        return found is not None
+    return found.group(0) if found is not None else MISSING
+
+
+def str_replace(target: str, name: str, args: list, line: int):
+    return target.replace(str(args[0]), str(args[1]))
+
+
+def str_edge(target: str, name: str, args: list, line: int):
+    probe = target.startswith if name == "starts_with" else target.endswith
+    return probe(str(args[0]))
+
+
+def str_index_of(target: str, name: str, args: list, line: int):
+    position = target.find(str(args[0]))
+    return MISSING if position < 0 else float(position)
+
+
+def whole(value, what: str, line: int) -> int:
+    if not isinstance(value, float) or not value.is_integer() or value < 0:
+        raise MontyError(f"{what}, got {pretty(value)}", line)
+    return int(value)
+
+
+def str_repeat(target: str, name: str, args: list, line: int):
+    return target * whole(args[0], "repeat wants a whole number of copies", line)
+
+
+def str_pad(target: str, name: str, args: list, line: int):
+    width = whole(args[0], f"{name} wants a whole width", line)
+    fill = args[1] if len(args) == 2 else " "
+    if not isinstance(fill, str) or len(fill) != 1:
+        raise MontyError(f"{name} wants a single fill character, got {pretty(fill)}", line)
+    pad = target.rjust if name == "pad_start" else target.ljust
+    return pad(width, fill)
+
+
+# A string method, as the argument counts it accepts and its body. A call
+# with any other count is no such method, which is what a reader who
+# mistyped a method name needs to hear first.
+STRING_METHODS = {
+    **{name: ((0,), str_plain) for name in PLAIN_STR},
+    "split": ((1,), str_split),
+    "matches": ((1,), str_search),
+    "search": ((1,), str_search),
+    "replace": ((2,), str_replace),
+    "starts_with": ((1,), str_edge),
+    "ends_with": ((1,), str_edge),
+    "index_of": ((1,), str_index_of),
+    "repeat": ((1,), str_repeat),
+    "pad_start": ((1, 2), str_pad),
+    "pad_end": ((1, 2), str_pad),
+}
+
+# A list method takes a closure, so its body can return nil legitimately.
+# The name and the count decide it here, before the body is reached.
+LIST_ARITY = {"join": 1, "map": 1, "filter": 1, "reduce": 2}
 
 
 def _fail(message):

@@ -72,6 +72,7 @@ AREAS = [
     ("roundtrip", "test_roundtrip", "parser and formatter"),
     ("mtsuite", "test_mtsuite", "test blocks in .mt files"),
     ("lang", "test_lang", "language core"),
+    ("interp", "test_interp", "interpreter"),
     ("check", "test_check", "checker"),
     ("dist", "test_dist", "distributions"),
     ("match", "test_match", "pattern matching"),
