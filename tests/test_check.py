@@ -166,6 +166,133 @@ def test_repl_env_persists(run):
     assert run("x + 1") == 3.0
 
 
+# annotations
+
+def test_a_generic_type_that_was_never_declared():
+    assert errors("let x: Unknown[num] = 1") == ["unknown type 'Unknown'"]
+
+
+def test_an_intersection_with_an_unknown_side_says_so_once():
+    assert errors("type R = {a: num}\nlet x: Nope & R = {a: 1}") == ["unknown type 'Nope'"]
+
+
+def test_an_intersection_composes_records_only():
+    assert "& composes records" in errors("let x: num & {a: num} = 1")[0]
+
+
+def test_an_intersection_whose_sides_disagree_on_a_field():
+    src = "type A = {a: num}\ntype B = {a: str}\nlet x: A & B = {a: 1}"
+    assert "is num on one side of & and str on the other" in errors(src)[0]
+
+
+def test_an_inner_type_parameter_does_not_hide_an_outer_one():
+    ok("fn outer[T](x: T) -> T {\n  fn inner[U](y: U) -> T {\n    return x\n  }\n  return x\n}")
+
+
+def test_a_generic_native_fn():
+    ok("native fn pick[T](xs: T[]) -> T")
+
+
+def test_a_native_parameter_wants_a_type():
+    assert errors("native fn touch(path)") == ["native parameter 'path' needs a type"]
+
+
+# statements
+
+def test_yield_inside_a_match_arm():
+    src = "fn g(x: num) {\n  match x {\n    1 => {\n      yield 1\n    }\n    _ => {\n      yield 2\n    }\n  }\n}"
+    assert errors(src) == ["yield inside a match arm cannot suspend, use if"] * 2
+
+
+def test_return_outside_a_function():
+    assert errors("return 1") == ["return outside a function"]
+
+
+# patterns
+
+def test_a_missing_pattern_against_something_that_is_never_missing():
+    assert errors("let x = 1\nmatch x {\n  missing => 1\n  _ => 2\n}") == [
+        "num can never be missing"
+    ]
+
+
+def test_a_literal_pattern_outside_a_literal_type():
+    src = 'type S = "a"\nlet s: S = "a"\nmatch s {\n  "b" => 1\n  _ => 2\n}'
+    assert errors(src) == ['"b" can never match S']
+
+
+def test_a_literal_pattern_of_the_wrong_kind():
+    assert errors('let x = 1\nmatch x {\n  "a" => 1\n  _ => 2\n}') == [
+        "a str literal can never match num"
+    ]
+
+
+def test_a_literal_pattern_matches_through_a_refinement():
+    ok("type P = num where it > 0\nlet p: P = 1\nmatch p {\n  1 => 1\n  _ => 2\n}")
+
+
+def test_a_record_pattern_narrows_an_optional_subject():
+    ok("fn f(r: {a: num}?) -> num {\n  match r {\n    {a} => a\n    _ => 0\n  }\n}")
+
+
+def test_a_list_pattern_narrows_an_optional_subject():
+    ok("fn f(xs: num[]?) -> num {\n  match xs {\n    [a] => a\n    _ => 0\n  }\n}")
+
+
+def test_destructuring_something_that_is_not_a_record():
+    assert errors("let x = 1\nlet {a} = x") == ["cannot destructure num as a record"]
+
+
+def test_destructuring_something_that_is_not_a_list():
+    assert errors("let x = 1\nlet [a] = x") == ["cannot destructure num as a list"]
+
+
+def test_a_literal_pattern_matching_its_literal_type():
+    ok('type S = "a"\nlet s: S = "a"\nmatch s {\n  "a" => 1\n}')
+
+
+def test_destructuring_a_value_of_unknown_type_says_nothing():
+    ok("let {a} = sum")
+    ok("let [a] = sum")
+    ok("let {a, ...rest} = sum")
+
+
+def test_the_rest_of_a_failed_record_destructure_still_binds():
+    assert errors("let x = 1\nlet {a, ...rest} = x") == ["cannot destructure num as a record"]
+
+
+# expressions
+
+def test_a_list_holds_one_type():
+    assert "list elements must share a type" in errors('let xs = [1, "a"]')[0]
+
+
+def test_spreading_a_value_of_unknown_type_says_nothing():
+    ok("let r = {...sum}")
+
+
+def test_a_field_of_a_value_of_unknown_type_says_nothing():
+    ok("sum.a")
+
+
+def test_converting_to_a_type_that_does_not_resolve_says_so_once():
+    assert errors("let x = 1 as Nope") == ["unknown type 'Nope'"]
+
+
+def test_a_match_on_perceptual_evidence_wants_a_confidence_level():
+    src = 'let r = image("a").find("cat")[0]\nmatch r {\n  _ => 1\n}'
+    assert errors(src) == ["match on perceptual evidence needs a confidence level first"]
+
+
+def test_a_node_the_checker_cannot_type():
+    from monty import ast as A
+
+    checker = Checker()
+    checker.check_program(parse("let z = 1"))
+    checker.expr(A.PWild(line=1))
+    assert checker.result.diags[-1].message == "cannot type PWild"
+
+
 def test_estimate_operator_types():
     assert top_type("let d = 1 to 10", "d") == "Dist[num]"
     ok("let d = 1 to 10\nlet q = p(d > 5)")

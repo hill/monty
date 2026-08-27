@@ -264,84 +264,79 @@ class Checker:
     def resolve_ann(self, t, node):
         """Substitute declared type names, merge &, and check where
         predicates. Every annotation passes through here once."""
-        if isinstance(t, T.NamedT):
-            for scope in reversed(self.tyvar_scopes):
-                if t.name in scope:
-                    return scope[t.name]
-            target = self.type_defs.get(t.name)
-            if target is None:
-                return self.error(node, f"unknown type {t.name!r}", hint=f"type {t.name} = ...")
-            if isinstance(target, T.AliasScheme):
-                args = ", ".join("num" for _ in target.tyvars)
-                return self.error(
-                    node,
-                    f"{t.name} wants {len(target.tyvars)} type argument"
-                    f"{'s' if len(target.tyvars) != 1 else ''}",
-                    hint=f"{t.name}[{args}]",
-                )
-            self.type_occ(t.name, t.line, t.col, target)
-            return target
-        if isinstance(t, T.AppT):
-            target = self.type_defs.get(t.name)
-            if target is None:
-                return self.error(node, f"unknown type {t.name!r}", hint=f"type {t.name}[T] = ...")
-            if not isinstance(target, T.AliasScheme):
-                return self.error(node, f"{t.name} is not generic and takes no type arguments")
-            if len(t.args) != len(target.tyvars):
-                return self.error(
-                    node,
-                    f"{t.name} wants {len(target.tyvars)} type arguments, got {len(t.args)}",
-                )
-            args = tuple(self.resolve_ann(a, node) for a in t.args)
-            resolved = T.substitute(target.body, dict(zip(target.tyvars, args)))
-            self.type_occ(t.name, t.line, t.col, resolved)
-            return resolved
-        if isinstance(t, T.AndT):
-            left = self.resolve_ann(t.left, node)
-            right = self.resolve_ann(t.right, node)
-            if isinstance(left, Var) or isinstance(right, Var):
-                return Var()
-            try:
-                return T.merge_records(left, right)
-            except ValueError as error:
-                return self.error(node, str(error))
-        if isinstance(t, ListT):
-            return ListT(self.resolve_ann(t.elem, node))
-        if isinstance(t, StreamT):
-            return StreamT(self.resolve_ann(t.elem, node))
-        if isinstance(t, DistT):
-            return DistT(self.resolve_ann(t.payload, node))
-        if isinstance(t, OptT):
-            return OptT(self.resolve_ann(t.inner, node))
-        if isinstance(t, FnT):
-            return FnT(
-                tuple(self.resolve_ann(p, node) for p in t.params),
-                self.resolve_ann(t.ret, node),
+        shape = ANNOTATIONS.get(type(t))
+        return shape(self, t, node) if shape is not None else t
+
+    def ann_named(self, t, node):
+        for scope in reversed(self.tyvar_scopes):
+            if t.name in scope:
+                return scope[t.name]
+        target = self.type_defs.get(t.name)
+        if target is None:
+            return self.error(node, f"unknown type {t.name!r}", hint=f"type {t.name} = ...")
+        if isinstance(target, T.AliasScheme):
+            args = ", ".join("num" for _ in target.tyvars)
+            return self.error(
+                node,
+                f"{t.name} wants {len(target.tyvars)} type argument"
+                f"{'s' if len(target.tyvars) != 1 else ''}",
+                hint=f"{t.name}[{args}]",
             )
-        if isinstance(t, T.RefinedT):
-            base = self.resolve_ann(t.base, node)
-            self.check_pred(t, base, {}, node)
-            return T.RefinedT(base, t.pred) if base is not t.base else t
-        if isinstance(t, RecordT):
-            bases: dict = {}
-            preds: dict = {}
-            for name, f in t.fields:
-                if isinstance(f, T.RefinedT):
-                    bases[name] = self.resolve_ann(f.base, node)
-                    preds[name] = f
-                else:
-                    bases[name] = self.resolve_ann(f, node)
-            siblings = {n: T.widen(b) for n, b in bases.items()}
-            fields = {}
-            for name, base in bases.items():
-                if name in preds:
-                    self.check_pred(preds[name], base, siblings, node)
-                    fields[name] = T.RefinedT(base, preds[name].pred)
-                else:
-                    fields[name] = base
-            self._check_defaults(t, fields, node)
-            return RecordT(tuple(sorted(fields.items())), t.defaults)
-        return t
+        self.type_occ(t.name, t.line, t.col, target)
+        return target
+
+    def ann_app(self, t, node):
+        target = self.type_defs.get(t.name)
+        if target is None:
+            return self.error(node, f"unknown type {t.name!r}", hint=f"type {t.name}[T] = ...")
+        if not isinstance(target, T.AliasScheme):
+            return self.error(node, f"{t.name} is not generic and takes no type arguments")
+        if len(t.args) != len(target.tyvars):
+            return self.error(
+                node,
+                f"{t.name} wants {len(target.tyvars)} type arguments, got {len(t.args)}",
+            )
+        args = tuple(self.resolve_ann(a, node) for a in t.args)
+        resolved = T.substitute(target.body, dict(zip(target.tyvars, args)))
+        self.type_occ(t.name, t.line, t.col, resolved)
+        return resolved
+
+    def ann_and(self, t, node):
+        left = self.resolve_ann(t.left, node)
+        right = self.resolve_ann(t.right, node)
+        if isinstance(left, Var) or isinstance(right, Var):
+            return Var()
+        try:
+            return T.merge_records(left, right)
+        except ValueError as error:
+            return self.error(node, str(error))
+
+    def ann_refined(self, t, node):
+        base = self.resolve_ann(t.base, node)
+        self.check_pred(t, base, {}, node)
+        return T.RefinedT(base, t.pred) if base is not t.base else t
+
+    def ann_record(self, t, node):
+        bases: dict = {}
+        preds: dict = {}
+        for name, f in t.fields:
+            if isinstance(f, T.RefinedT):
+                bases[name] = self.resolve_ann(f.base, node)
+                preds[name] = f
+            else:
+                bases[name] = self.resolve_ann(f, node)
+        # A predicate can name a sibling field, so every base has to be
+        # resolved before any predicate is checked.
+        siblings = {n: T.widen(b) for n, b in bases.items()}
+        fields = {}
+        for name, base in bases.items():
+            if name in preds:
+                self.check_pred(preds[name], base, siblings, node)
+                fields[name] = T.RefinedT(base, preds[name].pred)
+            else:
+                fields[name] = base
+        self._check_defaults(t, fields, node)
+        return RecordT(tuple(sorted(fields.items())), t.defaults)
 
     def _check_defaults(self, t: RecordT, fields: dict, node):
         from .validate import convert
@@ -477,219 +472,229 @@ class Checker:
                 hint=f"[{close[0]}]" if close else "name something in scope",
             )
 
+    def block(self, body: list) -> None:
+        """Check a body in a scope of its own."""
+        self.scopes.append({})
+        for inner in body:
+            self.stmt(inner)
+        self.scopes.pop()
+
+    def bind_name(self, name: str, t: T.Type, node) -> None:
+        """Declare a name, and record the definition it is."""
+        end = node.col + len(name)
+        self.declare(name, Binding(t, node.line, node.col, end))
+        self.result.occs.append(
+            Occ(node.line, node.col, end, name, t, node.line, node.col, end)
+        )
+
+    def bind_type(self, name: str, t: T.Type, node) -> None:
+        end = node.col + len(name)
+        self.type_defs[name] = t
+        self.type_sites[name] = (node.line, node.col, end)
+        self.result.occs.append(
+            Occ(node.line, node.col, end, name, t, node.line, node.col, end, kind="type")
+        )
+
     def stmt(self, s):
         if getattr(s, "doc", None) is not None:
             self.check_doc(s, s.doc)
         match s:
             case A.Let(name=name, value=value, ann=ann):
-                vt = self.expr(value)
-                if ann is not None:
-                    ann = self.resolve_ann(ann, s)
-                    if not self.json_fits(vt, ann):
-                        self.expect(value, vt, ann, f"let {name}")
-                    vt = ann
-                b = Binding(vt, s.line, s.col, s.col + len(name))
-                self.declare(name, b)
-                self.result.occs.append(
-                    Occ(s.line, s.col, s.col + len(name), name, vt, s.line, s.col, s.col + len(name))
-                )
+                self.let_stmt(s, name, value, ann)
             case A.Assign(target=target, value=value):
-                vt = self.expr(value)
-                self.assign(target, vt)
+                self.assign(target, self.expr(value))
             case A.FnDef():
                 self.fn_def(s)
             case A.If():
                 self.if_stmt(s)
             case A.For(var=var, iterable=iterable, body=body):
-                elem = self.loop_element(s, self.expr(iterable))
-                self.scopes.append({})
-                self.bind_loop(s, var, elem)
-                for inner in body:
-                    self.stmt(inner)
-                self.scopes.pop()
+                self.for_stmt(s, var, iterable, body)
             case A.Foreign(decls=decls):
-                from . import ffi
-
-                for decl in decls:
-                    end = decl.col + len(decl.name)
-                    if isinstance(decl, A.ForeignStruct):
-                        # A C struct is a monty record, and its name is a
-                        # type so it can be written in annotations.
-                        spec = ffi.Struct(decl.name, tuple(decl.fields))
-                        shape = ffi.monty_param(spec)
-                        self.type_defs[decl.name] = shape
-                        self.type_sites[decl.name] = (decl.line, decl.col, end)
-                        self.result.occs.append(
-                            Occ(decl.line, decl.col, end, decl.name, shape,
-                                decl.line, decl.col, end, kind="type")
-                        )
-                        continue
-                    specs = [spec for _, spec in decl.params]
-                    names = [name for name, _ in decl.params]
-                    try:
-                        ffi.check_signature(decl, decl.name, specs, decl.ret)
-                    except MontyError as error:
-                        self.error(decl, error.message, error.hint)
-                        continue
-                    fn_type = ffi.signature(specs, decl.ret, names if any(names) else ())
-                    self.declare(
-                        decl.name, Binding(fn_type, decl.line, decl.col, end)
-                    )
-                    self.result.occs.append(
-                        Occ(decl.line, decl.col, end, decl.name, fn_type,
-                            decl.line, decl.col, end)
-                    )
+                self.foreign_stmt(decls)
             case A.NativeType(name=name):
-                self.type_sites[name] = (s.line, s.col, s.col + len(name))
-                opaque = T.Opaque(name)
-                self.type_defs[name] = opaque
-                self.result.occs.append(
-                    Occ(s.line, s.col, s.col + len(name), name, opaque,
-                        s.line, s.col, s.col + len(name), kind="type")
-                )
+                self.bind_type(name, T.Opaque(name), s)
             case A.NativeFn(name=name, params=params_ast, ret_ann=ret_ann, tyvars=tyvars):
-                if tyvars:
-                    self.tyvar_scopes.append({v: T.TVar(v) for v in tyvars})
-                params = []
-                for param in params_ast:
-                    if param.ann is None:
-                        self.error(
-                            s, f"native parameter {param.name!r} needs a type"
-                        )
-                        params.append(Var())
-                    else:
-                        params.append(self.resolve_ann(param.ann, s))
-                names, min_args = self.param_metadata(params_ast, params)
-                ret = self.resolve_ann(ret_ann, s) if ret_ann is not None else NIL
-                if tyvars:
-                    self.tyvar_scopes.pop()
-                fn_type = FnT(tuple(params), ret, tyvars, names, min_args)
-                end = s.col + len(name)
-                self.declare(name, Binding(fn_type, s.line, s.col, end))
-                self.result.occs.append(
-                    Occ(s.line, s.col, end, name, fn_type, s.line, s.col, end)
-                )
+                self.native_fn(s, name, params_ast, ret_ann, tyvars)
             case A.Use(path=spec, alias=alias):
-                from .modules import ImportCycle
-
-                try:
-                    module = self.loader.check(spec, self.path)
-                except MontyError as error:
-                    self.error(
-                        s, error.message, error.hint,
-                        cycle=isinstance(error, ImportCycle),
-                    )
-                    return
-                end = s.col + len(alias)
-                b = Binding(module.record, s.line, s.col, end)
-                self.declare(alias, b)
-                self.result.occs.append(
-                    Occ(s.line, s.col, end, alias, module.record, s.line, s.col, end)
-                )
-                # A module's types live under their dotted name, so every
-                # later stage that understands NamedT understands sqlite.Db.
-                for name, t in module.types.items():
-                    self.type_defs[f"{alias}.{name}"] = t
-                    self.type_sites[f"{alias}.{name}"] = (s.line, s.col, end)
-                # So diagnostics and hovers say `mathx`, not its whole record.
-                self.module_records[module.record] = alias
+                self.use_stmt(s, spec, alias)
             case A.Hook(kind=kind, body=body):
-                if self.result.test_names:
-                    self.error(
-                        s,
-                        f"{kind!r} must come before the tests it wraps",
-                        hint="move it above the first test in the file",
-                    )
-                self.hooks.append((kind, body))
+                self.hook_stmt(s, kind, body)
             case A.TestDef(name=name, body=body, var=var, cases=cases):
-                if name in self.result.test_names:
-                    self.error(s, f"duplicate test name {name!r}")
-                self.result.test_names.add(name)
-                self.scopes.append({})
-                if cases is not None:
-                    self.bind_loop(s, var, self.loop_element(s, self.expr(cases)))
-                # before/after share the test's scope, so a value the setup
-                # declares is visible to the body and to the teardown.
-                for kind, hook_body in self.hooks:
-                    if kind == "before":
-                        for inner in hook_body:
-                            self.stmt(inner)
-                for inner in body:
-                    self.stmt(inner)
-                for kind, hook_body in self.hooks:
-                    if kind == "after":
-                        for inner in hook_body:
-                            self.stmt(inner)
-                self.scopes.pop()
+                self.test_def(s, name, body, var, cases)
             case A.Assert(expr=expr, body=body):
-                if body is not None:
-                    self.scopes.append({})
-                    for inner in body:
-                        self.stmt(inner)
-                    self.scopes.pop()
-                else:
-                    # check_condition gives the distribution and evidence
-                    # diagnostics for free, with their @ fix-its.
-                    self.check_condition(expr, resolve(self.expr(expr), self.subst))
+                self.assert_stmt(expr, body)
             case A.Break():
                 pass  # the parser has already refused one outside a loop
             case A.While(cond=cond, body=body):
                 self.check_condition(cond, resolve(self.expr(cond), self.subst))
-                self.scopes.append({})
-                for inner in body:
-                    self.stmt(inner)
-                self.scopes.pop()
+                self.block(body)
             case A.Yield(value=value):
-                if self.match_depth:
-                    self.expr(value)
-                    self.error(s, "yield inside a match arm cannot suspend, use if")
-                    return
-                if not self.gen_stack or self.gen_stack[-1] is None:
-                    self.expr(value)
-                    self.error(
-                        s, "yield outside a function makes no stream",
-                        hint="fn firsts(xs: str[]) { for x in xs { yield x[0] } }",
-                    )
-                    return
-                self.expect(value, self.expr(value), self.gen_stack[-1], "yield")
+                self.yield_stmt(s, value)
             case A.Return(value=value):
-                if not self.fn_stack:
-                    self.error(s, "return outside a function")
-                    return
-                if value is not None and self.gen_stack and self.gen_stack[-1] is not None:
-                    self.error(
-                        s, "a generator ends with a bare return; yield its values instead"
-                    )
-                    return
-                rt = NIL if value is None else self.expr(value)
-                if value is None and self.gen_stack and self.gen_stack[-1] is not None:
-                    return
-                if not assignable(rt, self.fn_stack[-1], self.subst):
-                    self.error(
-                        s,
-                        f"return type mismatch, this function returns "
-                        f"{self.pretty(self.fn_stack[-1])}, got {self.pretty(rt)}",
-                    )
+                self.return_stmt(s, value)
             case A.LetPattern(pattern=pattern, value=value):
                 self.bind_pattern(pattern, self.expr(value))
             case A.LetPair(first=first, second=second, value=value):
                 self.let_pair(s, first, second, value)
             case A.TypeDecl(name=name, type=t, tyvars=tyvars):
-                self.type_sites[name] = (s.line, s.col, s.col + len(name))
-                if tyvars:
-                    self.tyvar_scopes.append({v: T.TVar(v) for v in tyvars})
-                    body = self.resolve_ann(t, s)
-                    self.tyvar_scopes.pop()
-                    resolved = T.AliasScheme(tyvars, body)
-                else:
-                    resolved = self.resolve_ann(t, s)
-                self.type_defs[name] = resolved
-                self.result.occs.append(
-                    Occ(s.line, s.col, s.col + len(name), name, resolved,
-                        s.line, s.col, s.col + len(name), kind="type")
-                )
+                self.type_decl(s, name, t, tyvars)
             case A.ExprStmt(expr=expr):
                 self.expr(expr)
+
+    def let_stmt(self, s, name: str, value, ann) -> None:
+        vt = self.expr(value)
+        if ann is not None:
+            ann = self.resolve_ann(ann, s)
+            if not self.json_fits(vt, ann):
+                self.expect(value, vt, ann, f"let {name}")
+            vt = ann
+        self.bind_name(name, vt, s)
+
+    def for_stmt(self, s, var: str, iterable, body: list) -> None:
+        elem = self.loop_element(s, self.expr(iterable))
+        self.scopes.append({})
+        self.bind_loop(s, var, elem)
+        for inner in body:
+            self.stmt(inner)
+        self.scopes.pop()
+
+    def foreign_stmt(self, decls: list) -> None:
+        from . import ffi
+
+        for decl in decls:
+            if isinstance(decl, A.ForeignStruct):
+                # A C struct is a monty record, and its name is a type so
+                # it can be written in annotations.
+                spec = ffi.Struct(decl.name, tuple(decl.fields))
+                self.bind_type(decl.name, ffi.monty_param(spec), decl)
+                continue
+            specs = [spec for _, spec in decl.params]
+            names = [name for name, _ in decl.params]
+            try:
+                ffi.check_signature(decl, decl.name, specs, decl.ret)
+            except MontyError as error:
+                self.error(decl, error.message, error.hint)
+                continue
+            self.bind_name(
+                decl.name, ffi.signature(specs, decl.ret, names if any(names) else ()), decl
+            )
+
+    def native_fn(self, s, name: str, params_ast: list, ret_ann, tyvars: list) -> None:
+        if tyvars:
+            self.tyvar_scopes.append({v: T.TVar(v) for v in tyvars})
+        params = []
+        for param in params_ast:
+            if param.ann is None:
+                self.error(s, f"native parameter {param.name!r} needs a type")
+                params.append(Var())
+            else:
+                params.append(self.resolve_ann(param.ann, s))
+        names, min_args = self.param_metadata(params_ast, params)
+        ret = self.resolve_ann(ret_ann, s) if ret_ann is not None else NIL
+        if tyvars:
+            self.tyvar_scopes.pop()
+        self.bind_name(name, FnT(tuple(params), ret, tyvars, names, min_args), s)
+
+    def use_stmt(self, s, spec: str, alias: str) -> None:
+        from .modules import ImportCycle
+
+        try:
+            module = self.loader.check(spec, self.path)
+        except MontyError as error:
+            self.error(s, error.message, error.hint, cycle=isinstance(error, ImportCycle))
+            return
+        self.bind_name(alias, module.record, s)
+        # A module's types live under their dotted name, so every later
+        # stage that understands NamedT understands sqlite.Db.
+        site = (s.line, s.col, s.col + len(alias))
+        for name, t in module.types.items():
+            self.type_defs[f"{alias}.{name}"] = t
+            self.type_sites[f"{alias}.{name}"] = site
+        # So diagnostics and hovers say `mathx`, not its whole record.
+        self.module_records[module.record] = alias
+
+    def hook_stmt(self, s, kind: str, body: list) -> None:
+        if self.result.test_names:
+            self.error(
+                s,
+                f"{kind!r} must come before the tests it wraps",
+                hint="move it above the first test in the file",
+            )
+        self.hooks.append((kind, body))
+
+    def run_hooks(self, want: str) -> None:
+        for kind, body in self.hooks:
+            if kind == want:
+                for inner in body:
+                    self.stmt(inner)
+
+    def test_def(self, s, name: str, body: list, var: str, cases) -> None:
+        if name in self.result.test_names:
+            self.error(s, f"duplicate test name {name!r}")
+        self.result.test_names.add(name)
+        self.scopes.append({})
+        if cases is not None:
+            self.bind_loop(s, var, self.loop_element(s, self.expr(cases)))
+        # before/after share the test's scope, so a value the setup
+        # declares is visible to the body and to the teardown.
+        self.run_hooks("before")
+        for inner in body:
+            self.stmt(inner)
+        self.run_hooks("after")
+        self.scopes.pop()
+
+    def assert_stmt(self, expr, body) -> None:
+        if body is not None:
+            self.block(body)
+            return
+        # check_condition gives the distribution and evidence diagnostics
+        # for free, with their @ fix-its.
+        self.check_condition(expr, resolve(self.expr(expr), self.subst))
+
+    def yield_stmt(self, s, value) -> None:
+        if self.match_depth:
+            self.expr(value)
+            self.error(s, "yield inside a match arm cannot suspend, use if")
+            return
+        if not self.gen_stack or self.gen_stack[-1] is None:
+            self.expr(value)
+            self.error(
+                s, "yield outside a function makes no stream",
+                hint="fn firsts(xs: str[]) { for x in xs { yield x[0] } }",
+            )
+            return
+        self.expect(value, self.expr(value), self.gen_stack[-1], "yield")
+
+    def return_stmt(self, s, value) -> None:
+        if not self.fn_stack:
+            self.error(s, "return outside a function")
+            return
+        generator = bool(self.gen_stack) and self.gen_stack[-1] is not None
+        if generator:
+            if value is not None:
+                self.error(
+                    s, "a generator ends with a bare return; yield its values instead"
+                )
+            return
+        rt = NIL if value is None else self.expr(value)
+        if not assignable(rt, self.fn_stack[-1], self.subst):
+            self.error(
+                s,
+                f"return type mismatch, this function returns "
+                f"{self.pretty(self.fn_stack[-1])}, got {self.pretty(rt)}",
+            )
+
+    def type_decl(self, s, name: str, t, tyvars: list) -> None:
+        # The site is recorded before the body resolves, so a name inside
+        # the body that reaches this declaration points back at it.
+        self.type_sites[name] = (s.line, s.col, s.col + len(name))
+        if tyvars:
+            self.tyvar_scopes.append({v: T.TVar(v) for v in tyvars})
+            body = self.resolve_ann(t, s)
+            self.tyvar_scopes.pop()
+            self.bind_type(name, T.AliasScheme(tyvars, body), s)
+        else:
+            self.bind_type(name, self.resolve_ann(t, s), s)
 
     def loop_element(self, node, iterable_type: T.Type) -> T.Type:
         """The element type of something a `for` or a test's cases iterate."""
@@ -790,43 +795,10 @@ class Checker:
             case A.PMissing():
                 if not isinstance(vt, (OptT, Var)) and vt != MISSING:
                     self.error(pat, f"{self.pretty(vt)} can never be missing")
-                return
             case A.PLit(value=value, kind=kind):
-                base = vt.inner if isinstance(vt, OptT) else vt
-                while isinstance(base, T.RefinedT):
-                    base = base.base
-                wanted = {"num": NUM, "str": STR, "bool": BOOL, "dur": DUR}[kind]
-                if isinstance(base, T.LitT):
-                    if base.value != value:
-                        self.error(
-                            pat, f"{X._lit_source(value)} can never match {self.pretty(vt)}"
-                        )
-                    return
-                if isinstance(base, T.UnionT):
-                    if value not in [member.value for member in base.members]:
-                        self.error(
-                            pat, f"{X._lit_source(value)} can never match {self.pretty(vt)}"
-                        )
-                    return
-                if not isinstance(base, Var) and base != wanted:
-                    self.error(pat, f"a {kind} literal can never match {self.pretty(vt)}")
-                return
+                self.pattern_lit(pat, vt, value, kind)
             case A.POr(options=options):
-                bound: list[dict] = []
-                for option in options:
-                    self.scopes.append({})
-                    self.bind_pattern(option, vt, refutable, narrowed)
-                    bound.append(self.scopes.pop())
-                names = set(bound[0])
-                for other in bound[1:]:
-                    if set(other) != names:
-                        self.error(
-                            pat, "every side of an or pattern must bind the same names"
-                        )
-                        break
-                for name, binding in bound[0].items():
-                    self.declare(name, binding)
-                return
+                self.pattern_or(pat, vt, options, refutable, narrowed)
             case A.PBind(name=name):
                 b = Binding(vt, pat.line, pat.col, pat.col + len(name))
                 self.declare(name, b)
@@ -834,51 +806,86 @@ class Checker:
                     Occ(pat.line, pat.col, b.end, name, vt, pat.line, pat.col, b.end)
                 )
             case A.PRecord(fields=fields, rest=rest):
-                wt = T.widen(vt)
-                if refutable and isinstance(wt, OptT):
-                    wt = T.widen(resolve(wt.inner, self.subst))
-                if isinstance(wt, Var):
-                    for _, sub in fields:
-                        self.bind_pattern(sub, Var(), refutable, narrowed)
-                    if rest is not None:
-                        self.bind_pattern(rest, Var())
-                    return
-                if not isinstance(wt, RecordT):
-                    self.error(pat, f"cannot destructure {self.pretty(vt)} as a record")
-                    for _, sub in fields:
-                        self.bind_pattern(sub, Var(), refutable, narrowed)
-                    if rest is not None:
-                        self.bind_pattern(rest, Var())
-                    return
-                available = dict(wt.fields)
-                for fname, sub in fields:
-                    ft = available.pop(fname, None)
-                    if ft is None:
-                        self.error(pat, f"record has no field {fname!r}")
-                        self.bind_pattern(sub, Var(), refutable, narrowed)
-                        continue
-                    ft = resolve(ft, self.subst)
-                    if fname in narrowed and isinstance(ft, OptT):
-                        # An earlier arm took the missing case for this field.
-                        ft = ft.inner
-                    self.bind_pattern(sub, ft, refutable, narrowed)
-                if rest is not None:
-                    self.bind_pattern(rest, T.record(available))
+                self.pattern_record(pat, vt, fields, rest, refutable, narrowed)
             case A.PList(items=items, rest=rest):
-                wt = T.widen(vt)
-                if refutable and isinstance(wt, OptT):
-                    wt = T.widen(resolve(wt.inner, self.subst))
-                if isinstance(wt, ListT):
-                    elem = wt.elem
-                elif isinstance(wt, Var):
-                    elem = Var()
-                else:
-                    self.error(pat, f"cannot destructure {self.pretty(vt)} as a list")
-                    elem = Var()
-                for sub in items:
-                    self.bind_pattern(sub, elem, refutable, narrowed)
-                if rest is not None:
-                    self.bind_pattern(rest, ListT(elem))
+                self.pattern_list(pat, vt, items, rest, refutable, narrowed)
+
+    def subject(self, vt: T.Type, refutable: bool) -> T.Type:
+        """What a record or list pattern is matched against. A refutable
+        pattern may sit beside a missing arm, so it sees through the
+        option; an irrefutable one has to cover every value."""
+        wt = T.widen(vt)
+        if refutable and isinstance(wt, OptT):
+            return T.widen(resolve(wt.inner, self.subst))
+        return wt
+
+    def pattern_lit(self, pat, vt: T.Type, value, kind: str) -> None:
+        base = vt.inner if isinstance(vt, OptT) else vt
+        while isinstance(base, T.RefinedT):
+            base = base.base
+        if isinstance(base, T.LitT):
+            allowed = [base.value]
+        elif isinstance(base, T.UnionT):
+            allowed = [member.value for member in base.members]
+        else:
+            wanted = {"num": NUM, "str": STR, "bool": BOOL, "dur": DUR}[kind]
+            if not isinstance(base, Var) and base != wanted:
+                self.error(pat, f"a {kind} literal can never match {self.pretty(vt)}")
+            return
+        if value not in allowed:
+            self.error(pat, f"{X._lit_source(value)} can never match {self.pretty(vt)}")
+
+    def pattern_or(self, pat, vt: T.Type, options: list, refutable, narrowed) -> None:
+        bound: list[dict] = []
+        for option in options:
+            self.scopes.append({})
+            self.bind_pattern(option, vt, refutable, narrowed)
+            bound.append(self.scopes.pop())
+        names = set(bound[0])
+        for other in bound[1:]:
+            if set(other) != names:
+                self.error(pat, "every side of an or pattern must bind the same names")
+                break
+        for name, binding in bound[0].items():
+            self.declare(name, binding)
+
+    def pattern_record(self, pat, vt, fields: list, rest, refutable, narrowed) -> None:
+        wt = self.subject(vt, refutable)
+        if not isinstance(wt, RecordT):
+            if not isinstance(wt, Var):
+                self.error(pat, f"cannot destructure {self.pretty(vt)} as a record")
+            for _, sub in fields:
+                self.bind_pattern(sub, Var(), refutable, narrowed)
+            if rest is not None:
+                self.bind_pattern(rest, Var())
+            return
+        available = dict(wt.fields)
+        for fname, sub in fields:
+            ft = available.pop(fname, None)
+            if ft is None:
+                self.error(pat, f"record has no field {fname!r}")
+                self.bind_pattern(sub, Var(), refutable, narrowed)
+                continue
+            ft = resolve(ft, self.subst)
+            if fname in narrowed and isinstance(ft, OptT):
+                # An earlier arm took the missing case for this field.
+                ft = ft.inner
+            self.bind_pattern(sub, ft, refutable, narrowed)
+        if rest is not None:
+            self.bind_pattern(rest, T.record(available))
+
+    def pattern_list(self, pat, vt, items: list, rest, refutable, narrowed) -> None:
+        wt = self.subject(vt, refutable)
+        if isinstance(wt, ListT):
+            elem = wt.elem
+        else:
+            if not isinstance(wt, Var):
+                self.error(pat, f"cannot destructure {self.pretty(vt)} as a list")
+            elem = Var()
+        for sub in items:
+            self.bind_pattern(sub, elem, refutable, narrowed)
+        if rest is not None:
+            self.bind_pattern(rest, ListT(elem))
 
     def generator_elem(self, node, body, ret_ann, ret):
         """The yield type when this body is a generator, else None."""
@@ -955,7 +962,6 @@ class Checker:
                 hint="match r @ 0.8 { true => ... }",
             )
         self.match_depth += 1
-        result = Var()
         arm_types = []
         narrowed: set[str] = set()
         missing_taken = False
@@ -966,60 +972,77 @@ class Checker:
                 # An earlier arm took the missing case for the subject.
                 arm_subject = arm_subject.inner
             before = len(self.result.diags)
-            self.scopes.append({})
-            self.bind_pattern(
-                arm.pattern, arm_subject, refutable=True, narrowed=frozenset(narrowed)
-            )
-            if arm.guard is not None:
-                gt = resolve(self.expr(arm.guard), self.subst)
-                self.check_condition(arm.guard, gt)
-            if isinstance(arm.body, list):
-                at = NIL
-                for index, inner in enumerate(arm.body):
-                    if index == len(arm.body) - 1 and isinstance(inner, A.ExprStmt):
-                        at = resolve(self.expr(inner.expr), self.subst)
-                    else:
-                        self.stmt(inner)
-            else:
-                at = resolve(self.expr(arm.body), self.subst)
-            self.scopes.pop()
-            if len(self.result.diags) > before:
-                patterns_ok = False
-            arm_types.append(at)
+            arm_types.append(self.arm_type(arm, arm_subject, narrowed))
+            patterns_ok = patterns_ok and len(self.result.diags) == before
+            # A guarded arm may decline the value, so it narrows nothing.
             if arm.guard is None:
-                if isinstance(arm.pattern, A.PMissing):
-                    missing_taken = True
-                if isinstance(arm.pattern, A.PRecord):
-                    for fname, sub in arm.pattern.fields:
-                        if isinstance(sub, A.PMissing):
-                            narrowed.add(fname)
+                missing_taken = missing_taken or isinstance(arm.pattern, A.PMissing)
+                narrowed |= self.narrowed_fields(arm.pattern)
         self.match_depth -= 1
+        result = self.arms_agree(node, arm_types)
+        if patterns_ok and not isinstance(resolve(st, self.subst), Var):
+            self.check_coverage(node, st)
+        return resolve(result, self.subst)
+
+    def arm_type(self, arm, subject: T.Type, narrowed: set) -> T.Type:
+        """The type an arm's body has, in a scope holding its bindings."""
+        self.scopes.append({})
+        self.bind_pattern(
+            arm.pattern, subject, refutable=True, narrowed=frozenset(narrowed)
+        )
+        if arm.guard is not None:
+            self.check_condition(arm.guard, resolve(self.expr(arm.guard), self.subst))
+        if isinstance(arm.body, list):
+            at = self.arm_block(arm.body)
+        else:
+            at = resolve(self.expr(arm.body), self.subst)
+        self.scopes.pop()
+        return at
+
+    def arm_block(self, body: list) -> T.Type:
+        """A block arm has the type of a trailing expression, and nil
+        otherwise."""
+        at = NIL
+        for index, inner in enumerate(body):
+            if index == len(body) - 1 and isinstance(inner, A.ExprStmt):
+                at = resolve(self.expr(inner.expr), self.subst)
+            else:
+                self.stmt(inner)
+        return at
+
+    def narrowed_fields(self, pattern) -> set:
+        """The fields an arm takes the missing case for, which a later arm
+        may then read as present."""
+        if not isinstance(pattern, A.PRecord):
+            return set()
+        return {name for name, sub in pattern.fields if isinstance(sub, A.PMissing)}
+
+    def arms_agree(self, node, arm_types: list) -> T.Type:
         # A nil arm makes the whole match a statement; values are discarded.
         if any(at == NIL for at in arm_types):
-            result = NIL
-        else:
-            for arm, at in zip(node.arms, arm_types):
-                if not assignable(at, result, self.subst) and not assignable(
-                    result, at, self.subst
-                ):
-                    self.error(
-                        arm,
-                        f"match arms disagree: {self.pretty(result)} and {self.pretty(at)}",
-                    )
-        if patterns_ok and not isinstance(resolve(st, self.subst), Var):
-            witness, unreachable = X.check_match(st, node.arms, self.subst)
-            if witness is not None:
-                message = (
-                    "match does not cover every case"
-                    if witness == "_"
-                    else f"match does not cover {witness}"
-                )
-                self.error(node, message, hint="add an arm, or end with _ => ...")
-            for index in unreachable:
+            return NIL
+        result = Var()
+        for arm, at in zip(node.arms, arm_types):
+            if not assignable(at, result, self.subst) and not assignable(
+                result, at, self.subst
+            ):
                 self.error(
-                    node.arms[index], "this arm is unreachable, earlier arms cover it"
+                    arm,
+                    f"match arms disagree: {self.pretty(result)} and {self.pretty(at)}",
                 )
-        return resolve(result, self.subst)
+        return result
+
+    def check_coverage(self, node, st: T.Type) -> None:
+        witness, unreachable = X.check_match(st, node.arms, self.subst)
+        if witness is not None:
+            message = (
+                "match does not cover every case"
+                if witness == "_"
+                else f"match does not cover {witness}"
+            )
+            self.error(node, message, hint="add an arm, or end with _ => ...")
+        for index in unreachable:
+            self.error(node.arms[index], "this arm is unreachable, earlier arms cover it")
 
     def check_condition(self, node, ct: T.Type):
         ct = T.widen(ct)
@@ -1143,43 +1166,11 @@ class Checker:
             case A.FnExpr(params=params, body=body, ret_ann=ret_ann):
                 return self.fn_expr(node, params, body, ret_ann)
             case A.Name(ident=ident):
-                b = self.lookup(ident)
-                if b is not None:
-                    self.result.occs.append(
-                        Occ(node.line, node.col, node.col + len(ident), ident,
-                            b.type, b.line, b.col, b.end)
-                    )
-                    return T.instantiate(resolve(b.type, self.subst))
-                if ident in BUILTIN_DOCS:
-                    return Var()
-                return self.error(node, f"unknown name {ident!r}")
+                return self.name_expr(node, ident)
             case A.ListLit(items=items):
-                elem = Var()
-                for item in items:
-                    it = self.expr(item)
-                    if not assignable(it, elem, self.subst):
-                        self.error(
-                            item,
-                            f"list elements must share a type, got {self.pretty(it)} "
-                            f"in a list[{self.pretty(elem)}]",
-                        )
-                return ListT(elem)
+                return self.list_expr(items)
             case A.RecordLit(fields=fields):
-                out = {}
-                for name, v in fields:
-                    vt = resolve(self.expr(v), self.subst)
-                    if name is None:
-                        wt = T.widen(vt)
-                        if isinstance(wt, RecordT):
-                            out.update(dict(wt.fields))
-                        elif not isinstance(wt, Var):
-                            self.error(
-                                v, f"can only spread a record, got {self.pretty(vt)}",
-                                hint="{...receipt, seen: 3s}",
-                            )
-                    else:
-                        out[name] = vt
-                return T.record(out)
+                return self.record_expr(fields)
             case A.Unary(op=op, operand=operand):
                 return self.unary(node, op, T.widen(resolve(self.expr(operand), self.subst)))
             case A.Near(left=left, right=right, within=within):
@@ -1193,52 +1184,102 @@ class Checker:
             case A.Method(obj=obj, name=name, args=args, named=named):
                 return self.method(node, obj, name, args, named)
             case A.Sift(expr=inner, type=ann):
-                st = resolve(self.expr(inner), self.subst)
-                t = self.resolve_ann(ann, node)
-                wt = T.widen(st)
-                if wt != JSONT and not isinstance(wt, (ListT, Var)):
-                    return self.error(
-                        node, f"@ with a type sifts Json or a list, got {self.pretty(st)}"
-                    )
-                return t
+                return self.sift_expr(node, inner, ann)
             case A.Match():
                 return self.match_expr(node)
             case A.As(expr=inner, type=ann, optional=optional):
-                self.expr(inner)
-                t = self.resolve_ann(ann, node)
-                if isinstance(t, Var):
-                    return t
-                if T.contains_tvar(t):
-                    return self.error(
-                        node,
-                        "cannot convert to a type parameter; conversion needs a concrete type",
-                    )
-                if optional and not isinstance(t, OptT):
-                    return OptT(t)
-                return t
+                return self.as_expr(node, inner, ann, optional)
             case A.Attr(obj=obj, name=name):
-                ot = T.widen(resolve(self.expr(obj), self.subst))
-                if ot == JSONT:
-                    return self.error(
-                        node, "Json has no fields until it is converted",
-                        hint="raw as Receipt, or let value, issues = raw as Receipt",
-                    )
-                if isinstance(ot, RecordT):
-                    ft = dict(ot.fields).get(name)
-                    if ft is None:
-                        return self.error(node, f"record has no field {name!r}")
-                    self.field_occ(node, name, ft)
-                    # A generic reached through a module namespace needs the
-                    # same fresh instantiation a bare name gets.
-                    return T.instantiate(resolve(ft, self.subst))
-                if isinstance(ot, Var):
-                    return Var()
-                return self.error(node, f"{self.pretty(ot)} has no field {name!r}")
+                return self.attr_expr(node, obj, name)
             case A.Index(obj=obj, index=index):
                 return self.index(node, obj, index)
             case A.Slice(obj=obj, start=start, stop=stop):
                 return self.slice(node, obj, start, stop)
         return self.error(node, f"cannot type {type(node).__name__}")
+
+    def name_expr(self, node, ident: str) -> T.Type:
+        b = self.lookup(ident)
+        if b is not None:
+            self.result.occs.append(
+                Occ(node.line, node.col, node.col + len(ident), ident,
+                    b.type, b.line, b.col, b.end)
+            )
+            return T.instantiate(resolve(b.type, self.subst))
+        if ident in BUILTIN_DOCS:
+            return Var()
+        return self.error(node, f"unknown name {ident!r}")
+
+    def list_expr(self, items: list) -> T.Type:
+        elem = Var()
+        for item in items:
+            it = self.expr(item)
+            if not assignable(it, elem, self.subst):
+                self.error(
+                    item,
+                    f"list elements must share a type, got {self.pretty(it)} "
+                    f"in a list[{self.pretty(elem)}]",
+                )
+        return ListT(elem)
+
+    def record_expr(self, fields: list) -> T.Type:
+        out = {}
+        for name, v in fields:
+            vt = resolve(self.expr(v), self.subst)
+            if name is not None:
+                out[name] = vt
+                continue
+            wt = T.widen(vt)
+            if isinstance(wt, RecordT):
+                out.update(dict(wt.fields))
+            elif not isinstance(wt, Var):
+                self.error(
+                    v, f"can only spread a record, got {self.pretty(vt)}",
+                    hint="{...receipt, seen: 3s}",
+                )
+        return T.record(out)
+
+    def sift_expr(self, node, inner, ann) -> T.Type:
+        st = resolve(self.expr(inner), self.subst)
+        t = self.resolve_ann(ann, node)
+        wt = T.widen(st)
+        if wt != JSONT and not isinstance(wt, (ListT, Var)):
+            return self.error(
+                node, f"@ with a type sifts Json or a list, got {self.pretty(st)}"
+            )
+        return t
+
+    def as_expr(self, node, inner, ann, optional: bool) -> T.Type:
+        self.expr(inner)
+        t = self.resolve_ann(ann, node)
+        if isinstance(t, Var):
+            return t
+        if T.contains_tvar(t):
+            return self.error(
+                node,
+                "cannot convert to a type parameter; conversion needs a concrete type",
+            )
+        if optional and not isinstance(t, OptT):
+            return OptT(t)
+        return t
+
+    def attr_expr(self, node, obj, name: str) -> T.Type:
+        ot = T.widen(resolve(self.expr(obj), self.subst))
+        if ot == JSONT:
+            return self.error(
+                node, "Json has no fields until it is converted",
+                hint="raw as Receipt, or let value, issues = raw as Receipt",
+            )
+        if isinstance(ot, RecordT):
+            ft = dict(ot.fields).get(name)
+            if ft is None:
+                return self.error(node, f"record has no field {name!r}")
+            self.field_occ(node, name, ft)
+            # A generic reached through a module namespace needs the same
+            # fresh instantiation a bare name gets.
+            return T.instantiate(resolve(ft, self.subst))
+        if isinstance(ot, Var):
+            return Var()
+        return self.error(node, f"{self.pretty(ot)} has no field {name!r}")
 
     def unary(self, node, op: str, vt: T.Type) -> T.Type:
         if op == "-":
@@ -1588,6 +1629,25 @@ Checker.ISSUE = T.record({"path": STR, "message": STR})
 
 # builtin signatures. Each handler returns the result type and records
 # its own diagnostics. They mirror install_builtins in interp.py.
+
+# Each annotation shape, keyed on its constructor. A shape not listed
+# here resolves to itself, because it holds no name to substitute.
+ANNOTATIONS = {
+    T.NamedT: Checker.ann_named,
+    T.AppT: Checker.ann_app,
+    T.AndT: Checker.ann_and,
+    T.RefinedT: Checker.ann_refined,
+    RecordT: Checker.ann_record,
+    ListT: lambda self, t, node: ListT(self.resolve_ann(t.elem, node)),
+    StreamT: lambda self, t, node: StreamT(self.resolve_ann(t.elem, node)),
+    DistT: lambda self, t, node: DistT(self.resolve_ann(t.payload, node)),
+    OptT: lambda self, t, node: OptT(self.resolve_ann(t.inner, node)),
+    FnT: lambda self, t, node: FnT(
+        tuple(self.resolve_ann(p, node) for p in t.params),
+        self.resolve_ann(t.ret, node),
+    ),
+}
+
 
 def _simple(param_types, ret):
     def handler(c: Checker, node, args, arg_types):
