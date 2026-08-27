@@ -12,6 +12,8 @@ from .values import Duration
 
 RIGHT_ASSOC = {"??"}
 
+COMPARISONS = ("==", "!=", "<", "<=", ">", ">=")
+
 PRECEDENCE = {
     "|": 0.5,
     "or": 1,
@@ -130,6 +132,59 @@ class Formatter:
         for statement in statements:
             self.statement(statement, indent)
 
+    def braced(self, header: str, body: list, node, indent: int) -> None:
+        """A statement whose body is a block. Comments between the last
+        statement and the closing brace belong inside the block."""
+        self.emit(header, indent)
+        self.block(body, indent + 1)
+        self.comments_before(_last_line(node) + 1, indent + 1)
+        self.emit("}", indent)
+
+    def signature(self, name: str, params: list, tyvars, ret_ann) -> str:
+        rendered = ", ".join(self.param_source(param) for param in params)
+        generics = f"[{', '.join(tyvars)}]" if tyvars else ""
+        returns = f" -> {pretty_type(ret_ann)}" if ret_ann is not None else ""
+        return f"{name}{generics}({rendered}){returns}"
+
+    def fn_def(self, node, indent: int, inline_comment: str) -> None:
+        head = "fn " + self.signature(node.name, node.params, node.tyvars, node.ret_ann)
+        if node.arrow:
+            value = self.expression(node.body[0].value)
+            self.emit(f"{head} => {value}{inline_comment}", indent)
+            return
+        self.braced(f"{head} {{{inline_comment}", node.body, node, indent)
+
+    def if_source(self, node, indent: int, inline_comment: str) -> None:
+        self.emit(f"if {self.expression(node.cond)} {{{inline_comment}", indent)
+        self.block(node.then, indent + 1)
+        self.else_tail(node.other, indent)
+
+    def test_def(self, node, indent: int, inline_comment: str) -> None:
+        header = f"test {json.dumps(node.name, ensure_ascii=False)}"
+        if node.cases is not None:
+            target = self.target_source(node.pattern, node.var)
+            prefix = f"{header} for {target} in "
+            header = prefix + self.cases_source(node.cases, indent, indent * 2 + len(prefix))
+        self.braced(f"{header} {{{inline_comment}", node.body, node, indent)
+
+    def use_source(self, node) -> str:
+        from .modules import default_alias
+
+        text = f"use {json.dumps(node.path, ensure_ascii=False)}"
+        if node.alias != default_alias(node.path):
+            text += f" as {node.alias}"
+        return text
+
+    def assert_source(self, node, indent: int, inline_comment: str) -> None:
+        if node.body is None:
+            self.emit(f"assert {self.expression(node.expr)}{inline_comment}", indent)
+            return
+        self.braced(f"assert fails {{{inline_comment}", node.body, node, indent)
+
+    def target_source(self, pattern, var: str) -> str:
+        """What a for loop or a parameterised test binds each round."""
+        return self.pattern_source(pattern) if pattern is not None else var
+
     def statement(self, node, indent: int) -> None:
         self.current_indent = indent
         doc = getattr(node, "doc", None)
@@ -160,50 +215,18 @@ class Formatter:
                     f"{self.expression(target)} = {self.expression(value)}{inline_comment}",
                     indent,
                 )
-            case A.FnDef(name=name, params=params, body=body, ret_ann=ret_ann, tyvars=tyvars):
-                rendered_params = ", ".join(self.param_source(param) for param in params)
-                generics = f"[{', '.join(tyvars)}]" if tyvars else ""
-                returns = f" -> {pretty_type(ret_ann)}" if ret_ann is not None else ""
-                if node.arrow:
-                    value = self.expression(body[0].value)
-                    self.emit(
-                        f"fn {name}{generics}({rendered_params}){returns} => {value}{inline_comment}",
-                        indent,
-                    )
-                    return
-                self.emit(
-                    f"fn {name}{generics}({rendered_params}){returns} {{{inline_comment}", indent
-                )
-                self.block(body, indent + 1)
-                self.comments_before(_last_line(node) + 1, indent + 1)
-                self.emit("}", indent)
-            case A.If(cond=cond, then=then, other=other):
-                self.emit(f"if {self.expression(cond)} {{{inline_comment}", indent)
-                self.block(then, indent + 1)
-                if other is None:
-                    self.emit("}", indent)
-                elif len(other) == 1 and isinstance(other[0], A.If):
-                    nested = other[0]
-                    self.emit(f"}} else if {self.expression(nested.cond)} {{", indent)
-                    self.block(nested.then, indent + 1)
-                    self._else_tail(nested.other, indent)
-                else:
-                    self.emit("} else {", indent)
-                    self.block(other, indent + 1)
-                    self.emit("}", indent)
+            case A.FnDef():
+                self.fn_def(node, indent, inline_comment)
+            case A.If():
+                self.if_source(node, indent, inline_comment)
             case A.For(var=var, iterable=iterable, body=body, pattern=pattern):
-                target = self.pattern_source(pattern) if pattern is not None else var
-                self.emit(f"for {target} in {self.expression(iterable)} {{{inline_comment}", indent)
-                self.block(body, indent + 1)
-                self.comments_before(_last_line(node) + 1, indent + 1)
-                self.emit("}", indent)
+                target = self.target_source(pattern, var)
+                header = f"for {target} in {self.expression(iterable)} {{{inline_comment}"
+                self.braced(header, body, node, indent)
             case A.Break():
                 self.emit(f"break{inline_comment}", indent)
             case A.While(cond=cond, body=body):
-                self.emit(f"while {self.expression(cond)} {{{inline_comment}", indent)
-                self.block(body, indent + 1)
-                self.comments_before(_last_line(node) + 1, indent + 1)
-                self.emit("}", indent)
+                self.braced(f"while {self.expression(cond)} {{{inline_comment}", body, node, indent)
             case A.Return(value=value):
                 suffix = f" {self.expression(value)}" if value is not None else ""
                 self.emit(f"return{suffix}{inline_comment}", indent)
@@ -213,18 +236,8 @@ class Formatter:
                 if tyvars:
                     name = f"{name}[{', '.join(tyvars)}]"
                 self.type_decl(name, t, indent, inline_comment)
-            case A.TestDef(name=name, body=body, var=var, pattern=pattern, cases=cases):
-                header = f"test {json.dumps(name, ensure_ascii=False)}"
-                if cases is not None:
-                    target = self.pattern_source(pattern) if pattern is not None else var
-                    prefix = f"{header} for {target} in "
-                    header = prefix + self.cases_source(
-                        cases, indent, indent * 2 + len(prefix)
-                    )
-                self.emit(f"{header} {{{inline_comment}", indent)
-                self.block(body, indent + 1)
-                self.comments_before(_last_line(node) + 1, indent + 1)
-                self.emit("}", indent)
+            case A.TestDef():
+                self.test_def(node, indent, inline_comment)
             case A.Foreign(lib=lib, decls=decls):
                 self.emit(f"foreign {json.dumps(lib)} {{{inline_comment}", indent)
                 for decl in decls:
@@ -233,33 +246,14 @@ class Formatter:
             case A.NativeType(name=name):
                 self.emit(f"native type {name}{inline_comment}", indent)
             case A.NativeFn(name=name, params=params, ret_ann=ret_ann, tyvars=tyvars):
-                rendered = ", ".join(self.param_source(param) for param in params)
-                generics = f"[{', '.join(tyvars)}]" if tyvars else ""
-                returns = f" -> {pretty_type(ret_ann)}" if ret_ann is not None else ""
-                self.emit(
-                    f"native fn {name}{generics}({rendered}){returns}{inline_comment}",
-                    indent,
-                )
-            case A.Use(path=spec, alias=alias):
-                from .modules import default_alias
-
-                text = f"use {json.dumps(spec, ensure_ascii=False)}"
-                if alias != default_alias(spec):
-                    text += f" as {alias}"
-                self.emit(f"{text}{inline_comment}", indent)
+                head = self.signature(name, params, tyvars, ret_ann)
+                self.emit(f"native fn {head}{inline_comment}", indent)
+            case A.Use():
+                self.emit(f"{self.use_source(node)}{inline_comment}", indent)
             case A.Hook(kind=kind, body=body):
-                self.emit(f"{kind} {{{inline_comment}", indent)
-                self.block(body, indent + 1)
-                self.comments_before(_last_line(node) + 1, indent + 1)
-                self.emit("}", indent)
-            case A.Assert(expr=expr, body=body):
-                if body is None:
-                    self.emit(f"assert {self.expression(expr)}{inline_comment}", indent)
-                else:
-                    self.emit(f"assert fails {{{inline_comment}", indent)
-                    self.block(body, indent + 1)
-                    self.comments_before(_last_line(node) + 1, indent + 1)
-                    self.emit("}", indent)
+                self.braced(f"{kind} {{{inline_comment}", body, node, indent)
+            case A.Assert():
+                self.assert_source(node, indent, inline_comment)
             case A.ExprStmt(expr=expr):
                 self.emit(f"{self.expression(expr)}{inline_comment}", indent)
             case _:
@@ -318,120 +312,114 @@ class Formatter:
     def type_source(self, t) -> str:
         return pretty_type(t)
 
-    def _else_tail(self, other: list | None, indent: int) -> None:
+    def else_tail(self, other: list | None, indent: int) -> None:
         if other is None:
             self.emit("}", indent)
         elif len(other) == 1 and isinstance(other[0], A.If):
             nested = other[0]
             self.emit(f"}} else if {self.expression(nested.cond)} {{", indent)
             self.block(nested.then, indent + 1)
-            self._else_tail(nested.other, indent)
+            self.else_tail(nested.other, indent)
         else:
             self.emit("} else {", indent)
             self.block(other, indent + 1)
             self.emit("}", indent)
 
     def expression(self, node, parent_precedence: int = 0, right: bool = False) -> str:
-        if isinstance(node, A.Num):
-            return _number(node.value)
-        if isinstance(node, A.Dur):
-            return f"{_number(node.seconds)}s"
-        if isinstance(node, A.Str):
-            return json.dumps(node.value, ensure_ascii=False)
-        if isinstance(node, A.FString):
-            out = ['f"']
-            for kind, part in node.parts:
-                if kind == "text":
-                    escaped = json.dumps(part.value, ensure_ascii=False)[1:-1]
-                    out.append(escaped.replace("{", "{{").replace("}", "}}"))
-                else:
-                    out.append("{" + self.expression(part) + "}")
-            out.append('"')
-            return "".join(out)
-        if isinstance(node, A.FnExpr):
-            rendered = ", ".join(self.param_source(p) for p in node.params)
-            returns = f" -> {pretty_type(node.ret_ann)}" if node.ret_ann is not None else ""
-            if node.arrow:
-                return f"fn({rendered}){returns} => {self.expression(node.body[0].value)}"
-            body = " ".join(self.inline_statement(s) for s in node.body)
-            return f"fn({rendered}){returns} {{ {body} }}"
-        if isinstance(node, A.Bool):
-            return "true" if node.value else "false"
-        if isinstance(node, A.Missing):
-            return "missing"
-        if isinstance(node, A.Name):
-            return node.ident
-        if isinstance(node, A.ListLit):
-            return "[" + ", ".join(self.expression(item) for item in node.items) + "]"
-        if isinstance(node, A.RecordLit):
-            inner = ", ".join(
-                f"...{self.expression(value)}" if name is None
-                else f"{name}: {self.expression(value)}"
-                for name, value in node.fields
-            )
-            return "{" + inner + "}"
-        if isinstance(node, A.Unary):
-            precedence = 9 if node.op == "-" else PRECEDENCE["not"]
-            separator = " " if node.op == "not" else ""
-            text = f"{node.op}{separator}{self.expression(node.operand, precedence)}"
-            return f"({text})" if precedence < parent_precedence else text
-        if isinstance(node, A.Match):
-            return self.match_source(node)
-        if isinstance(node, A.Near):
-            precedence = PRECEDENCE["near"]
-            left = self.expression(node.left, precedence)
-            # A range next to near stays grouped: (20 to 40) near 30.
-            if isinstance(node.left, A.Binary) and node.left.op == "to":
-                left = f"({self.expression(node.left)})"
-            right_text = self.expression(node.right, precedence, right=True)
-            if isinstance(node.right, A.Binary) and node.right.op == "to":
-                right_text = f"({self.expression(node.right)})"
-            text = f"{left} near {right_text}"
-            if node.within is not None:
-                text += f" within {self.expression(node.within, precedence, right=True)}"
-            needs_parens = precedence < parent_precedence or (right and precedence == parent_precedence)
-            return f"({text})" if needs_parens else text
-        if isinstance(node, A.Binary):
-            precedence = PRECEDENCE[node.op]
-            right_assoc = node.op in RIGHT_ASSOC
+        graded = GRADED.get(type(node))
+        if graded is not None:
+            return graded(self, node, parent_precedence, right)
+        plain = PLAIN.get(type(node))
+        if plain is not None:
+            return plain(self, node)
+        raise TypeError(f"cannot format expression {type(node).__name__}")
+
+    def grouped(self, text: str, precedence, parent_precedence, right: bool) -> str:
+        """Brackets when the parent binds tighter, or when an equal-precedence
+        operand sits on the side the operator does not associate towards."""
+        if precedence < parent_precedence or (right and precedence == parent_precedence):
+            return f"({text})"
+        return text
+
+    def operand(self, node, precedence, right: bool = False) -> str:
+        """An operand of a comparison or a near, grouped if it is a range, as
+        in (20 to 40) > 35. A range has to read as one value there."""
+        if isinstance(node, A.Binary) and node.op == "to":
+            return f"({self.expression(node)})"
+        return self.expression(node, precedence, right)
+
+    def unary_source(self, node, parent_precedence, right) -> str:
+        precedence = 9 if node.op == "-" else PRECEDENCE["not"]
+        separator = " " if node.op == "not" else ""
+        text = f"{node.op}{separator}{self.expression(node.operand, precedence)}"
+        return f"({text})" if precedence < parent_precedence else text
+
+    def near_source(self, node, parent_precedence, right) -> str:
+        precedence = PRECEDENCE["near"]
+        left = self.operand(node.left, precedence)
+        text = f"{left} near {self.operand(node.right, precedence, right=True)}"
+        if node.within is not None:
+            text += f" within {self.expression(node.within, precedence, right=True)}"
+        return self.grouped(text, precedence, parent_precedence, right)
+
+    def binary_source(self, node, parent_precedence, right) -> str:
+        precedence = PRECEDENCE[node.op]
+        right_assoc = node.op in RIGHT_ASSOC
+        if node.op == "@" and isinstance(node.left, (A.Binary, A.Near)):
+            left = f"({self.expression(node.left)})"
+        elif node.op in COMPARISONS:
+            left = self.operand(node.left, precedence)
+        else:
             # to does not chain, so an equal-precedence operand needs
             # parentheses on either side to parse back.
             left = self.expression(node.left, precedence, right=right_assoc or node.op == "to")
-            if node.op == "@" and isinstance(node.left, (A.Binary, A.Near)):
-                left = f"({self.expression(node.left)})"
-            # A range next to a comparison stays grouped: (20 to 40) > 35.
-            if node.op in ("==", "!=", "<", "<=", ">", ">="):
-                if isinstance(node.left, A.Binary) and node.left.op == "to":
-                    left = f"({self.expression(node.left)})"
-                if isinstance(node.right, A.Binary) and node.right.op == "to":
-                    right_text = f"({self.expression(node.right)})"
-            right_text = self.expression(node.right, precedence, right=not right_assoc)
-            text = f"{left} {node.op} {right_text}"
-            needs_parens = precedence < parent_precedence or (right and precedence == parent_precedence)
-            return f"({text})" if needs_parens else text
-        if isinstance(node, A.As):
-            marker = "as?" if node.optional else "as"
-            text = f"{self.expression(node.expr, 10)} {marker} {self.type_source(node.type)}"
-            return f"({text})" if parent_precedence > 9 else text
-        if isinstance(node, A.Sift):
-            text = f"{self.expression(node.expr, 10)} @ {self.type_source(node.type)}"
-            return f"({text})" if parent_precedence > 9 else text
-        if isinstance(node, A.Call):
-            return f"{self.expression(node.fn, 10)}({self.arguments(node.args, node.named)})"
-        if isinstance(node, A.Method):
-            return (
-                f"{self.expression(node.obj, 10)}.{node.name}"
-                f"({self.arguments(node.args, node.named)})"
-            )
-        if isinstance(node, A.Attr):
-            return f"{self.expression(node.obj, 10)}.{node.name}"
-        if isinstance(node, A.Index):
-            return f"{self.expression(node.obj, 10)}[{self.expression(node.index)}]"
-        if isinstance(node, A.Slice):
-            start = self.expression(node.start) if node.start is not None else ""
-            stop = self.expression(node.stop) if node.stop is not None else ""
-            return f"{self.expression(node.obj, 10)}[{start}:{stop}]"
-        raise TypeError(f"cannot format expression {type(node).__name__}")
+        right_text = self.expression(node.right, precedence, right=not right_assoc)
+        return self.grouped(f"{left} {node.op} {right_text}", precedence, parent_precedence, right)
+
+    def as_source(self, node, parent_precedence, right) -> str:
+        marker = "as?" if node.optional else "as"
+        text = f"{self.expression(node.expr, 10)} {marker} {self.type_source(node.type)}"
+        return f"({text})" if parent_precedence > 9 else text
+
+    def sift_source(self, node, parent_precedence, right) -> str:
+        text = f"{self.expression(node.expr, 10)} @ {self.type_source(node.type)}"
+        return f"({text})" if parent_precedence > 9 else text
+
+    def fstring_source(self, node) -> str:
+        out = ['f"']
+        for kind, part in node.parts:
+            if kind == "text":
+                escaped = json.dumps(part.value, ensure_ascii=False)[1:-1]
+                out.append(escaped.replace("{", "{{").replace("}", "}}"))
+            else:
+                out.append("{" + self.expression(part) + "}")
+        out.append('"')
+        return "".join(out)
+
+    def fn_expr(self, node) -> str:
+        rendered = ", ".join(self.param_source(p) for p in node.params)
+        returns = f" -> {pretty_type(node.ret_ann)}" if node.ret_ann is not None else ""
+        if node.arrow:
+            return f"fn({rendered}){returns} => {self.expression(node.body[0].value)}"
+        body = " ".join(self.inline_statement(s) for s in node.body)
+        return f"fn({rendered}){returns} {{ {body} }}"
+
+    def record_source(self, node) -> str:
+        inner = ", ".join(
+            f"...{self.expression(value)}" if name is None
+            else f"{name}: {self.expression(value)}"
+            for name, value in node.fields
+        )
+        return "{" + inner + "}"
+
+    def method_source(self, node) -> str:
+        arguments = self.arguments(node.args, node.named)
+        return f"{self.expression(node.obj, 10)}.{node.name}({arguments})"
+
+    def slice_source(self, node) -> str:
+        start = self.expression(node.start) if node.start is not None else ""
+        stop = self.expression(node.stop) if node.stop is not None else ""
+        return f"{self.expression(node.obj, 10)}[{start}:{stop}]"
 
     def param_source(self, param) -> str:
         if param.pattern is not None:
@@ -473,38 +461,36 @@ class Formatter:
         return "\n".join(rendered)
 
     def pattern_source(self, pat) -> str:
-        if isinstance(pat, A.PBind):
-            return pat.name
-        if isinstance(pat, A.PWild):
-            return "_"
-        if isinstance(pat, A.PMissing):
-            return "missing"
-        if isinstance(pat, A.PLit):
-            if pat.kind == "bool":
-                return "true" if pat.value else "false"
-            if pat.kind == "str":
-                return json.dumps(pat.value, ensure_ascii=False)
-            if pat.kind == "dur":
-                return Duration(pat.value).monty_repr()
-            return _number(pat.value)
-        if isinstance(pat, A.POr):
-            return " or ".join(self.pattern_source(option) for option in pat.options)
-        if isinstance(pat, A.PRecord):
-            parts = []
-            for fname, sub in pat.fields:
-                if isinstance(sub, A.PBind) and sub.name == fname:
-                    parts.append(fname)
-                else:
-                    parts.append(f"{fname}: {self.pattern_source(sub)}")
-            if pat.rest is not None:
-                parts.append(f"...{pat.rest.name}")
-            return "{" + ", ".join(parts) + "}"
-        if isinstance(pat, A.PList):
-            parts = [self.pattern_source(sub) for sub in pat.items]
-            if pat.rest is not None:
-                parts.append(f"...{pat.rest.name}")
-            return "[" + ", ".join(parts) + "]"
-        raise TypeError(f"cannot format pattern {type(pat).__name__}")
+        renderer = PATTERNS.get(type(pat))
+        if renderer is None:
+            raise TypeError(f"cannot format pattern {type(pat).__name__}")
+        return renderer(self, pat)
+
+    def literal_pattern(self, pat) -> str:
+        if pat.kind == "bool":
+            return "true" if pat.value else "false"
+        if pat.kind == "str":
+            return json.dumps(pat.value, ensure_ascii=False)
+        if pat.kind == "dur":
+            return Duration(pat.value).monty_repr()
+        return _number(pat.value)
+
+    def record_pattern(self, pat) -> str:
+        parts = [
+            name
+            if isinstance(sub, A.PBind) and sub.name == name
+            else f"{name}: {self.pattern_source(sub)}"
+            for name, sub in pat.fields
+        ]
+        if pat.rest is not None:
+            parts.append(f"...{pat.rest.name}")
+        return "{" + ", ".join(parts) + "}"
+
+    def list_pattern(self, pat) -> str:
+        parts = [self.pattern_source(sub) for sub in pat.items]
+        if pat.rest is not None:
+            parts.append(f"...{pat.rest.name}")
+        return "[" + ", ".join(parts) + "]"
 
     def inline_statement(self, node) -> str:
         """A statement on one line, for anonymous fn bodies."""
@@ -522,27 +508,80 @@ class Formatter:
                 return f"assert {self.expression(expr)}"
             case A.ExprStmt(expr=expr):
                 return self.expression(expr)
-            case A.If(cond=cond, then=then, other=other):
-                text = f"if {self.expression(cond)} {{ "
-                text += " ".join(self.inline_statement(s) for s in then) + " }"
-                if other is not None:
-                    text += " else { " + " ".join(self.inline_statement(s) for s in other) + " }"
-                return text
+            case A.If():
+                return self.inline_if(node)
             case A.For(var=var, iterable=iterable, body=body, pattern=pattern):
-                target = self.pattern_source(pattern) if pattern is not None else var
-                inner = " ".join(self.inline_statement(s) for s in body)
+                target = self.target_source(pattern, var)
+                inner = self.inline_block(body)
                 return f"for {target} in {self.expression(iterable)} {{ {inner} }}"
             case A.While(cond=cond, body=body):
-                inner = " ".join(self.inline_statement(s) for s in body)
-                return f"while {self.expression(cond)} {{ {inner} }}"
+                return f"while {self.expression(cond)} {{ {self.inline_block(body)} }}"
             case A.Break():
                 return "break"
         raise TypeError(f"cannot inline {type(node).__name__}")
+
+    def inline_block(self, body: list) -> str:
+        return " ".join(self.inline_statement(statement) for statement in body)
+
+    def inline_if(self, node) -> str:
+        text = f"if {self.expression(node.cond)} {{ {self.inline_block(node.then)} }}"
+        if node.other is not None:
+            text += f" else {{ {self.inline_block(node.other)} }}"
+        return text
 
     def arguments(self, args: list, named: list) -> str:
         rendered = [self.expression(arg) for arg in args]
         rendered.extend(f"{name}: {self.expression(value)}" for name, value in named)
         return ", ".join(rendered)
+
+
+# An expression whose brackets depend on where it sits. Each takes the
+# precedence of the operator above it and which side it sits on.
+GRADED = {
+    A.Unary: Formatter.unary_source,
+    A.Near: Formatter.near_source,
+    A.Binary: Formatter.binary_source,
+    A.As: Formatter.as_source,
+    A.Sift: Formatter.sift_source,
+}
+
+# Everything else. These carry their own brackets or need none.
+PLAIN = {
+    A.Num: lambda self, node: _number(node.value),
+    A.Dur: lambda self, node: f"{_number(node.seconds)}s",
+    A.Str: lambda self, node: json.dumps(node.value, ensure_ascii=False),
+    A.Bool: lambda self, node: "true" if node.value else "false",
+    A.Missing: lambda self, node: "missing",
+    A.Name: lambda self, node: node.ident,
+    A.FString: Formatter.fstring_source,
+    A.FnExpr: Formatter.fn_expr,
+    A.Match: Formatter.match_source,
+    A.ListLit: lambda self, node: "["
+    + ", ".join(self.expression(item) for item in node.items)
+    + "]",
+    A.RecordLit: Formatter.record_source,
+    A.Call: lambda self, node: (
+        f"{self.expression(node.fn, 10)}({self.arguments(node.args, node.named)})"
+    ),
+    A.Method: Formatter.method_source,
+    A.Attr: lambda self, node: f"{self.expression(node.obj, 10)}.{node.name}",
+    A.Index: lambda self, node: (
+        f"{self.expression(node.obj, 10)}[{self.expression(node.index)}]"
+    ),
+    A.Slice: Formatter.slice_source,
+}
+
+PATTERNS = {
+    A.PBind: lambda self, pat: pat.name,
+    A.PWild: lambda self, pat: "_",
+    A.PMissing: lambda self, pat: "missing",
+    A.PLit: Formatter.literal_pattern,
+    A.POr: lambda self, pat: " or ".join(
+        self.pattern_source(option) for option in pat.options
+    ),
+    A.PRecord: Formatter.record_pattern,
+    A.PList: Formatter.list_pattern,
+}
 
 
 def format_source(src: str) -> str:

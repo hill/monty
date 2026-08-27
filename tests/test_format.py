@@ -227,3 +227,104 @@ def test_near_grouping_is_visible_in_results(run):
     assert run("not 1 near 2") is True
     assert run("1 near 1 == true") is True
     assert run("p((1 to 9) near 5 within 100) == 1") is True
+
+
+# an fn expression puts its whole body on one line
+
+
+def _inline(body: str) -> str:
+    """The one-line rendering of an anonymous fn body."""
+    return format_source(f"let f = fn() {{ {body} }}\n").strip()
+
+
+def test_every_statement_an_fn_expression_can_hold_renders_inline():
+    assert _inline("let a: num = 1 a = 2 return a") == (
+        "let f = fn() { let a: num = 1 a = 2 return a }"
+    )
+    assert _inline("yield 1") == "let f = fn() { yield 1 }"
+    assert _inline("assert true") == "let f = fn() { assert true }"
+    assert _inline("for x in xs { yield x }") == "let f = fn() { for x in xs { yield x } }"
+    assert _inline("while x { break }") == "let f = fn() { while x { break } }"
+
+
+def test_an_inline_if_keeps_its_else():
+    assert _inline("if x { return 1 } else { return 2 }") == (
+        "let f = fn() { if x { return 1 } else { return 2 } }"
+    )
+
+
+def test_an_inline_for_may_destructure():
+    assert _inline("for {a} in xs { print(a) }") == (
+        "let f = fn() { for {a} in xs { print(a) } }"
+    )
+
+
+def test_a_statement_with_no_one_line_form_is_refused():
+    import pytest
+
+    with pytest.raises(TypeError, match="cannot inline"):
+        format_source("let f = fn() { type X = num }\n")
+
+
+# the shapes reached only from an unusual program
+
+
+def test_a_parameter_without_an_annotation_formats():
+    assert format_source("fn f(x){\n}\n") == "fn f(x) {\n}\n"
+
+
+def test_a_duration_pattern_formats():
+    assert format_source("match d{3s=>1}\n") == 'match d {\n  3s => 1\n}\n'
+
+
+def test_a_short_case_table_stays_on_its_line():
+    assert format_source('test "t" for c in [1,2] {\n}\n') == 'test "t" for c in [1, 2] {\n}\n'
+
+
+def test_a_long_case_table_breaks_one_case_per_line():
+    cases = ", ".join(f'"case number {i}"' for i in range(6))
+    out = format_source(f'test "t" for c in [{cases}] {{\n}}\n')
+    assert out.count("\n") == 9
+
+
+def test_an_error_in_a_notebook_cell_reports_the_file_line():
+    import pytest
+
+    from monty.errors import MontyError
+
+    src = "# %%\nlet a = 1\n\n# %%\nlet b = +\n"
+    with pytest.raises(MontyError) as caught:
+        format_source(src)
+    assert caught.value.line == 5
+
+
+def test_a_node_the_formatter_does_not_know():
+    import pytest
+
+    from monty import ast as A
+    from monty.format import Formatter, _last_line
+
+    formatter = Formatter("")
+    with pytest.raises(TypeError, match="cannot format statement"):
+        formatter.statement(A.Num(1.0, line=1), 0)
+    with pytest.raises(TypeError, match="cannot format expression"):
+        formatter.expression(A.Break(line=1))
+    with pytest.raises(TypeError, match="cannot format pattern"):
+        formatter.pattern_source(A.Name("x", line=1))
+    assert _last_line("not a node") == 0
+
+
+def test_a_cell_error_with_no_line_gets_no_line(monkeypatch):
+    """Offsetting line 0 would invent a location the error never had."""
+    import pytest
+
+    from monty import format as F
+    from monty.errors import MontyError
+
+    def explode(_src):
+        raise MontyError("no idea where")
+
+    monkeypatch.setattr(F, "parse", explode)
+    with pytest.raises(MontyError) as caught:
+        F.format_source("# %%\nlet a = 1\n")
+    assert not caught.value.line
