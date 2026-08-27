@@ -1,0 +1,23 @@
+Hello, World Hello, World  | |  Hello, World
+  hello, world     HELLO, WORLD  
+["a", "b", "", "c"]
+["one", "two", "three"]
+a+b+c
+true false
+true false
+2 missing
+ababab 
+  7 007 7..
+true false
+1 missing
+a / b / c 
+bare
+monty v3
+expr: 7
+call: MONTY
+list: [1, 2], record: {k: "v"}, duration: 30s
+absent: missing, bool: true
+nested quote: inner 3
+braces: {literal} and 3
+a string inserts raw, so monty has no quotes
+3 3 3

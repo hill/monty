@@ -1,0 +1,2 @@
+error (line 4, col 11): branching on a distribution (Dist[bool]) without a confidence level
+  try: if p(d) > 0.9 { } or if (d) @ 0.9 { }

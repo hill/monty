@@ -1,0 +1,3 @@
+error (line 4, col 14): let n wants num, got str
+error (line 6, col 3): return type mismatch, this function returns str, got num
+error (line 8, col 3): argument wants num, got str

@@ -1,0 +1,3 @@
+error (line 10, col 14): let s wants str, got num?
+error (line 11, col 13): argument wants {a: num, b: str[]}, got {a: str, b: num[]}
+error (line 11, col 39): argument wants fn(num) -> str, got fn(n: num) -> num

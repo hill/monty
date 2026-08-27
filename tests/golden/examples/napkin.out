@@ -1,0 +1,6 @@
+gpu hours: 942.607
+mean cost: $ 2911.25
+p(cost > $5k): 0.1095
+p(cost > $5k | a big token budget): 0.391813
+gap between two spellings of the same cost: 0
+p(done inside a week): 0.96

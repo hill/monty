@@ -1,3 +1,4 @@
+import os
 import pathlib
 
 import pytest
@@ -23,11 +24,51 @@ def run():
     return interp.run
 
 
+@pytest.fixture
+def transcript(capsys):
+    """What `monty run <path>` puts on a terminal, as one string.
+
+    Asserting on a value a function returned cannot catch a change in how
+    that value is presented, in what order a program prints, or in how an
+    error reads. This can, so the golden files compare it byte for byte.
+    """
+
+    def of(path: pathlib.Path) -> str:
+        from monty.display import render
+        from monty.errors import MontyError
+
+        capsys.readouterr()
+        try:
+            result = Interpreter(path=path).run(path.read_text())
+            if result is not None:
+                print(render(result).text)
+        except MontyError as error:
+            print(error.render())
+        return capsys.readouterr().out
+
+    return of
+
+
+def golden(path: pathlib.Path, got: str, expected: pathlib.Path):
+    """Compare against the recorded output, or rewrite it under
+    MONTY_GOLDEN=regen so a deliberate change arrives as a diff."""
+    if os.environ.get("MONTY_GOLDEN") == "regen":
+        expected.parent.mkdir(parents=True, exist_ok=True)
+        expected.write_text(got)
+        return
+    assert expected.exists(), f"no {expected.name}, run MONTY_GOLDEN=regen"
+    assert got == expected.read_text(), f"{path} no longer prints what it did"
+
+
 # Every test file is one area of the language. The name is the marker,
 # so `pytest -m schemas` runs that area, and the summary at the end of a
 # run says which areas are working.
 
 AREAS = [
+    ("golden", "test_golden", "golden output"),
+    ("lexer", "test_lexer", "lexer"),
+    ("roundtrip", "test_roundtrip", "parser and formatter"),
+    ("mtsuite", "test_mtsuite", "test blocks in .mt files"),
     ("lang", "test_lang", "language core"),
     ("check", "test_check", "checker"),
     ("dist", "test_dist", "distributions"),
@@ -52,6 +93,7 @@ AREAS = [
     ("display", "test_display", "presentation"),
     ("examples", "test_examples", "examples"),
     ("cli", "test_cli", "cli"),
+    ("repl", "test_repl", "the repl"),
     ("lsp", "test_lsp", "language server"),
 ]
 

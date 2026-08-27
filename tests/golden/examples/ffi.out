@@ -1,0 +1,7 @@
+strlen("monty") = 5
+abs(-7) = 7
+atoi("42") + 1 = 43
+HOME is set: true
+NO_SUCH_VAR: (unset)
+ascii    bytes 5 chars 5
+japanese bytes 9 chars 3

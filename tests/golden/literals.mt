@@ -1,0 +1,15 @@
+# Every literal form, and how each one presents itself.
+
+print(0, 1, 42, -7)
+print(3.5, -0.25, 1, 100.125)
+print(true, false)
+print(missing)
+print("plain", "with \"quotes\"", "tab\there", "line\nbreak", "back\\slash")
+print("unicode: é ü 日本 🎲")
+print("")
+print(1s, 90s, 0.5s, 3600s)
+print([], [1, 2, 3], ["a", "b"], [true, false])
+print([[1, 2], [3]], [{a: 1}, {a: 2}])
+print({}, {a: 1}, {a: 1, b: "two", c: [3]})
+print({outer: {inner: {deep: 1}}})
+print({key: missing, other: 0})

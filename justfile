@@ -17,6 +17,20 @@ test-area area:
 test-mt:
     uv run monty test
 
+# Rewrite the recorded output in tests/golden. Review the diff: every line
+# of it is a change to what a user sees.
+test-golden:
+    MONTY_GOLDEN=regen uv run pytest -q -m "golden or examples"
+
+# sysmon is CPython's cheap tracer, and it is the difference between
+# seconds and ten minutes. It cannot count branches, so `cov-branch`
+# leaves it off rather than fall back to the slow one without saying so.
+cov:
+    COVERAGE_CORE=sysmon uv run pytest -q --cov=monty --cov-report=term-missing
+
+cov-branch:
+    uv run pytest -q --cov=monty --cov-branch --cov-report=term-missing
+
 # Build the Rust library examples/ffi_rust.mt calls.
 rust-demo:
     cd examples/rust && cargo build --release

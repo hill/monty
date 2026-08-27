@@ -1,0 +1,13 @@
+A-1041: Nadia owes 129.5 AUD
+A-1042: Ori owes 12 USD
+rejected: {
+  path: "[2].currency",
+  message: "\"GBP\" is not \"USD\" or \"AUD\" or \"EUR\"",
+}
+rejected: {path: "[2].items[0].qty", message: "0 fails qty >= 1"}
+rejected: {
+  path: "[2].customer",
+  message: "\"\" fails len(customer) >= 1",
+}
+rejected: {path: "[2].total", message: "-3 fails total >= 0"}
+2 clean rows

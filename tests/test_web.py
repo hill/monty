@@ -6,6 +6,8 @@ import base64
 import hashlib
 import socket as socketlib
 import threading
+import time
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -158,9 +160,22 @@ def test_connect_refused_is_a_failure(run):
 GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 
+def _exactly(conn, n: int) -> bytes:
+    """recv gives back what it has, not what was asked for. A frame header read
+    short desynchronises both sides and they then wait on each other forever."""
+    out = b""
+    while len(out) < n:
+        chunk = conn.recv(n - len(out))
+        if not chunk:
+            raise AssertionError(f"socket closed after {len(out)} of {n} bytes")
+        out += chunk
+    return out
+
+
 def _websocket_server(server):
     """Handshake, echo one message, ping, wait for the pong, close."""
     conn, _ = server.accept()
+    conn.settimeout(10)
     data = b""
     while b"\r\n\r\n" not in data:
         data += conn.recv(4096)
@@ -174,17 +189,17 @@ def _websocket_server(server):
         b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
         b"Connection: Upgrade\r\nSec-WebSocket-Accept: " + accept.encode() + b"\r\n\r\n"
     )
-    head = conn.recv(2)
+    head = _exactly(conn, 2)
     length = head[1] & 127
-    mask = conn.recv(4)
-    body = conn.recv(length)
+    mask = _exactly(conn, 4)
+    body = _exactly(conn, length)
     message = bytes(b ^ mask[i % 4] for i, b in enumerate(body))
     conn.sendall(bytes([0x81, len(message)]) + message)
     conn.sendall(bytes([0x89, 2]) + b"hi")
-    pong_head = conn.recv(2)
+    pong_head = _exactly(conn, 2)
     pong_length = pong_head[1] & 127
-    pong_mask = conn.recv(4)
-    pong_body = conn.recv(pong_length)
+    pong_mask = _exactly(conn, 4)
+    pong_body = _exactly(conn, pong_length)
     pong = bytes(b ^ pong_mask[i % 4] for i, b in enumerate(pong_body))
     ok = (pong_head[0] & 15) == 10 and pong == b"hi"
     conn.sendall(bytes([0x81, 4]) + b"tail")
@@ -198,6 +213,7 @@ def test_websocket_round_trip(run):
     server.setsockopt(socketlib.SOL_SOCKET, socketlib.SO_REUSEADDR, 1)
     server.bind(("127.0.0.1", 0))
     server.listen()
+    server.settimeout(10)
     port = server.getsockname()[1]
     outcome = {}
 
@@ -237,12 +253,31 @@ def test_listen_serves_and_replies(run):
             data="payload é".encode(),
             headers={"Content-Type": "text/plain"},
         )
-        with urllib.request.urlopen(req, timeout=5) as r:
-            answers["first"] = (r.status, r.read().decode(), r.headers.get("Content-Type"))
+        # The interpreter has to reach web.listen and bind before any of this
+        # connects, and how long that takes depends on the machine. Retry
+        # rather than sleep, or a slow start leaves the server in accept()
+        # with nothing ever arriving.
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    answers["first"] = (
+                        r.status,
+                        r.read().decode(),
+                        r.headers.get("Content-Type"),
+                    )
+                break
+            except urllib.error.URLError:
+                if time.monotonic() > deadline:
+                    # Unblock accept() so the test fails on its assertions
+                    # instead of hanging the whole run.
+                    socketlib.create_connection(("127.0.0.1", port), timeout=5).close()
+                    return
+                time.sleep(0.05)
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/bye", timeout=5) as r:
             answers["second"] = (r.status, r.read().decode())
 
-    timer = threading.Timer(0.2, client)
+    timer = threading.Thread(target=client)
     timer.start()
     out = run(
         f'use "web"\n'

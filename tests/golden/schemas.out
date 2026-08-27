@@ -1,0 +1,41 @@
+{
+  currency: "AUD",
+  customer: "Nadia",
+  id: "a-1",
+  note: missing,
+  total: 129.5,
+}
+a-1 Nadia 129.5 AUD -
+a-1: Nadia owes 1 USD
+a-3: Ada owes 2 EUR
+rejected [1].customer: "" fails len(customer) >= 1
+rejected [1].total: -3 fails total >= 0
+rejected [3].currency: "YEN" is not "USD" or "AUD" or "EUR"
+{from: {x: 0, y: 0}, to: {x: 3, y: 4}} 3
+{counts: [1, 2, 3], label: "none"}
+{
+  "a": 1.0,
+  "b": [
+    true,
+    false
+  ],
+  "c": "s"
+}
+[
+  1.0,
+  2.0
+]
+null
+{x: 1, y: 2}
+55
+hello
+true
+{
+  "deep": {
+    "list": [
+      1,
+      "two",
+      null
+    ]
+  }
+}

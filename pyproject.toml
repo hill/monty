@@ -26,7 +26,11 @@ monty = "monty.cli:main"
 monty-lsp = "monty.lsp:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.4"]
+dev = [
+    "pytest>=8",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.4",
+]
 build = ["pyinstaller>=6.11"]
 
 [build-system]

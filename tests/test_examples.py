@@ -4,9 +4,9 @@ the rest are checked, which is what catches syntax that has moved on."""
 from pathlib import Path
 
 import pytest
+from conftest import golden
 
 from monty.check import Checker
-from monty.interp import Interpreter
 from monty.parser import parse
 
 EXAMPLES = (
@@ -14,6 +14,7 @@ EXAMPLES = (
     + sorted(Path("std").glob("*.mt"))
     + sorted(Path("web").glob("*.mt"))
 )
+OUTPUT = Path(__file__).parent / "golden" / "examples"
 # These need something built, downloaded or reachable first, so they are
 # checked but not run: a model for the media ones, `just rust-demo` for the
 # Rust one, the network for the web one.
@@ -31,9 +32,8 @@ def test_every_example_checks(path):
     [p for p in EXAMPLES if p.name not in NEEDS_SETUP],
     ids=lambda p: p.name,
 )
-def test_model_free_examples_run(path, capsys):
-    Interpreter(path=path).run(path.read_text())
-    capsys.readouterr()
+def test_model_free_examples_run(path, transcript):
+    golden(path, transcript(path), OUTPUT / f"{path.stem}.out")
 
 
 def test_run_commands_name_the_right_file():

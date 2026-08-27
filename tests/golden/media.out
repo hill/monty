@@ -1,0 +1,20 @@
+<image bus.jpg>
+<audio call.m4a>
+<video street.mp4>
+text of note
+<transcript "hello world the budget is fine" (6 words)>
+-0.271282
+0.167587
+[
+  <person 10,20 110,220> ~ bernoulli(0.90) via fake,
+  <person 200,40 320,260> ~ bernoulli(0.60) via fake,
+]
+2 2 0
+1.513
+at least none, surely
+bernoulli(0.96) via fake
+false
+<image bus.jpg[10,20 110,220]>
+[3s]
+<audio call.m4a[1s:3s]>
+<clip bus 0s to 6s> ~ bernoulli(0.90) via fake
