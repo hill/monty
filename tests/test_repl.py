@@ -81,6 +81,22 @@ def test_an_unbound_sequence_is_dropped_whole():
     assert keys(b"\x1b[200~x") == [("char", "x")]
 
 
+def test_an_alt_key_nothing_is_bound_to_is_dropped():
+    assert keys(b"\x1bqx") == [("char", "x")]
+
+
+def test_a_control_byte_nothing_is_bound_to_is_dropped():
+    assert keys(b"\x07x") == [("char", "x")]
+
+
+def test_characters_of_every_width_decode():
+    assert keys("é€𝄞".encode()) == [("char", "é"), ("char", "€"), ("char", "𝄞")]
+
+
+def test_a_byte_that_is_not_utf8_is_dropped_one_at_a_time():
+    assert keys(b"\xc3(") == [("char", "(")]
+
+
 def test_keys_pop_in_order():
     decoder = Decoder()
     decoder.feed(b"hi")
@@ -246,6 +262,123 @@ def test_a_recalled_block_arrives_whole():
     assert (e.row, e.col) == (2, 1)
 
 
+def test_down_at_the_end_of_an_entry_without_history_stays_put():
+    e = editor("only")
+    e.key("down")
+    assert e.text == "only"
+
+
+def test_down_moves_inside_a_block():
+    e = editor("one\ntwolong")
+    e.row, e.col = 0, 3
+    e.key("down")
+    assert (e.row, e.col) == (1, 3)
+
+    e.row, e.col = 1, 7
+    e.key("up")
+    assert (e.row, e.col) == (0, 3)  # the shorter line ends sooner
+
+
+def test_ctrl_c_asks_to_abandon_the_entry():
+    assert editor("half a th").key("interrupt") == "interrupt"
+
+
+def test_left_and_right_step_over_the_line_break():
+    e = editor("ab\ncd")
+    e.row, e.col = 0, 2
+    e.key("right")
+    assert (e.row, e.col) == (1, 0)
+    e.key("right")
+    assert (e.row, e.col) == (1, 1)
+    e.key("left")
+    e.key("left")
+    assert (e.row, e.col) == (0, 2)
+
+
+def test_left_at_the_start_and_right_at_the_end_do_nothing():
+    e = editor("ab", col=0)
+    e.key("left")
+    assert (e.row, e.col) == (0, 0)
+
+    e.col = 2
+    e.key("right")
+    assert (e.row, e.col) == (0, 2)
+
+
+def test_backspace_at_the_very_start_does_nothing():
+    e = editor("ab", col=0)
+    e.key("backspace")
+    assert e.lines == ["ab"]
+
+
+def test_delete_at_the_end_of_a_line_pulls_the_next_one_up():
+    e = editor("ab\ncd")
+    e.row, e.col = 0, 2
+    e.key("delete")
+    assert e.lines == ["abcd"]
+
+    e.col = 4
+    e.key("delete")
+    assert e.lines == ["abcd"]
+
+
+def test_the_word_keys_cross_the_space_between_words():
+    e = editor("let x = 1", col=9)
+    e.key("word-left")
+    assert e.col == 8
+    e.key("word-left")
+    assert e.col == 6
+    e.key("word-right")
+    assert e.col == 7
+    e.key("word-right")
+    assert e.col == 9
+
+
+def test_home_and_end_reach_the_edges_of_the_line():
+    e = editor("  let x = 1", col=5)
+    e.key("home")
+    assert e.col == 0
+    e.key("end")
+    assert e.col == 11
+
+
+def test_shift_tab_on_a_line_with_no_indent_does_nothing():
+    e = editor("let x = 1", col=3)
+    e.key("backtab")
+    assert e.lines == ["let x = 1"]
+    assert e.col == 3
+
+
+def test_tab_with_nothing_to_complete_leaves_the_line_alone():
+    e = editor("wobble", complete=lambda word, prefix: [])
+    e.key("tab")
+    assert e.lines == ["wobble"]
+
+
+def test_tab_on_a_word_that_is_already_whole_offers_nothing():
+    e = editor("crowd", complete=lambda word, prefix: ["crowd"])
+    e.key("tab")
+    assert e.lines == ["crowd"]
+    assert e.listing is None
+
+
+def test_a_key_the_editor_has_no_use_for_leaves_the_entry_alone():
+    e = editor("let x = 1", col=4)
+    assert e.key("clear") is None
+    assert e.lines == ["let x = 1"]
+    assert e.col == 4
+
+
+def test_reset_empties_the_buffer_and_forgets_the_draft():
+    e = editor("draft", history=["past"])
+    e.key("up")
+    e.reset()
+    assert e.lines == [""]
+    assert (e.row, e.col) == (0, 0)
+    assert e.hindex is None
+    assert e.draft == ""
+
+
 # rendering
 
 
@@ -288,6 +421,44 @@ def test_colour_is_clipped_to_the_row_it_lands_on():
     e.load("abcdef")
     assert e._paint("abcdef", 0, 3) == "\x1b[35mabc\x1b[0m"
     assert e._paint("abcdef", 3, 6) == "\x1b[35mdef\x1b[0m"
+
+
+def test_colour_that_lands_on_another_row_is_left_out():
+    e = Editor(spans=lambda line: [(0, 3, "\x1b[35m")])
+    e.load("abcdef")
+    assert e._paint("abcdef", 3, 6) == "def"
+
+
+def test_candidates_print_in_columns_that_fit_the_terminal():
+    from monty.lineedit import _columns
+
+    assert _columns(["ab", "cd", "ef"], 12) == "ab  cd\nef\n"
+
+
+def test_the_raw_editor_stands_aside_for_a_pipe_or_a_dumb_terminal(monkeypatch):
+    import sys as S
+
+    from monty.lineedit import usable
+
+    class Tty:
+        def isatty(self):
+            return True
+
+    monkeypatch.setenv("TERM", "xterm")
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setattr(S.stdout, "isatty", lambda: True, raising=False)
+    assert usable(Tty()) is True
+
+    monkeypatch.setenv("TERM", "dumb")
+    assert usable(Tty()) is False
+
+    monkeypatch.setenv("TERM", "xterm")
+    monkeypatch.setenv("NO_COLOR", "1")
+    assert usable(Tty()) is False
+
+    monkeypatch.delenv("NO_COLOR")
+    monkeypatch.setitem(S.modules, "termios", None)
+    assert usable(Tty()) is False
 
 
 def test_the_repl_paints_keywords_strings_and_comments_as_it_types():

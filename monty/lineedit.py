@@ -199,42 +199,19 @@ class Editor:
             case "backtab":
                 self._dedent()
             case "backspace":
-                if self.col:
-                    # Backspace over indentation removes a whole level, so a
-                    # tab and a backspace undo each other.
-                    back = self._step() if not line[: self.col].strip() else 1
-                    self.lines[self.row] = line[: self.col - back] + line[self.col :]
-                    self.col -= back
-                elif self.row:
-                    above = self.lines[self.row - 1]
-                    self.lines[self.row - 1] = above + line
-                    del self.lines[self.row]
-                    self.row -= 1
-                    self.col = len(above)
+                self._backspace(line)
             case "delete":
-                if self.col < len(line):
-                    self.lines[self.row] = line[: self.col] + line[self.col + 1 :]
-                elif self.row < len(self.lines) - 1:
-                    self.lines[self.row] = line + self.lines[self.row + 1]
-                    del self.lines[self.row + 1]
+                self._delete(line)
             case "eof":
                 if not self.text:
                     return "eof"
-                return self.key("delete")
+                self._delete(line)
             case "interrupt":
                 return "interrupt"
             case "left":
-                if self.col:
-                    self.col -= 1
-                elif self.row:
-                    self.row -= 1
-                    self.col = len(self.lines[self.row])
+                self._move(-1, line)
             case "right":
-                if self.col < len(line):
-                    self.col += 1
-                elif self.row < len(self.lines) - 1:
-                    self.row += 1
-                    self.col = 0
+                self._move(1, line)
             case "word-left":
                 self.col = _word_start(line, self.col)
             case "word-right":
@@ -253,18 +230,53 @@ class Editor:
                 self.lines[self.row] = line[:start] + line[self.col :]
                 self.col = start
             case "up":
-                if self.row:
-                    self.row -= 1
-                    self.col = min(self.col, len(self.lines[self.row]))
-                else:
-                    self._recall(-1)
+                self._walk(-1)
             case "down":
-                if self.row < len(self.lines) - 1:
-                    self.row += 1
-                    self.col = min(self.col, len(self.lines[self.row]))
-                else:
-                    self._recall(1)
+                self._walk(1)
         return None
+
+    def _backspace(self, line: str) -> None:
+        if self.col:
+            # Backspace over indentation removes a whole level, so a tab and a
+            # backspace undo each other.
+            back = self._step() if not line[: self.col].strip() else 1
+            self.lines[self.row] = line[: self.col - back] + line[self.col :]
+            self.col -= back
+        elif self.row:
+            above = self.lines[self.row - 1]
+            self.lines[self.row - 1] = above + line
+            del self.lines[self.row]
+            self.row -= 1
+            self.col = len(above)
+
+    def _delete(self, line: str) -> None:
+        if self.col < len(line):
+            self.lines[self.row] = line[: self.col] + line[self.col + 1 :]
+        elif self.row < len(self.lines) - 1:
+            self.lines[self.row] = line + self.lines[self.row + 1]
+            del self.lines[self.row + 1]
+
+    def _move(self, step: int, line: str) -> None:
+        """One character left or right. The ends of a line lead into the line
+        beside it, so a block reads as one run of characters."""
+        if 0 <= self.col + step <= len(line):
+            self.col += step
+        elif step < 0 and self.row:
+            self.row -= 1
+            self.col = len(self.lines[self.row])
+        elif step > 0 and self.row < len(self.lines) - 1:
+            self.row += 1
+            self.col = 0
+
+    def _walk(self, step: int) -> None:
+        """One line up or down. History is only reached from the edges of the
+        entry, so a block can be edited without losing it."""
+        row = self.row + step
+        if 0 <= row < len(self.lines):
+            self.row = row
+            self.col = min(self.col, len(self.lines[row]))
+        else:
+            self._recall(step)
 
     def _insert(self, text: str) -> None:
         line = self.lines[self.row]
