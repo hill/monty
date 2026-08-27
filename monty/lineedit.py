@@ -181,7 +181,7 @@ class Editor:
 
     # editing
 
-    def key(self, name: str, text: str = ""):
+    def key(self, name: str, text: str = ""):  # noqa: C901 - one arm per key the editor binds
         """Apply one key. Returns None, or submit, eof or interrupt."""
         self.listing = None
         line = self.lines[self.row]

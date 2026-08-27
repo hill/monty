@@ -367,7 +367,7 @@ class Interpreter:
             raise
         return result
 
-    def exec(self, stmt, env: Env):
+    def exec(self, stmt, env: Env):  # noqa: C901 - one arm per statement kind
         match stmt:
             case A.Let():
                 self.exec_let(stmt, env)
@@ -614,7 +614,7 @@ class Interpreter:
             raise MontyError(f"index {i} out of range for length {len(seq)}", line)
         return i
 
-    def eval(self, node, env: Env):
+    def eval(self, node, env: Env):  # noqa: C901 - one arm per expression kind
         match node:
             case A.Num(value=value):
                 return value

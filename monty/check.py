@@ -495,7 +495,7 @@ class Checker:
             Occ(node.line, node.col, end, name, t, node.line, node.col, end, kind="type")
         )
 
-    def stmt(self, s):
+    def stmt(self, s):  # noqa: C901 - one arm per statement kind, so the count is the grammar's
         if getattr(s, "doc", None) is not None:
             self.check_doc(s, s.doc)
         match s:
@@ -1144,7 +1144,7 @@ class Checker:
         t = self._expr(node)
         return t
 
-    def _expr(self, node) -> T.Type:
+    def _expr(self, node) -> T.Type:  # noqa: C901 - one arm per expression kind
         match node:
             case A.Num():
                 return NUM

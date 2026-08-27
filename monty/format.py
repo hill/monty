@@ -185,7 +185,7 @@ class Formatter:
         """What a for loop or a parameterised test binds each round."""
         return self.pattern_source(pattern) if pattern is not None else var
 
-    def statement(self, node, indent: int) -> None:
+    def statement(self, node, indent: int) -> None:  # noqa: C901 - one arm per statement kind
         self.current_indent = indent
         doc = getattr(node, "doc", None)
         anchor = node.doc_line if doc is not None else node.line

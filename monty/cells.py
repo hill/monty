@@ -330,7 +330,7 @@ def _native_fn_refs(s, bound: set[str], references: set[str]) -> None:
     _annotation_refs(s.ret_ann, ann_bound, references)
 
 
-def _walk_statements(
+def _walk_statements(  # noqa: C901 - one arm per statement kind, so the count is the grammar's
     statements: list,
     bound: set[str],
     references: set[str],
