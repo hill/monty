@@ -46,3 +46,6 @@ class Cache:
             (self._key(model, op, chash, request), json.dumps(value)),
         )
         self.conn.commit()
+
+    def close(self):
+        self.conn.close()

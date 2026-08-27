@@ -51,72 +51,109 @@ def convert(value, t: T.Type, path: str = "", scope: dict | None = None, field: 
     when issues is empty."""
     if isinstance(value, JsonValue):
         value = value.data
+    # An optional decides before anything else, because absence is a
+    # value it accepts rather than a failure to report.
     if isinstance(t, T.OptT):
         if value is None or value is MISSING:
             return MISSING, []
         return convert(value, t.inner, path, scope, field)
     if value is None:
         return MISSING, [(path, "missing")]
-    if isinstance(t, T.RefinedT):
-        out, issues = convert(value, t.base, path, scope, field)
-        if issues:
-            return out, issues
-        label = _field_label(t.label, field)
-        pred_scope = {"it": out, **(scope or {})}
-        try:
-            ok = eval_pred(t.pred, pred_scope)
-        except Exception as error:  # noqa: BLE001 - a predicate is arbitrary user code
-            message = getattr(error, "message", str(error))
-            return out, [(path, f"constraint {label} could not be evaluated ({message})")]
-        if ok is not True:
-            return out, [(path, f"{pretty(out)} fails {label}")]
-        return out, []
-    if isinstance(t, T.UnionT):
-        for m in t.members:
-            got, issues = convert(value, T.LIT_BASE[m.kind], path, scope, field)
-            if not issues and got == m.value and isinstance(got, bool) == isinstance(m.value, bool):
-                return got, []
-        return MISSING, [(path, f"{pretty(value)} is not {T.pretty_type(t)}")]
-    if isinstance(t, T.LitT):
-        got, issues = convert(value, T.LIT_BASE[t.kind], path, scope, field)
-        if not issues and got == t.value and isinstance(got, bool) == isinstance(t.value, bool):
-            return got, []
-        return MISSING, [(path, f"{pretty(value)} is not {pretty(t.value)}")]
-    if t == T.NUM:
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            return MISSING, [(path, f"wanted num, got {pretty(value)}")]
-        return float(value), []
-    if t == T.STR:
-        if not isinstance(value, str):
-            return MISSING, [(path, f"wanted str, got {pretty(value)}")]
-        return value, []
-    if t == T.BOOL:
-        if not isinstance(value, bool):
-            return MISSING, [(path, f"wanted bool, got {pretty(value)}")]
-        return value, []
-    if t == T.DUR:
-        if isinstance(value, Duration):
-            return value, []
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
-            return Duration(float(value)), []
-        return MISSING, [(path, f"wanted dur, got {pretty(value)}")]
-    if t == T.JSONT:
-        return JsonValue(value), []
-    if isinstance(t, T.ListT):
-        if not isinstance(value, list):
-            return MISSING, [(path, f"wanted a list, got {pretty(value)}")]
-        out, issues = [], []
-        for i, item in enumerate(value):
-            got, item_issues = convert(item, t.elem, f"{path}[{i}]", scope, field)
-            out.append(got)
-            issues.extend(item_issues)
-        return out, issues
-    if isinstance(t, T.RecordT):
-        return _convert_record(value, t, path)
+    shaped = _BY_SHAPE.get(type(t))
+    if shaped is not None:
+        return shaped(value, t, path, scope, field)
+    primitive = _BY_TYPE.get(t)
+    if primitive is not None:
+        return primitive(value, path)
     return MISSING, [(path, f"cannot convert into {T.pretty_type(t)}")]
 
 
-def _convert_record(value, t: T.RecordT, path: str):
+# ---- the primitives --------------------------------------------------
+
+
+def _to_num(value, path: str):
+    # bool is an int in Python, so true would otherwise arrive as 1.0.
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return MISSING, [(path, f"wanted num, got {pretty(value)}")]
+    return float(value), []
+
+
+def _to_str(value, path: str):
+    if not isinstance(value, str):
+        return MISSING, [(path, f"wanted str, got {pretty(value)}")]
+    return value, []
+
+
+def _to_bool(value, path: str):
+    if not isinstance(value, bool):
+        return MISSING, [(path, f"wanted bool, got {pretty(value)}")]
+    return value, []
+
+
+def _to_dur(value, path: str):
+    if isinstance(value, Duration):
+        return value, []
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return Duration(float(value)), []
+    return MISSING, [(path, f"wanted dur, got {pretty(value)}")]
+
+
+def _to_json(value, path: str):
+    return JsonValue(value), []
+
+
+# ---- the shapes ------------------------------------------------------
+
+
+def _to_refined(value, t: T.RefinedT, path: str, scope, field):
+    out, issues = convert(value, t.base, path, scope, field)
+    if issues:
+        return out, issues
+    label = _field_label(t.label, field)
+    try:
+        ok = eval_pred(t.pred, {"it": out, **(scope or {})})
+    except Exception as error:  # noqa: BLE001 - a predicate is arbitrary user code
+        message = getattr(error, "message", str(error))
+        return out, [(path, f"constraint {label} could not be evaluated ({message})")]
+    if ok is not True:
+        return out, [(path, f"{pretty(out)} fails {label}")]
+    return out, []
+
+
+def _is_literal(got, want) -> bool:
+    # bool is an int in Python, so 1 equals true without the second test.
+    return got == want and isinstance(got, bool) == isinstance(want, bool)
+
+
+def _to_union(value, t: T.UnionT, path: str, scope, field):
+    for m in t.members:
+        got, issues = convert(value, T.LIT_BASE[m.kind], path, scope, field)
+        if not issues and _is_literal(got, m.value):
+            return got, []
+    return MISSING, [(path, f"{pretty(value)} is not {T.pretty_type(t)}")]
+
+
+def _to_lit(value, t: T.LitT, path: str, scope, field):
+    got, issues = convert(value, T.LIT_BASE[t.kind], path, scope, field)
+    if not issues and _is_literal(got, t.value):
+        return got, []
+    return MISSING, [(path, f"{pretty(value)} is not {pretty(t.value)}")]
+
+
+def _to_list(value, t: T.ListT, path: str, scope, field):
+    if not isinstance(value, list):
+        return MISSING, [(path, f"wanted a list, got {pretty(value)}")]
+    out, issues = [], []
+    for i, item in enumerate(value):
+        got, item_issues = convert(item, t.elem, f"{path}[{i}]", scope, field)
+        out.append(got)
+        issues.extend(item_issues)
+    return out, issues
+
+
+def _to_record(value, t: T.RecordT, path: str, scope=None, field=None):
+    """A record is its own scope. Its predicates read its own fields, so
+    an enclosing scope and field name stop here."""
     if not isinstance(value, dict):
         return MISSING, [(path, f"wanted a record, got {pretty(value)}")]
     defaults = dict(t.defaults)
@@ -125,38 +162,53 @@ def _convert_record(value, t: T.RecordT, path: str):
     clean: set = set()
     deferred: list = []  # (name, RefinedT) checked once every sibling is in
     for name, ft in t.fields:
-        field_path = _join(path, name)
-        checked = ft
         if isinstance(ft, T.RefinedT):
             deferred.append((name, ft))
-            checked = ft.base
-        if name not in value or value[name] is None or value[name] is MISSING:
-            if name in defaults:
-                out[name] = defaults[name]
-                clean.add(name)
-            elif isinstance(ft, T.OptT):
-                out[name] = MISSING
-                clean.add(name)
-            else:
-                out[name] = MISSING
-                issues.append((field_path, "missing"))
-            continue
-        got, field_issues = convert(value[name], checked, field_path, None, None)
+        got, field_issues = _to_field(value, name, ft, defaults, _join(path, name))
         out[name] = got
         issues.extend(field_issues)
         if not field_issues:
             clean.add(name)
-    broken = bool(issues)
+    issues.extend(_deferred_issues(out, deferred, path, clean, broken=bool(issues)))
+    return out, issues
+
+
+def _to_field(value: dict, name: str, ft: T.Type, defaults: dict, path: str):
+    """One field, its own where predicate left for later. A predicate may
+    read a sibling, so it cannot run until every sibling is in."""
+    if name not in value or value[name] is None or value[name] is MISSING:
+        if name in defaults:
+            return defaults[name], []
+        if isinstance(ft, T.OptT):
+            return MISSING, []
+        return MISSING, [(path, "missing")]
+    checked = ft.base if isinstance(ft, T.RefinedT) else ft
+    return convert(value[name], checked, path, None, None)
+
+
+def _deferred_issues(out: dict, deferred: list, path: str, clean: set, broken: bool) -> list:
+    issues: list = []
     for name, ft in deferred:
         if name not in clean:
-            continue  # its own structural issue already reported
+            continue  # its own structural issue is already reported
         _, pred_issues = convert(out[name], ft, _join(path, name), dict(out), name)
         if broken:
             # a sibling is already broken; an unevaluable constraint is
             # a consequence, not a second finding
             pred_issues = [(p, m) for p, m in pred_issues if "could not be evaluated" not in m]
         issues.extend(pred_issues)
-    return out, issues
+    return issues
+
+
+_BY_SHAPE = {
+    T.RefinedT: _to_refined,
+    T.UnionT: _to_union,
+    T.LitT: _to_lit,
+    T.ListT: _to_list,
+    T.RecordT: _to_record,
+}
+
+_BY_TYPE = {T.NUM: _to_num, T.STR: _to_str, T.BOOL: _to_bool, T.DUR: _to_dur, T.JSONT: _to_json}
 
 
 def sift(value, t: T.Type):

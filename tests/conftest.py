@@ -12,10 +12,12 @@ from monty.runtime import Runtime, set_runtime
 @pytest.fixture(autouse=True)
 def fresh_runtime(monkeypatch):
     monkeypatch.setenv("MONTY_FAKE", "1")
-    set_runtime(Runtime(cache=Cache(":memory:")))
+    cache = Cache(":memory:")
+    set_runtime(Runtime(cache=cache))
     D.set_seed(7)
     yield
     set_runtime(None)
+    cache.close()
 
 
 @pytest.fixture
