@@ -35,7 +35,7 @@ const KEYWORDS = [
   'let', 'fn', 'if', 'else', 'for', 'while', 'in', 'return', 'break',
   'true', 'false', 'missing', 'and', 'or', 'not',
   'type', 'as', 'where', 'yield', 'test', 'assert', 'use', 'native', 'foreign',
-  'to', 'match',
+  'to', 'match', 'near', 'within',
 ];
 
 const DIGITS = choice(/\d+(\.\d+)?/, /\.\d+/);
@@ -310,6 +310,7 @@ module.exports = grammar({
       $.boolean,
       $.missing,
       $.binary,
+      $.near,
       $.unary,
       $.sift,
       $.call,
@@ -324,6 +325,15 @@ module.exports = grammar({
       $.match_expr,
       $.fn_expr,
     ),
+
+    // `within` closes the comparison, so `a near b within c` is one node
+    // and not a near against a comparison of its own.
+    near: $ => prec.left(PREC.compare, seq(
+      field('left', $._expression),
+      'near',
+      field('right', $._expression),
+      optional(seq('within', field('within', $._expression))),
+    )),
 
     binary: $ => choice(
       ...[

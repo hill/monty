@@ -27,7 +27,7 @@
     "chr" "connect" "density" "ess" "fail" "fields" "files" "floor" "gauss"
     "given" "hist" "image" "is_null" "json" "json_at" "json_names"
     "json_object" "json_of" "json_str" "json_text" "len" "max" "mean" "min"
-    "near" "null" "num" "observe" "ord" "p" "print" "prob" "ptr_of" "range"
+    "null" "num" "observe" "ord" "p" "print" "prob" "ptr_of" "range"
     "read" "round" "sample" "sd" "seed" "serve" "slider" "stdin" "str" "sum"
     "tail" "uniform" "video" "watch"))
 
@@ -74,7 +74,7 @@
 ["for" "while" "break"] @keyword.control.repeat
 ["return" "yield"] @keyword.control.return
 "use" @keyword.control.import
-["and" "or" "not" "in" "as" "to" "where"] @keyword.operator
+["and" "or" "not" "in" "as" "to" "where" "near" "within"] @keyword.operator
 ["fn" "type"] @keyword.function
 ["native" "foreign"] @keyword.storage.modifier
 ["let" "test" "assert"] @keyword

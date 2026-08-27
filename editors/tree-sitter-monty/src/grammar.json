@@ -1545,6 +1545,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "near"
+        },
+        {
+          "type": "SYMBOL",
           "name": "unary"
         },
         {
@@ -1596,6 +1600,60 @@
           "name": "fn_expr"
         }
       ]
+    },
+    "near": {
+      "type": "PREC_LEFT",
+      "value": 6,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "FIELD",
+            "name": "left",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_expression"
+            }
+          },
+          {
+            "type": "STRING",
+            "value": "near"
+          },
+          {
+            "type": "FIELD",
+            "name": "right",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_expression"
+            }
+          },
+          {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SEQ",
+                "members": [
+                  {
+                    "type": "STRING",
+                    "value": "within"
+                  },
+                  {
+                    "type": "FIELD",
+                    "name": "within",
+                    "content": {
+                      "type": "SYMBOL",
+                      "name": "_expression"
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "BLANK"
+              }
+            ]
+          }
+        ]
+      }
     },
     "binary": {
       "type": "CHOICE",
@@ -4165,6 +4223,14 @@
               {
                 "type": "STRING",
                 "value": "match"
+              },
+              {
+                "type": "STRING",
+                "value": "near"
+              },
+              {
+                "type": "STRING",
+                "value": "within"
               }
             ]
           },

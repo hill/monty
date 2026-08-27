@@ -306,3 +306,39 @@ if ({a: 1}).a {
           (identifier)
           (argument_list
             (number)))))))
+
+================================================================================
+near with a tolerance, inside a call
+================================================================================
+
+print(mean(x) near 7 within 0.5)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (expr_stmt
+    (call
+      (identifier)
+      (argument_list
+        (near
+          (call
+            (identifier)
+            (argument_list
+              (identifier)))
+          (number)
+          (number))))))
+
+================================================================================
+near without a tolerance
+================================================================================
+
+let close = a near b
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (near
+      (identifier)
+      (identifier))))
