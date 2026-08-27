@@ -99,241 +99,262 @@ class Parser:
 
     def bare_statement(self) -> A.Node:
         t = self.peek()
-        if self.at_kw("let"):
-            self.next()
-            if self.at_op("{", "["):
-                pattern = self.pattern()
-                self.expect_op("=")
-                return A.LetPattern(pattern, self.expression(), line=t.line, col=t.col)
-            name = self.expect_name("a name after let")
-            if self.at_op(","):
-                self.next()
-                second = self.expect_name("a second name after ','")
-                self.expect_op("=")
-                value = self.expression()
-                if not isinstance(value, A.As) or value.optional:
-                    raise MontyError(
-                        "a two-name let takes an 'as' conversion",
-                        name.line,
-                        hint="let orders, issues = raw as Order[]",
-                    )
-                return A.LetPair(
-                    name.value, second.value, value,
-                    second_col=second.col, line=name.line, col=name.col,
-                )
-            ann = None
-            if self.at_op(":"):
-                self.next()
-                ann = self.type_expr()
-            self.expect_op("=")
-            return A.Let(name.value, self.expression(), ann=ann, line=name.line, col=name.col)
-        if self.at_kw("fn"):
-            self.next()
-            name = self.expect_name("a function name")
-            tyvars = self.tyvar_list()
-            self.expect_op("(")
-            params = self.param_list()
-            ret_ann = None
-            if self.at_op("->"):
-                self.next()
-                ret_ann = self.type_expr()
-            body, arrow = self.fn_body(name.line)
-            return A.FnDef(
-                name.value, params, body, ret_ann=ret_ann, tyvars=tyvars, arrow=arrow,
-                line=name.line, col=name.col,
-            )
-        if self.at_kw("type"):
-            self.next()
-            name = self.expect_name("a type name")
-            tyvars = self.tyvar_list()
-            self.expect_op("=")
-            return A.TypeDecl(
-                name.value, self.type_expr(), tyvars=tyvars, line=name.line, col=name.col
-            )
-        if (
-            t.kind == "NAME"
-            and t.value in ("before", "after")
-            and self.peek(1).kind == "OP"
-            and self.peek(1).value == "{"
-        ):
-            # Soft keywords: `before` and `after` are too useful as names to
-            # reserve, and a NAME followed by `{` is not valid otherwise.
-            self.next()
-            if self.depth:
-                raise MontyError(
-                    f"{t.value!r} belongs at the top level of a file", t.line
-                )
-            return A.Hook(t.value, self.block(), line=t.line, col=t.col)
-        if self.at_kw("foreign"):
-            self.next()
-            if self.depth:
-                raise MontyError("a foreign block belongs at the top level", t.line)
-            lib = self.next()
-            if lib.kind != "STR":
-                raise MontyError(
-                    "a foreign block names its library in quotes", t.line,
-                    hint='foreign "sqlite3" { ... }',
-                )
-            self.expect_op("{")
-            decls = []
-            structs = {}
-            while not self.at_op("}"):
-                if self.peek().kind == "EOF":
-                    raise MontyError("unterminated foreign block", t.line)
-                if self.at_kw("type"):
-                    raise MontyError(
-                        "a C struct is declared with 'struct'", self.peek().line
-                    )
-                if self.peek().kind == "NAME" and self.peek().value == "struct":
-                    kw = self.next()
-                    name = self.expect_name("a struct name")
-                    self.expect_op("{")
-                    fields = []
-                    while not self.at_op("}"):
-                        field = self.expect_field("a field name")
-                        self.expect_op(":")
-                        fields.append((field.value, self.foreign_type(structs)))
-                        if self.at_op(","):
-                            self.next()
-                    self.next()
-                    declared = A.ForeignStruct(
-                        name.value, fields, line=kw.line, col=name.col
-                    )
-                    structs[name.value] = declared
-                    decls.append(declared)
-                    continue
-                if not self.at_kw("fn"):
-                    raise MontyError(
-                        "a foreign block holds struct and fn declarations",
-                        self.peek().line,
-                    )
-                kw = self.next()
-                name = self.expect_name("a C function name")
-                self.expect_op("(")
-                params = []
-                while not self.at_op(")"):
-                    params.append(self.foreign_param(structs))
-                    if self.at_op(","):
-                        self.next()
-                self.next()
-                ret = "nil"
-                if self.at_op("->"):
-                    self.next()
-                    ret = self.foreign_type(structs)
-                decls.append(
-                    A.ForeignFn(name.value, params, ret, line=kw.line, col=name.col)
-                )
-            self.next()
-            return A.Foreign(lib.value, decls, line=t.line, col=t.col)
-        if self.at_kw("native"):
-            self.next()
-            if self.depth:
-                raise MontyError(
-                    "a native declaration belongs at the top level", t.line
-                )
-            if self.at_kw("type"):
-                self.next()
-                name = self.expect_name("a type name after 'native type'")
-                return A.NativeType(name.value, line=name.line, col=name.col)
-            if not self.at_kw("fn"):
-                raise MontyError(
-                    "native declares a type or a function", t.line,
-                    hint="native fn open(path: str) -> Db",
-                )
-            self.next()
-            name = self.expect_name("a function name")
-            tyvars = self.tyvar_list()
-            self.expect_op("(")
-            params = self.param_list()
-            ret_ann = None
-            if self.at_op("->"):
-                self.next()
-                ret_ann = self.type_expr()
-            return A.NativeFn(
-                name.value, params, ret_ann=ret_ann, tyvars=tyvars,
-                line=name.line, col=name.col,
-            )
-        if self.at_kw("use"):
-            self.next()
-            if self.depth:
-                raise MontyError("a use belongs at the top level of a file", t.line)
-            spec = self.next()
-            if spec.kind != "STR":
-                raise MontyError(
-                    "a use wants a path in quotes", t.line,
-                    hint='use "packages/sqlite" as sqlite',
-                )
-            alias = None
-            if self.at_kw("as"):
-                self.next()
-                alias = self.expect_name("a namespace after 'as'").value
-            from .modules import default_alias
-
-            return A.Use(
-                spec.value, alias or default_alias(spec.value), line=t.line, col=t.col
-            )
-        if self.at_kw("test"):
-            return self.test_stmt()
-        if self.at_kw("assert"):
-            self.next()
-            if (
-                self.peek().kind == "NAME"
-                and self.peek().value == "fails"
-                and self.peek(1).kind == "OP"
-                and self.peek(1).value == "{"
-            ):
-                self.next()
-                return A.Assert(None, self.block(), line=t.line, col=t.col)
-            return A.Assert(self.expression(), line=t.line, col=t.col)
-        if self.at_kw("if"):
-            return self.if_stmt()
-        if self.at_kw("for"):
-            self.next()
-            pattern = None
-            if self.at_op("{", "["):
-                pattern = self.pattern()
-                var_value, var_line, var_col = "", pattern.line, pattern.col
-            else:
-                var = self.expect_name("a loop variable")
-                var_value, var_line, var_col = var.value, var.line, var.col
-            if not self.at_kw("in"):
-                raise MontyError("expected 'in' in for loop", var_line)
-            self.next()
-            iterable = self.expression()
-            self.loops += 1
-            body = self.block()
-            self.loops -= 1
-            return A.For(
-                var_value, iterable, body, pattern=pattern,
-                var_col=var_col, line=var_line, col=t.col,
-            )
-        if self.at_kw("break"):
-            self.next()
-            if not self.loops:
-                raise MontyError("break belongs inside a loop", t.line)
-            return A.Break(line=t.line, col=t.col)
-        if self.at_kw("while"):
-            self.next()
-            cond = self.expression()
-            self.loops += 1
-            body = self.block()
-            self.loops -= 1
-            return A.While(cond, body, line=t.line, col=t.col)
-        if self.at_kw("yield"):
-            self.next()
-            if self.at_op("}") or self.peek().kind == "EOF":
-                raise MontyError("yield wants a value", t.line)
-            return A.Yield(self.expression(), line=t.line, col=t.col)
-        if self.at_kw("return"):
-            self.next()
-            if self.at_op("}") or self.peek().kind == "EOF":
-                return A.Return(None, line=t.line, col=t.col)
-            return A.Return(self.expression(), line=t.line, col=t.col)
+        if t.kind == "KW":
+            keyword = STATEMENTS.get(t.value)
+            if keyword is not None:
+                return keyword(self)
+        if self.at_hook():
+            return self.hook_stmt()
         expr = self.expression()
         if self.at_op("=") and isinstance(expr, (A.Name, A.Index, A.Attr)):
             self.next()
             return A.Assign(expr, self.expression(), line=t.line, col=t.col)
         return A.ExprStmt(expr, line=t.line, col=t.col)
+
+    def at_hook(self) -> bool:
+        """Soft keywords: `before` and `after` are too useful as names to
+        reserve, and a NAME followed by `{` is not valid otherwise."""
+        t = self.peek()
+        after = self.peek(1)
+        return (
+            t.kind == "NAME"
+            and t.value in ("before", "after")
+            and after.kind == "OP"
+            and after.value == "{"
+        )
+
+    def top_level(self, t: Token, what: str):
+        if self.depth:
+            raise MontyError(f"{what} belongs at the top level of a file", t.line)
+
+    def let_stmt(self) -> A.Node:
+        t = self.next()
+        if self.at_op("{", "["):
+            pattern = self.pattern()
+            self.expect_op("=")
+            return A.LetPattern(pattern, self.expression(), line=t.line, col=t.col)
+        name = self.expect_name("a name after let")
+        if self.at_op(","):
+            return self.let_pair(name)
+        ann = None
+        if self.at_op(":"):
+            self.next()
+            ann = self.type_expr()
+        self.expect_op("=")
+        return A.Let(name.value, self.expression(), ann=ann, line=name.line, col=name.col)
+
+    def let_pair(self, name: Token) -> A.Node:
+        """`let good, issues = ...`, the two-name form. Only a conversion
+        produces a second value, so nothing else may be written here."""
+        self.next()
+        second = self.expect_name("a second name after ','")
+        self.expect_op("=")
+        value = self.expression()
+        if not isinstance(value, A.As) or value.optional:
+            raise MontyError(
+                "a two-name let takes an 'as' conversion",
+                name.line,
+                hint="let orders, issues = raw as Order[]",
+            )
+        return A.LetPair(
+            name.value, second.value, value,
+            second_col=second.col, line=name.line, col=name.col,
+        )
+
+    def fn_stmt(self) -> A.Node:
+        self.next()
+        name = self.expect_name("a function name")
+        tyvars = self.tyvar_list()
+        self.expect_op("(")
+        params = self.param_list()
+        ret_ann = None
+        if self.at_op("->"):
+            self.next()
+            ret_ann = self.type_expr()
+        body, arrow = self.fn_body(name.line)
+        return A.FnDef(
+            name.value, params, body, ret_ann=ret_ann, tyvars=tyvars, arrow=arrow,
+            line=name.line, col=name.col,
+        )
+
+    def type_stmt(self) -> A.Node:
+        self.next()
+        name = self.expect_name("a type name")
+        tyvars = self.tyvar_list()
+        self.expect_op("=")
+        return A.TypeDecl(
+            name.value, self.type_expr(), tyvars=tyvars, line=name.line, col=name.col
+        )
+
+    def hook_stmt(self) -> A.Node:
+        t = self.next()
+        self.top_level(t, repr(t.value))
+        return A.Hook(t.value, self.block(), line=t.line, col=t.col)
+
+    def foreign_stmt(self) -> A.Node:
+        t = self.next()
+        self.top_level(t, "a foreign block")
+        lib = self.next()
+        if lib.kind != "STR":
+            raise MontyError(
+                "a foreign block names its library in quotes", t.line,
+                hint='foreign "sqlite3" { ... }',
+            )
+        self.expect_op("{")
+        decls: list = []
+        structs: dict = {}  # a struct is in scope for the declarations below it
+        while not self.at_op("}"):
+            if self.peek().kind == "EOF":
+                raise MontyError("unterminated foreign block", t.line)
+            decls.append(self.foreign_decl(structs))
+        self.next()
+        return A.Foreign(lib.value, decls, line=t.line, col=t.col)
+
+    def foreign_decl(self, structs: dict) -> A.Node:
+        if self.at_kw("type"):
+            raise MontyError("a C struct is declared with 'struct'", self.peek().line)
+        if self.peek().kind == "NAME" and self.peek().value == "struct":
+            declared = self.foreign_struct(structs)
+            structs[declared.name] = declared
+            return declared
+        if not self.at_kw("fn"):
+            raise MontyError(
+                "a foreign block holds struct and fn declarations", self.peek().line
+            )
+        kw = self.next()
+        name = self.expect_name("a C function name")
+        self.expect_op("(")
+        params = []
+        while not self.at_op(")"):
+            params.append(self.foreign_param(structs))
+            if self.at_op(","):
+                self.next()
+        self.next()
+        ret = "nil"
+        if self.at_op("->"):
+            self.next()
+            ret = self.foreign_type(structs)
+        return A.ForeignFn(name.value, params, ret, line=kw.line, col=name.col)
+
+    def foreign_struct(self, structs: dict) -> A.Node:
+        kw = self.next()
+        name = self.expect_name("a struct name")
+        self.expect_op("{")
+        fields = []
+        while not self.at_op("}"):
+            field = self.expect_field("a field name")
+            self.expect_op(":")
+            fields.append((field.value, self.foreign_type(structs)))
+            if self.at_op(","):
+                self.next()
+        self.next()
+        return A.ForeignStruct(name.value, fields, line=kw.line, col=name.col)
+
+    def native_stmt(self) -> A.Node:
+        t = self.next()
+        self.top_level(t, "a native declaration")
+        if self.at_kw("type"):
+            self.next()
+            name = self.expect_name("a type name after 'native type'")
+            return A.NativeType(name.value, line=name.line, col=name.col)
+        if not self.at_kw("fn"):
+            raise MontyError(
+                "native declares a type or a function", t.line,
+                hint="native fn open(path: str) -> Db",
+            )
+        self.next()
+        name = self.expect_name("a function name")
+        tyvars = self.tyvar_list()
+        self.expect_op("(")
+        params = self.param_list()
+        ret_ann = None
+        if self.at_op("->"):
+            self.next()
+            ret_ann = self.type_expr()
+        return A.NativeFn(
+            name.value, params, ret_ann=ret_ann, tyvars=tyvars,
+            line=name.line, col=name.col,
+        )
+
+    def use_stmt(self) -> A.Node:
+        from .modules import default_alias
+
+        t = self.next()
+        self.top_level(t, "a use")
+        spec = self.next()
+        if spec.kind != "STR":
+            raise MontyError(
+                "a use wants a path in quotes", t.line,
+                hint='use "packages/sqlite" as sqlite',
+            )
+        alias = None
+        if self.at_kw("as"):
+            self.next()
+            alias = self.expect_name("a namespace after 'as'").value
+        return A.Use(spec.value, alias or default_alias(spec.value), line=t.line, col=t.col)
+
+    def assert_stmt(self) -> A.Node:
+        t = self.next()
+        after = self.peek(1)
+        if (
+            self.peek().kind == "NAME"
+            and self.peek().value == "fails"
+            and after.kind == "OP"
+            and after.value == "{"
+        ):
+            self.next()
+            return A.Assert(None, self.block(), line=t.line, col=t.col)
+        return A.Assert(self.expression(), line=t.line, col=t.col)
+
+    def for_stmt(self) -> A.Node:
+        t = self.next()
+        pattern = None
+        if self.at_op("{", "["):
+            pattern = self.pattern()
+            var_value, var_line, var_col = "", pattern.line, pattern.col
+        else:
+            var = self.expect_name("a loop variable")
+            var_value, var_line, var_col = var.value, var.line, var.col
+        if not self.at_kw("in"):
+            raise MontyError("expected 'in' in for loop", var_line)
+        self.next()
+        iterable = self.expression()
+        body = self.loop_body()
+        return A.For(
+            var_value, iterable, body, pattern=pattern,
+            var_col=var_col, line=var_line, col=t.col,
+        )
+
+    def while_stmt(self) -> A.Node:
+        t = self.next()
+        cond = self.expression()
+        return A.While(cond, self.loop_body(), line=t.line, col=t.col)
+
+    def loop_body(self) -> list:
+        self.loops += 1
+        body = self.block()
+        self.loops -= 1
+        return body
+
+    def break_stmt(self) -> A.Node:
+        t = self.next()
+        if not self.loops:
+            raise MontyError("break belongs inside a loop", t.line)
+        return A.Break(line=t.line, col=t.col)
+
+    def yield_stmt(self) -> A.Node:
+        t = self.next()
+        if self.at_end_of_block():
+            raise MontyError("yield wants a value", t.line)
+        return A.Yield(self.expression(), line=t.line, col=t.col)
+
+    def return_stmt(self) -> A.Node:
+        t = self.next()
+        value = None if self.at_end_of_block() else self.expression()
+        return A.Return(value, line=t.line, col=t.col)
+
+    def at_end_of_block(self) -> bool:
+        return self.at_op("}") or self.peek().kind == "EOF"
 
     def foreign_param(self, structs: dict) -> tuple:
         """A parameter in a foreign declaration: `name: type`, or just a
@@ -379,8 +400,7 @@ class Parser:
         """test "name" { ... }, optionally parameterized with the same
         `for <pattern> in <expr>` clause an ordinary loop uses."""
         t = self.next()
-        if self.depth:
-            raise MontyError("a test belongs at the top level of a file", t.line)
+        self.top_level(t, "a test")
         label = self.next()
         if label.kind != "STR":
             raise MontyError(
@@ -492,29 +512,9 @@ class Parser:
     def pattern_base(self, refutable: bool) -> A.Node:
         t = self.peek()
         if refutable:
-            if t.kind == "NAME" and t.value == "_":
-                self.next()
-                return A.PWild(line=t.line, col=t.col)
-            if t.kind == "NUM":
-                self.next()
-                return A.PLit(t.value, "num", line=t.line, col=t.col)
-            if t.kind == "DUR":
-                self.next()
-                return A.PLit(t.value, "dur", line=t.line, col=t.col)
-            if t.kind == "STR":
-                self.next()
-                return A.PLit(t.value, "str", line=t.line, col=t.col)
-            if t.kind == "OP" and t.value == "-" and self.peek(1).kind in ("NUM", "DUR"):
-                self.next()
-                number = self.next()
-                kind = "num" if number.kind == "NUM" else "dur"
-                return A.PLit(-number.value, kind, line=t.line, col=t.col)
-            if t.kind == "KW" and t.value in ("true", "false"):
-                self.next()
-                return A.PLit(t.value == "true", "bool", line=t.line, col=t.col)
-            if t.kind == "KW" and t.value == "missing":
-                self.next()
-                return A.PMissing(line=t.line, col=t.col)
+            matched = self.match_atom(t)
+            if matched is not None:
+                return matched
         elif t.kind in ("NUM", "DUR", "STR") or (
             t.kind == "KW" and t.value in ("true", "false", "missing")
         ):
@@ -527,49 +527,78 @@ class Parser:
             self.next()
             return A.PBind(t.value, line=t.line, col=t.col)
         if self.at_op("{"):
-            self.next()
-            fields = []
-            rest = None
-            while not self.at_op("}"):
-                if self.at_op("..."):
-                    dots = self.next()
-                    name = self.expect_name("a name after '...'")
-                    rest = A.PBind(name.value, line=name.line, col=name.col)
-                    if not self.at_op("}"):
-                        raise MontyError("'...' gathers the rest, so it comes last", dots.line)
-                    break
-                name = self.expect_field("a field name")
-                if self.at_op(":"):
-                    self.next()
-                    fields.append((name.value, self.pattern(refutable)))
-                else:
-                    fields.append((name.value, A.PBind(name.value, line=name.line, col=name.col)))
-                if self.at_op(","):
-                    self.next()
-            self.expect_op("}")
-            if not fields and rest is None:
-                raise MontyError("an empty record pattern binds nothing", t.line)
-            return A.PRecord(fields, rest, line=t.line, col=t.col)
+            return self.record_pattern(refutable)
         if self.at_op("["):
-            self.next()
-            items = []
-            rest = None
-            while not self.at_op("]"):
-                if self.at_op("..."):
-                    dots = self.next()
-                    name = self.expect_name("a name after '...'")
-                    rest = A.PBind(name.value, line=name.line, col=name.col)
-                    if not self.at_op("]"):
-                        raise MontyError("'...' gathers the rest, so it comes last", dots.line)
-                    break
-                items.append(self.pattern(refutable))
-                if self.at_op(","):
-                    self.next()
-            self.expect_op("]")
-            if not items and rest is None and not refutable:
-                raise MontyError("an empty list pattern binds nothing", t.line)
-            return A.PList(items, rest, line=t.line, col=t.col)
+            return self.list_pattern(refutable)
         raise MontyError("expected a pattern", t.line)
+
+    def match_atom(self, t: Token) -> A.Node | None:
+        """The patterns only a match may write, since none of them binds.
+        Returns None for anything else, so the caller carries on."""
+        if t.kind == "NAME" and t.value == "_":
+            self.next()
+            return A.PWild(line=t.line, col=t.col)
+        kind = PATTERN_LITERALS.get(t.kind)
+        if kind is not None:
+            self.next()
+            return A.PLit(t.value, kind, line=t.line, col=t.col)
+        if t.kind == "OP" and t.value == "-" and self.peek(1).kind in ("NUM", "DUR"):
+            self.next()
+            number = self.next()
+            return A.PLit(-number.value, PATTERN_LITERALS[number.kind], line=t.line, col=t.col)
+        if t.kind == "KW":
+            if t.value == "missing":
+                self.next()
+                return A.PMissing(line=t.line, col=t.col)
+            if t.value in ("true", "false"):
+                self.next()
+                return A.PLit(t.value == "true", "bool", line=t.line, col=t.col)
+        return None
+
+    def rest_pattern(self, closer: str) -> A.Node:
+        dots = self.next()
+        name = self.expect_name("a name after '...'")
+        if not self.at_op(closer):
+            raise MontyError("'...' gathers the rest, so it comes last", dots.line)
+        return A.PBind(name.value, line=name.line, col=name.col)
+
+    def record_pattern(self, refutable: bool) -> A.Node:
+        t = self.next()
+        fields = []
+        rest = None
+        while not self.at_op("}"):
+            if self.at_op("..."):
+                rest = self.rest_pattern("}")
+                break
+            name = self.expect_field("a field name")
+            if self.at_op(":"):
+                self.next()
+                fields.append((name.value, self.pattern(refutable)))
+            else:
+                fields.append((name.value, A.PBind(name.value, line=name.line, col=name.col)))
+            if self.at_op(","):
+                self.next()
+        self.expect_op("}")
+        if not fields and rest is None:
+            raise MontyError("an empty record pattern binds nothing", t.line)
+        return A.PRecord(fields, rest, line=t.line, col=t.col)
+
+    def list_pattern(self, refutable: bool) -> A.Node:
+        t = self.next()
+        items = []
+        rest = None
+        while not self.at_op("]"):
+            if self.at_op("..."):
+                rest = self.rest_pattern("]")
+                break
+            items.append(self.pattern(refutable))
+            if self.at_op(","):
+                self.next()
+        self.expect_op("]")
+        if not items and rest is None and not refutable:
+            # Refutably [] is the useful case: it names the empty list.
+            raise MontyError("an empty list pattern binds nothing", t.line)
+        return A.PList(items, rest, line=t.line, col=t.col)
 
     # types
 
@@ -660,13 +689,18 @@ class Parser:
             return T.lit(t.value == "true")
         raise MontyError("a membership type lists literal values", t.line)
 
+    def at_list_suffix(self) -> bool:
+        """`[]`, which makes a list of what precedes it, as against `[num]`,
+        which passes an argument to a generic alias."""
+        return self.at_op("[") and self.peek(1).kind == "OP" and self.peek(1).value == "]"
+
     def type_postfix(self) -> T.Type:
         base = self.type_base()
         while True:
             if self.at_op("?"):
                 self.next()
                 base = T.OptT(base)
-            elif self.at_op("[") and self.peek(1).kind == "OP" and self.peek(1).value == "]":
+            elif self.at_list_suffix():
                 self.next()
                 self.next()
                 base = T.ListT(base)
@@ -675,10 +709,7 @@ class Parser:
 
     def type_base(self) -> T.Type:
         t = self.peek()
-        if t.kind == "NUM":
-            self.next()
-            return T.lit(t.value)
-        if t.kind == "STR":
+        if t.kind in ("NUM", "STR"):
             self.next()
             return T.lit(t.value)
         if t.kind == "KW" and t.value in ("true", "false"):
@@ -686,79 +717,84 @@ class Parser:
             return T.lit(t.value == "true")
         if t.kind == "NAME":
             self.next()
-            if t.value in ("list", "Dist", "Stream") and self.at_op("["):
-                self.next()
-                inner = self.type_expr()
-                self.expect_op("]")
-                wrappers = {"list": T.ListT, "Dist": T.DistT, "Stream": T.StreamT}
-                return wrappers[t.value](inner)
-            if (
-                self.at_op("[")
-                and not (self.peek(1).kind == "OP" and self.peek(1).value == "]")
-                and t.value not in TYPE_NAMES
-            ):
-                # An application of a generic alias, Pair[num].
-                self.next()
-                args = [self.type_expr()]
-                while self.at_op(","):
-                    self.next()
-                    args.append(self.type_expr())
-                self.expect_op("]")
-                return T.AppT(t.value, tuple(args), t.line, t.col)
-            if (
-                self.at_op(".")
-                and self.peek(1).kind == "NAME"
-                and t.value not in TYPE_NAMES
-            ):
-                # A type reached through a module namespace, sqlite.Db. It
-                # travels as one dotted name, so every later stage that
-                # handles NamedT handles it unchanged.
-                self.next()
-                member = self.next()
-                return T.NamedT(f"{t.value}.{member.value}", t.line, t.col)
-            if t.value in TYPE_NAMES:
-                return TYPE_NAMES[t.value]
-            # A declared type; the checker resolves it, so notebook cells
-            # can use a type an earlier cell declares.
-            return T.NamedT(t.value, t.line, t.col)
+            return self.named_type(t)
         if t.kind == "KW" and t.value == "fn":
             self.next()
-            self.expect_op("(")
-            params = []
-            while not self.at_op(")"):
-                params.append(self.type_expr())
-                if self.at_op(","):
-                    self.next()
+            return self.fn_type()
+        if self.at_op("{"):
             self.next()
-            self.expect_op("->")
-            return T.FnT(tuple(params), self.type_expr())
-        if t.kind == "OP" and t.value == "{":
-            self.next()
-            fields = {}
-            defaults = {}
-            while not self.at_op("}"):
-                name = self.expect_field("a field name")
-                self.expect_op(":")
-                fields[name.value] = self.type_expr()
-                if self.at_op("="):
-                    eq = self.next()
-                    if isinstance(fields[name.value], T.OptT):
-                        raise MontyError(
-                            f"field {name.value!r} cannot be both optional and defaulted",
-                            eq.line,
-                            hint="a field with a default is never missing; drop the ?",
-                        )
-                    defaults[name.value] = self.literal_default(name.value)
-                if self.at_op(","):
-                    self.next()
-            self.next()
-            return T.record(fields, defaults)
-        if t.kind == "OP" and t.value == "(":
+            return self.record_type()
+        if self.at_op("("):
             self.next()
             inner = self.type_expr()
             self.expect_op(")")
             return inner
         raise MontyError(f"expected a type, found {t.value!r}", t.line)
+
+    def named_type(self, t: Token) -> T.Type:
+        if t.value in WRAPPERS and self.at_op("["):
+            self.next()
+            inner = self.type_expr()
+            self.expect_op("]")
+            return WRAPPERS[t.value](inner)
+        # Only a declared name can be applied or dotted, so a built-in name
+        # never has to be told apart from an alias of the same spelling.
+        if t.value in TYPE_NAMES:
+            return TYPE_NAMES[t.value]
+        if self.at_op("[") and not self.at_list_suffix():
+            return self.applied_type(t)
+        if self.at_op(".") and self.peek(1).kind == "NAME":
+            # A type reached through a module namespace, sqlite.Db. It
+            # travels as one dotted name, so every later stage that
+            # handles NamedT handles it unchanged.
+            self.next()
+            member = self.next()
+            return T.NamedT(f"{t.value}.{member.value}", t.line, t.col)
+        # The checker resolves it, so a notebook cell can use a type an
+        # earlier cell declares.
+        return T.NamedT(t.value, t.line, t.col)
+
+    def applied_type(self, t: Token) -> T.Type:
+        """Pair[num], a generic alias with its arguments."""
+        self.next()
+        args = [self.type_expr()]
+        while self.at_op(","):
+            self.next()
+            args.append(self.type_expr())
+        self.expect_op("]")
+        return T.AppT(t.value, tuple(args), t.line, t.col)
+
+    def fn_type(self) -> T.Type:
+        self.expect_op("(")
+        params = []
+        while not self.at_op(")"):
+            params.append(self.type_expr())
+            if self.at_op(","):
+                self.next()
+        self.next()
+        self.expect_op("->")
+        return T.FnT(tuple(params), self.type_expr())
+
+    def record_type(self) -> T.Type:
+        fields: dict = {}
+        defaults: dict = {}
+        while not self.at_op("}"):
+            name = self.expect_field("a field name")
+            self.expect_op(":")
+            fields[name.value] = self.type_expr()
+            if self.at_op("="):
+                eq = self.next()
+                if isinstance(fields[name.value], T.OptT):
+                    raise MontyError(
+                        f"field {name.value!r} cannot be both optional and defaulted",
+                        eq.line,
+                        hint="a field with a default is never missing; drop the ?",
+                    )
+                defaults[name.value] = self.literal_default(name.value)
+            if self.at_op(","):
+                self.next()
+        self.next()
+        return T.record(fields, defaults)
 
     def literal_default(self, field: str):
         from .values import Duration
@@ -959,83 +995,123 @@ class Parser:
         t = self.next()
         if t.kind == "EOF":
             raise MontyError("unexpected end of file", t.line)
-        if t.kind == "NUM":
-            return A.Num(t.value, line=t.line, col=t.col)
-        if t.kind == "DUR":
-            return A.Dur(t.value, line=t.line, col=t.col)
-        if t.kind == "STR":
-            return A.Str(t.value, line=t.line, col=t.col)
+        atom = ATOMS.get(t.kind)
+        if atom is not None:
+            return atom(t.value, line=t.line, col=t.col)
         if t.kind == "FSTR":
-            parts = []
-            for part in t.value:
-                if part[0] == "text":
-                    parts.append(("text", A.Str(part[1], line=t.line, col=t.col)))
-                else:
-                    _, source, line, col = part
-                    toks = lex(source)
-                    for tok in toks:
-                        tok.line, tok.col = line, col + tok.col - 1
-                    sub = Parser(toks)
-                    expr = sub.expression()
-                    if sub.peek().kind != "EOF":
-                        raise MontyError(
-                            f"unexpected {sub.peek().value!r} in f-string interpolation", line
-                        )
-                    parts.append(("expr", expr))
-            return A.FString(parts, line=t.line, col=t.col)
-        if t.kind == "NAME":
-            return A.Name(t.value, line=t.line, col=t.col)
+            return self.fstring(t)
         if t.kind == "KW":
-            if t.value in ("true", "false"):
-                return A.Bool(t.value == "true", line=t.line, col=t.col)
-            if t.value == "missing":
-                return A.Missing(line=t.line, col=t.col)
-            if t.value == "match":
-                return self.match_expr(t)
-            if t.value == "fn" and self.at_op("("):
-                self.next()
-                params = self.param_list()
-                ret_ann = None
-                if self.at_op("->"):
-                    self.next()
-                    ret_ann = self.type_expr()
-                body, arrow = self.fn_body(t.line)
-                return A.FnExpr(params, body, ret_ann=ret_ann, arrow=arrow, line=t.line, col=t.col)
-            raise MontyError(f"unexpected keyword {t.value!r}", t.line)
-        if t.kind == "OP" and t.value == "(":
-            expr = self.expression()
-            self.expect_op(")")
-            return expr
-        if t.kind == "OP" and t.value == "[":
-            items = []
-            while not self.at_op("]"):
-                items.append(self.expression())
-                if self.at_op(","):
-                    self.next()
-            self.next()
-            return A.ListLit(items, line=t.line, col=t.col)
-        if t.kind == "OP" and t.value == "{":
-            fields = []
-            while not self.at_op("}"):
-                if self.at_op("..."):
-                    self.next()
-                    fields.append((None, self.expression()))
-                else:
-                    name = self.next()
-                    if name.kind not in ("NAME", "KW", "STR"):
-                        raise MontyError("expected a field name", name.line)
-                    self.expect_op(":")
-                    fields.append((name.value, self.expression()))
-                if self.at_op(","):
-                    self.next()
-            self.next()
-            return A.RecordLit(fields, line=t.line, col=t.col)
+            return self.keyword_primary(t)
+        opener = OPENERS.get(t.value)
+        if opener is not None:
+            return opener(self, t)
         raise MontyError(f"unexpected token {t.value!r}", t.line)
+
+    def keyword_primary(self, t: Token) -> A.Node:
+        if t.value in ("true", "false"):
+            return A.Bool(t.value == "true", line=t.line, col=t.col)
+        if t.value == "missing":
+            return A.Missing(line=t.line, col=t.col)
+        if t.value == "match":
+            return self.match_expr(t)
+        if t.value == "fn" and self.at_op("("):
+            self.next()
+            params = self.param_list()
+            ret_ann = None
+            if self.at_op("->"):
+                self.next()
+                ret_ann = self.type_expr()
+            body, arrow = self.fn_body(t.line)
+            return A.FnExpr(params, body, ret_ann=ret_ann, arrow=arrow, line=t.line, col=t.col)
+        raise MontyError(f"unexpected keyword {t.value!r}", t.line)
+
+    def fstring(self, t: Token) -> A.Node:
+        parts = []
+        for part in t.value:
+            if part[0] == "text":
+                parts.append(("text", A.Str(part[1], line=t.line, col=t.col)))
+            else:
+                parts.append(("expr", self.interpolation(part)))
+        return A.FString(parts, line=t.line, col=t.col)
+
+    def interpolation(self, part: tuple) -> A.Node:
+        """One {...} of an f-string, parsed on its own. Its tokens are moved
+        onto the line and column the f-string occupies, so an error inside
+        one points at the original source and not at the fragment."""
+        _, source, line, col = part
+        toks = lex(source)
+        for tok in toks:
+            tok.line, tok.col = line, col + tok.col - 1
+        sub = Parser(toks)
+        expr = sub.expression()
+        if sub.peek().kind != "EOF":
+            raise MontyError(
+                f"unexpected {sub.peek().value!r} in f-string interpolation", line
+            )
+        return expr
+
+    def group(self, t: Token) -> A.Node:
+        expr = self.expression()
+        self.expect_op(")")
+        return expr
+
+    def list_literal(self, t: Token) -> A.Node:
+        items = []
+        while not self.at_op("]"):
+            items.append(self.expression())
+            if self.at_op(","):
+                self.next()
+        self.next()
+        return A.ListLit(items, line=t.line, col=t.col)
+
+    def record_literal(self, t: Token) -> A.Node:
+        fields = []
+        while not self.at_op("}"):
+            if self.at_op("..."):
+                self.next()
+                fields.append((None, self.expression()))
+            else:
+                name = self.next()
+                if name.kind not in ("NAME", "KW", "STR"):
+                    raise MontyError("expected a field name", name.line)
+                self.expect_op(":")
+                fields.append((name.value, self.expression()))
+            if self.at_op(","):
+                self.next()
+        self.next()
+        return A.RecordLit(fields, line=t.line, col=t.col)
 
 
 Parser.DOCUMENTED = (
     A.Let, A.LetPattern, A.LetPair, A.FnDef, A.TypeDecl, A.NativeFn, A.NativeType,
 )
+
+# A keyword that starts a statement can start nothing else, so the first
+# token decides which of these runs. Each one consumes its own keyword.
+STATEMENTS = {
+    "let": Parser.let_stmt,
+    "fn": Parser.fn_stmt,
+    "type": Parser.type_stmt,
+    "foreign": Parser.foreign_stmt,
+    "native": Parser.native_stmt,
+    "use": Parser.use_stmt,
+    "test": Parser.test_stmt,
+    "assert": Parser.assert_stmt,
+    "if": Parser.if_stmt,
+    "for": Parser.for_stmt,
+    "while": Parser.while_stmt,
+    "break": Parser.break_stmt,
+    "yield": Parser.yield_stmt,
+    "return": Parser.return_stmt,
+}
+
+ATOMS = {"NUM": A.Num, "DUR": A.Dur, "STR": A.Str, "NAME": A.Name}
+
+OPENERS = {"(": Parser.group, "[": Parser.list_literal, "{": Parser.record_literal}
+
+PATTERN_LITERALS = {"NUM": "num", "DUR": "dur", "STR": "str"}
+
+WRAPPERS = {"list": T.ListT, "Dist": T.DistT, "Stream": T.StreamT}
 
 
 def parse(src: str) -> list:
