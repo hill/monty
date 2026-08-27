@@ -199,43 +199,59 @@ def _annotation_refs(ann, bound: set[str], references: set[str]) -> None:
             references.add(name)
 
 
-def _walk_expression(node, bound: set[str], references: set[str]) -> bool:
-    if isinstance(node, A.Name):
-        if node.ident not in bound and node.ident not in BUILTINS:
-            references.add(node.ident)
-        return False
-    if isinstance(node, (A.As, A.Sift)):
-        _annotation_refs(node.type, bound, references)
-    if isinstance(node, A.FnExpr):
-        effectful = False
-        for param in node.params:
-            _annotation_refs(param.ann, bound, references)
-            if param.default is not None:
-                effectful |= _walk_expression(param.default, bound, references)
-        _annotation_refs(node.ret_ann, bound, references)
-        inner = set(bound) | {param.name for param in node.params if param.name}
-        for param in node.params:
-            if param.pattern is not None:
-                inner.update(A.pattern_names(param.pattern))
-        return effectful | _walk_statements(node.body, inner, references, set())
-    if isinstance(node, A.Match):
-        effectful = _walk_expression(node.subject, bound, references)
-        for arm in node.arms:
-            inner = set(bound) | set(A.pattern_names(arm.pattern))
-            if arm.guard is not None:
-                effectful |= _walk_expression(arm.guard, inner, references)
-            if isinstance(arm.body, list):
-                effectful |= _walk_statements(arm.body, inner, references, set())
-            else:
-                effectful |= _walk_expression(arm.body, inner, references)
-        return effectful
+def _param_scope(params: list, bound: set[str]) -> set[str]:
+    """The scope a body runs in, with every parameter bound."""
+    inner = set(bound) | {param.name for param in params if param.name}
+    for param in params:
+        if param.pattern is not None:
+            inner.update(A.pattern_names(param.pattern))
+    return inner
+
+
+def _signature_refs(params, ret_ann, bound, ann_bound, references) -> bool:
+    """Annotations and defaults. A default is evaluated where the function
+    is defined, so it reads the scope around it rather than the body's."""
     effectful = False
+    for param in params:
+        _annotation_refs(param.ann, ann_bound, references)
+        if param.default is not None:
+            effectful |= _walk_expression(param.default, bound, references)
+    _annotation_refs(ret_ann, ann_bound, references)
+    return effectful
+
+
+def _fn_expr_refs(node, bound: set[str], references: set[str]) -> bool:
+    effectful = _signature_refs(node.params, node.ret_ann, bound, bound, references)
+    inner = _param_scope(node.params, bound)
+    return effectful | _walk_statements(node.body, inner, references, set())
+
+
+def _match_refs(node, bound: set[str], references: set[str]) -> bool:
+    effectful = _walk_expression(node.subject, bound, references)
+    for arm in node.arms:
+        inner = set(bound) | set(A.pattern_names(arm.pattern))
+        if arm.guard is not None:
+            effectful |= _walk_expression(arm.guard, inner, references)
+        if isinstance(arm.body, list):
+            effectful |= _walk_statements(arm.body, inner, references, set())
+        else:
+            effectful |= _walk_expression(arm.body, inner, references)
+    return effectful
+
+
+def _acts(node) -> bool:
+    """Whether the node itself reaches outside the program."""
     if isinstance(node, A.Call) and isinstance(node.fn, A.Name):
-        effectful = node.fn.ident in EFFECTFUL_CALLS
+        return node.fn.ident in EFFECTFUL_CALLS
     if isinstance(node, A.Method):
-        effectful = node.name in EFFECTFUL_METHODS
-    if not is_dataclass(node):
-        return effectful
+        return node.name in EFFECTFUL_METHODS
+    return False
+
+
+def _child_refs(node, bound: set[str], references: set[str]) -> bool:
+    """Every child of a node that opens no scope of its own. A field may
+    hold a node, a list of them, or tuples pairing a name with one."""
+    effectful = False
     for field in fields(node):
         if field.name in {"line", "col", "ann", "ret_ann"}:
             continue
@@ -248,6 +264,70 @@ def _walk_expression(node, bound: set[str], references: set[str]) -> bool:
             elif isinstance(item, A.Node):
                 effectful |= _walk_expression(item, bound, references)
     return effectful
+
+
+def _walk_expression(node, bound: set[str], references: set[str]) -> bool:
+    if isinstance(node, A.Name):
+        if node.ident not in bound and node.ident not in BUILTINS:
+            references.add(node.ident)
+        return False
+    if isinstance(node, (A.As, A.Sift)):
+        _annotation_refs(node.type, bound, references)
+    if isinstance(node, A.FnExpr):
+        return _fn_expr_refs(node, bound, references)
+    if isinstance(node, A.Match):
+        return _match_refs(node, bound, references)
+    if not is_dataclass(node):
+        return False
+    return _acts(node) | _child_refs(node, bound, references)
+
+
+def _assign_refs(s, bound: set[str], references: set[str], mutations: set[str]) -> None:
+    """A name assigned without being declared here belongs to another
+    cell, and a notebook has no order in which that would be sound."""
+    if isinstance(s.target, A.Name) and s.target.ident not in bound:
+        mutations.add(s.target.ident)
+    _walk_expression(s.target, bound, references)
+    _walk_expression(s.value, bound, references)
+
+
+def _fn_def_refs(s, bound: set[str], references: set[str], mutations: set[str]) -> bool:
+    # The name is bound before the body is walked, so a recursive call
+    # does not read as a reference to another cell.
+    bound.add(s.name)
+    effectful = _signature_refs(
+        s.params, s.ret_ann, bound, bound | set(s.tyvars), references
+    )
+    inner = _param_scope(s.params, bound)
+    return effectful | _walk_statements(s.body, inner, references, mutations)
+
+
+def _for_refs(s, bound: set[str], references: set[str], mutations: set[str]) -> bool:
+    effectful = _walk_expression(s.iterable, bound, references)
+    loop_bound = set(bound) | {s.var}
+    if s.pattern is not None:
+        loop_bound.update(A.pattern_names(s.pattern))
+    return effectful | _walk_statements(s.body, loop_bound, references, mutations)
+
+
+def _test_refs(s, bound: set[str], references: set[str]) -> None:
+    """A test defines nothing and does not run under `monty run`, so it is
+    never effectful. Its references still matter."""
+    test_bound = set(bound)
+    if s.cases is not None:
+        _walk_expression(s.cases, bound, references)
+        test_bound.add(s.var)
+        if s.pattern is not None:
+            test_bound.update(A.pattern_names(s.pattern))
+    _walk_statements(s.body, test_bound, references, set())
+
+
+def _native_fn_refs(s, bound: set[str], references: set[str]) -> None:
+    bound.add(s.name)
+    ann_bound = bound | set(s.tyvars)
+    for param in s.params:
+        _annotation_refs(param.ann, ann_bound, references)
+    _annotation_refs(s.ret_ann, ann_bound, references)
 
 
 def _walk_statements(
@@ -273,80 +353,42 @@ def _walk_statements(
                 effectful |= _walk_expression(value, bound, references)
                 bound.add(first)
                 bound.add(second)
-            case A.Assign(target=target, value=value):
-                if isinstance(target, A.Name) and target.ident not in bound:
-                    mutations.add(target.ident)
-                effectful |= _walk_expression(target, bound, references)
-                effectful |= _walk_expression(value, bound, references)
+            case A.Assign():
+                _assign_refs(statement, bound, references, mutations)
                 effectful = True
-            case A.FnDef(name=name, params=params, body=body, ret_ann=ret_ann, tyvars=tyvars):
-                bound.add(name)
-                ann_bound = bound | set(tyvars)
-                for param in params:
-                    _annotation_refs(param.ann, ann_bound, references)
-                    if param.default is not None:
-                        effectful |= _walk_expression(param.default, bound, references)
-                _annotation_refs(ret_ann, ann_bound, references)
-                function_bound = set(bound) | {param.name for param in params if param.name}
-                for param in params:
-                    if param.pattern is not None:
-                        function_bound.update(A.pattern_names(param.pattern))
-                effectful |= _walk_statements(
-                    body, function_bound, references, mutations
-                )
+            case A.FnDef():
+                effectful |= _fn_def_refs(statement, bound, references, mutations)
             case A.If(cond=condition, then=then, other=other):
                 effectful |= _walk_expression(condition, bound, references)
-                effectful |= _walk_statements(
-                    then, set(bound), references, mutations
-                )
-                if other:
-                    effectful |= _walk_statements(
-                        other, set(bound), references, mutations
-                    )
-            case A.For(var=variable, iterable=iterable, body=body, pattern=pattern):
-                effectful |= _walk_expression(iterable, bound, references)
-                loop_bound = set(bound) | {variable}
-                if pattern is not None:
-                    loop_bound.update(A.pattern_names(pattern))
-                effectful |= _walk_statements(body, loop_bound, references, mutations)
+                effectful |= _walk_statements(then, set(bound), references, mutations)
+                effectful |= _walk_statements(other or [], set(bound), references, mutations)
+            case A.For():
+                effectful |= _for_refs(statement, bound, references, mutations)
+            case A.Return(value=None):
+                pass
             case A.Return(value=value):
-                if value is not None:
-                    effectful |= _walk_expression(value, bound, references)
+                effectful |= _walk_expression(value, bound, references)
             case A.While(cond=condition, body=body):
                 effectful |= _walk_expression(condition, bound, references)
                 effectful |= _walk_statements(body, set(bound), references, mutations)
             case A.Yield(value=value):
                 effectful |= _walk_expression(value, bound, references)
-            case A.TestDef(body=body, var=variable, cases=cases, pattern=pattern):
-                # A test defines nothing and does not run under `monty run`,
-                # so it is never effectful; its references still matter.
-                test_bound = set(bound)
-                if cases is not None:
-                    _walk_expression(cases, bound, references)
-                    test_bound.add(variable)
-                    if pattern is not None:
-                        test_bound.update(A.pattern_names(pattern))
-                _walk_statements(body, test_bound, references, set())
+            case A.TestDef():
+                _test_refs(statement, bound, references)
             case A.Use(alias=alias):
                 bound.add(alias)
             case A.Foreign(decls=decls):
-                for decl in decls:
-                    bound.add(decl.name)
+                bound.update(decl.name for decl in decls)
             case A.NativeType(name=name):
                 bound.add(name)
-            case A.NativeFn(name=name, params=params, ret_ann=ret_ann, tyvars=tyvars):
-                bound.add(name)
-                ann_bound = bound | set(tyvars)
-                for param in params:
-                    _annotation_refs(param.ann, ann_bound, references)
-                _annotation_refs(ret_ann, ann_bound, references)
+            case A.NativeFn():
+                _native_fn_refs(statement, bound, references)
             case A.Hook(body=body):
                 _walk_statements(body, set(bound), references, set())
-            case A.Assert(expr=expr, body=body):
-                if expr is not None:
-                    effectful |= _walk_expression(expr, bound, references)
-                else:
-                    effectful |= _walk_statements(body, set(bound), references, mutations)
+            case A.Assert(expr=None, body=body):
+                effectful |= _walk_statements(body, set(bound), references, mutations)
+            case A.Assert(expr=expr):
+                effectful |= _walk_expression(expr, bound, references)
             case A.ExprStmt(expr=expression):
                 effectful |= _walk_expression(expression, bound, references)
     return effectful

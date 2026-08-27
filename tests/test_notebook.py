@@ -188,6 +188,85 @@ def test_export_fails_instead_of_publishing_cell_errors(tmp_path):
     assert not path.with_suffix(".html").exists()
 
 
+# running cells
+
+
+def test_running_a_cell_that_does_not_exist(tmp_path):
+    path = tmp_path / "analysis.mt"
+    path.write_text(NOTEBOOK)
+    session = NotebookSession(path)
+
+    with pytest.raises(ValueError, match="unknown cell"):
+        session.run(9)
+    with pytest.raises(ValueError, match="unknown cell"):
+        session.run("controls")
+
+
+def test_a_structure_error_stops_every_cell(tmp_path):
+    path = tmp_path / "clash.mt"
+    path.write_text("# %% first\nlet x = 1\n# %% second\nlet x = 2\n")
+    session = NotebookSession(path)
+    planned, settled = [], []
+
+    assert session.run() == [0]
+    ran = session.run(on_plan=planned.append, on_cell=settled.append)
+
+    assert ran == [0] and planned == [[0]] and settled == [0]
+    assert session.states[0].status == "error"
+    assert "defined by both cell 0 and cell 1" in session.states[0].error
+
+
+def test_a_cell_error_blocks_the_cells_after_it(tmp_path):
+    path = tmp_path / "broken.mt"
+    path.write_text("# %% first\nunknown_name\n# %% second\nlet y = 2\ny\n")
+    session = NotebookSession(path)
+    planned, settled = [], []
+
+    session.run()
+    session.run(on_plan=planned.append, on_cell=settled.append)
+
+    assert planned == [[0, 1]]
+    assert settled == [0, 1]
+    assert session.states[0].status == "error"
+    assert session.states[1].status == "blocked"
+    assert session.states[1].error == "blocked by an earlier cell error"
+
+
+def test_what_a_cell_prints_is_an_output_of_its_own(tmp_path):
+    path = tmp_path / "printed.mt"
+    path.write_text('# %% talk\nprint("hello")\nprint("again")\n42\n')
+    session = NotebookSession(path)
+
+    session.run()
+
+    outputs = session.states[0].outputs
+    assert outputs[0].data["text/plain"] == "hello\nagain"
+    assert outputs[0].metadata == {"stream": "stdout"}
+    assert outputs[1].data["text/plain"] == "42"
+
+
+def test_a_cell_that_ends_in_a_binding_has_nothing_to_show(tmp_path):
+    path = tmp_path / "quiet.mt"
+    path.write_text("# %% quiet\nlet x = 1\n")
+    session = NotebookSession(path)
+
+    session.run()
+
+    assert session.states[0].status == "ready"
+    assert session.states[0].outputs == []
+
+
+def test_a_cell_that_fails_in_a_way_monty_does_not_model(tmp_path):
+    path = tmp_path / "deep.mt"
+    path.write_text("# %% deep\nfn f(n: num) -> num {\n  return f(n + 1)\n}\nf(1)\n")
+    session = NotebookSession(path)
+
+    session.run()
+
+    assert session.states[0].status == "error"
+    assert "recursion" in session.states[0].error
+
+
 def test_artifact_store_uses_opaque_stable_tokens(tmp_path):
     path = tmp_path / "secret.png"
     path.write_bytes(b"png")

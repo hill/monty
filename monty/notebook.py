@@ -149,6 +149,72 @@ class NotebookSession:
             result = sliders[0] if len(sliders) == 1 else sliders
         return result
 
+    def _refuse(self, message: str, on_plan, on_cell) -> list[int]:
+        """A notebook whose structure is wrong runs nothing. The message
+        lands on the first cell, which is where a reader starts."""
+        self.states[0] = CellState(status="error", error=message)
+        if on_plan:
+            on_plan([0])
+        if on_cell:
+            on_cell(0)
+        return [0]
+
+    def _plan(self, cell_index: int | None, requested: set[int] | None) -> list[int]:
+        if requested is None:
+            requested = (
+                {cell.index for cell in self.document.cells if cell.kind == "code"}
+                if cell_index is None
+                else {cell_index}
+            )
+        required = self._closure(requested)
+        return [
+            cell.index
+            for cell in self.document.cells
+            if cell.kind != "markdown" and cell.index in required
+        ]
+
+    def _seed(self, cell) -> None:
+        """Seed from the notebook's text and the cell's identity, so a
+        stochastic cell gives the same answer whatever else ran first."""
+        identity = cell.name or sha256(cell.source.encode()).hexdigest()
+        seed = sha256(f"{self.document.revision}\0{identity}".encode()).hexdigest()
+        D.set_seed(int(seed[:16], 16))
+
+    def _bundles(self, cell_index: int, result, printed: str) -> list[RenderBundle]:
+        bundles = []
+        if printed:
+            bundles.append(
+                RenderBundle({"text/plain": printed.rstrip("\n")}, {"stream": "stdout"})
+            )
+        result = self._bind_inputs(cell_index, result)
+        if result is not None:
+            bundles.append(render(result))
+        return bundles
+
+    def _run_cell(self, cell) -> bool:
+        """Execute one cell into its state. Returns whether it failed, so
+        the cells after it can be blocked rather than run on stale names."""
+        output = StringIO()
+        runtime().take_events()
+        try:
+            self._seed(cell)
+            with redirect_stdout(output):
+                result = self.interpreter.run(cell.source)
+            self.states[cell.index] = CellState(
+                status="ready",
+                outputs=self._bundles(cell.index, result, output.getvalue()),
+                operations=runtime().take_events(),
+            )
+            return False
+        except MontyError as error:
+            message = error.render()
+        except Exception as error:  # noqa: BLE001 - a cell is an execution boundary
+            message = f"error: {error}"
+        self.states[cell.index] = CellState(
+            status="error", error=message, operations=runtime().take_events()
+        )
+        return True
+
     def run(
         self,
         cell_index: int | None = None,
@@ -169,85 +235,21 @@ class NotebookSession:
             ):
                 raise ValueError("unknown cell")
             if self.structure_errors:
-                self.states[0] = CellState(
-                    status="error",
-                    error="\n".join(self.structure_errors),
-                )
-                if on_plan:
-                    on_plan([0])
-                if on_cell:
-                    on_cell(0)
-                return [0]
-            if requested is None:
-                requested = (
-                    {cell.index for cell in self.document.cells if cell.kind == "code"}
-                    if cell_index is None
-                    else {cell_index}
-                )
-            required = self._closure(requested)
-            planned = [
-                cell.index
-                for cell in self.document.cells
-                if cell.kind != "markdown" and cell.index in required
-            ]
+                return self._refuse("\n".join(self.structure_errors), on_plan, on_cell)
+            planned = self._plan(cell_index, requested)
             if on_plan:
                 on_plan(planned)
             self.interpreter = Interpreter()
             failed = False
-            for cell in self.document.cells:
-                if cell.index not in planned:
-                    continue
+            for index in planned:
                 if failed:
-                    self.states[cell.index] = CellState(
-                        status="blocked",
-                        error="blocked by an earlier cell error",
+                    self.states[index] = CellState(
+                        status="blocked", error="blocked by an earlier cell error"
                     )
-                    if on_cell:
-                        on_cell(cell.index)
-                    continue
-                output = StringIO()
-                runtime().take_events()
-                try:
-                    identity = cell.name or sha256(cell.source.encode()).hexdigest()
-                    seed = sha256(
-                        f"{self.document.revision}\0{identity}".encode()
-                    ).hexdigest()
-                    D.set_seed(int(seed[:16], 16))
-                    with redirect_stdout(output):
-                        result = self.interpreter.run(cell.source)
-                    result = self._bind_inputs(cell.index, result)
-                    bundles = []
-                    printed = output.getvalue()
-                    if printed:
-                        bundles.append(
-                            RenderBundle(
-                                {"text/plain": printed.rstrip("\n")},
-                                {"stream": "stdout"},
-                            )
-                        )
-                    if result is not None:
-                        bundles.append(render(result))
-                    self.states[cell.index] = CellState(
-                        status="ready",
-                        outputs=bundles,
-                        operations=runtime().take_events(),
-                    )
-                except MontyError as error:
-                    self.states[cell.index] = CellState(
-                        status="error",
-                        error=error.render(),
-                        operations=runtime().take_events(),
-                    )
-                    failed = True
-                except Exception as error:  # noqa: BLE001 - a cell is an execution boundary
-                    self.states[cell.index] = CellState(
-                        status="error",
-                        error=f"error: {error}",
-                        operations=runtime().take_events(),
-                    )
-                    failed = True
+                else:
+                    failed = self._run_cell(self.document.cells[index])
                 if on_cell:
-                    on_cell(cell.index)
+                    on_cell(index)
             return planned
 
     def set_input(self, binding: str, value: float, on_plan=None, on_cell=None) -> list[int]:
