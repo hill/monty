@@ -48,153 +48,213 @@ class Token:
     col: int = 0
 
 
-def lex(src: str) -> list[Token]:
-    toks: list[Token] = []
-    i, line = 0, 1
-    line_start = 0
-    n = len(src)
+def _flush(parts: list, text: list):
+    """Close off the run of plain text an f-string has gathered so far."""
+    if text:
+        parts.append(("text", "".join(text)))
+        text.clear()
 
-    def col(at: int) -> int:
-        return at - line_start + 1
 
-    while i < n:
-        c = src[i]
+class _Scanner:
+    """The position, the line and the tokens so far.
+
+    Every read_ method starts at self.i, appends what it read, and leaves
+    self.i on the first character it did not consume. A token that spans
+    lines carries the line it opened on, so its error points at the quote
+    and not at wherever the source ran out.
+    """
+
+    def __init__(self, src: str):
+        self.src = src
+        self.n = len(src)
+        self.i = 0
+        self.line = 1
+        self.line_start = 0
+        self.toks: list[Token] = []
+
+    def col(self, at: int) -> int:
+        return at - self.line_start + 1
+
+    def peek(self, ahead: int = 1) -> str:
+        at = self.i + ahead
+        return self.src[at] if at < self.n else ""
+
+    def emit(self, kind: str, value, at: int):
+        self.toks.append(Token(kind, value, self.line, self.col(at)))
+
+    def newline(self, at: int):
+        self.line += 1
+        self.line_start = at + 1
+
+    def step(self):
+        c = self.src[self.i]
         if c == "\n":
-            line += 1
-            i += 1
-            line_start = i
+            self.newline(self.i)
+            self.i += 1
         elif c in " \t\r":
-            i += 1
+            self.i += 1
         elif c == "#":
-            # A line-leading ## is a doc comment and reaches the parser.
-            is_doc = src[i : i + 2] == "##" and not src[line_start:i].strip()
-            start = i
-            while i < n and src[i] != "\n":
-                i += 1
-            if is_doc:
-                text = src[start + 2 : i]
-                text = text.removeprefix(" ")
-                toks.append(Token("DOC", text.rstrip(), line, col(start)))
-        elif c.isdigit() or (c == "." and i + 1 < n and src[i + 1].isdigit()):
-            start = i
-            j = i
-            while j < n and (src[j].isdigit() or src[j] == "."):
-                j += 1
-            text = src[i:j]
-            if text.count(".") > 1:
-                raise MontyError(f"bad number {text!r}", line)
-            value = float(text)
-            # A trailing `s` makes a duration literal, as in 3.5s.
-            if j < n and src[j] == "s" and not (j + 1 < n and (src[j + 1].isalnum() or src[j + 1] == "_")):
-                toks.append(Token("DUR", value, line, col(start)))
-                j += 1
-            else:
-                toks.append(Token("NUM", value, line, col(start)))
-            i = j
-        elif c == "f" and i + 1 < n and src[i + 1] == '"':
-            start_line, start_col = line, col(i)
-            parts = []
-            text = []
-            j = i + 2
-            while True:
-                if j >= n:
-                    raise MontyError("unterminated f-string", start_line)
-                ch = src[j]
-                if ch == "\\":
-                    piece, j = read_escape(src, j, line)
-                    text.append(piece)
-                elif src[j : j + 2] == "{{":
-                    text.append("{")
-                    j += 2
-                elif src[j : j + 2] == "}}":
-                    text.append("}")
-                    j += 2
-                elif ch == "}":
-                    raise MontyError("single '}' in f-string, write }}", line)
-                elif ch == "{":
-                    if text:
-                        parts.append(("text", "".join(text)))
-                        text = []
-                    expr_line, expr_col = line, col(j + 1)
-                    k = j + 1
-                    depth = 1
-                    in_str = False
-                    while k < n and depth:
-                        e = src[k]
-                        if in_str:
-                            if e == "\\":
-                                k += 1
-                            elif e == '"':
-                                in_str = False
-                        elif e == '"':
-                            in_str = True
-                        elif e == "\\":
-                            k += 1  # a stray escape, reported by the sub-lexer
-                        elif e == "{":
-                            depth += 1
-                        elif e == "}":
-                            depth -= 1
-                        if e == "\n":
-                            line += 1
-                            line_start = k + 1
-                        k += 1
-                    if depth:
-                        raise MontyError("unterminated interpolation in f-string", expr_line)
-                    source = src[j + 1 : k - 1]
-                    if not source.strip():
-                        raise MontyError("empty interpolation in f-string", expr_line)
-                    parts.append(("expr", source, expr_line, expr_col))
-                    j = k
-                elif ch == '"':
-                    j += 1
-                    break
-                else:
-                    if ch == "\n":
-                        line += 1
-                        line_start = j + 1
-                    text.append(ch)
-                    j += 1
-            if text:
-                parts.append(("text", "".join(text)))
-            toks.append(Token("FSTR", parts, start_line, start_col))
-            i = j
+            self.read_comment()
+        elif c.isdigit() or (c == "." and self.peek().isdigit()):
+            self.read_number()
+        elif c == "f" and self.peek() == '"':
+            self.read_fstring()
         elif c == '"':
-            start = i
-            start_line, start_col = line, col(i)
-            j = i + 1
-            out = []
-            while j < n and src[j] != '"':
-                if src[j] == "\\":
-                    text, j = read_escape(src, j, line)
-                    out.append(text)
-                else:
-                    if src[j] == "\n":
-                        line += 1
-                        line_start = j + 1
-                    out.append(src[j])
-                    j += 1
-            if j >= n:
-                raise MontyError("unterminated string", start_line)
-            toks.append(Token("STR", "".join(out), start_line, start_col))
-            i = j + 1
+            self.read_string()
         elif c.isalpha() or c == "_":
-            start = i
-            j = i
-            while j < n and (src[j].isalnum() or src[j] == "_"):
-                j += 1
-            word = src[i:j]
-            toks.append(Token("KW" if word in KEYWORDS else "NAME", word, line, col(start)))
-            i = j
-        elif src[i : i + 3] == "...":
-            toks.append(Token("OP", "...", line, col(i)))
-            i += 3
-        elif src[i : i + 2] in TWO_CHAR:
-            toks.append(Token("OP", src[i : i + 2], line, col(i)))
-            i += 2
-        elif c in ONE_CHAR:
-            toks.append(Token("OP", c, line, col(i)))
-            i += 1
+            self.read_word()
         else:
-            raise MontyError(f"unexpected character {c!r}", line)
-    toks.append(Token("EOF", None, line, col(n)))
-    return toks
+            self.read_operator()
+
+    def read_comment(self):
+        # A line-leading ## is a doc comment and reaches the parser.
+        start = self.i
+        is_doc = self.src[start : start + 2] == "##" and not self.src[self.line_start : start].strip()
+        while self.i < self.n and self.src[self.i] != "\n":
+            self.i += 1
+        if is_doc:
+            text = self.src[start + 2 : self.i].removeprefix(" ")
+            self.emit("DOC", text.rstrip(), start)
+
+    def read_number(self):
+        start = self.i
+        j = start
+        while j < self.n and (self.src[j].isdigit() or self.src[j] == "."):
+            j += 1
+        text = self.src[start:j]
+        if text.count(".") > 1:
+            raise MontyError(f"bad number {text!r}", self.line)
+        value = float(text)
+        # A trailing s makes a duration literal, as in 3.5s, but only where
+        # no name character follows: 3seconds is 3 and then seconds.
+        after = self.src[j + 1] if j + 1 < self.n else ""
+        if j < self.n and self.src[j] == "s" and not (after.isalnum() or after == "_"):
+            self.emit("DUR", value, start)
+            j += 1
+        else:
+            self.emit("NUM", value, start)
+        self.i = j
+
+    def read_word(self):
+        start = self.i
+        j = start
+        while j < self.n and (self.src[j].isalnum() or self.src[j] == "_"):
+            j += 1
+        word = self.src[start:j]
+        self.emit("KW" if word in KEYWORDS else "NAME", word, start)
+        self.i = j
+
+    def read_operator(self):
+        for width, table in ((3, ("...",)), (2, TWO_CHAR), (1, ONE_CHAR)):
+            op = self.src[self.i : self.i + width]
+            if op in table:
+                self.emit("OP", op, self.i)
+                self.i += width
+                return
+        raise MontyError(f"unexpected character {self.src[self.i]!r}", self.line)
+
+    def read_string(self):
+        start = self.i
+        start_line, start_col = self.line, self.col(start)
+        j = start + 1
+        out = []
+        while j < self.n and self.src[j] != '"':
+            if self.src[j] == "\\":
+                text, j = read_escape(self.src, j, self.line)
+                out.append(text)
+                continue
+            if self.src[j] == "\n":
+                self.newline(j)
+            out.append(self.src[j])
+            j += 1
+        if j >= self.n:
+            raise MontyError("unterminated string", start_line)
+        self.toks.append(Token("STR", "".join(out), start_line, start_col))
+        self.i = j + 1
+
+    def read_fstring(self):
+        start_line, start_col = self.line, self.col(self.i)
+        parts: list = []
+        text: list[str] = []
+        j = self.i + 2
+        while True:
+            if j >= self.n:
+                raise MontyError("unterminated f-string", start_line)
+            ch = self.src[j]
+            if ch == "\\":
+                piece, j = read_escape(self.src, j, self.line)
+                text.append(piece)
+            elif self.src[j : j + 2] in ("{{", "}}"):
+                text.append(ch)
+                j += 2
+            elif ch == "}":
+                raise MontyError("single '}' in f-string, write }}", self.line)
+            elif ch == "{":
+                _flush(parts, text)
+                part, j = self.read_interpolation(j)
+                parts.append(part)
+            elif ch == '"':
+                j += 1
+                break
+            else:
+                if ch == "\n":
+                    self.newline(j)
+                text.append(ch)
+                j += 1
+        _flush(parts, text)
+        self.toks.append(Token("FSTR", parts, start_line, start_col))
+        self.i = j
+
+    def read_interpolation(self, at: int):
+        """The expression between a { at `at` and the } that closes it."""
+        expr_line, expr_col = self.line, self.col(at + 1)
+        k = self.find_close(at + 1, expr_line)
+        source = self.src[at + 1 : k - 1]
+        if not source.strip():
+            raise MontyError("empty interpolation in f-string", expr_line)
+        return ("expr", source, expr_line, expr_col), k
+
+    def find_close(self, k: int, opened: int) -> int:
+        """The index after the } closing an interpolation. Braces nest, so
+        this counts depth rather than stopping at the first one."""
+        depth = 1
+        while k < self.n and depth:
+            e = self.src[k]
+            if e == '"':
+                k = self.skip_string(k + 1)
+                continue
+            if e == "\\":
+                k += 1  # a stray escape, reported by the sub-lexer
+            elif e == "{":
+                depth += 1
+            elif e == "}":
+                depth -= 1
+            elif e == "\n":
+                self.newline(k)
+            k += 1
+        if depth:
+            raise MontyError("unterminated interpolation in f-string", opened)
+        return k
+
+    def skip_string(self, k: int) -> int:
+        """Past a string written inside an interpolation, starting after its
+        opening quote. Either brace may appear in there without meaning one,
+        so the depth count has to step over the whole thing."""
+        while k < self.n:
+            e = self.src[k]
+            if e == "\\":
+                k += 1
+            elif e == '"':
+                return k + 1
+            elif e == "\n":
+                self.newline(k)
+            k += 1
+        return k
+
+
+def lex(src: str) -> list[Token]:
+    scanner = _Scanner(src)
+    while scanner.i < scanner.n:
+        scanner.step()
+    scanner.emit("EOF", None, scanner.n)
+    return scanner.toks

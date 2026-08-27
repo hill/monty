@@ -187,6 +187,42 @@ def test_a_nested_fstring_interpolates():
     assert parts[0][1] == 'f"inner {x}"'
 
 
+def test_a_brace_inside_a_string_inside_an_interpolation_does_not_close_it():
+    assert only('f"{ g("}") }"').value[0][1].strip() == 'g("}")'
+    assert only('f"{ g("a\\"}b") }"').value[0][1].strip() == 'g("a\\"}b")'
+
+
+def test_a_stray_backslash_in_an_interpolation_is_left_to_the_sub_lexer():
+    assert only('f"{ a\\b }"').value[0][1].strip() == "a\\b"
+
+
+def test_a_newline_inside_an_interpolation_advances_the_line_counter():
+    toks = lex('f"{\n  x\n}"\ny')
+    assert toks[0].line == 1
+    assert (toks[1].value, toks[1].line, toks[1].col) == ("y", 4, 1)
+
+
+def test_a_newline_in_fstring_text_advances_the_line_counter():
+    toks = lex('f"a\nb"\ny')
+    assert toks[0].value == [("text", "a\nb")]
+    assert (toks[1].line, toks[1].col) == (3, 1)
+
+
+def test_a_newline_in_a_string_in_an_interpolation_advances_the_line_counter():
+    toks = lex('f"{ g("a\nb") }"\ny')
+    assert (toks[1].value, toks[1].line, toks[1].col) == ("y", 3, 1)
+
+
+def test_an_escape_in_fstring_text_reads_the_same_as_in_a_string():
+    assert only(r'f"a\tb日"').value == [("text", "a\tb日")]
+
+
+def test_a_string_left_open_inside_an_interpolation_is_reported():
+    for src in ('f"{ g(" }"', 'f"{ g("'):
+        with pytest.raises(MontyError, match="unterminated interpolation"):
+            lex(src)
+
+
 def test_an_interpolation_carries_its_own_line_and_column():
     parts = only('f"ab{x}"').value
     assert parts[1][2:] == (1, 6)
