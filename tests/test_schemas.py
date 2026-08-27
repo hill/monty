@@ -448,3 +448,49 @@ def test_assigning_into_json_is_a_clean_error():
 
 def test_assigning_an_unknown_field_still_reports():
     assert "record has no field 'b'" in errors("let r = {a: 1}\nr.b = 2")[0]
+
+
+# an annotated let converts Json on its own
+
+
+def test_an_annotated_let_converts_json_without_an_as(run):
+    good = GOOD.replace('"', '\\"')
+    r = run(RECEIPT + f'let r: Receipt = json_text("{good}")\nr')
+    assert (r["vendor"], r["currency"], r["items"][0]["qty"]) == ("ACME", "AUD", 2.0)
+
+
+def test_an_annotated_let_from_json_does_not_type_error():
+    good = GOOD.replace('"', '\\"')
+    assert errors(RECEIPT + f'let r: Receipt = json_text("{good}")') == []
+
+
+def test_a_let_conversion_fails_the_way_an_as_does(run):
+    bad = '{"vendor": "ACME", "items": []}'.replace('"', '\\"')
+    with pytest.raises(MontyError) as caught:
+        run(RECEIPT + f'let r: Receipt = json_text("{bad}")')
+    assert "total" in caught.value.render()
+
+
+def test_an_argument_still_wants_the_cast_written():
+    # A conversion inside a call would fail out of sight of the call site.
+    msgs = errors(
+        RECEIPT + 'fn f(r: Receipt) -> str { return r.vendor }\nf(json_text("{}"))'
+    )
+    assert msgs and "wants Receipt" in msgs[0]
+
+
+def test_a_return_still_wants_the_cast_written():
+    msgs = errors(
+        RECEIPT + 'fn f() -> Receipt { return json_text("{}") }'
+    )
+    assert msgs and "Receipt" in msgs[0]
+
+
+def test_a_json_annotation_leaves_the_value_as_json(run):
+    from monty.values import JsonValue
+
+    assert isinstance(run('let j: Json = json_text("{\\"a\\": 1}")\nj'), JsonValue)
+
+
+def test_a_non_json_source_is_still_checked():
+    assert "let x" in errors("let x: num = \"a\"")[0]

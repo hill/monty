@@ -331,8 +331,11 @@ class Interpreter:
 
     def exec(self, stmt, env: Env):
         match stmt:
-            case A.Let(name=name, value=value):
-                env.declare(name, self.eval(value, env))
+            case A.Let(name=name, value=value, ann=ann):
+                result = self.eval(value, env)
+                if ann is not None and isinstance(result, JsonValue):
+                    result = self.coerce(result, ann, value, stmt.line)
+                env.declare(name, result)
             case A.Assign(target=target, value=value):
                 self.assign(target, self.eval(value, env), env)
             case A.FnDef(name=name, params=params, body=body):
@@ -749,9 +752,10 @@ class Interpreter:
         except ValueError as error:
             raise MontyError(str(error), line)
 
-    def eval_as(self, node: A.As, env: Env):
-        value = self.eval(node.expr, env)
-        t = self.resolve_type(node.type, node.line)
+    def coerce(self, value, ann, expr, line: int, optional: bool = False):
+        """The conversion behind `as`, shared with an annotated let, so both
+        report the same failure."""
+        t = self.resolve_type(ann, line)
         if t == NUM_T and isinstance(value, str):
             # x as num parses a string at the top level only; a string in
             # a number field still fails.
@@ -762,13 +766,17 @@ class Interpreter:
         converted, issues = V.convert(value, t)
         if not issues:
             return converted
-        if node.optional:
+        if optional:
             return MISSING
         from .format import Formatter
 
-        source = Formatter("").expression(node.expr)
-        name = T.pretty_type(node.type)
-        raise V.conversion_error(value, t, issues, source, name, node.line)
+        source = Formatter("").expression(expr)
+        name = T.pretty_type(ann)
+        raise V.conversion_error(value, t, issues, source, name, line)
+
+    def eval_as(self, node: A.As, env: Env):
+        value = self.eval(node.expr, env)
+        return self.coerce(value, node.type, node.expr, node.line, node.optional)
 
     def eval_sift(self, expr, t, env: Env, line: int):
         value = self.eval(expr, env)

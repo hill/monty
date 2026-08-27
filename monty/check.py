@@ -234,6 +234,15 @@ class Checker:
         if not assignable(src, dst, self.subst):
             self.error(node, f"{what} wants {self.pretty(dst)}, got {self.pretty(src)}")
 
+    def json_fits(self, src: T.Type, dst: T.Type) -> bool:
+        """Whether an annotation converts Json on its own, so `let r: Repo =
+        web.json(url)` needs no `as Repo` after it. The annotation is the only
+        place this happens. An argument and a return still want the cast
+        written, so a conversion cannot fail out of sight inside a call."""
+        if T.widen(resolve(src, self.subst)) != JSONT:
+            return False
+        return dst != JSONT and not T.contains_tvar(dst)
+
     def _literal_against(self, node, rdst: T.Type, what: str) -> bool:
         """A literal flowing into a union, literal or refined type is
         checked here, at compile time. Returns True when handled."""
@@ -476,7 +485,8 @@ class Checker:
                 vt = self.expr(value)
                 if ann is not None:
                     ann = self.resolve_ann(ann, s)
-                    self.expect(value, vt, ann, f"let {name}")
+                    if not self.json_fits(vt, ann):
+                        self.expect(value, vt, ann, f"let {name}")
                     vt = ann
                 b = Binding(vt, s.line, s.col, s.col + len(name))
                 self.declare(name, b)
