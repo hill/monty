@@ -116,10 +116,18 @@ program, `sys.env`, `sys.cwd`, `sys.write` and `sys.sh`, and
 `monty lint --json` reports findings as data.
 [`docs/eval.md`](docs/eval.md) has the design.
 
-The REPL completes names with tab (bindings, builtins, keywords, and
-members after a dot), colours what you typed and its errors, keeps
-history in `~/.monty/history`, and leaves on ctrl-d or a double ctrl-c.
-An interrupted entry dies alone; the session and its bindings survive.
+The REPL colours code as you type it, not after you press enter. An entry
+that ends on an open bracket or an open string keeps going on the next
+line, indented, so a type or a function is typed as written. Enter submits
+once the entry closes, and alt-enter or ctrl-j opens a line at any point.
+Tab indents where only whitespace sits to its left, and otherwise
+completes bindings, builtins, keywords and members after a dot. Shift-tab
+takes an indent level back. History in `~/.monty/history` recalls a whole
+block as one entry. Ctrl-d or a double ctrl-c leaves. An interrupted entry
+dies alone, and the session and its bindings survive.
+
+Without a terminal, on a pipe or under `NO_COLOR`, the REPL reads plain
+lines instead and continues an unfinished entry on a `...` prompt.
 
 Run a file with `monty run examples/dice.mt`. A trailing value is displayed
 with Monty's canonical presentation, just as it is in the REPL. The language

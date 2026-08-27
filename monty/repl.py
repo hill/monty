@@ -1,25 +1,31 @@
 import os
 import re
+import shutil
 import sys
 from pathlib import Path
 
+from . import lineedit
 from .display import render
 from .errors import MontyError
 from .interp import Interpreter
 from .lexer import KEYWORDS
 
-BANNER = "monty 0.1, a media-native probabilistic language. ctrl-d leaves, tab completes."
+VERSION = "0.1"
+HISTORY = Path("~/.monty/history").expanduser()
 
 RESET = "\x1b[0m"
 DIM = "\x1b[2m"
 RED = "\x1b[31m"
-PROMPT_COLOR = "\x1b[2m"
 TOKEN_COLORS = {
     "string": "\x1b[32m",
     "comment": "\x1b[2m",
     "number": "\x1b[36m",
     "keyword": "\x1b[35m",
 }
+
+#: A normal curve, drawn dim at the tails and bright at the mean.
+CURVE = "▁▂▃▅▇█▇▅▃▂▁"
+RAMP = (238, 241, 244, 247, 250, 253, 250, 247, 244, 241, 238)
 
 #: One pass over a line: strings first so a # inside one stays a string,
 #: then comments, numbers and durations, then words.
@@ -40,19 +46,43 @@ def _color_on() -> bool:
     )
 
 
+def spans(line: str) -> list[tuple[int, int, str]]:
+    """Coloured runs over the plain text, as (start, end, escape). The editor
+    needs offsets rather than a painted string, because a soft wrap can fall
+    inside a token and escape codes would throw off the width count."""
+    found = []
+    for match in _TOKENS.finditer(line):
+        kind = match.lastgroup
+        if kind == "word":
+            if match.group(0) not in KEYWORDS:
+                continue
+            kind = "keyword"
+        found.append((match.start(), match.end(), TOKEN_COLORS[kind]))
+    return found
+
+
 def highlight(line: str) -> str:
     """The line with colour on keywords, literals and comments."""
+    out = []
+    at = 0
+    for start, end, colour in spans(line):
+        out.append(line[at:start])
+        out.append(f"{colour}{line[start:end]}{RESET}")
+        at = end
+    out.append(line[at:])
+    return "".join(out)
 
-    def paint(match: re.Match) -> str:
-        kind = match.lastgroup
-        text = match.group(0)
-        if kind == "word":
-            if text not in KEYWORDS:
-                return text
-            kind = "keyword"
-        return f"{TOKEN_COLORS[kind]}{text}{RESET}"
 
-    return _TOKENS.sub(paint, line)
+def banner(colour: bool) -> str:
+    if not colour:
+        return f"{CURVE}  monty {VERSION}"
+    bars = "".join(f"\x1b[38;5;{shade}m{bar}" for shade, bar in zip(RAMP, CURVE))
+    return f"{bars}{RESET}{DIM}  monty {VERSION}{RESET}"
+
+
+def rule(colour: bool) -> str:
+    line = "monty " + "─" * max(1, shutil.get_terminal_size((80, 24)).columns - 7)
+    return f"{DIM}{line}{RESET}" if colour else line
 
 
 def completion_candidates(text: str, buffer: str, interpreter: Interpreter) -> list[str]:
@@ -86,113 +116,135 @@ def completion_candidates(text: str, buffer: str, interpreter: Interpreter) -> l
     return sorted(name for name in names if name.startswith(text) and not name.startswith("_"))
 
 
-def _setup_readline(interpreter: Interpreter):
+def load_history() -> list[str]:
+    """Entries oldest first. A newline inside an entry is stored escaped, so a
+    whole block comes back as one entry."""
     try:
-        import readline
-    except ImportError:
-        return None
-
-    matches: list[str] = []
-
-    def complete(text: str, state: int):
-        nonlocal matches
-        if state == 0:
-            matches = completion_candidates(
-                text, readline.get_line_buffer(), interpreter
-            )
-        return matches[state] if state < len(matches) else None
-
-    readline.set_completer(complete)
-    readline.set_completer_delims(" \t\n()[]{},:+-*/%<>=~@|&?.\"")
-    backend = getattr(readline, "backend", None) or (
-        "editline" if "libedit" in (readline.__doc__ or "") else "readline"
-    )
-    if backend == "editline":
-        readline.parse_and_bind("bind ^I rl_complete")
-    else:
-        readline.parse_and_bind("tab: complete")
-
-    history = Path("~/.monty/history").expanduser()
-    try:
-        history.parent.mkdir(parents=True, exist_ok=True)
-        readline.read_history_file(history)
+        raw = HISTORY.read_text().splitlines()
     except OSError:
-        pass
-    readline.set_history_length(1000)
-    return history
+        return []
+    return [_unescape(line) for line in raw if line and not line.startswith("_HiStOrY_")]
 
 
-def _save_history(history):
-    if history is None:
-        return
+def save_history(entries: list[str]) -> None:
     try:
-        import readline
-
-        readline.write_history_file(history)
+        HISTORY.parent.mkdir(parents=True, exist_ok=True)
+        HISTORY.write_text("".join(f"{_escape(e)}\n" for e in entries[-1000:]))
     except OSError:
         pass
 
 
-def _repaint(prompt: str, line: str) -> None:
-    """Rewrite the line just entered with syntax colour, in place."""
-    import shutil
+def _escape(entry: str) -> str:
+    return entry.replace("\\", "\\\\").replace("\n", "\\n")
 
-    width = shutil.get_terminal_size().columns
-    if len(prompt) + len(line) >= width:
-        return  # a wrapped line occupies several rows; leave it alone
-    sys.stdout.write(f"\x1b[F\x1b[2K{PROMPT_COLOR}{prompt}{RESET}{highlight(line)}\n")
-    sys.stdout.flush()
+
+def _unescape(line: str) -> str:
+    out = []
+    i = 0
+    while i < len(line):
+        if line[i] == "\\" and i + 1 < len(line):
+            out.append("\n" if line[i + 1] == "n" else line[i + 1])
+            i += 2
+        else:
+            out.append(line[i])
+            i += 1
+    return "".join(out)
 
 
 def repl():
     interp = Interpreter()
-    history = _setup_readline(interp)
     colours = _color_on()
-    print(BANNER)
+    print(banner(colours))
+    if lineedit.usable():
+        _live(interp)
+    else:
+        _plain(interp, colours)
+
+
+def _live(interp: Interpreter):
+    """The raw-mode editor. Every entry opens with a rule and sits one space
+    in, so a result at column 0 reads differently from what was typed."""
+    entries = load_history()
+    editor = lineedit.Editor(
+        accept=lambda text: not _unclosed(text),
+        complete=lambda word, prefix: completion_candidates(word, prefix, interp),
+        spans=spans,
+    )
+    editor.history = entries  # one list, so an accepted entry is recallable at once
+    decoder = lineedit.Decoder()
+    armed = False
+    while True:
+        header = "\n" + rule(True) + "\n"
+        sys.stdout.write(header)
+        editor.reset()
+        src = lineedit.read_entry(editor, decoder, header)
+        if src is None:
+            if not editor.interrupted:
+                save_history(entries)
+                return
+            if editor.text.strip():
+                armed = False
+                continue
+            if armed:
+                save_history(entries)
+                return
+            armed = True
+            print(f"{DIM}ctrl-c again to leave{RESET}")
+            continue
+        armed = False
+        if not src.strip():
+            continue
+        if not entries or entries[-1] != src:
+            entries.append(src)
+        _evaluate(interp, src, True)
+
+
+def _plain(interp: Interpreter, colours: bool):
+    """A pipe, a dumb terminal or a platform without termios. No colour, and
+    an unfinished entry falls back to a continuation prompt."""
     buffer = ""
-    interrupted = False
+    armed = False
     while True:
         prompt = "  ... " if buffer else "monty> "
         try:
             line = input(prompt)
         except EOFError:
             print()
-            _save_history(history)
             return
         except KeyboardInterrupt:
             print()
             if buffer:
                 buffer = ""
-                interrupted = False
+                armed = False
                 continue
-            if interrupted:
-                _save_history(history)
+            if armed:
                 return
-            interrupted = True
+            armed = True
             print("(press ctrl-c again, or ctrl-d, to leave)")
             continue
-        interrupted = False
-        if colours:
-            _repaint(prompt, line)
+        armed = False
         buffer = buffer + "\n" + line if buffer else line
         if _unclosed(buffer):
             continue
         src, buffer = buffer, ""
-        if not src.strip():
-            continue
-        try:
-            result = interp.run(src, autouse=True)
-            if result is not None:
-                print(render(result).text)
-        except MontyError as e:
-            message = e.render()
-            if colours:
-                message = re.sub(r"^error", f"{RED}error{RESET}", message)
-                message = re.sub(r"^(  try:.*)$", f"{DIM}\\1{RESET}", message, flags=re.MULTILINE)
-            print(message)
-        except KeyboardInterrupt:
-            # The entry dies; the session and its bindings live on.
-            print("interrupted")
+        if src.strip():
+            _evaluate(interp, src, colours)
+
+
+def _evaluate(interp: Interpreter, src: str, colours: bool) -> None:
+    try:
+        result = interp.run(src, autouse=True)
+        if result is not None:
+            print(render(result).text)
+    except MontyError as e:
+        message = e.render()
+        if colours:
+            message = re.sub(r"^error", f"{RED}error{RESET}", message)
+            message = re.sub(r"^(  try:.*)$", f"{DIM}\\1{RESET}", message, flags=re.MULTILINE)
+        print(message)
+    except KeyboardInterrupt:
+        # The entry dies; the session and its bindings live on.
+        print("interrupted")
 
 
 def _unclosed(src: str) -> bool:
