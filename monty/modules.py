@@ -10,7 +10,10 @@ additionally executes a module's top level for `run` and `test`.
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import ast as A
 from . import types as T
+from .cells import _walk_statements
+from .check import Checker
 from .errors import MontyError
 from .parser import parse
 
@@ -139,9 +142,6 @@ def autouse(stmts: list, importer: Path | None, known=frozenset()) -> list:
     """Implicit `use` for eval and the REPL. A bare unknown name that
     resolves as a package on the search path imports itself, which is
     bun's auto-install without the network. Files stay explicit."""
-    from . import ast as A
-    from .cells import _walk_statements
-
     references: set = set()
     try:
         _walk_statements(stmts, set(), references, set())
@@ -183,8 +183,6 @@ class Loader:
         if target in self.checked:
             return self.checked[target]
         self._guard(target)
-        from .check import Checker
-
         module = Module(target)
         self.stack.append(target)
         try:
@@ -218,7 +216,7 @@ class Loader:
         module = self.check(spec, importer)
         if module.loaded:
             return module
-        from .interp import Interpreter
+        from .interp import Interpreter  # the interpreter loads packages through this module
 
         self._guard(module.path)
         self.stack.append(module.path)

@@ -5,6 +5,9 @@ type double as the validator that as, as? and validate run."""
 
 from dataclasses import dataclass, field
 
+from . import ast as A
+from .values import pretty
+
 
 class Type:
     pass
@@ -137,7 +140,7 @@ class RefinedT(Type):
 
     @property
     def label(self) -> str:
-        from .format import Formatter
+        from .format import Formatter  # the formatter prints these types
 
         return Formatter("").expression(self.pred)
 
@@ -277,8 +280,6 @@ def merge_records(left: Type, right: Type) -> RecordT:
 
 
 def _combine_refined(lf: Type, rf: Type) -> Type:
-    from . import ast as A
-
     preds = []
     base = widen(lf)
     for side in (lf, rf):
@@ -569,6 +570,4 @@ _RENDER = {
 
 
 def pretty_value(v) -> str:
-    from .values import pretty
-
     return pretty(v)

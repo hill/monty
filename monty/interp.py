@@ -2,16 +2,25 @@ import glob as globlib
 import json as jsonlib
 import math
 import operator
+import re
+import socket as socketlib
+import sys
+import time
 from pathlib import Path
 
 from . import ast as A
 from . import dist as D
+from . import ffi
 from . import media as M
 from . import types as T
 from . import validate as V
+from .check import Checker
 from .display import Slider, View, render
-from .errors import MontyError
-from .parser import parse
+from .errors import MontyCheckError, MontyError
+from .format import Formatter
+from .parser import TYPE_NAMES, parse
+from .providers import base as providers
+from .runtime import runtime
 from .values import (
     MISSING,
     Builtin,
@@ -112,10 +121,7 @@ def similarity(a, b, line: int) -> float:
         if isinstance(left, (M.MImage, M.Transcript, M.MAudio, M.MVideo)) and isinstance(right, str):
             return left.similarity(right)
     if isinstance(a, str) and isinstance(b, str):
-        from .providers import base
-        from .runtime import runtime
-
-        p = runtime().provider(base.EMBED)
+        p = runtime().provider(providers.EMBED)
         return M._cosine(p.embed_text(a), p.embed_text(b))
     raise MontyError(f"cannot take ~ of {pretty(a)} and {pretty(b)}", line)
 
@@ -290,8 +296,6 @@ class Interpreter:
         self.collect_tests: list | None = None
         self.hooks: list = []  # (kind, body) for before/after, in source order
         self._natives = _UNLOADED
-        from .check import Checker
-
         self.checker = Checker(path=path, loader=loader)
 
     @property
@@ -304,7 +308,7 @@ class Interpreter:
         """The Python object a native declaration names. Missing pieces are
         an error at load time, so a declaration is never a lie."""
         if self._natives is _UNLOADED:
-            from .modules import load_native
+            from .modules import load_native  # modules loads a package by running it
 
             self._natives = (
                 None if self.path is None else load_native(Path(self.path))
@@ -328,12 +332,10 @@ class Interpreter:
         autouse is for eval and the REPL only: a bare package name on the
         search path imports itself. A file keeps its imports written down.
         """
-        from .errors import MontyCheckError
-
         before = set(self.checker.module)
         stmts = parse(src)
         if autouse:
-            from .modules import autouse as _autouse
+            from .modules import autouse as _autouse  # modules imports the interpreter back
 
             stmts = _autouse(stmts, self.path, known=set(self.globals.vars))
         check = self.checker.check_program(stmts)
@@ -344,8 +346,6 @@ class Interpreter:
         # because a declaration can depend on another; the first round is
         # tolerant and the second reports anything still unresolved.
         # Declarations are idempotent, so running them again below is safe.
-        from .check import Checker
-
         for tolerant in (True, False):
             for stmt in stmts:
                 if isinstance(stmt, Checker.DECLARATIONS):
@@ -441,8 +441,6 @@ class Interpreter:
         )
 
     def exec_foreign(self, lib: str, decls: list, env: Env):
-        from . import ffi
-
         for decl in decls:
             if isinstance(decl, A.ForeignStruct):
                 self.types[decl.name] = ffi.monty_param(
@@ -528,8 +526,6 @@ class Interpreter:
     def assert_detail(self, expr, env: Env) -> str:
         """A failed assertion shows its own source, and for a comparison the
         two values that did not relate as claimed."""
-        from .format import Formatter
-
         render = Formatter("").expression
         lines = [f"assert {render(expr)}"]
         node = expr
@@ -824,8 +820,6 @@ class Interpreter:
             pass
         if node.ident in self.types:
             return self.types[node.ident]
-        from .parser import TYPE_NAMES
-
         return TYPE_NAMES.get(node.ident)
 
     def resolve_type(self, t, line: int) -> T.Type:
@@ -850,8 +844,6 @@ class Interpreter:
             return converted
         if optional:
             return MISSING
-        from .format import Formatter
-
         source = Formatter("").expression(expr)
         name = T.pretty_type(ann)
         raise V.conversion_error(value, t, issues, source, name, line)
@@ -1042,8 +1034,6 @@ def str_split(target: str, name: str, args: list, line: int):
 
 
 def str_search(target: str, name: str, args: list, line: int):
-    import re
-
     try:
         found = re.search(str(args[0]), target)
     except re.error as error:
@@ -1117,8 +1107,6 @@ def _fail(message):
 def _json_of(value):
     """Monty data as Json, the inverse of `as`. A package that builds rows
     hands them back untyped, for the caller to convert at its own door."""
-    from .values import Duration
-
     def plain(v):
         if v is MISSING:
             return None
@@ -1183,8 +1171,6 @@ def _parse_json(text: str, path):
 
 
 def _connect(host, port, timeout=None, tls=False):
-    import socket as socketlib
-
     seconds = timeout.seconds if isinstance(timeout, Duration) else 10.0
     address = f"{host}:{int(port)}"
     try:
@@ -1192,7 +1178,7 @@ def _connect(host, port, timeout=None, tls=False):
     except OSError as error:
         raise MontyError(f"could not connect to {address}: {error}") from None
     if tls:
-        import ssl
+        import ssl  # 4ms of module setup only a TLS connection needs
 
         try:
             raw = ssl.create_default_context().wrap_socket(raw, server_hostname=str(host))
@@ -1204,8 +1190,6 @@ def _connect(host, port, timeout=None, tls=False):
 
 
 def _serve(port):
-    import socket as socketlib
-
     server = socketlib.socket()
     server.setsockopt(socketlib.SOL_SOCKET, socketlib.SO_REUSEADDR, 1)
     try:
@@ -1266,8 +1250,6 @@ def _near(a, b, within=None):
 
 
 def _json_str(value):
-    import json as jsonlib
-
     def plain(v):
         # A whole number leaves as an integer, matching how monty
         # presents it everywhere else.
@@ -1284,8 +1266,6 @@ def _json_str(value):
 
 
 def _stdin_stream():
-    import sys
-
     def gen():
         for line in sys.stdin:
             yield line.rstrip("\r\n")
@@ -1294,8 +1274,6 @@ def _stdin_stream():
 
 
 def _tail(path):
-    import time
-
     p = Path(str(path)).expanduser()
     if not p.exists():
         raise MontyError(f"no such file: {path}")
@@ -1318,8 +1296,6 @@ def _tail(path):
 
 
 def _watch(pattern):
-    import time
-
     def gen():
         seen = set()
         while True:
@@ -1347,8 +1323,6 @@ def install_builtins(env: Env):
     reg("json_object", _json_object)
     reg("json_names", _json_names)
     reg("json_at", _json_at)
-    from . import ffi
-
     reg("cell", ffi.cell)
     reg("cell_ptr", ffi.cell_ptr)
     reg("cell_str", ffi.cell_str)
@@ -1399,8 +1373,6 @@ def install_builtins(env: Env):
 
 
 def run_file(path: str):
-    from pathlib import Path
-
     with open(path) as f:
         result = Interpreter(path=Path(path)).run(f.read())
     if result is not None:

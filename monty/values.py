@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 
+from .errors import MontyError
+
 
 class _MissingType:
     _instance = None
@@ -74,8 +76,6 @@ class Socket:
         self._decoder = None
 
     def m_send(self, text):
-        from .errors import MontyError
-
         if self.closed:
             raise MontyError("the socket is closed")
         try:
@@ -84,8 +84,6 @@ class Socket:
             raise MontyError(f"send to {self.label} failed: {error}") from None
 
     def m_send_raw(self, data):
-        from .errors import MontyError
-
         if self.closed:
             raise MontyError("the socket is closed")
         try:
@@ -99,8 +97,6 @@ class Socket:
 
     def _fill(self) -> bool:
         """Pull one chunk into the shared buffer. False means EOF."""
-        from .errors import MontyError
-
         try:
             chunk = self.raw.recv(4096)
         except TimeoutError:
@@ -135,8 +131,6 @@ class Socket:
         return self._decode(line.rstrip(b"\r"))
 
     def m_read(self, n):
-        from .errors import MontyError
-
         want = int(n)
         while len(self._buffer) < want:
             if not self._fill():
@@ -153,8 +147,6 @@ class Socket:
         return self._decode(data)
 
     def m_read_raw(self, n):
-        from .errors import MontyError
-
         want = int(n)
         while len(self._buffer) < want:
             if not self._fill():
@@ -165,8 +157,6 @@ class Socket:
         return [float(b) for b in data]
 
     def m_lines(self, idle=None):
-
-        from .errors import MontyError
 
         wait = idle.seconds if isinstance(idle, Duration) else idle
 

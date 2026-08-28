@@ -7,6 +7,7 @@ from dataclasses import dataclass, fields, is_dataclass
 from . import ast as A
 from .check import BUILTINS
 from .parser import parse
+from .types import type_refs
 
 CELL_MARKER = re.compile(
     r"^#\s*%%"
@@ -190,8 +191,6 @@ def parse_notebook(source: str) -> NotebookDocument:
 
 
 def _annotation_refs(ann, bound: set[str], references: set[str]) -> None:
-    from .types import type_refs
-
     if ann is None:
         return
     for name in type_refs(ann):

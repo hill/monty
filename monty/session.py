@@ -12,13 +12,12 @@ from pathlib import Path
 
 from .display import render
 from .errors import MontyError
+from .interp import Interpreter
 
 
 class Session:
     def __init__(self):
-        from .interp import Interpreter
-
-        self.interpreter = Interpreter(path=Path.cwd() / "-")
+            self.interpreter = Interpreter(path=Path.cwd() / "-")
 
     def eval(self, code: str) -> dict:
         output = StringIO()

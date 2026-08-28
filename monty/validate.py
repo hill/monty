@@ -5,7 +5,9 @@ coercions, and reports every issue with its path."""
 
 import re
 
+from . import ast as A
 from . import types as T
+from .errors import MontyError
 from .values import MISSING, Duration, JsonValue, pretty
 
 _interp = None
@@ -17,14 +19,14 @@ def _pred_interp():
     the builtins is the whole world they may see."""
     global _interp
     if _interp is None:
-        from .interp import Interpreter
+        from .interp import Interpreter  # the interpreter validates through this module
 
         _interp = Interpreter()
     return _interp
 
 
 def eval_pred(pred, scope: dict):
-    from .interp import Env
+    from .interp import Env  # the interpreter validates through this module
 
     interp = _pred_interp()
     env = Env(interp.globals)
@@ -215,8 +217,6 @@ def sift(value, t: T.Type):
     """Element-wise conversion of a list. Returns (good, issues): rows
     that fit t, converted and in order, and the issues of the rows that
     do not, with [i] paths. A value that is not a list at all raises."""
-    from .errors import MontyError
-
     if isinstance(value, JsonValue):
         value = value.data
     if not isinstance(value, list):
@@ -233,8 +233,6 @@ def sift(value, t: T.Type):
 
 
 def conversion_error(value, t: T.Type, issues: list, source: str, type_name: str, line: int):
-    from .errors import MontyError
-
     if len(source) > 40:
         source = source[:37] + "..."
     lines = [f"{source} does not fit {type_name}"]
@@ -265,8 +263,6 @@ _BOUNDS = {">=": "minimum", ">": "exclusiveMinimum", "<=": "maximum", "<": "excl
 
 
 def _field_schema(t: T.Type) -> dict:
-    from . import ast as A
-
     if isinstance(t, T.RefinedT):
         schema = _field_schema(t.base)
         pred = t.pred

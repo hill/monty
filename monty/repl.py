@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 from . import lineedit
+from .check import BUILTINS, LIST_METHODS, MEDIA_METHODS, STR_METHODS, STREAM_METHODS
 from .display import render
 from .errors import MontyError
 from .interp import Interpreter
@@ -87,8 +88,6 @@ def rule(colour: bool) -> str:
 
 def completion_candidates(text: str, buffer: str, interpreter: Interpreter) -> list[str]:
     """Names that could complete `text` at the end of `buffer`."""
-    from .check import BUILTINS, LIST_METHODS, MEDIA_METHODS, STR_METHODS, STREAM_METHODS
-
     head = buffer[: len(buffer) - len(text)] if text else buffer
     if head.endswith("."):
         owner_match = re.search(r"([A-Za-z_][A-Za-z0-9_]*)\.$", head)

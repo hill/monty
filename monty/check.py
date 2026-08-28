@@ -6,8 +6,10 @@ from dataclasses import dataclass, field
 
 from . import ast as A
 from . import exhaustive as X
+from . import ffi
 from . import types as T
 from .errors import MontyError
+from .parser import TYPE_NAMES
 from .types import (
     AUDIO,
     BOOL,
@@ -35,6 +37,8 @@ from .types import (
     pretty_type,
     resolve,
 )
+from .validate import convert
+from .values import Duration
 
 
 @dataclass
@@ -97,8 +101,6 @@ _NO_LITERAL = object()
 
 def _literal_value(node):
     """The value of a literal expression node, or _NO_LITERAL."""
-    from .values import Duration
-
     match node:
         case A.Num(value=value):
             return value
@@ -198,7 +200,7 @@ class Checker:
     @property
     def loader(self):
         if self._loader is None:
-            from .modules import Loader
+            from .modules import Loader  # modules checks a package with this checker
 
             self._loader = Loader()
         return self._loader
@@ -251,8 +253,6 @@ class Checker:
         value = _literal_value(node)
         if value is _NO_LITERAL:
             return False
-        from .validate import convert
-
         _, issues = convert(value, rdst)
         real = [m for _, m in issues if "could not be evaluated" not in m]
         if real:
@@ -339,8 +339,6 @@ class Checker:
         return RecordT(tuple(sorted(fields.items())), t.defaults)
 
     def _check_defaults(self, t: RecordT, fields: dict, node):
-        from .validate import convert
-
         for name, default in t.defaults:
             ft = fields.get(name)
             if ft is None:
@@ -416,8 +414,6 @@ class Checker:
                 return None
             self.type_occ(node.ident, node.line, node.col, t)
             return t
-        from .parser import TYPE_NAMES
-
         return TYPE_NAMES.get(node.ident)
 
     ISSUE = None  # set below, {message: str, path: str}
@@ -559,8 +555,6 @@ class Checker:
         self.scopes.pop()
 
     def foreign_stmt(self, decls: list) -> None:
-        from . import ffi
-
         for decl in decls:
             if isinstance(decl, A.ForeignStruct):
                 # A C struct is a monty record, and its name is a type so
@@ -596,7 +590,7 @@ class Checker:
         self.bind_name(name, FnT(tuple(params), ret, tyvars, names, min_args), s)
 
     def use_stmt(self, s, spec: str, alias: str) -> None:
-        from .modules import ImportCycle
+        from .modules import ImportCycle  # modules checks a package with this checker
 
         try:
             module = self.loader.check(spec, self.path)

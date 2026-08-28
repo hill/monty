@@ -4,6 +4,8 @@ import tempfile
 from pathlib import Path
 
 from . import dist as D
+from . import types as T
+from . import validate as V
 from .errors import MontyError
 from .providers import base
 from .runtime import runtime
@@ -133,11 +135,7 @@ class MImage:
         )
 
     def m_ask(self, question):
-        from . import types as T
-
         if isinstance(question, T.RecordT):
-            from . import validate as V
-
             schema = V.json_schema(question)
             raw = runtime().cached(
                 base.VLM, "ask", self.path, self._request({"schema": schema}),

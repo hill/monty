@@ -6,9 +6,10 @@ from dataclasses import fields, is_dataclass
 from . import ast as A
 from .cells import parse_notebook
 from .errors import MontyError
+from .ffi import Callback, Struct
 from .parser import parse
-from .types import pretty_type
-from .values import Duration
+from .types import RecordT, pretty_type
+from .values import Duration, pretty
 
 RIGHT_ASSOC = {"??"}
 
@@ -168,7 +169,7 @@ class Formatter:
         self.braced(f"{header} {{{inline_comment}", node.body, node, indent)
 
     def use_source(self, node) -> str:
-        from .modules import default_alias
+        from .modules import default_alias  # modules loads a package through this layer
 
         text = f"use {json.dumps(node.path, ensure_ascii=False)}"
         if node.alias != default_alias(node.path):
@@ -271,8 +272,6 @@ class Formatter:
         return f"fn {decl.name}({params}){returns}"
 
     def c_type(self, spec) -> str:
-        from .ffi import Callback, Struct
-
         if isinstance(spec, Struct):
             return spec.name
         if isinstance(spec, Callback):
@@ -293,16 +292,12 @@ class Formatter:
         return "[\n" + rendered + f",\n{'  ' * indent}]"
 
     def type_decl(self, name: str, t, indent: int, inline_comment: str) -> None:
-        from .types import RecordT
-
         if isinstance(t, RecordT) and t.fields:
             self.emit(f"type {name} = {{{inline_comment}", indent)
             defaults = dict(t.defaults)
             for field_name, field_type in t.fields:
                 line = f"{field_name}: {self.type_source(field_type)}"
                 if field_name in defaults:
-                    from .values import pretty
-
                     line += f" = {pretty(defaults[field_name])}"
                 self.emit(line + ",", indent + 1)
             self.emit("}", indent)

@@ -1,7 +1,9 @@
 from . import ast as A
 from . import types as T
 from .errors import MontyError
+from .ffi import Callback, Struct
 from .lexer import Token, lex
+from .values import Duration
 
 TYPE_NAMES = {
     "num": T.NUM, "str": T.STR, "bool": T.BOOL, "dur": T.DUR, "nil": T.NIL,
@@ -277,7 +279,7 @@ class Parser:
         )
 
     def use_stmt(self) -> A.Node:
-        from .modules import default_alias
+        from .modules import default_alias  # modules parses a package with this parser
 
         t = self.next()
         self.top_level(t, "a use")
@@ -372,8 +374,6 @@ class Parser:
     def foreign_type(self, structs: dict):
         """A C type in a foreign declaration: a scalar, a declared struct,
         or a callback written as an ordinary function type."""
-        from .ffi import Callback
-
         if self.at_kw("fn"):
             self.next()
             self.expect_op("(")
@@ -390,8 +390,6 @@ class Parser:
             return Callback(tuple(params), ret)
         named = self.expect_field("a C type")
         if named.value in structs:
-            from .ffi import Struct
-
             declared = structs[named.value]
             return Struct(declared.name, tuple(declared.fields))
         return named.value
@@ -797,8 +795,6 @@ class Parser:
         return T.record(fields, defaults)
 
     def literal_default(self, field: str):
-        from .values import Duration
-
         t = self.next()
         negate = False
         if t.kind == "OP" and t.value == "-":

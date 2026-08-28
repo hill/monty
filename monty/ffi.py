@@ -21,6 +21,7 @@ from dataclasses import dataclass
 
 from . import types as T
 from .errors import MontyError
+from .values import MISSING, Builtin, Closure
 
 
 @dataclass(frozen=True)
@@ -248,8 +249,6 @@ def signature(params: list, ret, names=()) -> T.FnT:
 
 
 def _argument(spec, value, name: str, index: int, interpreter=None):
-    from .values import MISSING
-
     if isinstance(spec, Callback):
         return trampoline(spec, value, name, index, interpreter)
     if isinstance(spec, Struct):
@@ -313,8 +312,6 @@ def trampoline(spec: Callback, value, name: str, index: int, interpreter):
     alive as long as the function it wraps, because a library may store
     the pointer and call it long after this call has returned.
     """
-    from .values import Builtin, Closure
-
     if not isinstance(value, (Closure, Builtin)):
         raise MontyError(f"{name}: argument {index} wants a function")
     if interpreter is None:
@@ -346,8 +343,6 @@ def trampoline(spec: Callback, value, name: str, index: int, interpreter):
 def _callback_result(spec: str, value):
     """What a callback hands back to C. A defined value always, so a
     failure never leaves C reading uninitialised memory."""
-    from .values import MISSING
-
     if spec == "nil":
         return None
     if value is None or value is MISSING:
@@ -360,8 +355,6 @@ def _callback_result(spec: str, value):
 
 
 def _result(spec, value, name: str):
-    from .values import MISSING
-
     if isinstance(spec, Struct):
         return _from_struct(spec, value, name)
     if spec == "nil":
@@ -443,8 +436,6 @@ def cell_ptr(box) -> Pointer:
 def cell_str(box):
     """Read a cell as a C string, which is how a char** out parameter is
     collected."""
-    from .values import MISSING
-
     if not isinstance(box, Cell):
         raise MontyError("cell_str wants a cell")
     if not box.box.value:

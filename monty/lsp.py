@@ -15,7 +15,8 @@ from . import ast as A
 from .check import Checker
 from .errors import MontyError
 from .parser import parse
-from .types import pretty_type
+from .types import AliasScheme, FnT, RecordT, pretty_type
+from .values import pretty
 
 NOTEBOOK_TYPE = "monty-notebook"
 
@@ -360,8 +361,6 @@ def _doc_comment(source: str, def_line: int) -> str:
 
 def _type_decl_source(name: str, t) -> str:
     """The declaration, expanded, one field per line for records."""
-    from .types import AliasScheme, RecordT
-
     if isinstance(t, AliasScheme):
         name = f"{name}[{', '.join(t.tyvars)}]"
         t = t.body
@@ -372,8 +371,6 @@ def _type_decl_source(name: str, t) -> str:
         for field_name, field_type in t.fields:
             entry = f"  {field_name}: {pretty_type(field_type)}"
             if field_name in defaults:
-                from .values import pretty
-
                 entry += f" = {pretty(defaults[field_name])}"
             lines.append(entry + ",")
         lines.append("}")
@@ -569,8 +566,6 @@ def _argument_position(arg_text: str) -> tuple[int, set, int]:
 
 def _callable_type(result, name: str):
     """The FnT for a name, preferring one that knows its parameter names."""
-    from .types import FnT
-
     best = None
     if result is not None:
         for occ in result.occs:
