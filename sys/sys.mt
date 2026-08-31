@@ -1,6 +1,12 @@
-## The machine outside the program: environment, paths and processes.
-## Reading and running are effects, so notebook cells that use them wait
-## for an explicit run.
+# The machine outside the program: environment, paths and processes.
+#
+# Reading and running are effects, so notebook cells that use them wait
+# for an explicit run.
+#
+#     use "sys"
+#     sys.env("HOME")
+#     sys.sh("git rev-parse HEAD")
+
 ## The environment variable [name], or missing when it is unset.
 native fn env(name: str) -> str?
 
