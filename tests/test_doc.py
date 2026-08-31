@@ -123,3 +123,65 @@ def test_monty_doc_prints_public_signatures(tmp_path, capsys):
     assert "Adds one." in out
     assert "_private" not in out
     assert "type C" in out
+
+
+def test_json_and_text_signatures_never_drift(capsys):
+    """The whole reason docs.signature was extracted: what a terminal prints
+    and what a page renders must be the same string."""
+    from pathlib import Path
+
+    from monty import docs
+    from monty.cli import _doc_file
+
+    _doc_file(Path("std/std.mt"))
+    printed = capsys.readouterr().out
+    for entry in docs.entries(Path("std/std.mt").read_text()):
+        assert entry.signature in printed
+
+
+def test_package_docs_cover_every_public_name():
+    """Parsing and checking must agree on what a package exports."""
+    from pathlib import Path
+
+    from monty import docs
+    from monty.modules import Loader
+
+    pkg = docs.package("std")
+    checked = {n for n in Loader().check("std", Path.cwd() / "-").values}
+    assert {e.name for e in pkg.entries} == checked
+
+
+def test_every_builtin_is_documented():
+    """monty/builtins.mt is the written form of the builtin table. Adding a
+    builtin without describing it fails here, which is the only mechanism that
+    will actually hold."""
+    from pathlib import Path
+
+    from monty import docs
+    from monty.check import BUILTINS
+
+    described = {e.name for e in docs.entries(Path("monty/builtins.mt").read_text())}
+    assert described == set(BUILTINS), {
+        "undocumented": sorted(set(BUILTINS) - described),
+        "not a builtin": sorted(described - set(BUILTINS)),
+    }
+
+
+def test_builtin_signatures_match_the_checker():
+    """Where the checker's table records its own types, the declaration in
+    builtins.mt must agree with it."""
+    from pathlib import Path
+
+    from monty import docs
+    from monty.check import BUILTINS
+    from monty.types import pretty_type
+
+    declared = {e.name: e for e in docs.entries(Path("monty/builtins.mt").read_text())}
+    for name, handler in BUILTINS.items():
+        if not hasattr(handler, "ret"):
+            continue  # hand-written handler, no recoverable signature
+        entry = declared[name]
+        assert entry.signature.endswith(f"-> {pretty_type(handler.ret)}"), (
+            f"{name}: builtins.mt says {entry.signature!r}, "
+            f"checker returns {pretty_type(handler.ret)}"
+        )

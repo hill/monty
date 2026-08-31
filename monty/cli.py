@@ -19,7 +19,7 @@ def _print_help():
     print("  fmt [--check]      format all monty files, or list what would change")
     print("  lint [--json]     check all monty files in the current project")
     print("  test [filter]     run the test blocks in all monty files")
-    print("  doc <file.mt>     print a file's public names and their docs")
+    print("  doc [--json] <t>  print a file or package's public names and docs")
     print("  -e '<code>'       evaluate inline monty and print the trailing value")
     print("  -                 run a program from stdin")
     print("  session           stateful eval, JSON lines over stdio")
@@ -73,20 +73,11 @@ def _format_project(check_only: bool = False) -> int:
 
 def _doctests(stmts) -> list[tuple[str, str, int]]:
     """(expression, expected presentation, line) for every #=> doc example."""
-    found = []
-    for stmt in stmts:
-        doc = getattr(stmt, "doc", None)
-        if doc is None:
-            continue
-        for offset, line in enumerate(doc.split("\n")):
-            if "#=>" not in line:
-                continue
-            expression, _, expected = line.partition("#=>")
-            if expression.strip():
-                found.append(
-                    (expression.strip(), expected.strip(), stmt.doc_line + offset)
-                )
-    return found
+    from .docs import doctests_of
+
+    return [
+        (d.expression, d.expected, d.line) for stmt in stmts for d in doctests_of(stmt)
+    ]
 
 
 def _eval(code: str) -> int:
@@ -106,44 +97,55 @@ def _eval(code: str) -> int:
 
 
 def _doc_file(path: Path) -> int:
-    from .format import Formatter
-    from .types import pretty_type
+    """The plain-text rendering. Signatures come from `docs.signature`, the
+    same function `--json` uses, so the two can never drift apart."""
+    from .docs import entries
 
     try:
-        stmts = parse(path.read_text())
+        found = entries(path.read_text())
     except (MontyError, OSError) as error:
         message = error.render() if isinstance(error, MontyError) else str(error)
         print(f"{path}: {message}", file=sys.stderr)
         return 1
-    formatter = Formatter("")
-    first = True
-    for stmt in stmts:
-        name = getattr(stmt, "name", None)
-        if name is None or name.startswith("_"):
-            continue
-        from . import ast as A
-
-        if isinstance(stmt, (A.FnDef, A.NativeFn)):
-            params = ", ".join(formatter.param_source(p) for p in stmt.params)
-            generics = f"[{', '.join(stmt.tyvars)}]" if stmt.tyvars else ""
-            ret = f" -> {pretty_type(stmt.ret_ann)}" if stmt.ret_ann is not None else ""
-            signature = f"fn {name}{generics}({params}){ret}"
-        elif isinstance(stmt, A.NativeType):
-            signature = f"native type {name}"
-        elif isinstance(stmt, A.TypeDecl):
-            signature = f"type {name} = {pretty_type(stmt.type)}"
-        elif isinstance(stmt, A.Let):
-            signature = f"let {name}"
-        else:
-            continue
-        if not first:
+    for first, entry in enumerate(found):
+        if first:
             print()
-        first = False
-        print(signature)
-        doc = getattr(stmt, "doc", None)
-        if doc:
-            for line in doc.split("\n"):
+        print(entry.signature)
+        if entry.doc:
+            for line in entry.doc.split("\n"):
                 print(f"  {line}" if line else "")
+    return 0
+
+
+def _doc_json(target: str) -> int:
+    """Structured docs for a file or a package, for anything that renders
+    them somewhere other than a terminal."""
+    import json
+    from dataclasses import asdict
+
+    from . import docs
+
+    path = Path(target)
+    try:
+        if path.is_file():
+            payload = {
+                "name": path.stem,
+                "path": str(path),
+                "files": [path.name],
+                "entries": [
+                    asdict(e) for e in docs.entries(path.read_text(), file=path.name)
+                ],
+                "summary": "",
+                "uses": [],
+                "native": False,
+            }
+        else:
+            payload = docs.to_json(docs.package(target))
+    except (MontyError, OSError) as error:
+        message = error.render() if isinstance(error, MontyError) else str(error)
+        print(f"{target}: {message}", file=sys.stderr)
+        return 1
+    print(json.dumps(payload, indent=2))
     return 0
 
 
@@ -584,8 +586,13 @@ def _cmd_stdin(args: list) -> None:
 
 
 def _cmd_doc(args: list) -> None:
-    _exact(args, 2, "usage: monty doc <file.mt>")
-    sys.exit(_doc_file(Path(args[1])))
+    rest = [a for a in args[1:] if not a.startswith("-")]
+    flags = [a for a in args[1:] if a.startswith("-")]
+    if len(rest) != 1 or flags not in ([], ["--json"]):
+        _refuse("usage: monty doc [--json] <file.mt|package>")
+    if flags:
+        sys.exit(_doc_json(rest[0]))
+    sys.exit(_doc_file(Path(rest[0])))
 
 
 def _cmd_lint(args: list) -> None:

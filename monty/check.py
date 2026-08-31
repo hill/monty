@@ -1340,7 +1340,7 @@ class Checker:
         if lp == REGION and rp == REGION:
             return self.error(
                 node,
-                "near on regions is designed but not built, docs/spatial.md has the plan",
+                "near on regions is designed but not built, docs/proposals/spatial.md has the plan",
             )
         kind = DUR if (lp == DUR and rp == DUR) else NUM
         self.expect(left, lp, kind, "near")
@@ -1651,6 +1651,8 @@ def _simple(param_types, ret):
             c.expect(a, at, pt, "argument")
         return ret
 
+    handler.params = param_types
+    handler.ret = ret
     return handler
 
 
@@ -1885,6 +1887,8 @@ def _no_args(ret):
             c.error(node, f"{node.name} takes no arguments")
         return ret
 
+    handler.params = []
+    handler.ret = ret
     return handler
 
 
@@ -1897,6 +1901,8 @@ def _one_str(ret_for):
         c.expect(args[0], c.expr(args[0]), STR, node.name)
         return ret_for
 
+    handler.params = [STR]
+    handler.ret = ret_for
     return handler
 
 
