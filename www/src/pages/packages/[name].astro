@@ -5,7 +5,7 @@ import Panel from "../../components/Panel.astro";
 import Code from "../../components/Code.astro";
 import EntryDoc from "../../components/EntryDoc.astro";
 import registry from "../../data/registry.json";
-import meta from "../../data/meta.json";
+import { COMMIT } from "../../lib/commit.mjs";
 
 export async function getStaticPaths() {
   const files = import.meta.glob("../../data/packages/*.json", { eager: true });
@@ -43,7 +43,7 @@ const repo = "https://github.com/hill/monty";
       {info?.lines && <span>{info.lines} lines</span>}
       {pkg.uses.length > 0 && <span>uses {pkg.uses.join(", ")}</span>}
       {pkg.native && <span>has a python half</span>}
-      <a href={`${repo}/tree/${meta.commit}/${pkg.path}`}>source ↗</a>
+      <a href={`${repo}/tree/${COMMIT}/${pkg.path}`}>source ↗</a>
     </div>
 
     <p class="note">

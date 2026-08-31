@@ -8,7 +8,6 @@ diff and CI can fail when the two fall out of step.
 
 import json
 import re
-import subprocess
 import sys
 from pathlib import Path
 
@@ -23,16 +22,6 @@ ROOT = Path(__file__).resolve().parent.parent
 # The packages that ship in this repo. A community index would extend this.
 BUNDLED = ["std", "sys", "web"]
 
-
-def commit() -> str:
-    try:
-        out = subprocess.run(
-            ["git", "rev-parse", "--short", "HEAD"],
-            cwd=ROOT, capture_output=True, text=True, check=True,
-        )
-        return out.stdout.strip()
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        return "unknown"
 
 
 def haystack(pkg: dict) -> str:
@@ -99,8 +88,10 @@ def main(out_dir: str) -> int:
     print(f"  builtins: {len(builtins['entries'])} names in {len(builtins['groups'])} groups")
 
     (out / "registry.json").write_text(json.dumps({"packages": index}, indent=2) + "\n")
+    # No commit here. It would make this file dirty on every commit, so the
+    # site reads it at build time instead (www/src/lib/commit.mjs).
     (out / "meta.json").write_text(
-        json.dumps({"commit": commit(), "packages": len(index)}, indent=2) + "\n"
+        json.dumps({"packages": len(index)}, indent=2) + "\n"
     )
     print(f"wrote {out}")
     return 0

@@ -3,7 +3,7 @@ import Layout from "../../layouts/Layout.astro";
 import DocsSidebar from "../../components/DocsSidebar.astro";
 import EntryDoc from "../../components/EntryDoc.astro";
 import builtins from "../../data/builtins.json";
-import meta from "../../data/meta.json";
+import { COMMIT } from "../../lib/commit.mjs";
 
 const byName = Object.fromEntries(builtins.entries.map((e) => [e.name, e]));
 const names = builtins.entries.map((e) => e.name);
@@ -24,7 +24,7 @@ const headings = builtins.groups.map((g) => ({ slug: g.title.replace(/\s+/g, "-"
         Every name the language provides without an import. The signatures come
         from <code>monty/builtins.mt</code>, and a test fails when a builtin is
         added without a description or when a declaration disagrees with the
-        checker. Generated at <code>{meta.commit}</code>.
+        checker. Generated at <code>{COMMIT}</code>.
       </p>
 
       {builtins.groups.map((group) => (

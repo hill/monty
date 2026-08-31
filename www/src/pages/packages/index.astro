@@ -2,7 +2,7 @@
 import Layout from "../../layouts/Layout.astro";
 import Section from "../../components/Section.astro";
 import registry from "../../data/registry.json";
-import meta from "../../data/meta.json";
+import { COMMIT } from "../../lib/commit.mjs";
 
 const packages = registry.packages;
 ---
@@ -13,7 +13,7 @@ const packages = registry.packages;
       A package is a directory of <code>.mt</code> files on a search path.
       There is no manifest and no version, so these are listed by what they
       contain rather than by a number. Generated from source at
-      <code>{meta.commit}</code>.
+      <code>{COMMIT}</code>.
     </p>
 
     <input
