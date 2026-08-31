@@ -47,7 +47,7 @@ meaning with the operand type.
    `"cat" ~ "spreadsheet"` is 0.635. Any built-in cutoff would be a
    claim about one model's geometry, which DESIGN.md forbids dressing
    up as a decision.
-5. Regions are reserved. `docs/spatial.md` designs `near` on two
+5. Regions are reserved. `docs/proposals/spatial.md` designs `near` on two
    regions as a scale-relative gap rule combined with detection
    evidence, returning `Dist[bool]`. When that lands it lands on this
    operator, and the refusal message says so until then.

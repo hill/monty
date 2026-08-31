@@ -104,7 +104,7 @@ scope*, which is a far smaller and far more useful search.
 
 Every definition has a hash of its meaning: the formatter's canonical
 rendering with comments and names normalised, plus the hashes of what it
-depends on. `docs/identity.md` already specifies this for notebook cells;
+depends on. `identity.md` already specifies this for notebook cells;
 this is the same rule applied to definitions.
 
 | Query | Answer |
@@ -266,7 +266,7 @@ More than is comfortable to admit, given none of it was built for this.
 |---|---|
 | A type at every position | `Occ` records, already feeding hover |
 | The full API surface | `Checker.module` and `type_defs` |
-| Content-addressed identity | `docs/identity.md`, specified for cells |
+| Content-addressed identity | `identity.md`, specified for cells |
 | Canonical rendering for hashing | `monty fmt` — one true format, no style noise |
 | A sanitisation boundary | `as`, `as?`, and the two-name `let` |
 | Provenance | media values, which name their model and evidence |

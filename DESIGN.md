@@ -616,8 +616,8 @@ Each note states the rule, shows the code, and lists where the idea comes
 from.
 
 - [Estimates](docs/estimates.md), `a to b` as a stated 90% interval.
-- [Spatial and temporal relations](docs/spatial.md), evidence from geometry.
-- [Cell identity](docs/identity.md), content-addressed cells and a result cache.
+- [Spatial and temporal relations](docs/proposals/spatial.md), evidence from geometry.
+- [Cell identity](docs/proposals/identity.md), content-addressed cells and a result cache.
 - [Errors and missing](docs/errors.md), absence, uncertainty and failure kept apart.
 - [Pattern matching](docs/patterns.md), shapes, bindings and exhaustiveness.
 - [Schemas](docs/schemas.md), types as schemas, one door for untyped data.

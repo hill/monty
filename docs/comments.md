@@ -103,7 +103,7 @@ let receipt = read_receipt(image("r.jpg"))
 5. `monty run`, `fmt`, `lint`, the notebook and the LSP all follow `use`.
    A module's cells cannot be notebook cells, a module is a library file.
 
-The content-addressed identity of `docs/identity.md` extends unchanged, a
+The content-addressed identity of `docs/proposals/identity.md` extends unchanged, a
 cell that uses an imported name depends on the module's definition, hashed
 the same way, so editing a library invalidates exactly the dependent cells
 in every notebook that imports it.

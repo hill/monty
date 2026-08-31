@@ -1,5 +1,10 @@
 # A Git-first Monty notebook
 
+> Design note. Implemented.
+
+> A notebook is an ordinary monty file. Git readability and reproducible
+> execution come before a pixel-perfect UI session.
+
 ## Decision
 
 Monty should have a rich notebook environment, but the notebook must remain a
@@ -89,7 +94,7 @@ Opaque UUIDs should not be required in committed source.
 A cell's identity is a hash of its formatted source and of the identities of
 the cells it depends on, so a rename, a comment or a move of an unrelated
 cell changes nothing, and an edit changes exactly the cell and its
-dependents. [`docs/identity.md`](identity.md) defines the hash, the seed it
+dependents. [`docs/proposals/identity.md`](proposals/identity.md) defines the hash, the seed it
 gives each cell, and the result cache it keys. Names stay the human-readable
 anchor for the UI and for export messages, and duplicate names are a lint
 error. Local editor state may use generated IDs in an ignored sidecar
@@ -214,7 +219,7 @@ principled. The notebook should not guess cost from function names.
 Stochastic cells also need deterministic behavior. A notebook run should seed
 each cell from its content-addressed identity, or record an explicit user
 seed, so that neither execution order nor an unrelated edit changes a
-distribution's sample vector. See [`docs/identity.md`](identity.md).
+distribution's sample vector. See [`docs/proposals/identity.md`](proposals/identity.md).
 
 ## Interactivity
 

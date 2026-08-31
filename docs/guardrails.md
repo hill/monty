@@ -75,7 +75,7 @@ operations pair samples by index and one program gets one count
 Provenance records both count and seed beside the model that produced a
 result, and `MONTY_SAMPLES` remains as a CI override only. Model versions
 belong in a lockfile the same way, which is the `monty.lock` piece of
-`docs/identity.md` future work.
+`docs/proposals/identity.md` future work.
 
 ## The grammar has no traps
 
