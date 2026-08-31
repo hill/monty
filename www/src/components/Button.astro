@@ -1,0 +1,6 @@
+---
+const { href, variant = "", class: extra = "", ...rest } = Astro.props;
+const cls = ["button", variant, extra].filter(Boolean).join(" ");
+const Tag = href ? "a" : "button";
+---
+<Tag class={cls} href={href} {...rest}><slot /></Tag>

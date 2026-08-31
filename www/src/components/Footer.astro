@@ -1,0 +1,18 @@
+---
+import Wave from "./Wave.astro";
+---
+<div class="foot">
+  <Wave />
+  <footer>
+    <span>an experiment by <a href="https://hill.xyz">tom hill</a></span>
+    <span><a href="https://github.com/hill/monty">github</a></span>
+  </footer>
+</div>
+
+<style>
+  .foot { margin-top: 8px; }
+  footer {
+    display: flex; justify-content: space-between; gap: 16px;
+    flex-wrap: wrap; color: var(--muted); padding: 14px 0 40px;
+  }
+</style>

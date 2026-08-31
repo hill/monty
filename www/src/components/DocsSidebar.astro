@@ -1,0 +1,107 @@
+---
+import { GROUPS } from "../lib/docs-nav.mjs";
+import { metaFor } from "../lib/guide-index.mjs";
+
+/** `headings` are the current page's `##` sections, nested under its entry. */
+const { current, headings = [] } = Astro.props;
+---
+<nav class="side" aria-label="Documentation">
+  {GROUPS.map((group) => (
+    <div class="group">
+      <h4>{group.title}</h4>
+      <ul>
+        {group.items.map((slug) => {
+          const active = slug === current;
+          return (
+            <li>
+              <a href={`/docs/${slug}`} aria-current={active ? "page" : undefined}>
+                {metaFor(slug).title}
+              </a>
+              {active && headings.length > 0 && (
+                <ul class="sections">
+                  {headings.map((h) => (
+                    <li><a href={`#${h.slug}`} data-section={h.slug}>{h.text}</a></li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  ))}
+</nav>
+
+<style>
+  .side {
+    position: sticky; top: 24px; align-self: start;
+    max-height: calc(100vh - 48px); overflow-y: auto;
+    font-size: 0.82rem; line-height: 1.5; padding-right: 8px;
+  }
+  .group { margin-bottom: 20px; }
+
+  /* Weight and colour carry the heading, not capitals. */
+  h4 {
+    margin: 0 0 6px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--fg);
+  }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { margin: 0; }
+
+  .group > ul > li > a {
+    display: block; padding: 3px 0 3px 10px;
+    border-left: 2px solid transparent;
+    color: var(--muted); text-decoration: none;
+  }
+  .group > ul > li > a:hover { color: var(--fg); }
+  .group > ul > li > a[aria-current="page"] {
+    color: var(--fg); border-left-color: var(--accent);
+  }
+
+  .sections { margin: 2px 0 8px; border-left: 1px solid var(--line); }
+  .sections a {
+    display: block; padding: 2px 0 2px 14px; color: var(--muted);
+    text-decoration: none; font-size: 0.78rem;
+  }
+  .sections a:hover { color: var(--fg); }
+  .sections a.here { color: var(--accent); }
+
+  @media (max-width: 900px) {
+    .side { position: static; max-height: none; border-bottom: 1px solid var(--line);
+            padding-bottom: 16px; margin-bottom: 8px; }
+    .sections { display: none; }
+  }
+</style>
+
+<script>
+  const links = [...document.querySelectorAll<HTMLAnchorElement>(".sections a[data-section]")];
+  if (links.length) {
+    const bySlug = new Map(links.map((a) => [a.dataset.section!, a]));
+    const targets = links
+      .map((a) => document.getElementById(a.dataset.section!))
+      .filter((el): el is HTMLElement => !!el);
+    let active: HTMLAnchorElement | null = null;
+    const seen = new Set<string>();
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (e.isIntersecting) seen.add(e.target.id);
+          else seen.delete(e.target.id);
+        }
+        const first = targets.find((t) => seen.has(t.id));
+        if (!first) return;
+        const next = bySlug.get(first.id) ?? null;
+        if (next === active) return;
+        active?.classList.remove("here");
+        next?.classList.add("here");
+        active = next;
+      },
+      { rootMargin: "-10% 0px -70% 0px" }
+    );
+    targets.forEach((t) => io.observe(t));
+  }
+</script>

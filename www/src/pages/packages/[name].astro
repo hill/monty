@@ -1,0 +1,82 @@
+---
+import Layout from "../../layouts/Layout.astro";
+import Section from "../../components/Section.astro";
+import Panel from "../../components/Panel.astro";
+import Code from "../../components/Code.astro";
+import EntryDoc from "../../components/EntryDoc.astro";
+import registry from "../../data/registry.json";
+import meta from "../../data/meta.json";
+
+export async function getStaticPaths() {
+  const files = import.meta.glob("../../data/packages/*.json", { eager: true });
+  return Object.entries(files).map(([path, mod]: any) => ({
+    params: { name: path.split("/").pop()!.replace(".json", "") },
+    props: { pkg: mod.default ?? mod },
+  }));
+}
+
+const { pkg } = Astro.props;
+const info = registry.packages.find((p) => p.name === pkg.name);
+const names = pkg.entries.map((e: any) => e.name);
+
+// Grouped so a reader meets the types before the functions that take them.
+const ORDER = ["type", "native type", "fn", "native fn", "let"];
+const groups = ORDER.map((kind) => ({
+  kind,
+  entries: pkg.entries.filter((e: any) => e.kind === kind),
+})).filter((g) => g.entries.length);
+
+const repo = "https://github.com/hill/monty";
+---
+
+<Layout title={`monty — ${pkg.name}`} description={pkg.summary}>
+  <Section title={pkg.name}>
+    <p slot="intro">{pkg.summary}</p>
+
+    {pkg.description && <p class="desc">{pkg.description}</p>}
+
+    <Panel><Code code={pkg.example || `use "${pkg.name}"`} /></Panel>
+
+    <div class="facts">
+      <span>{pkg.entries.length} public names</span>
+      <span>{pkg.files.join(", ")}</span>
+      {info?.lines && <span>{info.lines} lines</span>}
+      {pkg.uses.length > 0 && <span>uses {pkg.uses.join(", ")}</span>}
+      {pkg.native && <span>has a python half</span>}
+      <a href={`${repo}/tree/${meta.commit}/${pkg.path}`}>source ↗</a>
+    </div>
+
+    <p class="note">
+      There is no version here. A package is a directory on a search path, so
+      what you get is whatever is at that path — see the note on
+      <a href="/docs/packages">packages</a>.
+    </p>
+
+    {groups.map((g) => (
+      <div class="group">
+        <h3>{g.kind}</h3>
+        <div class="entries">
+          {g.entries.map((e: any) => <EntryDoc entry={e} names={names} />)}
+        </div>
+      </div>
+    ))}
+  </Section>
+</Layout>
+
+<style>
+  .facts {
+    display: flex; flex-wrap: wrap; gap: 4px 16px;
+    color: var(--muted); font-size: 0.8rem;
+  }
+  .desc { font-size: 0.88rem; }
+  .note { font-size: 0.82rem; }
+  .group { margin-top: 26px; }
+  .group h3 {
+    margin: 0 0 8px; font-size: 0.8rem; font-weight: 400; color: var(--muted);
+    text-transform: uppercase; letter-spacing: 0.08em;
+  }
+  .entries {
+    border: 1px solid var(--line); border-radius: 12px;
+    background: var(--panel); padding: 0 14px;
+  }
+</style>

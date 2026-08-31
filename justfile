@@ -89,3 +89,31 @@ sync:
 # editor's language server follows the source instead of a stale snapshot.
 install:
     uv tool install --force --editable ".[lsp]"
+
+# ── website ────────────────────────────────────────────────────────────────
+
+# Everything the site reads out of the Python source. Committed, so a changed
+# doc comment shows up as a reviewable diff.
+site-data:
+    uv run python scripts/build_site_data.py www/src/data
+
+# The interpreter the browser playground unpacks, laid out like the checkout
+# so `use "std"` resolves by the ordinary search path.
+site-runtime:
+    uv run python scripts/build_runtime.py www/public/monty-runtime.tar.gz
+
+# Pyodide's wasm, staged out of node_modules. 12MB, so it is never committed.
+site-pyodide:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd www && mkdir -p public/pyodide
+    cp node_modules/pyodide/{pyodide.asm.mjs,pyodide.asm.wasm,pyodide.mjs,python_stdlib.zip,pyodide-lock.json} public/pyodide/
+
+site-deps:
+    cd www && bun install
+
+site-dev: site-data site-runtime site-pyodide
+    cd www && bun run dev
+
+site-build: site-data site-runtime site-pyodide
+    cd www && bun run build

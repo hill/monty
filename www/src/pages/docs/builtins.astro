@@ -1,0 +1,58 @@
+---
+import Layout from "../../layouts/Layout.astro";
+import DocsSidebar from "../../components/DocsSidebar.astro";
+import EntryDoc from "../../components/EntryDoc.astro";
+import builtins from "../../data/builtins.json";
+import meta from "../../data/meta.json";
+
+const byName = Object.fromEntries(builtins.entries.map((e) => [e.name, e]));
+const names = builtins.entries.map((e) => e.name);
+const headings = builtins.groups.map((g) => ({ slug: g.title.replace(/\s+/g, "-"), text: g.title }));
+---
+
+<Layout
+  title="monty — builtins"
+  description="Every builtin in the monty language, with its signature."
+  wide={true}
+>
+  <div class="docs-layout">
+    <DocsSidebar current="builtins" headings={headings} />
+
+    <article class="ref">
+      <h1>builtins</h1>
+      <p class="lede">
+        Every name the language provides without an import. The signatures come
+        from <code>monty/builtins.mt</code>, and a test fails when a builtin is
+        added without a description or when a declaration disagrees with the
+        checker. Generated at <code>{meta.commit}</code>.
+      </p>
+
+      {builtins.groups.map((group) => (
+        <section class="group" id={group.title.replace(/\s+/g, "-")}>
+          <h2>{group.title}</h2>
+          <div class="entries">
+            {group.names.map((n) => byName[n] && <EntryDoc entry={byName[n]} names={names} />)}
+          </div>
+        </section>
+      ))}
+    </article>
+  </div>
+</Layout>
+
+<style>
+  .ref { min-width: 0; display: grid; gap: 14px; }
+  h1 {
+    font-family: var(--display); font-weight: 400; text-transform: lowercase;
+    font-size: clamp(2.1rem, 6.5vw, 3.2rem); line-height: 0.92; margin: 0;
+  }
+  .lede { max-width: 68ch; }
+  .group { margin-top: 18px; scroll-margin-top: 20px; }
+  .group h2 {
+    font-family: var(--display); font-weight: 400; text-transform: lowercase;
+    font-size: 1.5rem; line-height: 1; margin: 0 0 10px;
+  }
+  .entries {
+    border: 1px solid var(--line); border-radius: 12px;
+    background: var(--panel); padding: 0 14px;
+  }
+</style>

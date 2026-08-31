@@ -1,0 +1,601 @@
+{
+  "groups": [
+    {
+      "title": "core",
+      "names": [
+        "print",
+        "len",
+        "fields",
+        "fail",
+        "range",
+        "str",
+        "num"
+      ]
+    },
+    {
+      "title": "numbers",
+      "names": [
+        "abs",
+        "floor",
+        "round",
+        "min",
+        "max",
+        "sum"
+      ]
+    },
+    {
+      "title": "distributions",
+      "names": [
+        "choice",
+        "gauss",
+        "uniform",
+        "bernoulli",
+        "given",
+        "p",
+        "prob",
+        "mean",
+        "sd",
+        "sample",
+        "ess",
+        "seed",
+        "observe"
+      ]
+    },
+    {
+      "title": "views",
+      "names": [
+        "hist",
+        "boxplot",
+        "density",
+        "slider"
+      ]
+    },
+    {
+      "title": "media",
+      "names": [
+        "image",
+        "audio",
+        "video"
+      ]
+    },
+    {
+      "title": "files and input",
+      "names": [
+        "files",
+        "read",
+        "stdin",
+        "tail",
+        "watch"
+      ]
+    },
+    {
+      "title": "json",
+      "names": [
+        "json",
+        "json_text",
+        "json_of",
+        "json_str",
+        "json_names",
+        "json_at",
+        "json_object"
+      ]
+    },
+    {
+      "title": "network",
+      "names": [
+        "connect",
+        "serve"
+      ]
+    },
+    {
+      "title": "foreign memory",
+      "names": [
+        "cell",
+        "cell_ptr",
+        "cell_str",
+        "ptr_of",
+        "null",
+        "is_null",
+        "ord",
+        "chr"
+      ]
+    }
+  ],
+  "entries": [
+    {
+      "name": "print",
+      "kind": "native fn",
+      "signature": "fn print(value: str) -> nil",
+      "doc": "Write values to standard output, separated by spaces, with a trailing\nnewline. Every value prints in its canonical presentation, the same one the\nrepl uses, so a distribution prints as a distribution.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 20
+    },
+    {
+      "name": "len",
+      "kind": "native fn",
+      "signature": "fn len(value: str) -> num",
+      "doc": "How many elements a list holds, characters a string holds, or samples a\ndistribution carries.\n\n    len([1, 2, 3])\n    len(\"h\u00e9llo\")\n\nCharacters, not bytes. A non-ASCII string is shorter than its encoding.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 29
+    },
+    {
+      "name": "fields",
+      "kind": "native fn",
+      "signature": "fn fields(record: str) -> str[]",
+      "doc": "The field names of a record, in the order they were written. A record's\nfields are part of its type, so this is for code that must work over a\nshape it discovers at run time, such as a database driver building a query.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 34
+    },
+    {
+      "name": "fail",
+      "kind": "native fn",
+      "signature": "fn fail(message: str) -> nil",
+      "doc": "Stop the program with a message. Failure is not absence. Use [missing] for\na value that is not there and `fail` for a program that cannot go on.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 38
+    },
+    {
+      "name": "range",
+      "kind": "native fn",
+      "signature": "fn range(bound: num) -> num[]",
+      "doc": "The whole numbers from zero up to, and not including, a bound.\n\n    range(3)",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 43
+    },
+    {
+      "name": "str",
+      "kind": "native fn",
+      "signature": "fn str(value: num) -> str",
+      "doc": "The text of a value in its canonical presentation.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 46
+    },
+    {
+      "name": "num",
+      "kind": "native fn",
+      "signature": "fn num(text: str) -> num",
+      "doc": "Read a number out of text. Fails when the text is not a number, so guard\nit with [is_null] style checks or validate through [as] instead.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 50
+    },
+    {
+      "name": "abs",
+      "kind": "native fn",
+      "signature": "fn abs(x: num) -> num",
+      "doc": "Distance from zero. Lifts over a distribution, so `abs` of a `Dist[num]`\nis a `Dist[num]`.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 56
+    },
+    {
+      "name": "floor",
+      "kind": "native fn",
+      "signature": "fn floor(x: num) -> num",
+      "doc": "The largest whole number that is not greater than x.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 59
+    },
+    {
+      "name": "round",
+      "kind": "native fn",
+      "signature": "fn round(x: num) -> num",
+      "doc": "The nearest whole number. A half rounds to the even neighbour, so\n`round(2.5)` is 2 and `round(3.5)` is 4. This is Python's rule, and it\nkeeps a long column of rounded numbers from drifting upward.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 64
+    },
+    {
+      "name": "min",
+      "kind": "native fn",
+      "signature": "fn min(values: num[]) -> num",
+      "doc": "The smallest element of a list of numbers.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 67
+    },
+    {
+      "name": "max",
+      "kind": "native fn",
+      "signature": "fn max(values: num[]) -> num",
+      "doc": "The largest element of a list of numbers.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 70
+    },
+    {
+      "name": "sum",
+      "kind": "native fn",
+      "signature": "fn sum(values: num[]) -> num",
+      "doc": "The total of a list of numbers.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 73
+    },
+    {
+      "name": "choice",
+      "kind": "native fn",
+      "signature": "fn choice(options: num[]) -> Dist[num]",
+      "doc": "A distribution over the elements of a list, each equally likely.\n\n    let die = choice([1, 2, 3, 4, 5, 6])",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 80
+    },
+    {
+      "name": "gauss",
+      "kind": "native fn",
+      "signature": "fn gauss(mean: num, sd: num) -> Dist[num]",
+      "doc": "A normal distribution with the given mean and standard deviation.\n\n    gauss(100, 15)",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 85
+    },
+    {
+      "name": "uniform",
+      "kind": "native fn",
+      "signature": "fn uniform(low: num, high: num) -> Dist[num]",
+      "doc": "A uniform distribution over a range, lower bound included.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 88
+    },
+    {
+      "name": "bernoulli",
+      "kind": "native fn",
+      "signature": "fn bernoulli(chance: num) -> Dist[bool]",
+      "doc": "A coin that comes up true with the given probability.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 91
+    },
+    {
+      "name": "given",
+      "kind": "native fn",
+      "signature": "fn given(prior: Dist[num], evidence: Dist[bool]) -> Dist[num]",
+      "doc": "Condition a distribution on evidence, keeping only the samples where the\nevidence held. The result is the posterior. Use [ess] to see how many\nsamples survived, because a narrow condition leaves few.\n\n    given(gauss(100, 15), gauss(100, 15) > 110)",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 98
+    },
+    {
+      "name": "p",
+      "kind": "native fn",
+      "signature": "fn p(evidence: Dist[bool]) -> num",
+      "doc": "The probability that evidence holds, as a number between zero and one.\n\n    p(gauss(0, 1) > 0)",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 103
+    },
+    {
+      "name": "prob",
+      "kind": "native fn",
+      "signature": "fn prob(evidence: Dist[bool]) -> num",
+      "doc": "The probability that evidence holds. The same as [p], kept because it reads\nbetter beside a slider in a notebook.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 107
+    },
+    {
+      "name": "mean",
+      "kind": "native fn",
+      "signature": "fn mean(d: Dist[num]) -> num",
+      "doc": "The average of a distribution's samples.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 110
+    },
+    {
+      "name": "sd",
+      "kind": "native fn",
+      "signature": "fn sd(d: Dist[num]) -> num",
+      "doc": "The standard deviation of a distribution's samples. Samples pair by index,\nso `sd(d - d)` is exactly zero for any d.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 114
+    },
+    {
+      "name": "sample",
+      "kind": "native fn",
+      "signature": "fn sample(d: Dist[num]) -> num",
+      "doc": "One draw from a distribution.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 117
+    },
+    {
+      "name": "ess",
+      "kind": "native fn",
+      "signature": "fn ess(d: Dist[num]) -> num",
+      "doc": "The effective sample size, which is how many samples still carry weight\nafter conditioning. A low number means the answer rests on few samples and\nshould not be trusted.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 122
+    },
+    {
+      "name": "seed",
+      "kind": "native fn",
+      "signature": "fn seed(value: num) -> nil",
+      "doc": "Fix the seed for every distribution in the process, so a run repeats.\nTests seed themselves, so this is for a script that wants the same answer\ntwice.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 127
+    },
+    {
+      "name": "observe",
+      "kind": "native fn",
+      "signature": "fn observe(d: Dist[num]) -> nil",
+      "doc": "Record an observation against a distribution in a notebook, so a cell can\nshow how evidence moved a belief. Takes named arguments.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 131
+    },
+    {
+      "name": "hist",
+      "kind": "native fn",
+      "signature": "fn hist(d: Dist[num]) -> View",
+      "doc": "A histogram of a distribution. A `View` renders in the repl, a notebook and\nthe website, and carries no further operations.\n\n    hist(gauss(0, 1))",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 139
+    },
+    {
+      "name": "boxplot",
+      "kind": "native fn",
+      "signature": "fn boxplot(d: Dist[num]) -> View",
+      "doc": "A box plot of a distribution, showing the quartiles and the whiskers.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 142
+    },
+    {
+      "name": "density",
+      "kind": "native fn",
+      "signature": "fn density(d: Dist[num]) -> View",
+      "doc": "A smoothed density curve for a distribution.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 145
+    },
+    {
+      "name": "slider",
+      "kind": "native fn",
+      "signature": "fn slider(low: num, high: num) -> num",
+      "doc": "A number a reader can move in a notebook. Every cell that depends on it\nrecomputes. Takes named arguments for `value`, `step` and `label`.\n\n    slider(0, 1, value: 0.5, step: 0.05, label: \"Cutoff\")",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 151
+    },
+    {
+      "name": "image",
+      "kind": "native fn",
+      "signature": "fn image(path: str) -> Image",
+      "doc": "An image on disk. The path resolves against the working directory, because\ndata is an input to a program. Nothing loads until an operation needs it.\n\n    let photo = image(\"desk.jpg\")",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 159
+    },
+    {
+      "name": "audio",
+      "kind": "native fn",
+      "signature": "fn audio(path: str) -> Audio",
+      "doc": "An audio file on disk. Slicing gives a clip that keeps its offset, so\n`call[10s:45s]` knows where it came from.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 163
+    },
+    {
+      "name": "video",
+      "kind": "native fn",
+      "signature": "fn video(path: str) -> Video",
+      "doc": "A video file on disk. Needs ffmpeg for frames and for slicing.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 166
+    },
+    {
+      "name": "files",
+      "kind": "native fn",
+      "signature": "fn files(pattern: str) -> str[]",
+      "doc": "Every path matching a glob, sorted.\n\n    files(\"receipts/*.jpg\")",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 173
+    },
+    {
+      "name": "read",
+      "kind": "native fn",
+      "signature": "fn read(path: str) -> str",
+      "doc": "The whole contents of a text file.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 176
+    },
+    {
+      "name": "stdin",
+      "kind": "native fn",
+      "signature": "fn stdin() -> Stream[str]",
+      "doc": "Standard input as a lazy stream of lines, so a program can start work\nbefore the input ends.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 180
+    },
+    {
+      "name": "tail",
+      "kind": "native fn",
+      "signature": "fn tail(path: str) -> Stream[str]",
+      "doc": "A file as a stream of lines that does not end, the way `tail -f` follows a\nlog. The stream yields each new line as it is written.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 184
+    },
+    {
+      "name": "watch",
+      "kind": "native fn",
+      "signature": "fn watch(path: str) -> Stream[str]",
+      "doc": "A path as a stream that yields once per change, for a program that should\nrerun when a file is edited.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 188
+    },
+    {
+      "name": "json",
+      "kind": "native fn",
+      "signature": "fn json(path: str) -> Json",
+      "doc": "Read a JSON file. The result is [Json], which has no fields and no methods\nuntil it passes through [as], the one door into typed code.\n\n    let orders = json(\"orders.json\") as Order[]",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 196
+    },
+    {
+      "name": "json_text",
+      "kind": "native fn",
+      "signature": "fn json_text(text: str) -> Json",
+      "doc": "Read JSON out of a string, rather than off disk.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 199
+    },
+    {
+      "name": "json_of",
+      "kind": "native fn",
+      "signature": "fn json_of(value: num) -> Json",
+      "doc": "Turn any monty value into [Json], for a program that has to send data\nrather than read it.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 203
+    },
+    {
+      "name": "json_str",
+      "kind": "native fn",
+      "signature": "fn json_str(value: Json) -> str",
+      "doc": "Serialise [Json] to text, ready to write or POST.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 206
+    },
+    {
+      "name": "json_names",
+      "kind": "native fn",
+      "signature": "fn json_names(value: Json) -> str[]",
+      "doc": "The names in a JSON object, sorted. This opens the [Json] box on purpose,\nfor a driver that must read data whose shape it discovers at run time.\nPrefer [as] wherever the shape is known.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 211
+    },
+    {
+      "name": "json_at",
+      "kind": "native fn",
+      "signature": "fn json_at(value: Json, name: str) -> Json?",
+      "doc": "One member of a JSON object, or [missing] when it is absent.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 214
+    },
+    {
+      "name": "json_object",
+      "kind": "native fn",
+      "signature": "fn json_object(names: str[], values: Json[]) -> Json",
+      "doc": "Build a JSON object from a list of names and a matching list of values.\nFor a driver assembling a row whose columns are known only at run time.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 218
+    },
+    {
+      "name": "connect",
+      "kind": "native fn",
+      "signature": "fn connect(host: str) -> Socket",
+      "doc": "Open a TCP connection, wrapped in TLS against the platform trust store when\nasked. Takes named arguments for `port` and `tls`. A refused connection, a\ntimeout or a TLS failure stops the program.\n\n    connect(\"example.org\", port: 443, tls: true)",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 227
+    },
+    {
+      "name": "serve",
+      "kind": "native fn",
+      "signature": "fn serve(port: num) -> Stream[Socket]",
+      "doc": "Listen on a port and yield each connection as it arrives. Loopback only.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 230
+    },
+    {
+      "name": "cell",
+      "kind": "native fn",
+      "signature": "fn cell() -> cell",
+      "doc": "A one-word box that a foreign function can write into, for a C API that\nreturns a value through an out parameter.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 236
+    },
+    {
+      "name": "cell_ptr",
+      "kind": "native fn",
+      "signature": "fn cell_ptr(box: cell) -> ptr",
+      "doc": "The address of a cell, to pass where C wants a pointer.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 239
+    },
+    {
+      "name": "cell_str",
+      "kind": "native fn",
+      "signature": "fn cell_str(box: cell) -> str?",
+      "doc": "Read a cell back as text, or [missing] when it holds no string.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 242
+    },
+    {
+      "name": "ptr_of",
+      "kind": "native fn",
+      "signature": "fn ptr_of(address: num) -> ptr",
+      "doc": "A pointer built from an address.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 245
+    },
+    {
+      "name": "null",
+      "kind": "native fn",
+      "signature": "fn null() -> ptr",
+      "doc": "The null pointer.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 248
+    },
+    {
+      "name": "is_null",
+      "kind": "native fn",
+      "signature": "fn is_null(p: ptr) -> bool",
+      "doc": "Whether a pointer is null. C reports failure by handing back nothing, so\nthis is the check after a foreign call that allocates.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 252
+    },
+    {
+      "name": "ord",
+      "kind": "native fn",
+      "signature": "fn ord(text: str) -> num",
+      "doc": "The code point of the first character of a string, so monty can do its own\nbyte arithmetic.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 256
+    },
+    {
+      "name": "chr",
+      "kind": "native fn",
+      "signature": "fn chr(code: num) -> str",
+      "doc": "The one-character string for a code point.",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 259
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "name": "sys",
+  "path": "sys",
+  "summary": "The machine outside the program: environment, paths and processes.",
+  "description": "Reading and running are effects, so notebook cells that use them wait for an explicit run.",
+  "example": "use \"sys\"\nsys.env(\"HOME\")\nsys.sh(\"git rev-parse HEAD\")",
+  "files": [
+    "sys.mt"
+  ],
+  "entries": [
+    {
+      "name": "env",
+      "kind": "native fn",
+      "signature": "fn env(name: str) -> str?",
+      "doc": "The environment variable [name], or missing when it is unset.",
+      "doctests": [],
+      "file": "sys.mt",
+      "line": 11
+    },
+    {
+      "name": "cwd",
+      "kind": "native fn",
+      "signature": "fn cwd() -> str",
+      "doc": "The current working directory.",
+      "doctests": [],
+      "file": "sys.mt",
+      "line": 14
+    },
+    {
+      "name": "write",
+      "kind": "native fn",
+      "signature": "fn write(path: str, text: str) -> nil",
+      "doc": "Write [text] to [path], creating or replacing the file.",
+      "doctests": [],
+      "file": "sys.mt",
+      "line": 17
+    },
+    {
+      "name": "sh",
+      "kind": "native fn",
+      "signature": "fn sh(command: str) -> {code: num, err: str, out: str}",
+      "doc": "Run [command] through the shell and capture what it did.",
+      "doctests": [],
+      "file": "sys.mt",
+      "line": 20
+    },
+    {
+      "name": "random",
+      "kind": "native fn",
+      "signature": "fn random(n: num where it >= 1) -> num[]",
+      "doc": "[n] bytes of entropy from the operating system, each 0 to 255. The\nin-language distributions are seeded and repeatable on purpose, so a\nnonce or key must come from here.",
+      "doctests": [],
+      "file": "sys.mt",
+      "line": 25
+    }
+  ],
+  "uses": [],
+  "native": true
+}

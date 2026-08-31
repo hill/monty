@@ -1,0 +1,17 @@
+{
+  "name": "monty-www",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@tailwindcss/vite": "^4.1.14",
+    "astro": "^5.14.1",
+    "pyodide": "^314.0.6",
+    "tailwindcss": "^4.1.14",
+    "unist-util-visit": "^5.1.0"
+  }
+}

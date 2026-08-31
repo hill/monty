@@ -1,0 +1,103 @@
+---
+import Layout from "../../layouts/Layout.astro";
+import Section from "../../components/Section.astro";
+import registry from "../../data/registry.json";
+import meta from "../../data/meta.json";
+
+const packages = registry.packages;
+---
+
+<Layout title="monty — packages" description="Packages that ship with monty.">
+  <Section title={`packages`}>
+    <p slot="intro">
+      A package is a directory of <code>.mt</code> files on a search path.
+      There is no manifest and no version, so these are listed by what they
+      contain rather than by a number. Generated from source at
+      <code>{meta.commit}</code>.
+    </p>
+
+    <input
+      id="q" type="search" placeholder="search names, summaries, exports…"
+      autocomplete="off" spellcheck="false" aria-label="search packages"
+    />
+
+    <div class="rows" id="list">
+      {packages.map((p) => (
+        <a class="pkg" href={`/packages/${p.name}`} data-hay={p.haystack} data-name={p.name}>
+          <div class="top">
+            <code class="nm">{p.name}</code>
+            <span class="use">use "{p.name}"</span>
+          </div>
+          <p class="sum">{p.summary}</p>
+          <div class="facts">
+            {Object.entries(p.kinds).map(([k, n]) => <span>{n} {k}</span>)}
+            <span>{p.lines} lines</span>
+            {p.doctests > 0 && <span>{p.doctests} doctests</span>}
+            {p.native && <span>python half</span>}
+            {p.uses.length > 0 && <span>uses {p.uses.join(", ")}</span>}
+          </div>
+        </a>
+      ))}
+    </div>
+    <p id="empty" hidden>no package matches that.</p>
+  </Section>
+</Layout>
+
+<style>
+  #q {
+    width: 100%; padding: 10px 14px; border: 1px solid var(--line);
+    border-radius: 10px; background: var(--panel); color: var(--fg);
+    font: inherit;
+  }
+  #q:focus { outline: none; border-color: var(--accent); }
+  .rows { display: grid; gap: 10px; }
+  .pkg {
+    display: grid; gap: 6px; padding: 14px; text-decoration: none;
+    border: 1px solid var(--line); border-radius: 12px; background: var(--panel);
+  }
+  .pkg:hover { border-color: var(--accent); }
+  .top { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+  .nm { font-weight: 500; }
+  .use, .sum, .facts { color: var(--muted); }
+  .use { font-size: 0.8rem; }
+  .sum { margin: 0; font-size: 0.86rem; line-height: 1.55; }
+  .facts { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.78rem; }
+  #empty { padding: 14px 0; }
+</style>
+
+<script>
+  const q = document.getElementById("q") as HTMLInputElement;
+  const cards = [...document.querySelectorAll<HTMLElement>(".pkg")];
+  const empty = document.getElementById("empty")!;
+
+  // Scored rather than filtered, so an exact name sorts above a body match.
+  const score = (el: HTMLElement, term: string) => {
+    const name = el.dataset.name ?? "";
+    const hay = el.dataset.hay ?? "";
+    if (name === term) return 100;
+    if (name.startsWith(term)) return 80;
+    if (hay.includes(` ${term} `)) return 60;
+    if (hay.includes(term)) return 20;
+    return 0;
+  };
+
+  const apply = () => {
+    const term = q.value.trim().toLowerCase();
+    const list = q.closest("section")!.querySelector(".rows")!;
+    if (!term) {
+      cards.forEach((c) => { c.hidden = false; list.appendChild(c); });
+      empty.hidden = true;
+      return;
+    }
+    const ranked = cards
+      .map((c) => ({ c, s: score(c, term) }))
+      .sort((a, b) => b.s - a.s);
+    ranked.forEach(({ c, s }) => { c.hidden = s === 0; list.appendChild(c); });
+    empty.hidden = ranked.some((r) => r.s > 0);
+  };
+
+  q.addEventListener("input", apply);
+  // Deep-linked searches are quotable.
+  const initial = new URLSearchParams(location.search).get("q");
+  if (initial) { q.value = initial; apply(); }
+</script>

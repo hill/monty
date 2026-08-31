@@ -1,0 +1,175 @@
+{
+  "name": "web",
+  "path": "web",
+  "summary": "The web, written in monty.",
+  "description": "HTTP/1.1, server-sent events, websockets, a loopback server and an HTML-to-markdown converter, all in the language. The runtime supplies only what bottoms out in a syscall or a C library everywhere: TCP and TLS through connect(), byte-honest reads on a socket, and entropy through sys.random. Every line of protocol, encoding and parsing code is monty, so the package reads as an example of the language rather than a binding.",
+  "example": "use \"web\"\nweb.get(\"https://example.org\").status\nweb.markdown(\"https://example.org/post\")",
+  "files": [
+    "web.mt"
+  ],
+  "entries": [
+    {
+      "name": "Response",
+      "kind": "type",
+      "signature": "type Response = {body: str, headers: Json, ok: bool, status: num, url: str}",
+      "doc": "One HTTP exchange. A non-2xx status is data, not a failure, so\ncheck ok or status. The headers field is a Json object with\nlowercased names, read it with [header]. The url field is where the\nresponse came from, after redirects.",
+      "doctests": [],
+      "file": "web.mt",
+      "line": 21
+    },
+    {
+      "name": "Event",
+      "kind": "type",
+      "signature": "type Event = {data: str, event: str, id: str?}",
+      "doc": "One server-sent event. The event field defaults to \"message\", data\njoins multi-line data fields with newlines, and id carries the last\nevent id when the server sent one.",
+      "doctests": [],
+      "file": "web.mt",
+      "line": 32
+    },
+    {
+      "name": "Request",
+      "kind": "type",
+      "signature": "type Request = {body: str, headers: Json, method: str, path: str, peer: Socket}",
+      "doc": "One request arriving at [listen]. Answer it with [reply]. The peer\nfield is the open conversation.",
+      "doctests": [],
+      "file": "web.mt",
+      "line": 40
+    },
+    {
+      "name": "encode",
+      "kind": "fn",
+      "signature": "fn encode(text: str) -> str",
+      "doc": "Percent-encode [text] for a query value or path segment.\n\n  encode(\"a b/\u00e9\")  #=> \"a%20b%2F%C3%A9\"",
+      "doctests": [
+        {
+          "expression": "encode(\"a b/\u00e9\")",
+          "expected": "\"a%20b%2F%C3%A9\"",
+          "line": 124
+        }
+      ],
+      "file": "web.mt",
+      "line": 125
+    },
+    {
+      "name": "request",
+      "kind": "fn",
+      "signature": "fn request(method: str in [\"GET\", \"POST\", \"PUT\", \"PATCH\", \"DELETE\", \"HEAD\"], url: str, body: str = \"\", content_type: str = \"\", headers: str[] = [], timeout: dur = 10s) -> Response",
+      "doc": "One HTTP exchange with everything explicit. [headers] are extra\n\"Name: value\" lines, exactly as they go on the wire.",
+      "doctests": [],
+      "file": "web.mt",
+      "line": 533
+    },
+    {
+      "name": "get",
+      "kind": "fn",
+      "signature": "fn get(url: str, headers: str[] = [], timeout: dur = 10s) -> Response",
+      "doc": "GET [url].",
+      "doctests": [],
+      "file": "web.mt",
+      "line": 538
+    },
+    {
+      "name": "post",
+      "kind": "fn",
+      "signature": "fn post(url: str, body: str, content_type: str = \"text/plain\", headers: str[] = [], timeout: dur = 10s) -> Response",
+      "doc": "POST [body] to [url].",
+      "doctests": [],
+      "file": "web.mt",
+      "line": 543
+    },
+    {
+      "name": "json",
+      "kind": "fn",
+      "signature": "fn json(url: str, headers: str[] = [], timeout: dur = 10s) -> Json",
+      "doc": "GET [url] and parse the body as JSON. The one call here that treats\na non-2xx status as a failure, because its contract is the data.",
+      "doctests": [],
+      "file": "web.mt",
+      "line": 549
+    },
+    {
+      "name": "header",
+      "kind": "fn",
+      "signature": "fn header(r: Response, name: str) -> str?",
+      "doc": "A response header by [name], case-insensitively, or missing.",
+      "doctests": [],
+      "file": "web.mt",
+      "line": 558
+    },
+    {
+      "name": "markdown",
+      "kind": "fn",
+      "signature": "fn markdown(url: str, timeout: dur = 10s) -> str",
+      "doc": "GET [url] and hand back the page as markdown, for reading rather\nthan rendering. HTML is converted with [to_markdown]; anything\nalready plain passes through.",
+      "doctests": [],
+      "file": "web.mt",
+      "line": 570
+    },
+    {
+      "name": "events",
+      "kind": "fn",
+      "signature": "fn events(url: str, headers: str[] = [], timeout: dur = 300s) -> Stream[Event]",
+      "doc": "The events behind [url], lazily. The connection opens on the first\npull and stays open, so give [timeout] room for quiet spells.",
+      "doctests": [],
+      "file": "web.mt",
+      "line": 623
+    },
+    {
+      "name": "ws",
+      "kind": "fn",
+      "signature": "fn ws(url: str, timeout: dur = 10s) -> Socket",
+      "doc": "Open a websocket at a ws:// or wss:// [url]. The handshake is HTTP\nand the accept key is verified with [_accept_key]. What comes back\nis the plain socket; talk through [ws_send] and [ws_messages].",
+      "doctests": [],
+      "file": "web.mt",
+      "line": 675
+    },
+    {
+      "name": "ws_send",
+      "kind": "fn",
+      "signature": "fn ws_send(s: Socket, text: str) -> nil",
+      "doc": "Send one text message on a websocket from [ws].",
+      "doctests": [],
+      "file": "web.mt",
+      "line": 715
+    },
+    {
+      "name": "ws_messages",
+      "kind": "fn",
+      "signature": "fn ws_messages(s: Socket) -> Stream[str]",
+      "doc": "The text messages arriving on a websocket, lazily. Pings are\nanswered, a close frame ends the stream and closes the socket.",
+      "doctests": [],
+      "file": "web.mt",
+      "line": 721
+    },
+    {
+      "name": "listen",
+      "kind": "fn",
+      "signature": "fn listen(port: num) -> Stream[Request]",
+      "doc": "Requests arriving on a loopback [port], one connection each. Answer\nevery one with [reply].",
+      "doctests": [],
+      "file": "web.mt",
+      "line": 758
+    },
+    {
+      "name": "reply",
+      "kind": "fn",
+      "signature": "fn reply(r: Request, status: num, body: str = \"\", content_type: str = \"text/plain\") -> nil",
+      "doc": "Answer a request from [listen] and end its connection.",
+      "doctests": [],
+      "file": "web.mt",
+      "line": 798
+    },
+    {
+      "name": "to_markdown",
+      "kind": "fn",
+      "signature": "fn to_markdown(html: str) -> str",
+      "doc": "HTML as markdown, for reading. Boilerplate containers are dropped,\nstructure becomes markdown structure, everything else becomes plain\ntext. It is a reader, not a browser: scripts never run and layout\nis gone.",
+      "doctests": [],
+      "file": "web.mt",
+      "line": 928
+    }
+  ],
+  "uses": [
+    "sys"
+  ],
+  "native": false
+}

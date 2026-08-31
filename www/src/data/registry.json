@@ -1,0 +1,64 @@
+{
+  "packages": [
+    {
+      "name": "std",
+      "summary": "monty's standard library.",
+      "path": "std",
+      "files": [
+        "std.mt"
+      ],
+      "lines": 212,
+      "native": false,
+      "uses": [],
+      "kinds": {
+        "fn": 14
+      },
+      "exports": 14,
+      "documented": 14,
+      "doctests": 1,
+      "bundled": true,
+      "haystack": "std monty's standard library. collect keep map_stream take_while drop_while counting enumerate first last any all_of reverse unique chunks pull a stream into a list, which is where laziness ends. keep only the elements a test accepts, lazily. apply a function to every element, lazily. everything up to the first element a test rejects. everything after the first element a test rejects. the numbers from `from` up, without end. each element paired with its position, starting at zero. the first element, or missing when there is none. the last element, or missing when there is none. whether any element passes a test. whether every element passes a test. the elements in reverse. the list without duplicates, keeping the first of each. the list in fixed-size chunks, the last possibly short."
+    },
+    {
+      "name": "sys",
+      "summary": "The machine outside the program: environment, paths and processes.",
+      "path": "sys",
+      "files": [
+        "sys.mt"
+      ],
+      "lines": 25,
+      "native": true,
+      "uses": [],
+      "kinds": {
+        "native fn": 5
+      },
+      "exports": 5,
+      "documented": 5,
+      "doctests": 0,
+      "bundled": true,
+      "haystack": "sys the machine outside the program: environment, paths and processes. env cwd write sh random the environment variable [name], or missing when it is unset. the current working directory. write [text] to [path], creating or replacing the file. run [command] through the shell and capture what it did. [n] bytes of entropy from the operating system, each 0 to 255. the"
+    },
+    {
+      "name": "web",
+      "summary": "The web, written in monty.",
+      "path": "web",
+      "files": [
+        "web.mt"
+      ],
+      "lines": 1158,
+      "native": false,
+      "uses": [
+        "sys"
+      ],
+      "kinds": {
+        "type": 3,
+        "fn": 14
+      },
+      "exports": 17,
+      "documented": 17,
+      "doctests": 1,
+      "bundled": true,
+      "haystack": "web the web, written in monty. response event request encode request get post json header markdown events ws ws_send ws_messages listen reply to_markdown one http exchange. a non-2xx status is data, not a failure, so one server-sent event. the event field defaults to \"message\", data one request arriving at [listen]. answer it with [reply]. the peer percent-encode [text] for a query value or path segment. one http exchange with everything explicit. [headers] are extra get [url]. post [body] to [url]. get [url] and parse the body as json. the one call here that treats a response header by [name], case-insensitively, or missing. get [url] and hand back the page as markdown, for reading rather the events behind [url], lazily. the connection opens on the first open a websocket at a ws:// or wss:// [url]. the handshake is http send one text message on a websocket from [ws]. the text messages arriving on a websocket, lazily. pings are requests arriving on a loopback [port], one connection each. answer answer a request from [listen] and end its connection. html as markdown, for reading. boilerplate containers are dropped,"
+    }
+  ]
+}

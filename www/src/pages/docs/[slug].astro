@@ -1,0 +1,88 @@
+---
+import Layout from "../../layouts/Layout.astro";
+import DocsSidebar from "../../components/DocsSidebar.astro";
+import { getCollection, render } from "astro:content";
+import { metaFor } from "../../lib/guide-index.mjs";
+import { neighbours } from "../../lib/docs-nav.mjs";
+
+export async function getStaticPaths() {
+  const pages = await getCollection("guide");
+  return pages.map((page) => ({ params: { slug: page.id }, props: { page } }));
+}
+
+const { page } = Astro.props;
+const { Content, headings } = await render(page);
+const sections = headings.filter((h) => h.depth === 2);
+const { prev, next } = neighbours(page.id);
+---
+
+<Layout title={`monty — ${page.data.title}`} description={page.data.summary} wide={true}>
+  <div class="docs-layout">
+    <DocsSidebar current={page.id} headings={sections} />
+
+    <article class="page">
+      <h1>{page.data.title}</h1>
+      <p class="summary">{page.data.summary}</p>
+
+      <div class="prose"><Content /></div>
+
+      <nav class="pager">
+        {prev ? <a href={`/docs/${prev}`}>← {metaFor(prev).title}</a> : <span />}
+        {next ? <a href={`/docs/${next}`}>{metaFor(next).title} →</a> : <span />}
+      </nav>
+    </article>
+  </div>
+</Layout>
+
+<style>
+  .page { display: grid; gap: 12px; min-width: 0; }
+  h1 {
+    font-family: var(--display); font-weight: 400; text-transform: lowercase;
+    font-size: clamp(2.1rem, 6.5vw, 3.2rem); line-height: 0.92; margin: 0;
+  }
+  .summary { color: var(--muted); margin: 0 0 6px; max-width: 68ch; }
+  .pager {
+    display: flex; justify-content: space-between; gap: 16px;
+    padding-top: 18px; margin-top: 10px;
+    border-top: 1px solid var(--line); font-size: 0.85rem;
+  }
+  .pager a { color: var(--muted); text-decoration: none; }
+  .pager a:hover { color: var(--accent); }
+
+  .prose { max-width: 76ch; min-width: 0; }
+  .prose :global(h2) {
+    font-family: var(--display); font-weight: 400; text-transform: lowercase;
+    font-size: 1.6rem; line-height: 1; margin: 34px 0 10px; scroll-margin-top: 20px;
+  }
+  .prose :global(p) { margin: 0 0 14px; line-height: 1.7; }
+  .prose :global(ol), .prose :global(ul) { margin: 0 0 14px; padding-left: 20px; line-height: 1.7; }
+  .prose :global(pre) {
+    margin: 0 0 16px; padding: 14px 16px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 10px; overflow-x: auto;
+    font-size: 0.82rem; line-height: 1.75;
+  }
+  /* A text block directly under a program is its output, so it joins on and
+     sits quieter. */
+  .prose :global(pre[data-language="text"]) {
+    margin-top: -16px;
+    border-top: 0;
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+    background: var(--panel-sunk) !important;
+    color: var(--muted);
+  }
+  .prose :global(pre[data-language="text"] span) { color: var(--muted) !important; }
+
+  /* A program the page shows in order to be rejected. */
+  .prose :global(pre[data-language="monty-error"]) {
+    border-left: 2px solid var(--accent);
+  }
+  .prose :global(:not(pre) > code) { color: var(--code-lit); font-size: 0.88em; }
+  .prose :global(a) { color: var(--accent); text-decoration-color: var(--line); }
+  .prose :global(hr) {
+    height: 10px; border: 0; margin: 26px 0; background-color: var(--line);
+    -webkit-mask-image: var(--wave); mask-image: var(--wave);
+    -webkit-mask-repeat: repeat-x; mask-repeat: repeat-x;
+    -webkit-mask-size: 28px 10px; mask-size: 28px 10px;
+  }
+</style>

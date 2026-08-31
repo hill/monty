@@ -1,0 +1,12 @@
+---
+/** items: [{ href, label, note?, external? }] */
+const { items = [], two = true } = Astro.props;
+---
+<div class={two ? "rows two" : "rows"}>
+  {items.map((i) => (
+    <a class="row" href={i.href}>
+      <span>{i.label}</span>
+      <span>{i.note ?? (i.external ? "↗" : "→")}</span>
+    </a>
+  ))}
+</div>

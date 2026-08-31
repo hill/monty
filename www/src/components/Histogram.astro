@@ -1,0 +1,110 @@
+---
+/**
+ * A histogram of a real distribution, drawn full width along the foot of the
+ * page. It leans toward the pointer and otherwise drifts on its own. No box,
+ * no caption, no readout — it is the floor of the page, not an exhibit.
+ */
+---
+<div class="hist" aria-hidden="true"><canvas></canvas></div>
+
+<style>
+  .hist {
+    position: relative;
+    width: 100vw;
+    margin-left: calc(50% - 50vw);
+    height: 120px;
+    pointer-events: none;
+  }
+  .hist canvas { display: block; width: 100%; height: 100%; }
+  @media (max-width: 640px) { .hist { height: 84px; } }
+</style>
+
+<script>
+  const TAU = Math.PI * 2;
+  const root = document.querySelector<HTMLElement>(".hist");
+  if (root) {
+    const canvas = root.querySelector("canvas")!;
+    const ctx = canvas.getContext("2d")!;
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    const BINS = 72;
+    const counts = new Float64Array(BINS);
+    const LO = -3.6, HI = 3.6;
+    let w = 0, h = 0;
+    let mu = 0, sigma = 1, tMu = 0, tSigma = 1, touched = false;
+    const t0 = performance.now();
+
+    const size = () => {
+      const dpr = Math.min(devicePixelRatio || 1, 2);
+      const r = canvas.getBoundingClientRect();
+      w = r.width; h = r.height;
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    size();
+    new ResizeObserver(size).observe(canvas);
+
+    const gauss = () => {
+      let u = 0, v = 0;
+      while (u === 0) u = Math.random();
+      while (v === 0) v = Math.random();
+      return Math.sqrt(-2 * Math.log(u)) * Math.cos(TAU * v);
+    };
+
+    // Samples land in bins and the bins decay, so the shape follows the
+    // pointer instead of snapping to it. This is a running histogram of an
+    // actual sample stream, not a plotted curve.
+    const sample = (n: number) => {
+      for (let i = 0; i < BINS; i++) counts[i] *= 0.94;
+      for (let k = 0; k < n; k++) {
+        const x = mu + gauss() * sigma;
+        const b = Math.floor(((x - LO) / (HI - LO)) * BINS);
+        if (b >= 0 && b < BINS) counts[b] += 1;
+      }
+    };
+
+    const ink = () =>
+      getComputedStyle(document.documentElement).getPropertyValue("--fg").trim();
+
+    const draw = () => {
+      ctx.clearRect(0, 0, w, h);
+      let peak = 0;
+      for (let i = 0; i < BINS; i++) peak = Math.max(peak, counts[i]);
+      if (peak <= 0) return;
+      const bw = w / BINS;
+      const colour = ink();
+      for (let i = 0; i < BINS; i++) {
+        const v = counts[i] / peak;
+        if (v <= 0.004) continue;
+        const bh = v * (h - 6);
+        ctx.fillStyle = colour;
+        ctx.globalAlpha = 0.06 + v * 0.14;
+        ctx.fillRect(i * bw + 0.5, h - bh, bw - 1, bh);
+      }
+      ctx.globalAlpha = 1;
+    };
+
+    addEventListener("pointermove", (e) => {
+      touched = true;
+      tMu = (e.clientX / innerWidth - 0.5) * 4.4;
+      tSigma = 0.45 + (e.clientY / innerHeight) * 1.2;
+    }, { passive: true });
+
+    const loop = () => {
+      if (!touched) {
+        const t = (performance.now() - t0) / 1000;
+        tMu = Math.sin(t * 0.19) * 1.5;
+        tSigma = 0.85 + Math.sin(t * 0.13 + 1) * 0.3;
+      }
+      mu += (tMu - mu) * 0.045;
+      sigma += (tSigma - sigma) * 0.045;
+      sample(90);
+      draw();
+      requestAnimationFrame(loop);
+    };
+
+    if (reduced) { for (let i = 0; i < 40; i++) sample(90); draw(); }
+    else requestAnimationFrame(loop);
+  }
+</script>

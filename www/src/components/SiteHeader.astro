@@ -1,0 +1,31 @@
+---
+const { current } = Astro.props;
+const links = [
+  { href: "/try", label: "try" },
+  { href: "/docs", label: "docs" },
+  { href: "/packages", label: "packages" },
+];
+---
+<header class="site">
+  <a class="brand" href="/">monty</a>
+  <nav>
+    {links.map((l) => (
+      <a href={l.href} aria-current={current === l.label ? "page" : undefined}>{l.label}</a>
+    ))}
+  </nav>
+</header>
+
+<style>
+  .site {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    padding-bottom: 4px;
+  }
+  .brand { text-decoration: none; font-weight: 500; }
+  .site nav { display: flex; gap: 16px; }
+  .site nav a { color: var(--muted); text-decoration: none; }
+  .site nav a:hover { color: var(--fg); }
+  .site nav a[aria-current="page"] { color: var(--fg); }
+</style>

@@ -1,0 +1,180 @@
+---
+import Layout from "../layouts/Layout.astro";
+import Logo from "../components/Logo.astro";
+import Code from "../components/Code.astro";
+import Section from "../components/Section.astro";
+
+const description =
+  "monty is a small statically typed language where images, audio and video are native types and every model answer is a probability distribution.";
+---
+
+<Layout
+  title="monty programming language"
+  description={description}
+  header={false}
+  histogram={true}
+>
+  <section class="hero">
+    <div class="lockup">
+      <Logo size={40} />
+      <span class="wordmark">monty</span>
+    </div>
+    <p>
+      A statically typed scripting language. Images, audio and video are
+      native types. Anything a model infers has type <code>Dist[T]</code>, a
+      distribution the checker will not let you read as a fact.
+    </p>
+    <div class="actions">
+      <a class="button primary" href="/try">try it in the browser</a>
+      <a class="button" href="/docs">read the notes</a>
+      <a class="button" href="https://github.com/hill/monty">source</a>
+    </div>
+  </section>
+
+  <Section title="media">
+    <p slot="intro">
+      An image has spatial extent. Audio and video have temporal extent.
+      Slicing either gives a view, not a copy, and the view keeps its source
+      coordinates. A region knows where in the picture it came from. A clip
+      knows its offset in the timeline. Linus Lee's
+      <a href="https://stream.thesephist.com/updates/1634798898">Media-native
+      programming languages</a> asks what changes when
+      <code>photo.findAll(:car)</code> is a primitive. This is one answer.
+    </p>
+    <Code code={`let photo = image("desk.jpg")
+photo.find("coffee mug")     # [<coffee mug 212,80 340,190> ~ 0.91]
+photo.text()                 # "Q3 Roadmap, draft"
+photo ~ "a tidy desk"        # 0.31
+
+let call = audio("meeting.m4a")
+call[10s:45s].transcribe()`} />
+  </Section>
+
+  <Section title="uncertainty">
+    <p slot="intro">
+      A perceptual or estimated value has type <code>Dist[T]</code>, carried as
+      a vector of samples. Arithmetic lifts over distributions and samples pair
+      by index, so <code>d - d</code> is exactly zero. Comparison gives
+      <code>Dist[bool]</code>, not <code>bool</code>. Collapsing one into a
+      branch takes a stated confidence, written <code>@ 0.9</code>, and the
+      checker rejects the program without it. The rule comes from
+      <a href="https://www.cs.utexas.edu/~bornholt/papers/uncertaint-asplos14.pdf">Uncertain&lt;T&gt;</a>
+      (Bornholt, Mytkowicz and McKinley, ASPLOS 2014). Written estimates use the
+      <code>20 to 40</code> interval notation from
+      <a href="https://www.squiggle-language.com/docs/Guides/DistributionCreation">Squiggle</a>
+      and <a href="https://www.getguesstimate.com/">Guesstimate</a>.
+    </p>
+    <Code code={`let cars = image("street.jpg").count("car")
+
+mean(cars)
+p(cars > 2)
+
+if cars > 2 { }              # error: branching on a distribution
+if (cars > 2) @ 0.9 { }      # without a confidence level`} />
+  </Section>
+
+  <Section title="types">
+    <p slot="intro">
+      A record type is a schema. <code>ask(T)</code> serialises the type to
+      <a href="https://json-schema.org/">JSON Schema</a>, so literal unions
+      become enums and <code>where</code> clauses become constraints, the same
+      shape as
+      <a href="https://platform.openai.com/docs/guides/structured-outputs">structured
+      outputs</a>. <code>as T</code> validates incoming <code>Json</code>
+      against that type and gives back either a <code>T</code> or a list of
+      issues with field paths. <a href="https://zod.dev/">Zod</a> and
+      <a href="https://docs.pydantic.dev/latest/">Pydantic</a> exist because
+      their host languages erase types at runtime. monty keeps them, so there
+      is no second declaration to hold in sync.
+    </p>
+    <Code code={`type Receipt = {
+  vendor: str where len(it) >= 1,
+  total: num where it >= 0,
+  currency: str in ["USD", "AUD", "EUR"] = "AUD",
+}
+
+let receipt, issues = image("receipt.jpg").ask(Receipt) as Receipt`} />
+  </Section>
+
+  <Section title="packages">
+    <p slot="intro">
+      A package is a directory. Every <code>.mt</code> file directly inside it
+      forms one module, loaded in name order. An import is a path, resolved
+      against the importing file or a search path. There is no manifest, no
+      version and no lockfile, which follows
+      <a href="https://go.dev/ref/spec#Packages">Go's package model</a>. The
+      <a href="/packages/web">web package</a> covers HTTP, server-sent events,
+      websockets, SHA-1 and base64 in 1158 lines of monty, with no Python in
+      it.
+    </p>
+    <Code code={`use "packages/sqlite"
+use "vendor/analytics" as stats
+
+let db = sqlite.open("shop.db")`} />
+  </Section>
+
+  <Section title="agents">
+    <p slot="intro">
+      <code>monty session</code> reads JSON lines on stdin and writes one JSON
+      object per line. <code>monty mcp</code> exposes the same evaluator over
+      the <a href="https://modelcontextprotocol.io/">Model Context
+      Protocol</a>. Each session holds one interpreter, so bindings persist
+      between calls. Every diagnostic carries a line, a column and a suggested
+      fix. Doc comments hold <code>#=&gt;</code> examples that run as tests,
+      after Python's
+      <a href="https://docs.python.org/3/library/doctest.html">doctest</a>.
+    </p>
+    <Code lang="json" code={`{"session":"a","code":"let order = raw as Order"}
+{"session":"a","code":"order.qty * 2"}`} />
+  </Section>
+
+  <Section title="get it">
+    <p slot="intro">
+      The language and the distribution core have no dependencies. Media and
+      local models are an optional extra. Nothing leaves the machine.
+    </p>
+
+    <Code lang="sh" code={`uv tool install monty-lang`} />
+
+    <table class="cmds">
+      <tbody>
+        <tr><td><code>monty repl</code></td><td>a session with history, completion and live colouring</td></tr>
+        <tr><td><code>monty run f.mt</code></td><td>check a file, run it, print the trailing value</td></tr>
+        <tr><td><code>monty -e '…'</code></td><td>evaluate one expression and print it</td></tr>
+        <tr><td><code>monty test</code></td><td>run every <code>test</code> block and every <code>#=&gt;</code> example</td></tr>
+        <tr><td><code>monty fmt</code></td><td>one style, no options</td></tr>
+        <tr><td><code>monty lint</code></td><td>findings as text, or as JSON with <code>--json</code></td></tr>
+        <tr><td><code>monty doc</code></td><td>public names and their docs, or JSON with <code>--json</code></td></tr>
+        <tr><td><code>monty session</code></td><td>JSON lines on stdin, one JSON object per line back</td></tr>
+        <tr><td><code>monty mcp</code></td><td>the same evaluator over the Model Context Protocol</td></tr>
+        <tr><td><code>monty notebook f.mt</code></td><td>a reactive notebook, where the file stays ordinary monty</td></tr>
+      </tbody>
+    </table>
+
+    <p class="tail">
+      Read the <a href="/docs">documentation</a>, browse the
+      <a href="/packages">packages</a>, or run it in the
+      <a href="/try">browser repl</a>. Source is on
+      <a href="https://github.com/hill/monty">GitHub</a>.
+    </p>
+  </Section>
+</Layout>
+
+<style>
+  .hero .actions { margin-top: 4px; }
+
+  /* A command table rather than a stack of link cards. It carries real
+     information and looks nothing like the reference site. */
+  .cmds { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+  .cmds td { padding: 7px 0; border-top: 1px solid var(--line); vertical-align: baseline; }
+  .cmds tr:first-child td { border-top: 0; }
+  .cmds td:first-child { width: 15rem; white-space: nowrap; padding-right: 18px; }
+  .cmds td:last-child { color: var(--muted); }
+  .tail { margin-top: 4px; }
+
+  @media (max-width: 620px) {
+    .cmds td { display: block; border-top: 0; padding: 2px 0; }
+    .cmds tr { display: block; padding: 8px 0; border-top: 1px solid var(--line); }
+    .cmds td:first-child { width: auto; }
+  }
+</style>

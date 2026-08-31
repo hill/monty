@@ -1,0 +1,146 @@
+{
+  "name": "std",
+  "path": "std",
+  "summary": "monty's standard library.",
+  "description": "Everything a program keeps rewriting: pulling a stream into a list, filtering and mapping lazily, and the small list and string helpers that are not primitive enough to be builtins. It is an ordinary monty package, found on the search path like any other, and it is written in monty so it reads as an example of the language rather than a black box:",
+  "example": "use \"std\"\nstd.collect(std.take_while(source, small))",
+  "files": [
+    "std.mt"
+  ],
+  "entries": [
+    {
+      "name": "collect",
+      "kind": "fn",
+      "signature": "fn collect[T](source: Stream[T]) -> T[]",
+      "doc": "Pull a stream into a list, which is where laziness ends.\n\n  collect(counting(1).take(3))  #=> [1, 2, 3]",
+      "doctests": [
+        {
+          "expression": "collect(counting(1).take(3))",
+          "expected": "[1, 2, 3]",
+          "line": 18
+        }
+      ],
+      "file": "std.mt",
+      "line": 19
+    },
+    {
+      "name": "keep",
+      "kind": "fn",
+      "signature": "fn keep[T](source: Stream[T], wanted: fn(T) -> bool) -> Stream[T]",
+      "doc": "Keep only the elements a test accepts, lazily.",
+      "doctests": [],
+      "file": "std.mt",
+      "line": 28
+    },
+    {
+      "name": "map_stream",
+      "kind": "fn",
+      "signature": "fn map_stream[T](source: Stream[T], change: fn(T) -> T) -> Stream[T]",
+      "doc": "Apply a function to every element, lazily.",
+      "doctests": [],
+      "file": "std.mt",
+      "line": 37
+    },
+    {
+      "name": "take_while",
+      "kind": "fn",
+      "signature": "fn take_while[T](source: Stream[T], wanted: fn(T) -> bool) -> Stream[T]",
+      "doc": "Everything up to the first element a test rejects.",
+      "doctests": [],
+      "file": "std.mt",
+      "line": 44
+    },
+    {
+      "name": "drop_while",
+      "kind": "fn",
+      "signature": "fn drop_while[T](source: Stream[T], unwanted: fn(T) -> bool) -> Stream[T]",
+      "doc": "Everything after the first element a test rejects.",
+      "doctests": [],
+      "file": "std.mt",
+      "line": 54
+    },
+    {
+      "name": "counting",
+      "kind": "fn",
+      "signature": "fn counting(from: num) -> Stream[num]",
+      "doc": "The numbers from `from` up, without end.",
+      "doctests": [],
+      "file": "std.mt",
+      "line": 67
+    },
+    {
+      "name": "enumerate",
+      "kind": "fn",
+      "signature": "fn enumerate[T](source: Stream[T]) -> Stream[{at: num, value: T}]",
+      "doc": "Each element paired with its position, starting at zero.",
+      "doctests": [],
+      "file": "std.mt",
+      "line": 76
+    },
+    {
+      "name": "first",
+      "kind": "fn",
+      "signature": "fn first[T](items: T[]) -> T?",
+      "doc": "The first element, or missing when there is none.",
+      "doctests": [],
+      "file": "std.mt",
+      "line": 87
+    },
+    {
+      "name": "last",
+      "kind": "fn",
+      "signature": "fn last[T](items: T[]) -> T?",
+      "doc": "The last element, or missing when there is none.",
+      "doctests": [],
+      "file": "std.mt",
+      "line": 95
+    },
+    {
+      "name": "any",
+      "kind": "fn",
+      "signature": "fn any[T](items: T[], wanted: fn(T) -> bool) -> bool",
+      "doc": "Whether any element passes a test.",
+      "doctests": [],
+      "file": "std.mt",
+      "line": 103
+    },
+    {
+      "name": "all_of",
+      "kind": "fn",
+      "signature": "fn all_of[T](items: T[], wanted: fn(T) -> bool) -> bool",
+      "doc": "Whether every element passes a test.",
+      "doctests": [],
+      "file": "std.mt",
+      "line": 113
+    },
+    {
+      "name": "reverse",
+      "kind": "fn",
+      "signature": "fn reverse[T](items: T[]) -> T[]",
+      "doc": "The elements in reverse.",
+      "doctests": [],
+      "file": "std.mt",
+      "line": 123
+    },
+    {
+      "name": "unique",
+      "kind": "fn",
+      "signature": "fn unique[T](items: T[]) -> T[]",
+      "doc": "The list without duplicates, keeping the first of each.",
+      "doctests": [],
+      "file": "std.mt",
+      "line": 134
+    },
+    {
+      "name": "chunks",
+      "kind": "fn",
+      "signature": "fn chunks[T](items: T[], size: num where it >= 1) -> T[][]",
+      "doc": "The list in fixed-size chunks, the last possibly short.",
+      "doctests": [],
+      "file": "std.mt",
+      "line": 145
+    }
+  ],
+  "uses": [],
+  "native": false
+}

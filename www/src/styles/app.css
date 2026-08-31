@@ -1,0 +1,252 @@
+/* monty.
+   Mono for everything you read, one condensed display face for the headings
+   that carry the rhythm, and one hue throughout. Every colour below is the same
+   family — background, text, muted text, rules and panels all carry the tint,
+   so the page reads as one material rather than as an accent applied to white.
+   Swapping --h re-tunes the whole site. */
+
+:root {
+  --bg: #e9edf3;
+  --fg: #151b26;
+  --muted: #536073;
+  --line: #c5cedb;
+  --panel: #f5f7fa;
+  --panel-sunk: #dde4ed;
+  --accent: #2b5bd7;
+  --accent-bright: #4a76e0;
+  --accent-deep: #1e46a8;
+  --accent-ink: #16336f;
+  --accent-fg: #f5f7fa;
+
+  /* Code stays inside the hue: keywords take the accent, literals are the
+     same blue held back, comments are lighter again. Nothing off-palette. */
+  --code-kw: var(--accent);
+  --code-lit: #4e6b8f;
+  --code-com: #5f6b82;   /* 5.0:1 on panel, 4.6:1 on bg -- AA either way */
+
+  --mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, Consolas, monospace;
+  --wave: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2228%22%20height%3D%2210%22%20viewBox%3D%220%200%2028%2010%22%3E%3Cpath%20d%3D%22M0.00%2C5.00L0.44%2C4.71L0.88%2C4.41L1.31%2C4.13L1.75%2C3.85L2.19%2C3.59L2.62%2C3.33L3.06%2C3.10L3.50%2C2.88L3.94%2C2.68L4.38%2C2.51L4.81%2C2.35L5.25%2C2.23L5.69%2C2.13L6.12%2C2.06L6.56%2C2.01L7.00%2C2.00L7.44%2C2.01L7.88%2C2.06L8.31%2C2.13L8.75%2C2.23L9.19%2C2.35L9.62%2C2.51L10.06%2C2.68L10.50%2C2.88L10.94%2C3.10L11.38%2C3.33L11.81%2C3.59L12.25%2C3.85L12.69%2C4.13L13.12%2C4.41L13.56%2C4.71L14.00%2C5.00L14.44%2C5.29L14.88%2C5.59L15.31%2C5.87L15.75%2C6.15L16.19%2C6.41L16.62%2C6.67L17.06%2C6.90L17.50%2C7.12L17.94%2C7.32L18.38%2C7.49L18.81%2C7.65L19.25%2C7.77L19.69%2C7.87L20.12%2C7.94L20.56%2C7.99L21.00%2C8.00L21.44%2C7.99L21.88%2C7.94L22.31%2C7.87L22.75%2C7.77L23.19%2C7.65L23.62%2C7.49L24.06%2C7.32L24.50%2C7.12L24.94%2C6.90L25.38%2C6.67L25.81%2C6.41L26.25%2C6.15L26.69%2C5.87L27.12%2C5.59L27.56%2C5.29L28.00%2C5.00%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222.0%22%20stroke-linecap%3D%22round%22%2F%3E%3C%2Fsvg%3E");
+  --display: "Anton", "Haettenschweiler", "Arial Narrow Bold", sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--mono);
+  font-size: 15px;
+  font-weight: 400;
+  font-variant-ligatures: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+body { padding: 24px; }
+
+main {
+  width: min(720px, 100%);
+  margin: 0 auto;
+  display: grid;
+  gap: 56px;
+}
+
+/* Docs run wider, because they carry a sidebar beside the prose. */
+main.wide { width: min(1080px, 100%); gap: 32px; }
+
+.docs-layout {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 40px;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .docs-layout { grid-template-columns: 1fr; gap: 20px; }
+}
+
+/* ── hero ──────────────────────────────────────────────────────────────── */
+
+.hero {
+  display: grid;
+  gap: 16px;
+  justify-items: start;
+  align-content: center;
+  padding: 40px 0 8px;
+}
+
+.hero .lockup { display: flex; align-items: center; gap: 14px; }
+
+.hero p { max-width: 62ch; }
+
+h1 { margin: 0; font-size: 1rem; font-weight: 400; }
+
+p { margin: 0; color: var(--muted); line-height: 1.6; }
+p code, li code { color: var(--fg); }
+
+a, a:visited { color: var(--fg); }
+a:hover { color: var(--accent); }
+
+/* ── buttons ───────────────────────────────────────────────────────────────
+   Lifted from banksia.bio's skeuo-button: a gradient to the bottom, a white
+   inset highlight along the top edge, two soft drops, and a press that moves
+   the button down a pixel and swaps the highlight for an inset shadow. */
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  padding: 9px 16px;
+  background: linear-gradient(to bottom, #ffffff, var(--panel-sunk));
+  color: var(--fg);
+  text-decoration: none;
+  font: inherit;
+  cursor: pointer;
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.6),
+    0 1px 2px 0 rgba(21, 27, 38, 0.05),
+    0 2px 6px -1px rgba(21, 27, 38, 0.04);
+  transition: background 100ms ease, box-shadow 100ms ease, transform 100ms ease;
+}
+.button:hover { background: linear-gradient(to bottom, #ffffff, var(--panel)); }
+.button:active {
+  transform: translateY(1px);
+  box-shadow: inset 0 1px 2px 0 rgba(21, 27, 38, 0.1);
+}
+
+.button.primary {
+  color: #f5f7fa;
+  border-color: var(--accent-ink);
+  background: linear-gradient(to bottom, var(--accent-bright), var(--accent-deep));
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0 0 rgba(0, 0, 0, 0.18),
+    0 1px 2px 0 rgba(15, 30, 70, 0.32),
+    0 2px 6px -1px rgba(15, 30, 70, 0.22);
+}
+.button.primary:hover {
+  background: linear-gradient(to bottom, #5b86e8, #21489f);
+}
+.button.primary:active {
+  transform: translateY(1px);
+  box-shadow:
+    inset 0 1px 2px 0 rgba(0, 0, 0, 0.35),
+    inset 0 -1px 0 0 rgba(255, 255, 255, 0.1);
+}
+
+/* ── sections ──────────────────────────────────────────────────────────── */
+
+section.block { display: grid; gap: 14px; }
+
+h2 {
+  margin: 0 0 -2px;
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: clamp(2.1rem, 6.5vw, 3.4rem);
+  line-height: 0.92;
+  letter-spacing: 0.005em;
+  text-transform: lowercase;
+  color: var(--fg);
+  max-width: 16ch;
+}
+
+/* Two-word lines, microduck style: the break is authored, not left to luck. */
+h2 .b { display: block; }
+
+.wordmark {
+  font-family: var(--display);
+  font-size: clamp(2.6rem, 9vw, 4.2rem);
+  line-height: 0.86;
+  letter-spacing: 0.01em;
+  color: var(--fg);
+  margin: 0;
+  text-transform: lowercase;
+}
+
+.panel {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.panel > .head {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.panel .out {
+  border-top: 1px solid var(--line);
+  background: var(--panel-sunk);
+  padding: 10px 14px;
+  white-space: pre-wrap;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.6;
+  margin: 0;
+}
+
+.rows { display: grid; gap: 10px; }
+.rows.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  text-decoration: none;
+  color: var(--fg);
+}
+.row:hover { border-color: var(--accent); }
+.row span:last-child { color: var(--muted); }
+
+/* ── code ──────────────────────────────────────────────────────────────── */
+
+.tok-kw  { color: var(--code-kw); }
+.tok-str { color: var(--code-lit); }
+.tok-num { color: var(--code-lit); }
+.tok-com { color: var(--code-com); }
+
+@media (max-width: 640px) {
+  .rows.two { grid-template-columns: 1fr; }
+  main { gap: 40px; }
+}
+
+/* ── wavy rule ─────────────────────────────────────────────────────────────
+   The same curve the mark is built from, tiled. Drawn as a mask over a solid
+   colour so it follows --line and the theme, rather than being baked in. */
+
+.wave {
+  height: 10px;
+  border: 0;
+  margin: 0;
+  background-color: var(--line);
+  -webkit-mask-image: var(--wave);
+  mask-image: var(--wave);
+  -webkit-mask-repeat: repeat-x;
+  mask-repeat: repeat-x;
+  -webkit-mask-size: 28px 10px;
+  mask-size: 28px 10px;
+  -webkit-mask-position: center;
+  mask-position: center;
+}
+
+.wave.strong { background-color: var(--muted); }
+.wave.accent { background-color: var(--accent); }
