@@ -1,37 +1,55 @@
 ---
 /**
- * One card, sized to be screenshotted and dropped on a slide. Nothing on the
- * page but the card and a line telling you to crop it, so a rectangular
- * selection around the card is the whole job.
+ * One card, sized to be screenshotted and dropped on a slide: dark, taller
+ * than it is wide, and set large enough to stay legible once it has been
+ * scaled down. `?bare` hides the crop note so an automated capture can trim
+ * straight to the ink.
  */
 import "../styles/app.css";
 import Logo from "../components/Logo.astro";
 import { highlight } from "../lib/highlight.mjs";
 
-const code = `# how many treats to pack for the dog park
+// Every number in a comment is one the interpreter actually printed. The
+// perception outputs are illustrative, as they are on the index page.
+const code = `# media is a native type
 
 let park = image("park.jpg")
+park.find("dog")             # <dog 212,80 340,190> ~ 0.94
+park.text()                  # "KEEP OFF THE GRASS"
+park ~ "a good boy"          # 0.87
 
-park.find("dog")                # <dog 212,80 340,190> ~ 0.94
-park.text()                     # "PLEASE KEEP OFF THE GRASS"
-park ~ "a good boy"             # 0.87
+let dogs = park.count("dog")
+let treats = dogs * (2 to 5)
 
-let dogs = park.count("dog")    # a distribution, not a number
-let treats = dogs * (2 to 5)    # an estimate, said out loud
+mean(treats)                 # 9.55901
+p(treats > 5)                # 0.9745
 
-mean(treats)                    # 10.7
-p(treats > 5)                   # 0.96
+# a folder of receipts
 
-if treats > 5 { }               # error: branching on a distribution
-if (treats > 5) @ 0.9 {         # so say how sure you need to be
-  print("bring the big bag")
+type Receipt = {
+  vendor: str where len(it) >= 1,
+  total: num where it >= 0,
+  tax: num?,
 }
 
-test "you never pack a negative number of treats" {
-  assert p(treats >= 0) == 1
+fn charged(r: Receipt) -> num {
+  return r.total + (r.tax ?? 0)
+}
+
+let spent = 0
+for path in files("receipts/*.jpg") {
+  let r, bad = image(path).ask(Receipt) as Receipt
+  match r {
+    missing => { print(f"skipped {path}") }
+    r => { spent = spent + charged(r) }
+  }
+}
+
+test "a receipt with no tax still charges" {
+  assert charged({vendor: "ACME", total: 12, tax: missing}) == 12
 }`;
 
-const html = await highlight(code, "monty");
+const html = await highlight(code, "monty", "monty-dark");
 ---
 
 <!doctype html>
@@ -50,80 +68,97 @@ const html = await highlight(code, "monty");
     <figure class="card">
       <figcaption class="card-head">
         <span class="lockup">
-          <Logo size={22} />
+          <Logo size={30} />
           <span class="wordmark">monty</span>
         </span>
-        <span class="tagline">media is native, and a guess stays a guess</span>
+        <span class="tagline">
+          a media&#8209;native probabilistic programming language
+          with deep LLM integration
+        </span>
       </figcaption>
+
       <div class="card-code" set:html={html} />
     </figure>
 
-    <p class="crop">Crop the card. It is 900&nbsp;&times;&nbsp;auto at 1&times;, so shoot it on a retina display for a clean 2&times; paste.</p>
+    <p class="crop" id="crop">
+      Crop the card. Add <code>?bare</code> to drop this line.
+    </p>
+
+    <!-- ?bare leaves the card alone on the page, so a capture can trim to the
+         ink without catching this note. -->
+    <script is:inline>
+      if (location.search.includes("bare")) document.getElementById("crop").hidden = true;
+    </script>
 
     <style>
-      /* The page is a backdrop for one rectangle, so it drops the site's
-         720px column and centres instead. */
+      /* The card is dark, so the page redefines the palette rather than
+         inverting anything: same hue, ink instead of paper. */
       body.slide-page {
+        --bg: #0d111a;
+        --fg: #dfe6f0;
+        --muted: #8d9ab0;
+        --line: #2b3547;
+        --panel: #151b26;
+        --accent: #7ba3f5;
+
         display: grid;
         place-content: center;
         justify-items: center;
         gap: 18px;
         min-height: 100vh;
         padding: 48px 24px;
+        background: var(--bg);
+        color: var(--fg);
       }
 
       .card {
-        width: min(900px, 100%);
+        width: min(660px, 100%);
         margin: 0;
         border: 1px solid var(--line);
-        border-radius: 16px;
+        border-radius: 14px;
         background: var(--panel);
         overflow: hidden;
-        box-shadow:
-          inset 0 1px 0 0 rgba(255, 255, 255, 0.7),
-          0 1px 2px 0 rgba(21, 27, 38, 0.05),
-          0 12px 32px -12px rgba(21, 27, 38, 0.18);
+        box-shadow: 0 18px 48px -18px rgba(0, 0, 0, 0.7);
       }
 
       .card-head {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 16px;
-        padding: 16px 28px 14px;
+        display: grid;
+        gap: 8px;
+        padding: 22px 26px 20px;
         border-bottom: 1px solid var(--line);
-        background: linear-gradient(to bottom, #ffffff, var(--panel));
+        background: linear-gradient(to bottom, #1c2433, var(--panel));
       }
 
-      .lockup { display: flex; align-items: baseline; gap: 10px; }
-      .lockup :global(svg) { align-self: center; }
+      .lockup { display: flex; align-items: center; gap: 12px; }
+      .lockup :global(svg) { color: var(--fg); }
 
       .wordmark {
         font-family: var(--display);
-        font-size: 1.5rem;
+        font-size: 2rem;
         letter-spacing: 0.01em;
         line-height: 1;
       }
 
-      .tagline { color: var(--muted); font-size: 0.82rem; text-align: right; }
+      /* Balanced so the second line is not one orphaned word. */
+      .tagline {
+        color: var(--muted);
+        font-size: 0.95rem;
+        line-height: 1.5;
+        text-wrap: balance;
+      }
 
       .card-code :global(pre) {
         margin: 0;
-        padding: 26px 28px 28px;
+        padding: 24px 26px;
         overflow-x: auto;
         font-size: 0.95rem;
-        line-height: 1.8;
+        line-height: 1.75;
         background: transparent !important;
       }
       .card-code :global(code) { font-family: inherit; }
 
-      .crop { color: var(--muted); font-size: 0.78rem; text-align: center; }
-
-      @media (max-width: 700px) {
-        .card-head { flex-direction: column; align-items: flex-start; gap: 6px; }
-        .tagline { text-align: left; }
-        .card-code :global(pre) { font-size: 0.8rem; padding: 18px 20px; }
-      }
+      .crop { color: var(--muted); font-size: 0.75rem; text-align: center; }
+      .crop code { color: var(--fg); }
     </style>
   </body>
 </html>
