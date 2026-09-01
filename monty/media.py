@@ -1,6 +1,7 @@
 import json
 import subprocess
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 
 from . import dist as D
@@ -64,6 +65,121 @@ def _coerce_record(raw: dict, record: dict) -> dict:
         else:
             out[field] = str(v)
     return out
+
+
+# Rec. 709 luma coefficients, ITU-R BT.709. These weight the encoded
+# channels, which is what a program comparing rendered output means by how
+# light a pixel is. Relative luminance would need the sRGB transfer function
+# undone first, so this member is called luma and not luminance.
+LUMA = (0.2126, 0.7152, 0.0722)
+
+
+@dataclass(frozen=True)
+class Colour:
+    """One pixel. Four channels, 0 to 255, alpha kept because an image that
+    arrived transparent has not become opaque."""
+
+    r: int
+    g: int
+    b: int
+    a: int = 255
+
+    def monty_repr(self) -> str:
+        hexes = f"#{self.r:02x}{self.g:02x}{self.b:02x}"
+        return hexes if self.a == 255 else hexes + f"{self.a:02x}"
+
+    @property
+    def luma(self) -> float:
+        return sum(w * c for w, c in zip(LUMA, (self.r, self.g, self.b)))
+
+    def attr(self, name: str):
+        """A member, as a monty value. The channels are whole numbers here
+        and nums there, because monty has one numeric type."""
+        if name in ("r", "g", "b", "a"):
+            return float(getattr(self, name))
+        if name == "luma":
+            return self.luma
+        if name == "hex":
+            return self.monty_repr()
+        raise MontyError(f"Colour has no field {name!r}")
+
+    def distance(self, other: "Colour") -> int:
+        """The largest difference across the four channels. Chebyshev, not
+        a perceptual metric: the question this layer asks is whether the
+        encoder wrote what the renderer meant."""
+        return max(
+            abs(self.r - other.r),
+            abs(self.g - other.g),
+            abs(self.b - other.b),
+            abs(self.a - other.a),
+        )
+
+
+def channel(value, what: str) -> int:
+    """A channel is a whole number from 0 to 255. Out of range fails rather
+    than clamping, because clamping is information thrown away in silence."""
+    if not isinstance(value, (int, float)) or float(value) != int(value):
+        raise MontyError(f"{what} wants a whole number, got {value}")
+    n = int(value)
+    if not 0 <= n <= 255:
+        raise MontyError(f"{what} is {n}, outside 0 to 255")
+    return n
+
+
+def colour_of_hex(text: str) -> Colour:
+    """CSS Color 4 hex notation: #rgb, #rgba, #rrggbb or #rrggbbaa."""
+    if not isinstance(text, str):
+        raise MontyError(f"colour wants a hex string, got {text}")
+    digits = text.removeprefix("#")
+    if len(digits) not in (3, 4, 6, 8) or any(d not in "0123456789abcdefABCDEF" for d in digits):
+        raise MontyError(
+            f"colour wants hex like \"#1e1e2e\", got {text!r}",
+        )
+    if len(digits) in (3, 4):
+        digits = "".join(d + d for d in digits)
+    parts = [int(digits[i : i + 2], 16) for i in range(0, len(digits), 2)]
+    return Colour(*parts) if len(parts) == 4 else Colour(*parts, 255)
+
+
+def _coord(value, axis: str, extent: int, line: int) -> int:
+    """A coordinate is a whole number inside the view. Fractions fail rather
+    than flooring: a pixel at 1.5 is a question about resampling, and the
+    program should ask it out loud."""
+    if not isinstance(value, (int, float)) or float(value) != int(value):
+        raise MontyError(
+            f"{axis} must be a whole number, got {value}",
+            line,
+            hint=f"floor({axis})",
+        )
+    i = int(value)
+    if not -extent <= i < extent:
+        raise MontyError(f"{axis} {i} out of range for extent {extent}", line)
+    return i % extent if extent else 0
+
+
+def _span(span, extent: int, line: int) -> range:
+    """A slice bound clamps, exactly as a list slice does."""
+    start, stop = span.start, span.stop
+    for bound in (start, stop):
+        if bound is not None and (
+            not isinstance(bound, (int, float)) or float(bound) != int(bound)
+        ):
+            raise MontyError(f"a slice bound must be a whole number, got {bound}", line)
+    lo = 0 if start is None else int(start)
+    hi = extent if stop is None else int(stop)
+    lo = lo + extent if lo < 0 else lo
+    hi = hi + extent if hi < 0 else hi
+    lo = max(0, min(lo, extent))
+    hi = max(lo, min(hi, extent))
+    return range(lo, hi)
+
+
+@dataclass(frozen=True)
+class Span:
+    """One axis of a two-key subscript, when that axis is a slice."""
+
+    start: float | None
+    stop: float | None
 
 
 class MImage:
@@ -172,7 +288,134 @@ class MImage:
     def index(self, key):
         if isinstance(key, Region):
             return MImage(self.path, key.box)
-        raise MontyError("images are indexed with a region, like img[hits[0]]")
+        raise MontyError(
+            "one image index is a region, like img[hits[0]]; two are pixels,"
+            " like img[x, y]"
+        )
+
+    # ---- the exact layer -------------------------------------------------
+    #
+    # Nothing below calls a model, and nothing below returns evidence. A
+    # pixel is a fact, and so is an extent.
+
+    def bounds(self) -> tuple:
+        """The view's box in source coordinates, whole and clamped to the
+        source. A detector's box may hang off an edge; a decoded buffer
+        cannot."""
+        w, h = runtime().size(self.path)
+        if self.box is None:
+            return (0, 0, w, h)
+        x1, y1, x2, y2 = (round(v) for v in self.box)
+        x1 = max(0, min(x1, w))
+        y1 = max(0, min(y1, h))
+        return (x1, y1, max(x1, min(x2, w)), max(y1, min(y2, h)))
+
+    def extent(self) -> tuple:
+        x1, y1, x2, y2 = self.bounds()
+        return (x2 - x1, y2 - y1)
+
+    def attr(self, name: str):
+        """width and height read the header, x and y come from the box. All
+        four are cheap, which is why they are attributes and pixels() is a
+        method."""
+        x1, y1, x2, y2 = self.bounds()
+        values = {"width": x2 - x1, "height": y2 - y1, "x": x1, "y": y1}
+        if name not in values:
+            raise MontyError(f"{self.type_name()} has no field {name!r}")
+        return float(values[name])
+
+    def type_name(self) -> str:
+        return "Region" if isinstance(self, Region) else "Image"
+
+    def buffer(self) -> tuple:
+        box = None if self.box is None else self.bounds()
+        return runtime().pixels(self.path, box)
+
+    def at(self, x, y, line: int = 0) -> Colour:
+        w, h = self.extent()
+        cx = _coord(x, "x", w, line)
+        cy = _coord(y, "y", h, line)
+        bw, _, data = self.buffer()
+        i = (cy * bw + cx) * 4
+        return Colour(data[i], data[i + 1], data[i + 2], data[i + 3])
+
+    def row(self, span, y, line: int = 0) -> list:
+        w, h = self.extent()
+        cy = _coord(y, "y", h, line)
+        bw, _, data = self.buffer()
+        out = []
+        for cx in _span(span, w, line):
+            i = (cy * bw + cx) * 4
+            out.append(Colour(data[i], data[i + 1], data[i + 2], data[i + 3]))
+        return out
+
+    def column(self, x, span, line: int = 0) -> list:
+        w, h = self.extent()
+        cx = _coord(x, "x", w, line)
+        bw, _, data = self.buffer()
+        out = []
+        for cy in _span(span, h, line):
+            i = (cy * bw + cx) * 4
+            out.append(Colour(data[i], data[i + 1], data[i + 2], data[i + 3]))
+        return out
+
+    def view(self, xs, ys, line: int = 0) -> "MImage":
+        """A rectangular view. Bounds are relative to this view, as a slice
+        of a slice is for a string, and nothing decodes here."""
+        w, h = self.extent()
+        x1, y1, _, _ = self.bounds()
+        xr = _span(xs, w, line)
+        yr = _span(ys, h, line)
+        return MImage(
+            self.path,
+            (x1 + xr.start, y1 + yr.start, x1 + xr.stop, y1 + yr.stop),
+        )
+
+    def m_pixels(self) -> list:
+        """Every pixel of this view, row major. This materialises, which is
+        why it is spelled as work."""
+        w, h, data = self.buffer()
+        return [
+            Colour(data[i], data[i + 1], data[i + 2], data[i + 3])
+            for i in range(0, w * h * 4, 4)
+        ]
+
+    def compare(self, other: "MImage", tolerance: float) -> dict:
+        """Every pixel within a tolerance, and where the worst one is. The
+        report is what a failed assertion prints, because two images print
+        their filenames and a reader learns nothing from that."""
+        mine = self.extent()
+        theirs = other.extent()
+        if mine != theirs:
+            raise MontyError(
+                f"near wants images of one size, got {mine[0]}x{mine[1]}"
+                f" and {theirs[0]}x{theirs[1]}"
+            )
+        w, h, a = self.buffer()
+        _, _, b = other.buffer()
+        differ, worst, where = 0, -1, (0, 0)
+        # Identical rows are the common case in a golden test, and comparing
+        # their bytes skips four subtractions per pixel.
+        for y in range(h):
+            row = slice(y * w * 4, (y + 1) * w * 4)
+            if a[row] == b[row]:
+                continue
+            for x in range(w):
+                i = (y * w + x) * 4
+                gap = max(abs(a[i + c] - b[i + c]) for c in range(4))
+                if gap > tolerance:
+                    differ += 1
+                    if gap > worst:
+                        worst, where = gap, (x, y)
+        return {
+            "same": differ == 0,
+            "differ": differ,
+            "total": w * h,
+            "worst": worst,
+            "at": where,
+            "left": self.at(*where) if differ else None,
+            "right": other.at(*where) if differ else None,
+        }
 
 
 class Region(MImage):

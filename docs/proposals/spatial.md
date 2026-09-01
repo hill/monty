@@ -9,7 +9,7 @@
 program can filter them with `@` and crop with `photo[r]`, and that is all.
 It cannot ask whether a person stands left of a bus, whether a label sits
 inside a bottle, or whether one clip happened during another, without
-dropping to raw numbers the language does not even expose. This note adds
+computing it from the extents `docs/pixels.md` opened. This note adds
 relations as operators. They read as a query, and the result keeps the
 evidence of every detection that took part.
 
@@ -59,7 +59,10 @@ filters it and the notebook draws it as an overlay on the one image.
 Mixing `Region` and `Clip` is a type error. A temporal word on regions, or a
 spatial word on clips, is a type error with a hint naming the right word.
 `overlaps` takes its meaning from the operand type. A plain `Image` or
-`Video` has no box and is an error with the hint "use find()".
+`Video` is an error with the hint "use find()", because the nine directional
+words are about detections. `near` is the exception: on anything but two
+regions it already means pixel comparison, `docs/pixels.md`, so this note
+adds only the region-to-region case to it.
 
 A pair result is a `Dist[bool]`, so `if a near b { }` is the familiar
 "branching on a distribution" error and `@` or `p()` is the fix.
@@ -86,17 +89,21 @@ during, starts, finishes or equals. `overlaps` is any shared interior.
 edges is smaller than half the longer side of the larger box. The rule is
 scale-relative, so it works the same on a thumbnail and a 4K frame, and it
 takes no parameter, because an operator with a tolerance argument is a
-function. Programs that need a specific distance can wait for box attributes.
-The word already exists at comparison precedence for numbers and durations,
-`docs/near.md`, so the region case extends that operator rather than adding
-one, the same type dispatch `in` and `overlaps` use.
+function. A program that needs a specific distance computes it from `r.x`,
+`r.y`, `r.width` and `r.height`, which `docs/pixels.md` opened. That note
+also took `near` on an image and a region for pixel comparison, so this one
+lands only on the region-to-region case.
+
+The word already exists at comparison precedence for numbers, durations,
+colours and images, `docs/near.md`, so the region case extends that operator
+rather than adding one, the same type dispatch `in` and `overlaps` use.
 
 ## Evidence
 
 A pair result combines geometry with the two detections' evidence.
 Geometry is crisp. The boxes either satisfy the relation or they do not.
 Evidence is the product of the two Bernoullis, computed by lifting over the
-two memoised sample vectors (`Region.evidence` at `monty/media.py:164-175`),
+two memoised sample vectors (`Region.evidence` at `monty/media.py:414-422`),
 so a region used twice stays correlated as it does everywhere else in monty.
 
 ```text
@@ -117,7 +124,7 @@ means other people.
 This treats detector scores as probabilities. DESIGN.md warns against that,
 and the warning stands. The note keeps the trade-off visible rather than
 hiding it. The `in` operator already makes the same assumption with the same
-noisy-OR (`monty/media.py:122-127`), the provenance chips show which model
+noisy-OR (`monty/media.py:240-246`), the provenance chips show which model
 produced the score, and calibration is a provider concern that belongs in the
 evidence type when it arrives.
 
@@ -131,8 +138,10 @@ evidence type when it arrives.
    path, box, label and provenance, so `photo[r]` and `r.text()` still work.
 4. The checker SHOULD NOT widen `Clip` to `Video` in a relation result, as
    slicing does today. Evidence must survive.
-5. Box and time attributes SHOULD stay closed for now. `r.box` is a static
-   error (`monty/check.py:374-383`) and this note does not open it.
+5. Evidence attributes SHOULD stay closed. `r.label` and `r.conf` are static
+   errors that name this note, and it does not open them. Extent is a
+   different question and `docs/pixels.md` answered it: every view, detected
+   or not, has `x`, `y`, `width` and `height`.
 
 Against the DESIGN.md decision checklist, relations are a general property
 of media programs, the checker must understand them to refuse a branch on
@@ -144,8 +153,8 @@ from treating the result as a bool.
 
 Spatio-temporal queries, such as "a person left of a bus while the bus is
 stopped", need two things the runtime discards today. `MVideo.m_find`
-(`monty/media.py:340-359`) keeps only the best confidence per run of frames
-and throws away the per-frame regions. `m_frames` (`monty/media.py:325-335`)
+(`monty/media.py:590-610`) keeps only the best confidence per run of frames
+and throws away the per-frame regions. `m_frames` (`monty/media.py:575-586`)
 returns bare images with no timestamps. Once a clip carries its regions, the
 same operators apply frame by frame.
 

@@ -208,7 +208,7 @@
     },
     "builtin": {
       "name": "support.function.builtin.monty",
-      "match": "\\b(print|len|range|files|read|stdin|tail|watch|connect|serve|json|json_text|image|audio|video|gauss|uniform|bernoulli|choice|sample|mean|sd|p|prob|given|observe|ess|hist|seed|sum|min|max|abs|round|floor|str|num)(?=\\s*\\()"
+      "match": "\\b(print|len|range|files|read|stdin|tail|watch|connect|serve|json|json_text|image|audio|video|rgb|colour|gauss|uniform|bernoulli|choice|sample|mean|sd|p|prob|given|observe|ess|hist|seed|sum|min|max|abs|round|floor|str|num)(?=\\s*\\()"
     },
     "method": {
       "match": "\\.([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
@@ -240,7 +240,7 @@
     },
     "type": {
       "name": "support.type.monty",
-      "match": "\\b(num|str|bool|dur|nil|Json|Image|Region|Audio|Transcript|Video|Clip|list|Dist|Stream|ptr|cell|i32|i64|f64|cstr)\\b"
+      "match": "\\b(num|str|bool|dur|nil|Json|Image|Region|Colour|Audio|Transcript|Video|Clip|list|Dist|Stream|ptr|cell|i32|i64|f64|cstr)\\b"
     }
   }
 }

@@ -168,6 +168,25 @@ print("bus in photo:", "bus" in photo)
 let closest = photo[people[0]]
 print(closest ~ "a person walking")
 
+# Underneath all of that is the exact layer, where nothing is a
+# judgement. A model is unsure what it found; where it found it, how big
+# it is and what colour its pixels are do not need a model at all.
+print(photo.width, photo.height)
+print(closest.x, closest.y, closest.width, closest.height)
+print("top left pixel:", closest[0, 0])
+
+# Counting exact values is tally(), which is hist() for facts.
+let chart = image("examples/chart.ppm")
+for {value, count} in chart.pixels().tally() {
+  print(" ", value, count)
+}
+
+# Two renders compare with a stated tolerance, which is how a test says
+# "close enough". Colours have no default: anti-aliasing has no size the
+# language can know.
+print(chart[0, 0] near colour("#e9e6f4") within 2)
+print(chart near chart[0:8, 0:6] within 0)
+
 # Audio transcribes with word timestamps, so find() answers "when".
 print(call.text())
 print("budget mentioned at:", call.find("budget"))

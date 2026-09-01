@@ -255,7 +255,7 @@ entered after open: <person 01:12-01:26> ~ bernoulli(0.78) via yolo-world
 
 What this demo cannot do is the question everyone asks next: *a person left
 of the forklift while the forklift is moving*. `MVideo.m_find`
-(`monty/media.py:340-359`) keeps one confidence per run of frames and
+(`monty/media.py:590-610`) keeps one confidence per run of frames and
 throws the per-frame regions away, so there is nothing to relate spatially
 inside a clip. `spatial.md` puts that under Future, and it is the single
 change that would make the temporal half as useful as the spatial half.

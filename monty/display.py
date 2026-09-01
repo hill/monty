@@ -218,6 +218,50 @@ def _region_data(region: M.Region) -> dict:
     }
 
 
+def _list_data(items: list) -> dict:
+    """A list of media has a presentation its elements do not: regions drawn
+    on the one image they came from, clips on the one timeline, and any other
+    run of images as a gallery."""
+    if not items:
+        return {}
+    paths = {item.path for item in items if isinstance(item, M.MImage | M.Clip)}
+    if len(paths) == 1 and all(isinstance(item, M.Region) for item in items):
+        return {
+            "application/vnd.monty.image+json": {
+                "kind": "image",
+                "artifact": Artifact(items[0].path),
+                "box": None,
+                "regions": [_region_data(item) for item in items],
+            }
+        }
+    if len(paths) == 1 and all(isinstance(item, M.Clip) for item in items):
+        return {
+            "application/vnd.monty.video+json": {
+                "kind": "video",
+                "artifact": Artifact(items[0].path),
+                "start": min(item.start for item in items),
+                "end": max(item.end for item in items),
+                "clips": [
+                    {
+                        "start": item.start,
+                        "end": item.end,
+                        "label": item.label,
+                        "confidence": item.conf,
+                    }
+                    for item in items
+                ],
+            }
+        }
+    if all(isinstance(item, M.MImage) for item in items):
+        return {
+            "application/vnd.monty.gallery+json": {
+                "kind": "gallery",
+                "images": [_image_data(item) for item in items],
+            }
+        }
+    return {}
+
+
 def render(value) -> RenderBundle:
     """Return canonical text and any rich semantic representations for a value."""
     display_value = value
@@ -233,6 +277,16 @@ def render(value) -> RenderBundle:
         data["application/vnd.monty.image+json"] = {
             **_image_data(value),
             "regions": [_region_data(value)],
+        }
+    elif isinstance(value, M.Colour):
+        data["application/vnd.monty.colour+json"] = {
+            "kind": "colour",
+            "hex": value.monty_repr(),
+            "r": value.r,
+            "g": value.g,
+            "b": value.b,
+            "a": value.a,
+            "luma": round(value.luma, 2),
         }
     elif isinstance(value, M.MImage):
         data["application/vnd.monty.image+json"] = _image_data(value)
@@ -286,36 +340,6 @@ def render(value) -> RenderBundle:
             "step": value.step,
             "label": value.label,
         }
-    elif isinstance(value, list) and value and all(isinstance(item, M.Region) for item in value):
-        paths = {item.path for item in value}
-        if len(paths) == 1:
-            data["application/vnd.monty.image+json"] = {
-                "kind": "image",
-                "artifact": Artifact(value[0].path),
-                "box": None,
-                "regions": [_region_data(item) for item in value],
-            }
-    elif isinstance(value, list) and value and all(isinstance(item, M.Clip) for item in value):
-        paths = {item.path for item in value}
-        if len(paths) == 1:
-            data["application/vnd.monty.video+json"] = {
-                "kind": "video",
-                "artifact": Artifact(value[0].path),
-                "start": min(item.start for item in value),
-                "end": max(item.end for item in value),
-                "clips": [
-                    {
-                        "start": item.start,
-                        "end": item.end,
-                        "label": item.label,
-                        "confidence": item.conf,
-                    }
-                    for item in value
-                ],
-            }
-    elif isinstance(value, list) and value and all(isinstance(item, M.MImage) for item in value):
-        data["application/vnd.monty.gallery+json"] = {
-            "kind": "gallery",
-            "images": [_image_data(item) for item in value],
-        }
+    elif isinstance(value, list):
+        data.update(_list_data(value))
     return RenderBundle(data)

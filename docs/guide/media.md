@@ -117,3 +117,10 @@ print(words.find("pricing"))
 
 Video adds `frames`, which yields stills at an interval. Frames and slicing
 need ffmpeg on the machine.
+
+## The exact half
+
+Everything on this page asks a model, so everything on this page is a
+judgement. An image also has an extent, and every pixel in it has a colour,
+and none of that is uncertain. [Pixels](/docs/pixels) is that half: `img.width`,
+`img[x, y]`, `Colour`, and comparing two renders with a stated tolerance.

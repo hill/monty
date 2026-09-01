@@ -1,7 +1,7 @@
 ---
 title: Packages
 summary: Directories, imports and the search path.
-order: 8
+order: 9
 ---
 
 A package is a directory. Every `.mt` file directly inside it is one module,

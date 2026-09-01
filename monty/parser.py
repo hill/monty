@@ -7,7 +7,7 @@ from .values import Duration
 
 TYPE_NAMES = {
     "num": T.NUM, "str": T.STR, "bool": T.BOOL, "dur": T.DUR, "nil": T.NIL,
-    "View": T.VIEW, "Json": T.JSONT,
+    "View": T.VIEW, "Json": T.JSONT, "Colour": T.COLOUR,
     "ptr": T.PTR, "cell": T.CELL, "Socket": T.SOCKET,
     "Image": T.IMAGE, "Region": T.REGION, "Audio": T.AUDIO,
     "Transcript": T.TRANSCRIPT, "Video": T.VIDEO, "Clip": T.CLIP,
@@ -951,15 +951,7 @@ class Parser:
                 else:
                     node = A.Attr(node, name.value, line=name.line, col=name.col)
             elif self.at_op("["):
-                t = self.next()
-                start = None if self.at_op(":") else self.expression()
-                if self.at_op(":"):
-                    self.next()
-                    stop = None if self.at_op("]") else self.expression()
-                    node = A.Slice(node, start, stop, line=t.line, col=t.col)
-                else:
-                    node = A.Index(node, start, line=t.line, col=t.col)
-                self.expect_op("]")
+                node = self.subscript(node, self.next())
             elif self.at_kw("as"):
                 t = self.next()
                 optional = False
@@ -969,6 +961,28 @@ class Parser:
                 node = A.As(node, self.type_expr(), optional, line=t.line, col=t.col)
             else:
                 return node
+
+    def subscript(self, node, t):
+        """One key indexes or slices. Two pick out of an image, and each
+        axis is a key of its own."""
+        first = self.subscript_key(t)
+        if self.at_op(","):
+            self.next()
+            second = self.subscript_key(t)
+            self.expect_op("]")
+            return A.Pick(node, first, second, line=t.line, col=t.col)
+        self.expect_op("]")
+        if isinstance(first, A.Span):
+            return A.Slice(node, first.start, first.stop, line=t.line, col=t.col)
+        return A.Index(node, first, line=t.line, col=t.col)
+
+    def subscript_key(self, t):
+        start = None if self.at_op(":") else self.expression()
+        if not self.at_op(":"):
+            return start
+        self.next()
+        stop = None if self.at_op("]", ",") else self.expression()
+        return A.Span(start, stop, line=t.line, col=t.col)
 
     def call_args(self) -> tuple[list, list]:
         self.expect_op("(")

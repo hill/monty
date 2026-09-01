@@ -5,7 +5,7 @@
 export const GROUPS = [
   { title: "start", items: ["tour"] },
   { title: "the language", items: ["values", "functions", "control-flow", "types"] },
-  { title: "what makes it different", items: ["distributions", "media"] },
+  { title: "what makes it different", items: ["distributions", "media", "pixels"] },
   { title: "libraries and tools", items: ["packages", "testing"] },
   { title: "reference", items: ["builtins"] },
 ];

@@ -37,9 +37,12 @@ native fn fields(record: str) -> str[]
 ## a value that is not there and `fail` for a program that cannot go on.
 native fn fail(message: str) -> nil
 
-## The whole numbers from zero up to, and not including, a bound.
+## The whole numbers from zero up to, and not including, a bound. With two
+## arguments it starts at the first instead, which is what a loop over a band
+## of an image wants.
 ##
 ##     range(3)
+##     range(150, 190)
 native fn range(bound: num) -> num[]
 
 ## The text of a value in its canonical presentation.
@@ -164,6 +167,22 @@ native fn audio(path: str) -> Audio
 
 ## A video file on disk. Needs ffmpeg for frames and for slicing.
 native fn video(path: str) -> Video
+
+## A colour from its channels, each a whole number from 0 to 255. A fourth
+## argument is the alpha, which defaults to opaque. A channel outside the
+## range fails rather than clamping, because a clamp is information thrown
+## away in silence.
+##
+##     rgb(30, 30, 46)
+##     rgb(30, 30, 46, 128)
+native fn rgb(red: num, green: num, blue: num) -> Colour
+
+## A colour from CSS hex notation, in the `#rgb`, `#rgba`, `#rrggbb` and
+## `#rrggbbaa` forms. There is no colour literal in monty because `#` opens a
+## comment, so this is how a colour is written down.
+##
+##     colour("#1e1e2e")
+native fn colour(hex: str) -> Colour
 
 # ---- files and input ----------------------------------------------------
 

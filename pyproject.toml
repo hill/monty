@@ -30,6 +30,9 @@ dev = [
     "pytest>=8",
     "pytest-cov>=7.1.0",
     "ruff>=0.4",
+    # The exact layer decodes through Pillow. It is a small wheel, unlike the
+    # rest of the media extra, and without it the pixel tests cannot run.
+    "pillow>=10",
 ]
 build = ["pyinstaller>=6.11"]
 

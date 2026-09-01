@@ -32,6 +32,23 @@ video("clip.mp4")[1s:2.5s].find("car", every: 1s)
 """
 
 
+def test_formats_a_two_key_subscript():
+    source = """
+let pixel=img[ 0 , 1 ]
+let row=img[0:8,1]
+let column=img[0,1:8]
+let view=img[ : , : ]
+let computed=img[a+1:b*2,3]
+"""
+
+    assert format_source(source) == """let pixel = img[0, 1]
+let row = img[0:8, 1]
+let column = img[0, 1:8]
+let view = img[:, :]
+let computed = img[a + 1:b * 2, 3]
+"""
+
+
 def test_formatting_is_idempotent_and_preserves_comments():
     source = """# before
 let x = 1  # inline

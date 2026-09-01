@@ -101,6 +101,20 @@ class Slice(Node):
     stop: Node | None
 
 @dataclass
+class Span(Node):
+    """One axis of a two-key subscript, when that axis is a slice."""
+    start: Node | None
+    stop: Node | None
+
+@dataclass
+class Pick(Node):
+    """img[x, y]. Each axis is an expression or a Span, and an axis given
+    as an expression drops out of the result."""
+    obj: Node
+    x: Node  # Node or Span
+    y: Node  # Node or Span
+
+@dataclass
 class As(Node):
     expr: Node
     type: object  # types.Type, may contain NamedT until the checker resolves it

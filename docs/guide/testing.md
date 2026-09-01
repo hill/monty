@@ -1,7 +1,7 @@
 ---
 title: Tests and docs
 summary: Test blocks, tables of cases and examples that run.
-order: 9
+order: 10
 ---
 
 A test lives beside the code it checks. `monty test` runs every `test` block

@@ -14,6 +14,7 @@ from .types import (
     AUDIO,
     BOOL,
     CLIP,
+    COLOUR,
     DUR,
     IMAGE,
     JSONT,
@@ -1187,6 +1188,8 @@ class Checker:
                 return self.attr_expr(node, obj, name)
             case A.Index(obj=obj, index=index):
                 return self.index(node, obj, index)
+            case A.Pick(obj=obj, x=x, y=y):
+                return self.pick(node, obj, x, y)
             case A.Slice(obj=obj, start=start, stop=stop):
                 return self.slice(node, obj, start, stop)
         return self.error(node, f"cannot type {type(node).__name__}")
@@ -1273,6 +1276,17 @@ class Checker:
             return T.instantiate(resolve(ft, self.subst))
         if isinstance(ot, Var):
             return Var()
+        at = OPAQUE_ATTRS.get((ot, name))
+        if at is not None:
+            self.field_occ(node, name, at)
+            return at
+        if ot == REGION and name in ("box", "label", "conf", "evidence"):
+            return self.error(
+                node,
+                f"a detection's {name} is not open yet,"
+                " docs/proposals/spatial.md has the plan",
+                hint="r.x, r.y, r.width and r.height are open",
+            )
         return self.error(node, f"{self.pretty(ot)} has no field {name!r}")
 
     def unary(self, node, op: str, vt: T.Type) -> T.Type:
@@ -1342,11 +1356,28 @@ class Checker:
                 node,
                 "near on regions is designed but not built, docs/proposals/spatial.md has the plan",
             )
+        if COLOUR in (lp, rp):
+            self.expect(left, lp, COLOUR, "near")
+            self.expect(right, rp, COLOUR, "near")
+            return self.tolerance(node, within, "two colours", 'near colour("#1e1e2e") within 3', lifted)
+        if lp in (IMAGE, REGION) or rp in (IMAGE, REGION):
+            self.expect(left, lp, IMAGE, "near")
+            self.expect(right, rp, IMAGE, "near")
+            return self.tolerance(node, within, "two images", "near golden within 2", lifted)
         kind = DUR if (lp == DUR and rp == DUR) else NUM
         self.expect(left, lp, kind, "near")
         self.expect(right, rp, kind, "near")
         if within is not None:
             self.expect(within, self.expr(within), kind, "near's within")
+        return DistT(BOOL) if lifted else BOOL
+
+    def tolerance(self, node, within, what: str, hint: str, lifted: bool) -> T.Type:
+        """Pixels have no default tolerance. A float's error is a
+        mathematical fact and this is not one: anti-aliasing, quantisation
+        and a GPU's rounding have no size the language can know."""
+        if within is None:
+            return self.error(node, f"{what} have no default tolerance, state one", hint=hint)
+        self.expect(within, self.expr(within), NUM, "near's within")
         return DistT(BOOL) if lifted else BOOL
 
     def condition(self, node, lt: T.Type, rt: T.Type) -> T.Type:
@@ -1431,6 +1462,12 @@ class Checker:
                 node,
                 f"{self.pretty(other)} can never be missing",
             )
+        if lt in (IMAGE, REGION) and rt in (IMAGE, REGION):
+            return self.error(
+                node,
+                "two images do not compare with ==",
+                hint="a near b within 0",
+            )
         if assignable(lt, rt, self.subst) or assignable(rt, lt, self.subst):
             return BOOL
         return self.error(node, f"cannot compare {self.pretty(lt)} and {self.pretty(rt)}")
@@ -1513,6 +1550,32 @@ class Checker:
         if isinstance(ot, Var):
             return Var()
         return self.error(node, f"cannot index {self.pretty(ot)}")
+
+    def pick(self, node, obj, x, y) -> T.Type:
+        """The shape rule. Each axis is an index or a slice, and an index
+        drops that axis, so two indexes give a Colour, one gives a row or a
+        column, and none gives a view."""
+        ot = T.widen(resolve(self.expr(obj), self.subst))
+        spans = 0
+        for axis in (x, y):
+            if isinstance(axis, A.Span):
+                spans += 1
+                for bound in (axis.start, axis.stop):
+                    if bound is not None:
+                        self.expect(bound, self.expr(bound), NUM, "a pixel bound")
+            else:
+                self.expect(axis, self.expr(axis), NUM, "a pixel coordinate")
+        if isinstance(ot, Var):
+            return Var()
+        if ot not in (IMAGE, REGION):
+            return self.error(
+                node,
+                f"cannot read pixels out of {self.pretty(ot)}",
+                hint="two keys read an image, like img[x, y]",
+            )
+        if spans == 0:
+            return COLOUR
+        return ListT(COLOUR) if spans == 1 else IMAGE
 
     def slice(self, node, obj, start, stop) -> T.Type:
         ot = T.widen(resolve(self.expr(obj), self.subst))
@@ -1792,6 +1855,12 @@ def _range(c: Checker, node, args, arg_types):
     return ListT(NUM)
 
 
+def _rgb(c: Checker, node, args, arg_types):
+    if len(arg_types) not in (3, 4) or any(t != NUM for t in arg_types):
+        return c.error(node, "rgb wants three or four numbers, each 0 to 255")
+    return COLOUR
+
+
 def _minmax(name):
     def handler(c: Checker, node, args, arg_types):
         if len(arg_types) == 1 and isinstance(arg_types[0], ListT):
@@ -1842,6 +1911,8 @@ BUILTINS = {
     "json": _simple([STR], JSONT),
     "json_text": _simple([STR], JSONT),
     "image": _simple([STR], IMAGE),
+    "rgb": _rgb,
+    "colour": _simple([STR], COLOUR),
     "audio": _simple([STR], AUDIO),
     "video": _simple([STR], VIDEO),
     "gauss": _simple([NUM, NUM], DistT(NUM)),
@@ -1963,12 +2034,31 @@ def _ask(c: Checker, node, ot, args, named):
     return STR
 
 
+# Members a nominal type answers directly. These are the exact layer: an
+# extent read from a header, a pixel's channels. None of them costs a model,
+# which is why they are attributes and every model-backed operation is a
+# method.
+OPAQUE_ATTRS = {
+    **{
+        (media, name): NUM
+        for media in (IMAGE, REGION)
+        for name in ("width", "height", "x", "y")
+    },
+    (COLOUR, "r"): NUM,
+    (COLOUR, "g"): NUM,
+    (COLOUR, "b"): NUM,
+    (COLOUR, "a"): NUM,
+    (COLOUR, "luma"): NUM,
+    (COLOUR, "hex"): STR,
+}
+
 MEDIA_METHODS = {
     (IMAGE, "text"): _no_args(STR),
     (IMAGE, "find"): _one_str(ListT(REGION)),
     (IMAGE, "count"): _one_str(DistT(NUM)),
     (IMAGE, "describe"): _no_args(STR),
     (IMAGE, "ask"): _ask,
+    (IMAGE, "pixels"): _no_args(ListT(COLOUR)),
     (AUDIO, "text"): _no_args(TRANSCRIPT),
     (AUDIO, "find"): _one_str(ListT(DUR)),
     (AUDIO, "describe"): _no_args(STR),
@@ -2013,7 +2103,27 @@ def _list_reduce(c: Checker, node, ot, args, named):
     return resolve(acc, c.subst)
 
 
+# The types a tally can key on: value equality, and a presentation a
+# reader recognises. Records are the interesting exclusion, and grouping
+# records by a key is a different feature.
+TALLIABLE = (NUM, STR, BOOL, DUR, COLOUR)
+
+
+def _list_tally(c: Checker, node, ot, args, named):
+    if args or named:
+        return c.error(node, "tally takes no arguments")
+    elem = ot.elem
+    if not isinstance(elem, Var) and elem not in TALLIABLE:
+        return c.error(
+            node,
+            f"tally wants values that compare by value, got {c.pretty(elem)}",
+            hint="num, str, bool, dur and Colour do",
+        )
+    return ListT(T.record({"value": elem, "count": NUM}))
+
+
 LIST_METHODS = {
+    "tally": _list_tally,
     "map": _list_map,
     "filter": _list_filter,
     "reduce": _list_reduce,
@@ -2201,7 +2311,7 @@ DOC_TARGETS = (
     | set(LIST_METHODS)
     | set(STR_METHODS)
     | set(STREAM_METHODS)
-    | {"num", "str", "bool", "dur", "Json", "Image", "Region", "Audio", "Video",
+    | {"num", "str", "bool", "dur", "Json", "Image", "Region", "Colour", "Audio", "Video",
        "Clip", "Transcript", "Stream", "Dist", "list"}
     | {"match", "missing", "if", "for", "while", "fn", "let", "type", "use",
        "test", "assert", "yield", "as", "where", "to", "in", "or", "and", "not",

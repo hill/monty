@@ -1,6 +1,6 @@
 # near, the closeness operator
 
-> Design note. Implemented for numbers and durations.
+> Design note. Implemented for numbers, durations, colours and images.
 
 > `~` measures how alike two things are. `near` judges whether they are
 > close enough to act on. Only one of those questions has an honest
@@ -15,6 +15,8 @@ img ~ "a golden retriever"                     # -> num
 assert 0.1 + 0.2 near 0.3                      # -> bool, the verdict
 assert mean(two) near 7 within 0.5             # stated tolerance
 p(gauss(30, 5) near 30 within 1)               # lifts over Dist, like +
+assert shot[50, 151] near colour("#1e1e2e") within 3
+assert shot near image("golden.png") within 2  # every pixel, or a report
 ```
 
 `~` returns a similarity score and verdicts come from ordinary
@@ -47,10 +49,25 @@ meaning with the operand type.
    `"cat" ~ "spreadsheet"` is 0.635. Any built-in cutoff would be a
    claim about one model's geometry, which DESIGN.md forbids dressing
    up as a decision.
-5. Regions are reserved. `docs/proposals/spatial.md` designs `near` on two
+5. Colours have no default and `within` is required. Two renders of one
+   chart differ by anti-aliasing, by quantisation and by a GPU's
+   rounding, and none of those has a size the language can know. The
+   distance is the largest difference across the four channels,
+   Chebyshev rather than a perceptual metric, because the question the
+   exact layer asks is whether the encoder wrote what the renderer
+   meant, not whether a person would call two colours the same.
+   `docs/pixels.md` has the argument.
+6. Images compare the same way, pixel by pixel, and must share an
+   extent. Different sizes is a failure rather than a `false`, because a
+   program comparing an 800x600 render against a 1600x1200 one has a bug
+   rather than a difference. A failed assertion prints how many pixels
+   differ and the worst one, since two images print their filenames and
+   a reader learns nothing from that.
+7. Regions are reserved. `docs/proposals/spatial.md` designs `near` on two
    regions as a scale-relative gap rule combined with detection
    evidence, returning `Dist[bool]`. When that lands it lands on this
-   operator, and the refusal message says so until then.
+   operator, and the refusal message says so until then. Until it does,
+   a region compares as the image view it is.
 
 ## Grammar
 
@@ -81,3 +98,9 @@ figures and can print two unequal numbers identically.
 - [Radford et al., "Learning Transferable Visual Models From Natural
   Language Supervision" (2021)](https://arxiv.org/abs/2103.00020), CLIP,
   whose embedding geometry is why cosine has no universal threshold
+- [Playwright, `toHaveScreenshot`](https://playwright.dev/docs/api/class-locatorassertions#locator-assertions-to-have-screenshot-1),
+  pixel tolerance as a number the test states, the shape the image case
+  follows
+- [Sharma, Wu and Dalal, "The CIEDE2000 color-difference formula"
+  (2005)](https://doi.org/10.1002/col.20070), the perceptual metric the
+  colour case declines to make a default

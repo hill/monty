@@ -416,6 +416,16 @@ class Formatter:
         stop = self.expression(node.stop) if node.stop is not None else ""
         return f"{self.expression(node.obj, 10)}[{start}:{stop}]"
 
+    def pick_source(self, node) -> str:
+        return f"{self.expression(node.obj, 10)}[{self.axis(node.x)}, {self.axis(node.y)}]"
+
+    def axis(self, part) -> str:
+        if not isinstance(part, A.Span):
+            return self.expression(part)
+        start = self.expression(part.start) if part.start is not None else ""
+        stop = self.expression(part.stop) if part.stop is not None else ""
+        return f"{start}:{stop}"
+
     def param_source(self, param) -> str:
         if param.pattern is not None:
             return f"{self.pattern_source(param.pattern)}: {pretty_type(param.ann)}"
@@ -564,6 +574,7 @@ PLAIN = {
         f"{self.expression(node.obj, 10)}[{self.expression(node.index)}]"
     ),
     A.Slice: Formatter.slice_source,
+    A.Pick: Formatter.pick_source,
 }
 
 PATTERNS = {

@@ -68,6 +68,29 @@ error: branching on a distribution without a confidence level
 monty> if (cars > 2) @ 0.9 { print("busy street") }
 ```
 
+Underneath the model there is an exact layer, because an image that can only
+be asked questions is not first class. Extent, pixels and colours are facts,
+so none of this costs a model or returns a distribution.
+
+```
+monty> let shot = image("chart.png")
+monty> print(shot.width, shot.height)
+800 400
+monty> shot[212, 80]
+#1e1e2e
+monty> shot[200:340, 80:190].pixels().tally()[0]
+{value: #e9e6f3, count: 2034}
+monty> shot near image("golden.png") within 2
+false
+monty> assert shot near image("golden.png") within 2
+error (line 1): assert shot near image("golden.png") within 2
+  4712 of 480000 pixels differ by more than 2
+  worst at 48,151: #e9e6f3 against #1e1e2e
+```
+
+[`docs/pixels.md`](docs/pixels.md) has the design and
+[the guide](docs/guide/pixels.md) has the tour.
+
 Everything runs locally. Detection is YOLO-World, OCR is Apple's Vision
 framework, similarity is MobileCLIP, transcription is mlx-whisper, and the
 describe, ask and extract operations go through any OpenAI-compatible server

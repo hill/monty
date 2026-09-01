@@ -126,6 +126,33 @@ def op_crop(path, box):
     return {"path": out}
 
 
+def op_size(path):
+    from PIL import Image
+
+    with Image.open(path) as im:
+        return {"width": int(im.width), "height": int(im.height)}
+
+
+def op_pixels(path, box=None):
+    """Raw RGBA for a view, written to a file rather than sent inline.
+
+    The caller reads bytes it does not have to parse, and cropping here
+    means only the requested view crosses the pipe.
+    """
+    from PIL import Image
+
+    key = hashlib.sha256(f"{path}{box}".encode()).hexdigest()[:16]
+    out = os.path.join(tempfile.gettempdir(), f"monty-pixels-{key}.rgba")
+    with Image.open(path) as im:
+        view = im.convert("RGBA")
+        if box:
+            view = view.crop(tuple(int(v) for v in box))
+        if not os.path.exists(out):
+            with open(out, "wb") as f:
+                f.write(view.tobytes())
+        return {"path": out, "width": int(view.width), "height": int(view.height)}
+
+
 OPS = {
     "hello": op_hello,
     "ocr": op_ocr,
@@ -134,6 +161,8 @@ OPS = {
     "detect": op_detect,
     "transcribe": op_transcribe,
     "crop": op_crop,
+    "size": op_size,
+    "pixels": op_pixels,
 }
 
 

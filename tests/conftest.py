@@ -81,6 +81,7 @@ AREAS = [
     ("web", "test_web", "the web package"),
     ("session", "test_session", "agent sessions"),
     ("media", "test_media", "media"),
+    ("pixels", "test_pixels", "pixels and colours"),
     ("schemas", "test_schemas", "schemas and marshalling"),
     ("generics", "test_generics", "generics"),
     ("params", "test_params", "arguments and destructuring"),

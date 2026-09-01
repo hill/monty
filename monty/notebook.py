@@ -527,10 +527,16 @@ function inputView(view) {
   return `<label class=input><span>${esc(view.label || view.binding || "Value")}</span><input type=range min="${view.minimum}" max="${view.maximum}" step="${view.step || "any"}" value="${view.value}" onchange="updateInput('${esc(view.binding)}', this.value)"><output>${view.value}</output><small>default ${view.default}</small></label>`;
 }
 
+function colourView(view) {
+  const swatch = `<span class=swatch style="background:${esc(view.hex)}"></span>`;
+  return `<div class=colour>${swatch}<code>${esc(view.hex)}</code><small>luma ${view.luma}</small></div>`;
+}
+
 function renderBundle(bundle) {
   const data = bundle.data;
   if (data["application/vnd.monty.input+json"]) return inputView(data["application/vnd.monty.input+json"]);
   if (data["application/vnd.monty.distribution+json"]) return distribution(data["application/vnd.monty.distribution+json"]);
+  if (data["application/vnd.monty.colour+json"]) return colourView(data["application/vnd.monty.colour+json"]);
   if (data["application/vnd.monty.image+json"]) return imageView(data["application/vnd.monty.image+json"]);
   if (data["application/vnd.monty.video+json"]) return videoView(data["application/vnd.monty.video+json"]);
   if (data["application/vnd.monty.audio+json"]) {
@@ -626,6 +632,9 @@ main { width:min(940px,calc(100% - 32px)); margin:28px auto 100px; }
 .code header { display:flex; align-items:center; gap:10px; padding:7px 10px; border-bottom:1px solid var(--line); }
 .code header small { color:var(--muted); margin-right:auto; }
 textarea { display:block; width:100%; min-height:92px; resize:vertical; padding:14px 16px; border:0; background:transparent; color:var(--text); font:14px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace; outline:none; field-sizing:content; }
+.colour { display:flex; align-items:center; gap:10px; font:13px/1.5 ui-monospace,monospace; }
+.colour .swatch { width:22px; height:22px; border-radius:5px; border:1px solid var(--line); }
+.colour small { color:var(--muted); }
 .output { border-top:1px solid var(--line); padding:12px 16px; }
 .output:empty { display:none; } pre { margin:0; white-space:pre-wrap; font:13px/1.5 ui-monospace,monospace; }
 .provenance { display:flex; flex-wrap:wrap; gap:5px; margin-top:10px; } .provenance span { padding:2px 6px; border:1px solid var(--line); border-radius:99px; color:var(--muted); font:10px ui-monospace,monospace; }

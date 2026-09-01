@@ -536,11 +536,27 @@ class Interpreter:
         if isinstance(node, A.Unary) and node.op == "not":
             lines.append(f"  {render(node.operand)} is {pretty(self.eval(node.operand, env))}")
         elif (isinstance(node, A.Binary) and node.op in COMPARE) or isinstance(node, A.Near):
-            lines.append(f"  left:  {pretty_block(self.eval(node.left, env))}")
-            lines.append(f"  right: {pretty_block(self.eval(node.right, env))}")
+            left, right = self.eval(node.left, env), self.eval(node.right, env)
+            if isinstance(node, A.Near) and isinstance(left, M.MImage):
+                lines.extend(self.pixel_detail(node, left, right, env))
+            else:
+                lines.append(f"  left:  {pretty_block(left)}")
+                lines.append(f"  right: {pretty_block(right)}")
         elif node is not expr:
             lines.append(f"  {render(node)} is false")
         return "\n".join(lines)
+
+    def pixel_detail(self, node, left, right, env: Env) -> list:
+        """Two images print their filenames, which tells a reader nothing.
+        What a failed comparison owes them is how many pixels differ and
+        where the worst one is."""
+        within = self.eval(node.within, env) if node.within is not None else 0
+        report = left.compare(right, within)
+        gap = pretty(float(within))
+        x, y = report["at"]
+        counted = f"  {report['differ']} of {report['total']} pixels differ by more than {gap}"
+        worst = f"  worst at {x},{y}: {pretty(report['left'])} against {pretty(report['right'])}"
+        return [counted, worst]
 
     def exec_gen(self, stmts: list, env: Env):
         """Execute a generator body, suspending at each yield. Only the
@@ -656,6 +672,8 @@ class Interpreter:
                 return self.eval_attr(node, env)
             case A.Index():
                 return self.eval_index(node, env)
+            case A.Pick():
+                return self.eval_pick(node, env)
             case A.Match():
                 return self.eval_match(node, env)
             case A.Slice():
@@ -755,6 +773,11 @@ class Interpreter:
             if node.name not in target:
                 raise MontyError(f"record has no field {node.name!r}", node.line)
             return target[node.name]
+        if isinstance(target, (M.MImage, M.Colour)):
+            try:
+                return target.attr(node.name)
+            except MontyError as error:
+                raise MontyError(error.message, node.line, error.hint) from None
         raise MontyError(f"{pretty(target)} has no field {node.name!r}", node.line)
 
     def eval_index(self, node, env: Env):
@@ -769,6 +792,30 @@ class Interpreter:
         if isinstance(container, M.MImage):
             return container.index(key)
         raise MontyError(f"cannot index {pretty(container)}", node.line)
+
+    def eval_pick(self, node, env: Env):
+        """Two keys read an image. An axis given as an index drops out of
+        the result, so this returns a pixel, a row, a column or a view."""
+        target = self.eval(node.obj, env)
+        if not isinstance(target, M.MImage):
+            raise MontyError(f"cannot read pixels out of {pretty(target)}", node.line)
+        x, y = self.axis(node.x, env), self.axis(node.y, env)
+        spans = (isinstance(x, M.Span), isinstance(y, M.Span))
+        if spans == (False, False):
+            return target.at(x, y, node.line)
+        if spans == (True, False):
+            return target.row(x, y, node.line)
+        if spans == (False, True):
+            return target.column(x, y, node.line)
+        return target.view(x, y, node.line)
+
+    def axis(self, part, env: Env):
+        if not isinstance(part, A.Span):
+            return self.eval(part, env)
+        return M.Span(
+            None if part.start is None else self.eval(part.start, env),
+            None if part.stop is None else self.eval(part.stop, env),
+        )
 
     def eval_match(self, node, env: Env):
         value = self.eval(node.subject, env)
@@ -1000,6 +1047,8 @@ class Interpreter:
         raise MontyError(f"{what} has no {name!r}", line)
 
     def list_method(self, target: list, name: str, args: list, line: int):
+        if name == "tally":
+            return _tally(target, line)
         if name == "join":
             return args[0].join(target)
         if name == "map":
@@ -1095,7 +1144,21 @@ STRING_METHODS = {
 
 # A list method takes a closure, so its body can return nil legitimately.
 # The name and the count decide it here, before the body is reached.
-LIST_ARITY = {"join": 1, "map": 1, "filter": 1, "reduce": 2}
+LIST_ARITY = {"join": 1, "map": 1, "filter": 1, "reduce": 2, "tally": 0}
+
+
+def _tally(items: list, line: int) -> list:
+    """How many times each value appears, commonest first. Ties keep the
+    order they were first seen, so the result is stable enough to assert
+    on. This is hist() for exact values."""
+    counts: dict = {}
+    for item in items:
+        try:
+            counts[item] = counts.get(item, 0) + 1
+        except TypeError:
+            raise MontyError(f"tally cannot count {pretty(item)}", line) from None
+    ordered = sorted(counts.items(), key=lambda pair: -pair[1])
+    return [{"value": value, "count": float(n)} for value, n in ordered]
 
 
 def _fail(message):
@@ -1237,6 +1300,14 @@ def _round(value, places=None):
 
 
 def _near(a, b, within=None):
+    if isinstance(a, M.Colour) or isinstance(b, M.Colour):
+        if not isinstance(a, M.Colour) or not isinstance(b, M.Colour):
+            raise MontyError(f"near cannot compare {pretty(a)} and {pretty(b)}")
+        return a.distance(b) <= within
+    if isinstance(a, M.MImage) or isinstance(b, M.MImage):
+        if not isinstance(a, M.MImage) or not isinstance(b, M.MImage):
+            raise MontyError(f"near cannot compare {pretty(a)} and {pretty(b)}")
+        return a.compare(b, within)["same"]
     if isinstance(a, Duration) != isinstance(b, Duration):
         raise MontyError(f"near cannot compare {pretty(a)} and {pretty(b)}")
     x = a.seconds if isinstance(a, Duration) else a
@@ -1308,6 +1379,15 @@ def _watch(pattern):
     return Stream(f"watch {pattern}", gen())
 
 
+def _rgb(r, g, b, a=255.0):
+    return M.Colour(
+        M.channel(r, "rgb's red"),
+        M.channel(g, "rgb's green"),
+        M.channel(b, "rgb's blue"),
+        M.channel(a, "rgb's alpha"),
+    )
+
+
 def install_builtins(env: Env):
     def reg(name, fn):
         env.declare(name, Builtin(name, fn))
@@ -1340,6 +1420,8 @@ def install_builtins(env: Env):
     reg("json", lambda path: JsonValue(_parse_json(_read_text(path), path)))
     reg("json_text", lambda text: JsonValue(_parse_json(text, None)))
     reg("image", M.MImage)
+    reg("rgb", _rgb)
+    reg("colour", M.colour_of_hex)
     reg("audio", M.MAudio)
     reg("video", M.MVideo)
     reg("gauss", D.gauss)
