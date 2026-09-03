@@ -12,15 +12,19 @@ from lsprotocol import types as lsp
 from pygls.server import LanguageServer
 
 from . import ast as A
+from . import types as T
 from .check import Checker
 from .errors import MontyError
 from .parser import parse
-from .types import AliasScheme, FnT, RecordT, pretty_type
+from .signatures import SIGNATURES, by_name
+from .types import STR, AliasScheme, FnT, ListT, RecordT, StreamT, pretty_type
 from .values import pretty
 
 NOTEBOOK_TYPE = "monty-notebook"
 
-KEYWORDS = ["let", "fn", "if", "else", "for", "while", "in", "return", "break", "and", "or", "not",
+# Words worth offering, not the reserved set: `to` and `near` are
+# operators a caller still wants completed, and are legal names besides.
+KEYWORDS = ["let", "fn", "if", "else", "for", "while", "in", "return", "break", "continue", "and", "or", "not",
             "true", "false", "missing", "type", "as", "where", "each", "yield", "test", "assert", "before", "after", "use", "native", "foreign", "to", "match", "near", "within"]
 
 BUILTINS = {
@@ -38,7 +42,7 @@ BUILTINS = {
     "ptr_of": "ptr_of(n) -> ptr, a pointer with a given address",
     "null": "null() -> ptr, the null pointer",
     "is_null": "is_null(p) -> bool",
-    "range": "range(n) or range(a, b) -> list of nums",
+    "range": "range(n), range(a, b) or range(a, b, step) -> list of nums",
     "files": 'files("photos/*.jpg") -> str[]',
     "read": 'read("notes.txt") -> str, the file as text',
     "connect": 'connect("host", 8080, timeout: 5s, tls: true) -> Socket, one TCP conversation',
@@ -81,51 +85,67 @@ BUILTINS = {
     "ord": 'ord("A") -> num, the code point of one character',
     "chr": "chr(65) -> str, the character of one code point",
     "json_str": "json_str(json) -> str, the inverse of json_text",
+    "md5_hex": 'md5_hex("abc") -> str, the digest as hex',
+    "sha1_hex": 'sha1_hex("abc") -> str, the digest as hex',
+    "sha256_hex": 'sha256_hex("abc") -> str, the digest as hex',
+    "Map": "Map() -> Map[K, V], empty, keys in the order they are written",
+    "Set": "Set() or Set(xs) -> Set[T], in the order elements are added",
 }
 
-METHODS = {
-    "text": "media.text(), OCR string for images, Transcript for audio and video",
-    "find": 'media.find("query"), regions, timestamps or clips with evidence',
-    "count": 'img.count("query") -> Dist[num], built from detector confidence',
-    "describe": "media.describe() -> str, via the local VLM",
-    "ask": 'media.ask("question") -> str, or img.ask({field: "num"}) for extraction',
-    "frames": "video.frames(every: 2s) -> list[Image]",
-    "pixels": "img.pixels() -> Colour[], every pixel of a view, row major",
-    "tally": "T[].tally() -> {value: T, count: num}[], commonest first",
-    "map": "T[].map(fn(T) -> U) -> U[]",
-    "filter": "T[].filter(fn(T) -> bool) -> T[]",
-    "lines": "str.lines() -> str[]; socket.lines(idle: 5s) -> Stream[str]",
-    "split": 'str.split(",") -> str[], split on a separator',
-    "join": 'str[].join(", ") -> str, the inverse of split',
-    "lower": "str.lower() -> str",
-    "upper": "str.upper() -> str",
-    "trim": "str.trim() -> str, without leading or trailing space",
-    "trim_start": "str.trim_start() -> str, without leading space",
-    "trim_end": "str.trim_end() -> str, without trailing space",
-    "starts_with": 's.starts_with("http") -> bool',
-    "ends_with": 's.ends_with(".mt") -> bool',
-    "index_of": 's.index_of(":") -> num?, the first position or missing',
-    "repeat": '"-".repeat(40) -> str',
-    "pad_start": 'str(7).pad_start(2, "0") -> "07"; the fill defaults to a space',
-    "pad_end": 's.pad_end(12) -> str, for column alignment',
-    "take": "Stream[T].take(n) -> Stream[T], bounded to n elements",
-    "matches": 's.matches("^error") -> bool, a regular-expression search',
-    "search": 's.search("[0-9]+") -> str?, the first matching text or missing',
-    "replace": 's.replace("from", "to") -> str, plain text, no patterns',
-    "send": "socket.send(text) sends exactly its text, framing is yours",
-    "send_raw": "socket.send_raw(bytes) sends numbers 0 to 255 verbatim",
-    "read_line": "socket.read_line() -> str?, one line, missing at EOF",
-    "read": 'read("notes.txt") -> str; socket.read(n) -> str, exactly n bytes',
-    "read_all": "socket.read_all() -> str, everything until the far end closes",
-    "read_raw": "socket.read_raw(n) -> num[], n bytes as numbers",
-    "close": "socket.close() ends the conversation",
-}
+def _recv_label(t) -> str:
+    """The receiver a type dispatches on, spelled as signatures.py spells
+    it. A subtype answers to its base, so a Region reads as an Image."""
+    if isinstance(t, ListT):
+        return "T[]"
+    if isinstance(t, StreamT):
+        return "Stream[T]"
+    if isinstance(t, T.MapT):
+        return "Map[K, V]"
+    if isinstance(t, T.SetT):
+        return "Set[T]"
+    if t == STR:
+        return "str"
+    name = getattr(t, "name", "")
+    if not any(recv == name for recv, _ in SIGNATURES):
+        base = T.SUPERTYPE.get(t)
+        if base is not None:
+            return _recv_label(base)
+    return name
+
+
+def _receiver_label(result, before: str, method: str = "") -> str:
+    """The receiver spelling for the `x.` the cursor sits after, or "" when
+    the text does not name something whose type is known. Naming a method
+    looks for its call instead, for a cursor sitting inside the brackets."""
+    tail = rf"\.\s*{re.escape(method)}\s*\($" if method else r"\.\w*$"
+    match = re.search(r"([A-Za-z_][A-Za-z0-9_]*)\s*" + tail, before)
+    if match is None or result is None:
+        return ""
+    for occ in result.occs:
+        if occ.name == match.group(1) and occ.kind != "type":
+            return _recv_label(occ.type)
+    return ""
+
+
+def _method_sigs(name: str, recv: str = "") -> list:
+    """The meanings of a method name, narrowed to a receiver when one is
+    known. With no receiver every meaning shows, because picking one
+    arbitrarily is how a hover comes to describe the wrong method."""
+    found = SIGNATURES.get((recv, name)) if recv else None
+    return [found] if found is not None else by_name(name)
+
+
+def _method_doc(name: str, recv: str = "") -> str:
+    sigs = _method_sigs(name, recv)
+    return "\n\n".join(f"```monty\n{s.render()}\n```\n{s.doc}" for s in sigs)
+
 
 OPERATOR_DOCS = {
     "~": "similarity: media ~ \"text\" -> num in about [0, 1]",
     "@": "confidence: evidence @ 0.9 -> bool, or regions @ 0.9 -> filtered list",
     "??": "default: (T? ?? T) -> T; the right side runs only when the left is missing",
     "&": "record composition in a type: Receipt & {seen: dur}",
+    "|>": "pipe: x |> f(a) calls f(x, a), a suffix at dot precedence, so it chains left to right",
     "to": "estimate: 20 to 40 -> Dist[num], a stated 90% interval, lognormal when both ends are positive",
     "near": "close enough: a near b -> bool, one part in a million by default; lifts over Dist",
     "within": "the tolerance for near: cost near 3.5 within 0.2",
@@ -414,8 +434,14 @@ def hover(ls: LanguageServer, params: lsp.HoverParams):
     lines = doc.source.splitlines()
     if params.position.line >= len(lines):
         return None
-    word = _word_at(lines[params.position.line], params.position.character)
-    text = BUILTINS.get(word) or METHODS.get(word) or OPERATOR_DOCS.get(word)
+    line = lines[params.position.line]
+    word = _word_at(line, params.position.character)
+    recv = _receiver_label(result, line[: params.position.character])
+    text = (
+        BUILTINS.get(word)
+        or _method_doc(word, recv)
+        or OPERATOR_DOCS.get(word)
+    )
     if text is None and word in KEYWORDS:
         text = f"monty keyword `{word}`"
     if text is None:
@@ -620,14 +646,26 @@ def completion(ls: LanguageServer, params: lsp.CompletionParams):
     line = lines[params.position.line] if params.position.line < len(lines) else ""
     before = line[: params.position.character]
     if re.search(r"[\w)\]]\.\w*$", before):
-        return [
+        result, _, _ = _context(ls, params.text_document.uri)
+        recv = _receiver_label(result, before)
+        offered = [s for (r, _), s in SIGNATURES.items() if not recv or r == recv]
+        items = [
             lsp.CompletionItem(
-                label=name,
+                label=sig.name,
                 kind=lsp.CompletionItemKind.Method,
-                detail=doc_,
+                detail=sig.render(),
+                documentation=sig.doc,
             )
-            for name, doc_ in METHODS.items()
+            for sig in offered
         ]
+        # A dot falls back to a function in scope, so the file's own
+        # functions belong here beside the methods.
+        items += [
+            lsp.CompletionItem(label=name, kind=kind)
+            for name, kind in _declared_names(doc.source)
+            if kind == lsp.CompletionItemKind.Function
+        ]
+        return items
     plain = _plain_completions(ls, doc)
     call = _enclosing_call(before)
     if call is not None:
@@ -679,11 +717,27 @@ def signature_help(ls: LanguageServer, params: lsp.SignatureHelpParams):
     result, _, _ = _context(ls, params.text_document.uri)
     ft = _callable_type(result, callee)
     if ft is None or not ft.names:
-        text = BUILTINS.get(callee) or METHODS.get(callee)
-        if text is None:
+        builtin = BUILTINS.get(callee)
+        if builtin is not None:
+            return lsp.SignatureHelp(
+                signatures=[lsp.SignatureInformation(label=builtin)],
+                active_signature=0,
+            )
+        recv = _receiver_label(result, line[: params.position.character], callee)
+        sigs = _method_sigs(callee, recv)
+        if not sigs:
             return None
         return lsp.SignatureHelp(
-            signatures=[lsp.SignatureInformation(label=text)],
+            signatures=[
+                lsp.SignatureInformation(
+                    label=sig.render(),
+                    documentation=sig.doc,
+                    parameters=[
+                        lsp.ParameterInformation(label=p.render()) for p in sig.params
+                    ],
+                )
+                for sig in sigs
+            ],
             active_signature=0,
         )
     names = getattr(result, "type_names", None)

@@ -51,7 +51,7 @@ uses its canonical presentation, so there is no format language.
 
 ```monty
 let xs = [1, 2, 3]
-print(f"{len(xs)} items, doubled to {xs.map(fn(x: num) -> num { return x * 2 })}")
+print("${len(xs)} items, doubled to ${xs.map(fn(x: num) -> num { return x * 2 })}")
 ```
 
 ```text

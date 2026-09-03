@@ -52,6 +52,10 @@
           "named": true
         },
         {
+          "type": "tuple_type",
+          "named": true
+        },
+        {
           "type": "type_identifier",
           "named": true
         },
@@ -103,6 +107,10 @@
           "named": true
         },
         {
+          "type": "hole",
+          "named": true
+        },
+        {
           "type": "identifier",
           "named": true
         },
@@ -143,6 +151,10 @@
           "named": true
         },
         {
+          "type": "pipe",
+          "named": true
+        },
+        {
           "type": "record_lit",
           "named": true
         },
@@ -156,6 +168,10 @@
         },
         {
           "type": "string",
+          "named": true
+        },
+        {
+          "type": "tuple_lit",
           "named": true
         },
         {
@@ -206,6 +222,10 @@
           "named": true
         },
         {
+          "type": "hole",
+          "named": true
+        },
+        {
           "type": "identifier",
           "named": true
         },
@@ -242,6 +262,10 @@
           "named": true
         },
         {
+          "type": "pipe",
+          "named": true
+        },
+        {
           "type": "record_lit",
           "named": true
         },
@@ -255,6 +279,10 @@
         },
         {
           "type": "string",
+          "named": true
+        },
+        {
+          "type": "tuple_lit",
           "named": true
         },
         {
@@ -331,6 +359,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -367,6 +399,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -380,6 +416,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -431,6 +471,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -467,6 +511,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -480,6 +528,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -525,6 +577,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -561,6 +617,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -574,6 +634,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -635,6 +699,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -671,6 +739,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -684,6 +756,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -735,6 +811,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -771,6 +851,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -784,6 +868,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -911,6 +999,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -947,6 +1039,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -960,6 +1056,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -992,6 +1092,10 @@
         },
         {
           "type": "break_stmt",
+          "named": true
+        },
+        {
+          "type": "continue_stmt",
           "named": true
         },
         {
@@ -1126,6 +1230,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -1162,6 +1270,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -1175,6 +1287,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -1248,6 +1364,10 @@
             "named": true
           },
           {
+            "type": "tuple_type",
+            "named": true
+          },
+          {
             "type": "type_identifier",
             "named": true
           },
@@ -1294,6 +1414,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -1330,6 +1454,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -1346,12 +1474,21 @@
             "named": true
           },
           {
+            "type": "tuple_lit",
+            "named": true
+          },
+          {
             "type": "unary",
             "named": true
           }
         ]
       }
     }
+  },
+  {
+    "type": "continue_stmt",
+    "named": true,
+    "fields": {}
   },
   {
     "type": "expr_stmt",
@@ -1394,6 +1531,10 @@
           "named": true
         },
         {
+          "type": "hole",
+          "named": true
+        },
+        {
           "type": "identifier",
           "named": true
         },
@@ -1430,6 +1571,10 @@
           "named": true
         },
         {
+          "type": "pipe",
+          "named": true
+        },
+        {
           "type": "record_lit",
           "named": true
         },
@@ -1443,6 +1588,10 @@
         },
         {
           "type": "string",
+          "named": true
+        },
+        {
+          "type": "tuple_lit",
           "named": true
         },
         {
@@ -1536,6 +1685,10 @@
           },
           {
             "type": "refined_type",
+            "named": true
+          },
+          {
+            "type": "tuple_type",
             "named": true
           },
           {
@@ -1637,6 +1790,10 @@
             "named": true
           },
           {
+            "type": "tuple_type",
+            "named": true
+          },
+          {
             "type": "type_identifier",
             "named": true
           },
@@ -1701,6 +1858,10 @@
             "named": true
           },
           {
+            "type": "tuple_type",
+            "named": true
+          },
+          {
             "type": "type_identifier",
             "named": true
           },
@@ -1757,6 +1918,10 @@
         },
         {
           "type": "refined_type",
+          "named": true
+        },
+        {
+          "type": "tuple_type",
           "named": true
         },
         {
@@ -1821,6 +1986,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -1857,6 +2026,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -1870,6 +2043,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -1888,6 +2065,10 @@
           },
           {
             "type": "pattern_record",
+            "named": true
+          },
+          {
+            "type": "pattern_tuple",
             "named": true
           }
         ]
@@ -2181,6 +2362,10 @@
           "named": true
         },
         {
+          "type": "tuple_type",
+          "named": true
+        },
+        {
           "type": "type_identifier",
           "named": true
         },
@@ -2190,6 +2375,11 @@
         }
       ]
     }
+  },
+  {
+    "type": "hole",
+    "named": true,
+    "fields": {}
   },
   {
     "type": "hook",
@@ -2272,6 +2462,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -2308,6 +2502,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -2321,6 +2519,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -2382,6 +2584,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -2418,6 +2624,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -2431,6 +2641,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -2476,6 +2690,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -2512,6 +2730,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -2525,6 +2747,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -2576,6 +2802,10 @@
           "named": true
         },
         {
+          "type": "hole",
+          "named": true
+        },
+        {
           "type": "identifier",
           "named": true
         },
@@ -2612,6 +2842,10 @@
           "named": true
         },
         {
+          "type": "pipe",
+          "named": true
+        },
+        {
           "type": "record_lit",
           "named": true
         },
@@ -2625,6 +2859,10 @@
         },
         {
           "type": "string",
+          "named": true
+        },
+        {
+          "type": "tuple_lit",
           "named": true
         },
         {
@@ -2695,6 +2933,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -2731,6 +2973,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -2744,6 +2990,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -2768,6 +3018,10 @@
           },
           {
             "type": "pattern_record",
+            "named": true
+          },
+          {
+            "type": "pattern_tuple",
             "named": true
           }
         ]
@@ -2809,6 +3063,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -2845,6 +3103,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -2858,6 +3120,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -2931,6 +3197,10 @@
             "named": true
           },
           {
+            "type": "tuple_type",
+            "named": true
+          },
+          {
             "type": "type_identifier",
             "named": true
           },
@@ -2977,6 +3247,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -3013,6 +3287,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -3026,6 +3304,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -3077,6 +3359,10 @@
           "named": true
         },
         {
+          "type": "hole",
+          "named": true
+        },
+        {
           "type": "identifier",
           "named": true
         },
@@ -3113,6 +3399,10 @@
           "named": true
         },
         {
+          "type": "pipe",
+          "named": true
+        },
+        {
           "type": "record_lit",
           "named": true
         },
@@ -3126,6 +3416,10 @@
         },
         {
           "type": "string",
+          "named": true
+        },
+        {
+          "type": "tuple_lit",
           "named": true
         },
         {
@@ -3185,6 +3479,10 @@
         },
         {
           "type": "refined_type",
+          "named": true
+        },
+        {
+          "type": "tuple_type",
           "named": true
         },
         {
@@ -3266,6 +3564,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -3302,6 +3604,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -3315,6 +3621,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -3360,6 +3670,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -3396,6 +3710,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -3409,6 +3727,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -3439,6 +3761,10 @@
           },
           {
             "type": "pattern_record",
+            "named": true
+          },
+          {
+            "type": "pattern_tuple",
             "named": true
           }
         ]
@@ -3486,6 +3812,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -3522,6 +3852,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -3535,6 +3869,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -3605,6 +3943,10 @@
           },
           {
             "type": "refined_type",
+            "named": true
+          },
+          {
+            "type": "tuple_type",
             "named": true
           },
           {
@@ -3690,6 +4032,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -3726,6 +4072,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -3739,6 +4089,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -3805,6 +4159,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -3841,6 +4199,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -3854,6 +4216,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -3937,6 +4303,10 @@
             "named": true
           },
           {
+            "type": "tuple_type",
+            "named": true
+          },
+          {
             "type": "type_identifier",
             "named": true
           },
@@ -4015,6 +4385,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -4051,6 +4425,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -4064,6 +4442,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -4109,6 +4491,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -4145,6 +4531,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -4158,6 +4548,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -4203,6 +4597,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -4239,6 +4637,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -4252,6 +4654,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -4315,6 +4721,10 @@
           "named": true
         },
         {
+          "type": "tuple_type",
+          "named": true
+        },
+        {
           "type": "type_identifier",
           "named": true
         },
@@ -4366,6 +4776,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -4402,6 +4816,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -4415,6 +4833,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -4443,6 +4865,10 @@
           },
           {
             "type": "pattern_record",
+            "named": true
+          },
+          {
+            "type": "pattern_tuple",
             "named": true
           }
         ]
@@ -4493,6 +4919,10 @@
           },
           {
             "type": "refined_type",
+            "named": true
+          },
+          {
+            "type": "tuple_type",
             "named": true
           },
           {
@@ -4563,6 +4993,10 @@
           "named": true
         },
         {
+          "type": "hole",
+          "named": true
+        },
+        {
           "type": "identifier",
           "named": true
         },
@@ -4599,6 +5033,10 @@
           "named": true
         },
         {
+          "type": "pipe",
+          "named": true
+        },
+        {
           "type": "record_lit",
           "named": true
         },
@@ -4612,6 +5050,10 @@
         },
         {
           "type": "string",
+          "named": true
+        },
+        {
+          "type": "tuple_lit",
           "named": true
         },
         {
@@ -4671,6 +5113,10 @@
         },
         {
           "type": "refined_type",
+          "named": true
+        },
+        {
+          "type": "tuple_type",
           "named": true
         },
         {
@@ -4736,6 +5182,10 @@
           {
             "type": "pattern_record",
             "named": true
+          },
+          {
+            "type": "pattern_tuple",
+            "named": true
           }
         ]
       }
@@ -4771,6 +5221,10 @@
         },
         {
           "type": "pattern_rest",
+          "named": true
+        },
+        {
+          "type": "pattern_tuple",
           "named": true
         }
       ]
@@ -4834,6 +5288,10 @@
         {
           "type": "pattern_record",
           "named": true
+        },
+        {
+          "type": "pattern_tuple",
+          "named": true
         }
       ]
     }
@@ -4867,6 +5325,173 @@
         "types": [
           {
             "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "pattern_tuple",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "pattern_bind",
+          "named": true
+        },
+        {
+          "type": "pattern_list",
+          "named": true
+        },
+        {
+          "type": "pattern_literal",
+          "named": true
+        },
+        {
+          "type": "pattern_or",
+          "named": true
+        },
+        {
+          "type": "pattern_record",
+          "named": true
+        },
+        {
+          "type": "pattern_tuple",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "pipe",
+    "named": true,
+    "fields": {
+      "function": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "attr",
+            "named": true
+          },
+          {
+            "type": "binary",
+            "named": true
+          },
+          {
+            "type": "boolean",
+            "named": true
+          },
+          {
+            "type": "call",
+            "named": true
+          },
+          {
+            "type": "cast",
+            "named": true
+          },
+          {
+            "type": "duration",
+            "named": true
+          },
+          {
+            "type": "fn_expr",
+            "named": true
+          },
+          {
+            "type": "fstring",
+            "named": true
+          },
+          {
+            "type": "hole",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "index",
+            "named": true
+          },
+          {
+            "type": "list_lit",
+            "named": true
+          },
+          {
+            "type": "match_expr",
+            "named": true
+          },
+          {
+            "type": "method_call",
+            "named": true
+          },
+          {
+            "type": "missing",
+            "named": true
+          },
+          {
+            "type": "near",
+            "named": true
+          },
+          {
+            "type": "number",
+            "named": true
+          },
+          {
+            "type": "parenthesized",
+            "named": true
+          },
+          {
+            "type": "pipe",
+            "named": true
+          },
+          {
+            "type": "record_lit",
+            "named": true
+          },
+          {
+            "type": "sift",
+            "named": true
+          },
+          {
+            "type": "slice",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
+            "named": true
+          },
+          {
+            "type": "unary",
             "named": true
           }
         ]
@@ -4954,6 +5579,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -4990,6 +5619,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -5003,6 +5636,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -5136,6 +5773,10 @@
             "named": true
           },
           {
+            "type": "tuple_type",
+            "named": true
+          },
+          {
             "type": "type_identifier",
             "named": true
           },
@@ -5200,6 +5841,10 @@
             "named": true
           },
           {
+            "type": "tuple_type",
+            "named": true
+          },
+          {
             "type": "type_identifier",
             "named": true
           },
@@ -5246,6 +5891,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -5282,6 +5931,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -5295,6 +5948,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -5346,6 +6003,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -5382,6 +6043,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -5395,6 +6060,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -5446,6 +6115,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -5482,6 +6155,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -5495,6 +6172,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -5556,6 +6237,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -5592,6 +6277,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -5605,6 +6294,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -5650,6 +6343,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -5686,6 +6383,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -5699,6 +6400,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -5744,6 +6449,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -5780,6 +6489,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -5793,6 +6506,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -5826,6 +6543,10 @@
         },
         {
           "type": "break_stmt",
+          "named": true
+        },
+        {
+          "type": "continue_stmt",
           "named": true
         },
         {
@@ -5940,6 +6661,10 @@
           "named": true
         },
         {
+          "type": "hole",
+          "named": true
+        },
+        {
           "type": "identifier",
           "named": true
         },
@@ -5976,6 +6701,10 @@
           "named": true
         },
         {
+          "type": "pipe",
+          "named": true
+        },
+        {
           "type": "record_lit",
           "named": true
         },
@@ -5989,6 +6718,10 @@
         },
         {
           "type": "string",
+          "named": true
+        },
+        {
+          "type": "tuple_lit",
           "named": true
         },
         {
@@ -6068,6 +6801,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -6104,6 +6841,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -6117,6 +6858,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -6146,6 +6891,10 @@
           {
             "type": "pattern_record",
             "named": true
+          },
+          {
+            "type": "pattern_tuple",
+            "named": true
           }
         ]
       },
@@ -6159,6 +6908,184 @@
           }
         ]
       }
+    }
+  },
+  {
+    "type": "tuple_lit",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "attr",
+          "named": true
+        },
+        {
+          "type": "binary",
+          "named": true
+        },
+        {
+          "type": "boolean",
+          "named": true
+        },
+        {
+          "type": "call",
+          "named": true
+        },
+        {
+          "type": "cast",
+          "named": true
+        },
+        {
+          "type": "duration",
+          "named": true
+        },
+        {
+          "type": "fn_expr",
+          "named": true
+        },
+        {
+          "type": "fstring",
+          "named": true
+        },
+        {
+          "type": "hole",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "index",
+          "named": true
+        },
+        {
+          "type": "list_lit",
+          "named": true
+        },
+        {
+          "type": "match_expr",
+          "named": true
+        },
+        {
+          "type": "method_call",
+          "named": true
+        },
+        {
+          "type": "missing",
+          "named": true
+        },
+        {
+          "type": "near",
+          "named": true
+        },
+        {
+          "type": "number",
+          "named": true
+        },
+        {
+          "type": "parenthesized",
+          "named": true
+        },
+        {
+          "type": "pipe",
+          "named": true
+        },
+        {
+          "type": "record_lit",
+          "named": true
+        },
+        {
+          "type": "sift",
+          "named": true
+        },
+        {
+          "type": "slice",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        },
+        {
+          "type": "tuple_lit",
+          "named": true
+        },
+        {
+          "type": "unary",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "tuple_type",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "and_type",
+          "named": true
+        },
+        {
+          "type": "fn_type",
+          "named": true
+        },
+        {
+          "type": "generic_type",
+          "named": true
+        },
+        {
+          "type": "list_type",
+          "named": true
+        },
+        {
+          "type": "literal_type",
+          "named": true
+        },
+        {
+          "type": "membership_type",
+          "named": true
+        },
+        {
+          "type": "optional_type",
+          "named": true
+        },
+        {
+          "type": "parenthesized_type",
+          "named": true
+        },
+        {
+          "type": "qualified_type",
+          "named": true
+        },
+        {
+          "type": "record_type",
+          "named": true
+        },
+        {
+          "type": "refined_type",
+          "named": true
+        },
+        {
+          "type": "tuple_type",
+          "named": true
+        },
+        {
+          "type": "type_identifier",
+          "named": true
+        },
+        {
+          "type": "union_type",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -6234,6 +7161,10 @@
             "named": true
           },
           {
+            "type": "tuple_type",
+            "named": true
+          },
+          {
             "type": "type_identifier",
             "named": true
           },
@@ -6301,6 +7232,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -6337,6 +7272,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -6350,6 +7289,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -6424,6 +7367,10 @@
         },
         {
           "type": "refined_type",
+          "named": true
+        },
+        {
+          "type": "tuple_type",
           "named": true
         },
         {
@@ -6514,6 +7461,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -6550,6 +7501,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -6563,6 +7518,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -6614,6 +7573,10 @@
             "named": true
           },
           {
+            "type": "hole",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -6650,6 +7613,10 @@
             "named": true
           },
           {
+            "type": "pipe",
+            "named": true
+          },
+          {
             "type": "record_lit",
             "named": true
           },
@@ -6663,6 +7630,10 @@
           },
           {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple_lit",
             "named": true
           },
           {
@@ -6805,6 +7776,10 @@
     "type": "comment",
     "named": true,
     "extra": true
+  },
+  {
+    "type": "continue",
+    "named": false
   },
   {
     "type": "doc_comment",
@@ -6953,6 +7928,10 @@
   },
   {
     "type": "|",
+    "named": false
+  },
+  {
+    "type": "|>",
     "named": false
   },
   {

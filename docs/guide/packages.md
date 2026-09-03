@@ -25,11 +25,11 @@ path segment. Rename it with `as`.
 ```monty
 use "std" as s
 
-print(s.unique([3, 1, 3, 2]))
+print(s.collect(s.counting(1).take(3)))
 ```
 
 ```text
-[3, 1, 2]
+[1, 2, 3]
 ```
 
 ## What a module exports

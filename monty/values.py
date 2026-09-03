@@ -58,6 +58,88 @@ class Module:
         return f"<module {self.name}>"
 
 
+class MontyMap:
+    """Keys to values, in the order they were first written.
+
+    A record is a plain Python dict at runtime, so this is a class of its
+    own: method dispatch tells a map from a record by type and by nothing
+    else. Python hashes true and 1.0 alike, which is safe here because a
+    map has one key type and so cannot hold both."""
+
+    def __init__(self, items=None):
+        self.items = dict(items or ())
+
+    def __len__(self) -> int:
+        return len(self.items)
+
+    def __iter__(self):
+        return iter(list(self.items))
+
+    def __contains__(self, key) -> bool:
+        return key in self.items
+
+    def __eq__(self, other) -> bool:
+        return isinstance(other, MontyMap) and self.items == other.items
+
+    def monty_repr(self) -> str:
+        inner = ", ".join(f"{pretty(k)}: {pretty(v)}" for k, v in self.items.items())
+        return "Map{" + inner + "}"
+
+    def m_get(self, key):
+        return self.items.get(key, MISSING)
+
+    def m_has(self, key) -> bool:
+        return key in self.items
+
+    def m_remove(self, key) -> bool:
+        return self.items.pop(key, _ABSENT) is not _ABSENT
+
+    def m_keys(self) -> list:
+        return list(self.items)
+
+    def m_values(self) -> list:
+        return list(self.items.values())
+
+
+class MontySet:
+    """Membership, in the order elements were first added."""
+
+    def __init__(self, items=None):
+        self.items = dict.fromkeys(items or ())
+
+    def __len__(self) -> int:
+        return len(self.items)
+
+    def __iter__(self):
+        return iter(list(self.items))
+
+    def __contains__(self, item) -> bool:
+        return item in self.items
+
+    def __eq__(self, other) -> bool:
+        return isinstance(other, MontySet) and list(self.items) == list(other.items)
+
+    def monty_repr(self) -> str:
+        return "Set{" + ", ".join(pretty(x) for x in self.items) + "}"
+
+    def m_add(self, item) -> bool:
+        fresh = item not in self.items
+        self.items[item] = None
+        return fresh
+
+    def m_has(self, item) -> bool:
+        return item in self.items
+
+    def m_remove(self, item) -> bool:
+        return self.items.pop(item, _ABSENT) is not _ABSENT
+
+    def m_items(self) -> list:
+        return list(self.items)
+
+
+_ABSENT = object()
+
+
 class Socket:
     """One TCP conversation. send writes exactly its text, lines() reads
     newline-framed text lazily, close ends it. The framing is the
@@ -268,10 +350,15 @@ def _block(v, depth: int, width: int) -> str:
 
 
 def escape_string(value: str) -> str:
-    """A string as the lexer would read it back, quotes and all."""
+    """A string as the lexer would read it back, quotes and all. A ${ pair
+    would re-lex as an interpolation, so the dollar leaves escaped; a lone
+    dollar is just a dollar."""
     out = []
     escapes = {"\\": "\\\\", '"': '\\"', "\n": "\\n", "\t": "\\t", "\r": "\\r"}
-    for ch in value:
+    for i, ch in enumerate(value):
+        if ch == "$" and value[i + 1 : i + 2] == "{":
+            out.append("\\$")
+            continue
         out.append(escapes.get(ch, ch))
     return '"' + "".join(out) + '"'
 
@@ -287,6 +374,8 @@ def pretty(v) -> str:
         return str(v)
     if isinstance(v, str):
         return escape_string(v)
+    if isinstance(v, tuple):
+        return "(" + ", ".join(pretty(x) for x in v) + ")"
     if isinstance(v, list):
         return "[" + ", ".join(pretty(x) for x in v) + "]"
     if isinstance(v, dict):

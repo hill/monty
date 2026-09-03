@@ -215,3 +215,52 @@ def test_to_operator_has_hover_docs():
 
     assert "to" in KEYWORDS
     assert "90% interval" in OPERATOR_DOCS["to"]
+
+
+def test_a_method_name_hovers_as_the_receiver_it_was_called_on():
+    from monty.lsp import _method_doc, _receiver_label
+
+    _, result = _analyze('let xs = [1, 2]\nlet s = "ab"\nlet n = xs.count(fn(v: num) => true)')
+    assert _receiver_label(result, "xs.co") == "T[]"
+    assert _receiver_label(result, "s.co") == "str"
+    assert "fn(T) -> bool" in _method_doc("count", "T[]")
+    assert "part: str" in _method_doc("count", "str")
+    assert "Dist[num]" in _method_doc("count", "Image")
+
+
+def test_a_method_name_with_no_receiver_shows_every_meaning():
+    from monty.lsp import _method_doc
+
+    text = _method_doc("count")
+    assert "T[].count" in text and "str.count" in text and "Image.count" in text
+
+
+def test_an_unknown_receiver_narrows_to_nothing():
+    from monty.lsp import _receiver_label
+
+    _, result = _analyze("let x = 1")
+    assert _receiver_label(result, "nope.fo") == ""
+
+
+def test_a_dot_onto_a_function_points_at_its_declaration():
+    src = "fn twice(n: num) -> num {\n  return n * 2\n}\nprint((3).twice())"
+    _, result = _analyze(src)
+    use = next(o for o in result.occs if o.name == "twice" and o.line == 4)
+    assert use.def_line == 1
+    assert result.diags == []
+
+
+def test_a_receiver_is_recorded_once():
+    """The fallback is given the receiver's type rather than the node, so
+    a name before the dot is not counted a second time."""
+    src = "fn twice(n: num) -> num {\n  return n * 2\n}\nlet x = 3\nprint(x.twice())"
+    _, result = _analyze(src)
+    assert len([o for o in result.occs if o.name == "x" and o.line == 5]) == 1
+
+
+def test_dot_completion_offers_a_declared_function():
+    from monty.lsp import _declared_names
+
+    src = "fn twice(n: num) -> num {\n  return n * 2\n}\n"
+    names = {name for name, _ in _declared_names(src)}
+    assert "twice" in names

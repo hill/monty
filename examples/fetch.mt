@@ -16,4 +16,4 @@ type Repo = {
   stargazers_count: num,
 }
 let repo = web.json("https://api.github.com/repos/python/cpython") as Repo
-f"{repo.name} has {repo.stargazers_count} stars"
+"${repo.name} has ${repo.stargazers_count} stars"

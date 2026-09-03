@@ -10,9 +10,6 @@
       "include": "#comment"
     },
     {
-      "include": "#fstring"
-    },
-    {
       "include": "#string"
     },
     {
@@ -54,19 +51,38 @@
       "name": "comment.line.number-sign.monty",
       "match": "#.*$"
     },
-    "fstring": {
-      "name": "string.interpolated.monty",
-      "begin": "f\"",
+    "interpolated-call": {
+      "name": "entity.name.function.monty",
+      "match": "\\b[a-z_][A-Za-z0-9_]*(?=\\s*\\()"
+    },
+    "interpolated-property": {
+      "match": "(\\.)([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": {
+          "name": "punctuation.accessor.monty"
+        },
+        "2": {
+          "name": "variable.other.property.monty"
+        }
+      }
+    },
+    "interpolated-variable": {
+      "name": "variable.other.monty",
+      "match": "\\b[a-z_][A-Za-z0-9_]*\\b"
+    },
+    "string": {
+      "name": "string.quoted.double.monty",
+      "begin": "\"",
       "end": "\"",
       "patterns": [
         {
           "name": "constant.character.escape.monty",
-          "match": "\\\\.|\\{\\{|\\}\\}"
+          "match": "\\\\."
         },
         {
           "name": "meta.embedded.interpolation.monty",
           "contentName": "source.monty.embedded",
-          "begin": "\\{",
+          "begin": "\\$\\{",
           "end": "\\}",
           "beginCaptures": {
             "0": {
@@ -119,36 +135,6 @@
               "include": "#interpolated-variable"
             }
           ]
-        }
-      ]
-    },
-    "interpolated-call": {
-      "name": "entity.name.function.monty",
-      "match": "\\b[a-z_][A-Za-z0-9_]*(?=\\s*\\()"
-    },
-    "interpolated-property": {
-      "match": "(\\.)([A-Za-z_][A-Za-z0-9_]*)",
-      "captures": {
-        "1": {
-          "name": "punctuation.accessor.monty"
-        },
-        "2": {
-          "name": "variable.other.property.monty"
-        }
-      }
-    },
-    "interpolated-variable": {
-      "name": "variable.other.monty",
-      "match": "\\b[a-z_][A-Za-z0-9_]*\\b"
-    },
-    "string": {
-      "name": "string.quoted.double.monty",
-      "begin": "\"",
-      "end": "\"",
-      "patterns": [
-        {
-          "name": "constant.character.escape.monty",
-          "match": "\\\\."
         }
       ]
     },
@@ -223,6 +209,10 @@
         {
           "name": "keyword.operator.arrow.monty",
           "match": "->"
+        },
+        {
+          "name": "keyword.operator.pipe.monty",
+          "match": "\\|>"
         },
         {
           "name": "keyword.operator.evidence.monty",

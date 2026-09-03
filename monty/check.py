@@ -10,6 +10,7 @@ from . import ffi
 from . import types as T
 from .errors import MontyError
 from .parser import TYPE_NAMES
+from .signatures import by_name
 from .types import (
     AUDIO,
     BOOL,
@@ -76,10 +77,22 @@ class Occ:
 
 
 @dataclass
+class HoleFact:
+    """The checker facts retained for one typed hole."""
+
+    node: object
+    type: T.Type
+    required: T.Type
+    scope: dict[str, T.Type]
+
+
+@dataclass
 class CheckResult:
     diags: list = field(default_factory=list)
     occs: list = field(default_factory=list)
     type_names: dict = field(default_factory=dict)  # resolved alias target -> declared name
+    node_types: dict = field(default_factory=dict)  # id(AST node) -> inferred type
+    holes: list[HoleFact] = field(default_factory=list)
     # Test names are per-program, not per-Checker: a Checker persists across
     # notebook cells and REPL turns, where a repeated name is not a mistake.
     test_names: set = field(default_factory=set)
@@ -119,6 +132,13 @@ def _literal_value(node):
 PURE_PRED_BUILTINS = {"len", "abs", "round", "floor", "min", "max", "sum", "num", "str", "range"}
 
 
+def _tyvar_scope(tyvars, bounds) -> dict:
+    """The type parameters a declaration brings into scope, each carrying
+    whatever bound was written against it."""
+    b = dict(bounds)
+    return {v: T.TVar(v, b.get(v, "")) for v in tyvars}
+
+
 class Checker:
     def __init__(self, path=None, loader=None):
         self.path = path  # this file, so `use` resolves relative to it
@@ -152,6 +172,13 @@ class Checker:
         else:
             for name, b in self.module.items():
                 self.module[name] = Binding(resolve(b.type, self.subst), b.line, b.col, b.end)
+        self.result.node_types = {
+            node_id: resolve(t, self.subst) for node_id, t in self.result.node_types.items()
+        }
+        for hole in self.result.holes:
+            hole.type = resolve(hole.type, self.subst)
+            hole.required = resolve(hole.required, self.subst)
+            hole.scope = {name: resolve(t, self.subst) for name, t in hole.scope.items()}
         self.result.type_names = self.display_names()
         return self.result
 
@@ -234,8 +261,45 @@ class Checker:
     def expect(self, node, src: T.Type, dst: T.Type, what: str):
         if self._literal_against(node, resolve(dst, self.subst), what):
             return
+        if self._fresh_record_against(node, src, dst, what):
+            return
         if not assignable(src, dst, self.subst):
             self.error(node, f"{what} wants {self.pretty(dst)}, got {self.pretty(src)}")
+
+    def _fresh_record_against(self, node, src: T.Type, dst: T.Type, what: str) -> bool:
+        """Check a new record field by field without making records covariant.
+
+        Replacing a field on the new outer record cannot change another
+        record. Mutable values held inside fields still use their invariant
+        container rules.
+        """
+        rsrc, rdst = resolve(src, self.subst), resolve(dst, self.subst)
+        if not isinstance(node, A.RecordLit) or not isinstance(rsrc, RecordT):
+            return False
+        if not isinstance(rdst, RecordT) or any(name is None for name, _ in node.fields):
+            return False
+        source_types = dict(rsrc.fields)
+        source_nodes = dict(node.fields)
+        trial = dict(self.subst)
+        for name, wanted in rdst.fields:
+            fits = name in source_types and self._fresh_field_fits(
+                source_nodes[name], source_types[name], wanted, trial
+            )
+            if not fits:
+                self.error(node, f"{what} wants {self.pretty(rdst)}, got {self.pretty(rsrc)}")
+                return True
+        self.subst.clear()
+        self.subst.update(trial)
+        return True
+
+    def _fresh_field_fits(self, node, src: T.Type, dst: T.Type, subst: dict) -> bool:
+        resolved = resolve(dst, subst)
+        if isinstance(resolved, (T.UnionT, T.LitT, T.RefinedT)):
+            value = _literal_value(node)
+            if value is not _NO_LITERAL:
+                _, issues = convert(value, resolved)
+                return not [m for _, m in issues if "could not be evaluated" not in m]
+        return assignable(src, dst, subst)
 
     def json_fits(self, src: T.Type, dst: T.Type) -> bool:
         """Whether an annotation converts Json on its own, so `let r: Repo =
@@ -446,7 +510,7 @@ class Checker:
         import re
 
         candidates = None
-        for m in re.finditer(r"\[([A-Za-z_][\w.]*|@|~|\?\?|&)\](?!\()", doc):
+        for m in re.finditer(r"\[([A-Za-z_][\w.]*|@|~|\?\?|&|\|>)\](?!\()", doc):
             name = m.group(1)
             head = name.split(".")[0]
             if self.lookup(head) is not None or head in self.type_defs:
@@ -510,8 +574,8 @@ class Checker:
                 self.foreign_stmt(decls)
             case A.NativeType(name=name):
                 self.bind_type(name, T.Opaque(name), s)
-            case A.NativeFn(name=name, params=params_ast, ret_ann=ret_ann, tyvars=tyvars):
-                self.native_fn(s, name, params_ast, ret_ann, tyvars)
+            case A.NativeFn(name=name, params=params_ast, ret_ann=ret_ann):
+                self.native_fn(s, name, params_ast, ret_ann, s.tyvars, s.bounds)
             case A.Use(path=spec, alias=alias):
                 self.use_stmt(s, spec, alias)
             case A.Hook(kind=kind, body=body):
@@ -520,7 +584,7 @@ class Checker:
                 self.test_def(s, name, body, var, cases)
             case A.Assert(expr=expr, body=body):
                 self.assert_stmt(expr, body)
-            case A.Break():
+            case A.Break() | A.Continue():
                 pass  # the parser has already refused one outside a loop
             case A.While(cond=cond, body=body):
                 self.check_condition(cond, resolve(self.expr(cond), self.subst))
@@ -539,12 +603,14 @@ class Checker:
                 self.expr(expr)
 
     def let_stmt(self, s, name: str, value, ann) -> None:
-        vt = self.expr(value)
         if ann is not None:
             ann = self.resolve_ann(ann, s)
+            vt = self.expr(value, ann)
             if not self.json_fits(vt, ann):
                 self.expect(value, vt, ann, f"let {name}")
             vt = ann
+        else:
+            vt = self.expr(value)
         self.bind_name(name, vt, s)
 
     def for_stmt(self, s, var: str, iterable, body: list) -> None:
@@ -574,9 +640,9 @@ class Checker:
                 decl.name, ffi.signature(specs, decl.ret, names if any(names) else ()), decl
             )
 
-    def native_fn(self, s, name: str, params_ast: list, ret_ann, tyvars: list) -> None:
+    def native_fn(self, s, name, params_ast: list, ret_ann, tyvars, bounds) -> None:
         if tyvars:
-            self.tyvar_scopes.append({v: T.TVar(v) for v in tyvars})
+            self.tyvar_scopes.append(_tyvar_scope(tyvars, bounds))
         params = []
         for param in params_ast:
             if param.ann is None:
@@ -588,7 +654,7 @@ class Checker:
         ret = self.resolve_ann(ret_ann, s) if ret_ann is not None else NIL
         if tyvars:
             self.tyvar_scopes.pop()
-        self.bind_name(name, FnT(tuple(params), ret, tyvars, names, min_args), s)
+        self.bind_name(name, FnT(tuple(params), ret, tyvars, bounds, names, min_args), s)
 
     def use_stmt(self, s, spec: str, alias: str) -> None:
         from .modules import ImportCycle  # modules checks a package with this checker
@@ -658,7 +724,7 @@ class Checker:
                 hint="fn firsts(xs: str[]) { for x in xs { yield x[0] } }",
             )
             return
-        self.expect(value, self.expr(value), self.gen_stack[-1], "yield")
+        self.expect(value, self.expr(value, self.gen_stack[-1]), self.gen_stack[-1], "yield")
 
     def return_stmt(self, s, value) -> None:
         if not self.fn_stack:
@@ -671,7 +737,7 @@ class Checker:
                     s, "a generator ends with a bare return; yield its values instead"
                 )
             return
-        rt = NIL if value is None else self.expr(value)
+        rt = NIL if value is None else self.expr(value, self.fn_stack[-1])
         if not assignable(rt, self.fn_stack[-1], self.subst):
             self.error(
                 s,
@@ -694,8 +760,10 @@ class Checker:
     def loop_element(self, node, iterable_type: T.Type) -> T.Type:
         """The element type of something a `for` or a test's cases iterate."""
         it = T.widen(resolve(iterable_type, self.subst))
-        if isinstance(it, (ListT, StreamT)):
+        if isinstance(it, (ListT, StreamT, T.SetT)):
             return it.elem
+        if isinstance(it, T.MapT):
+            return it.key
         if it == STR:
             return STR
         if isinstance(it, Var):
@@ -717,7 +785,7 @@ class Checker:
 
     def fn_def(self, s: A.FnDef):
         if s.tyvars:
-            self.tyvar_scopes.append({v: T.TVar(v) for v in s.tyvars})
+            self.tyvar_scopes.append(_tyvar_scope(s.tyvars, s.bounds))
         params = []
         for p in s.params:
             if p.ann is None:
@@ -734,7 +802,7 @@ class Checker:
         elem = self.generator_elem(s, s.body, s.ret_ann, ret)
         if elem is not None:
             ret = StreamT(elem)
-        fn_type = FnT(tuple(params), ret, s.tyvars, names, min_args)
+        fn_type = FnT(tuple(params), ret, s.tyvars, s.bounds, names, min_args)
         b = Binding(fn_type, s.line, s.col, s.col + len(s.name))
         self.declare(s.name, b)
         self.result.occs.append(
@@ -749,6 +817,17 @@ class Checker:
         self.gen_stack.pop()
         self.fn_stack.pop()
         self.scopes.pop()
+        resolved_ret = resolve(ret, self.subst)
+        if (
+            elem is None
+            and not isinstance(resolved_ret, Var)
+            and resolved_ret != NIL
+            and not self.leaves(s.body)
+        ):
+            self.error(
+                s,
+                f"function {s.name!r} can finish without returning {self.pretty(resolved_ret)}",
+            )
         if s.tyvars:
             self.tyvar_scopes.pop()
         if isinstance(ret, Var) and ret.id not in self.subst:
@@ -804,6 +883,8 @@ class Checker:
                 self.pattern_record(pat, vt, fields, rest, refutable, narrowed)
             case A.PList(items=items, rest=rest):
                 self.pattern_list(pat, vt, items, rest, refutable, narrowed)
+            case A.PTuple(items=items):
+                self.pattern_tuple(pat, vt, items, refutable, narrowed)
 
     def subject(self, vt: T.Type, refutable: bool) -> T.Type:
         """What a record or list pattern is matched against. A refutable
@@ -882,6 +963,22 @@ class Checker:
         if rest is not None:
             self.bind_pattern(rest, ListT(elem))
 
+    def pattern_tuple(self, pat, vt, items: list, refutable, narrowed) -> None:
+        wt = self.subject(vt, refutable)
+        if isinstance(wt, T.TupleT) and len(wt.parts) != len(items):
+            return self.error(
+                pat,
+                f"{self.pretty(vt)} has {len(wt.parts)} positions and the pattern names {len(items)}",
+            )
+        if isinstance(wt, T.TupleT):
+            parts = wt.parts
+        else:
+            if not isinstance(wt, Var):
+                self.error(pat, f"cannot destructure {self.pretty(vt)} as a tuple")
+            parts = [Var() for _ in items]
+        for sub, part in zip(items, parts):
+            self.bind_pattern(sub, part, refutable, narrowed)
+
     def generator_elem(self, node, body, ret_ann, ret):
         """The yield type when this body is a generator, else None."""
         if not A.has_yield(body):
@@ -923,14 +1020,48 @@ class Checker:
         self.gen_stack.pop()
         self.fn_stack.pop()
         self.scopes.pop()
+        resolved_ret = resolve(ret, self.subst)
+        if (
+            elem is None
+            and not isinstance(resolved_ret, Var)
+            and resolved_ret != NIL
+            and not self.leaves(body)
+        ):
+            self.error(
+                node,
+                f"function can finish without returning {self.pretty(resolved_ret)}",
+            )
         if isinstance(ret, Var) and ret.id not in self.subst:
             self.subst[ret.id] = NIL
-        return FnT(tuple(params), ret, (), names, min_args)
+        return FnT(tuple(params), ret, (), (), names, min_args)
+
+    def leaves(self, block: list) -> bool:
+        """Whether a block always departs by its last statement. `fail` counts
+        because it never returns, so the code after it is unreachable."""
+        if not block:
+            return False
+        match block[-1]:
+            case A.Return() | A.Break() | A.Continue():
+                return True
+            case A.ExprStmt(expr=A.Call(fn=A.Name(ident="fail"))):
+                return self.lookup("fail") is None
+            case A.If(then=then, other=other):
+                return other is not None and self.leaves(then) and self.leaves(other)
+            case A.ExprStmt(expr=A.Match(arms=arms)):
+                return all(
+                    arm.guard is None
+                    and isinstance(arm.body, list)
+                    and self.leaves(arm.body)
+                    for arm in arms
+                )
+        return False
 
     def if_stmt(self, s: A.If):
         ct = resolve(self.expr(s.cond), self.subst)
         self.check_condition(s.cond, ct)
         narrowed = self.narrowing(s.cond)
+        then_leaves = self.leaves(s.then)
+        other_leaves = s.other is not None and self.leaves(s.other)
         self.scopes.append(dict(narrowed.get("then", {})))
         for inner in s.then:
             self.stmt(inner)
@@ -940,8 +1071,13 @@ class Checker:
             for inner in s.other:
                 self.stmt(inner)
             self.scopes.pop()
+        # A branch that always departs takes its own narrowing with it, so
+        # everything after the if runs under the other branch's alone.
+        survivor = "else" if then_leaves and not other_leaves else "then"
+        if self.scopes and then_leaves != other_leaves:
+            self.scopes[-1].update(narrowed.get(survivor, {}))
 
-    def match_expr(self, node: A.Match) -> T.Type:
+    def match_expr(self, node: A.Match, expected=None) -> T.Type:
         st = resolve(self.expr(node.subject), self.subst)
         wst = T.widen(st)
         if isinstance(wst, DistT):
@@ -967,7 +1103,7 @@ class Checker:
                 # An earlier arm took the missing case for the subject.
                 arm_subject = arm_subject.inner
             before = len(self.result.diags)
-            arm_types.append(self.arm_type(arm, arm_subject, narrowed))
+            arm_types.append(self.arm_type(arm, arm_subject, narrowed, expected))
             patterns_ok = patterns_ok and len(self.result.diags) == before
             # A guarded arm may decline the value, so it narrows nothing.
             if arm.guard is None:
@@ -979,7 +1115,28 @@ class Checker:
             self.check_coverage(node, st)
         return resolve(result, self.subst)
 
-    def arm_type(self, arm, subject: T.Type, narrowed: set) -> T.Type:
+    def branch_type(self, node, narrowed: dict, expected=None) -> T.Type:
+        self.scopes.append(dict(narrowed))
+        try:
+            return resolve(self.expr(node, expected), self.subst)
+        finally:
+            self.scopes.pop()
+
+    def if_expr(self, node: A.IfExpr, expected=None) -> T.Type:
+        self.check_condition(node.cond, resolve(self.expr(node.cond), self.subst))
+        narrowed = self.narrowing(node.cond)
+        then = self.branch_type(node.then, narrowed.get("then", {}), expected)
+        other = self.branch_type(node.other, narrowed.get("else", {}), expected)
+        if assignable(other, then, self.subst):
+            return resolve(then, self.subst)
+        if assignable(then, other, self.subst):
+            return resolve(other, self.subst)
+        return self.error(
+            node,
+            f"the branches of if disagree: {self.pretty(then)} and {self.pretty(other)}",
+        )
+
+    def arm_type(self, arm, subject: T.Type, narrowed: set, expected=None) -> T.Type:
         """The type an arm's body has, in a scope holding its bindings."""
         self.scopes.append({})
         self.bind_pattern(
@@ -988,19 +1145,19 @@ class Checker:
         if arm.guard is not None:
             self.check_condition(arm.guard, resolve(self.expr(arm.guard), self.subst))
         if isinstance(arm.body, list):
-            at = self.arm_block(arm.body)
+            at = self.arm_block(arm.body, expected)
         else:
-            at = resolve(self.expr(arm.body), self.subst)
+            at = resolve(self.expr(arm.body, expected), self.subst)
         self.scopes.pop()
         return at
 
-    def arm_block(self, body: list) -> T.Type:
+    def arm_block(self, body: list, expected=None) -> T.Type:
         """A block arm has the type of a trailing expression, and nil
         otherwise."""
         at = NIL
         for index, inner in enumerate(body):
             if index == len(body) - 1 and isinstance(inner, A.ExprStmt):
-                at = resolve(self.expr(inner.expr), self.subst)
+                at = resolve(self.expr(inner.expr, expected), self.subst)
             else:
                 self.stmt(inner)
         return at
@@ -1098,6 +1255,9 @@ class Checker:
                 if isinstance(ot, ListT):
                     self.expect(index, self.expr(index), NUM, "list index")
                     self.expect(target, vt, ot.elem, "list element")
+                elif isinstance(ot, T.MapT):
+                    self.map_key(target, ot, index)
+                    self.expect(target, vt, ot.value, "map value")
                 elif isinstance(ot, RecordT):
                     self.record_key_assign(ot, index, vt, target)
                 else:
@@ -1135,11 +1295,14 @@ class Checker:
 
     # expressions
 
-    def expr(self, node) -> T.Type:
-        t = self._expr(node)
+    def expr(self, node, expected: T.Type | None = None) -> T.Type:
+        if expected is not None and not A.has_hole(node):
+            expected = None
+        t = self._expr(node, expected)
+        self.result.node_types[id(node)] = t
         return t
 
-    def _expr(self, node) -> T.Type:  # noqa: C901 - one arm per expression kind
+    def _expr(self, node, expected=None) -> T.Type:  # noqa: C901 - one arm per expression kind
         match node:
             case A.Num():
                 return NUM
@@ -1153,6 +1316,13 @@ class Checker:
                 # Polymorphic: `let x = missing` then `x = 3` infers num?,
                 # and a list of missing and values infers T?[].
                 return OptT(Var())
+            case A.Hole():
+                required = expected if expected is not None else Var()
+                scope = {}
+                for bindings in self.scopes:
+                    scope.update({name: binding.type for name, binding in bindings.items()})
+                self.result.holes.append(HoleFact(node, required, required, scope))
+                return required
             case A.FString(parts=parts):
                 for kind, part in parts:
                     if kind == "expr":
@@ -1163,16 +1333,29 @@ class Checker:
             case A.Name(ident=ident):
                 return self.name_expr(node, ident)
             case A.ListLit(items=items):
-                return self.list_expr(items)
+                elem = expected.elem if isinstance(expected, ListT) else None
+                return self.list_expr(items, elem)
+            case A.TupleLit(items=items):
+                wanted = expected.parts if isinstance(expected, T.TupleT) else ()
+                return T.TupleT(tuple(
+                    resolve(self.expr(item, wanted[i] if i < len(wanted) else None), self.subst)
+                    for i, item in enumerate(items)
+                ))
             case A.RecordLit(fields=fields):
-                return self.record_expr(fields)
+                return self.record_expr(fields, expected)
             case A.Unary(op=op, operand=operand):
                 return self.unary(node, op, T.widen(resolve(self.expr(operand), self.subst)))
             case A.Near(left=left, right=right, within=within):
                 return self.near_op(node, left, right, within)
             case A.Binary(op=op, left=left, right=right):
-                lt = resolve(self.expr(left), self.subst)
-                rt = resolve(self.expr(right), self.subst)
+                if isinstance(left, A.Hole):
+                    rt = resolve(self.expr(right), self.subst)
+                    lt = resolve(self.expr(left, self.binary_operand_type(op, rt, expected)), self.subst)
+                else:
+                    lt = resolve(self.expr(left), self.subst)
+                    rt = resolve(
+                        self.expr(right, self.binary_operand_type(op, lt, expected)), self.subst
+                    )
                 return self.binary(node, op, lt, rt)
             case A.Call(fn=fn, args=args, named=named):
                 return self.call(node, fn, args, named)
@@ -1181,7 +1364,9 @@ class Checker:
             case A.Sift(expr=inner, type=ann):
                 return self.sift_expr(node, inner, ann)
             case A.Match():
-                return self.match_expr(node)
+                return self.match_expr(node, expected)
+            case A.IfExpr():
+                return self.if_expr(node, expected)
             case A.As(expr=inner, type=ann, optional=optional):
                 return self.as_expr(node, inner, ann, optional)
             case A.Attr(obj=obj, name=name):
@@ -1206,10 +1391,21 @@ class Checker:
             return Var()
         return self.error(node, f"unknown name {ident!r}")
 
-    def list_expr(self, items: list) -> T.Type:
-        elem = Var()
+    def binary_operand_type(self, op: str, peer: T.Type, expected) -> T.Type | None:
+        if op in ("and", "or"):
+            return BOOL
+        if op == "@":
+            return NUM
+        if op in ("+", "-", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=", "near"):
+            return peer if not isinstance(peer, Var) else expected
+        if op == "??":
+            return expected
+        return None
+
+    def list_expr(self, items: list, expected: T.Type | None = None) -> T.Type:
+        elem = expected or Var()
         for item in items:
-            it = self.expr(item)
+            it = self.expr(item, elem)
             if not assignable(it, elem, self.subst):
                 self.error(
                     item,
@@ -1218,10 +1414,11 @@ class Checker:
                 )
         return ListT(elem)
 
-    def record_expr(self, fields: list) -> T.Type:
+    def record_expr(self, fields: list, expected=None) -> T.Type:
         out = {}
+        wanted = dict(expected.fields) if isinstance(expected, RecordT) else {}
         for name, v in fields:
-            vt = resolve(self.expr(v), self.subst)
+            vt = resolve(self.expr(v, wanted.get(name)), self.subst)
             if name is not None:
                 out[name] = vt
                 continue
@@ -1294,6 +1491,10 @@ class Checker:
             if vt == NUM or vt == DistT(NUM) or isinstance(vt, Var):
                 return vt if not isinstance(vt, Var) else NUM
             return self.error(node, f"cannot negate {self.pretty(vt)}")
+        if op == "~":
+            if T.widen(vt) == NUM or isinstance(vt, Var):
+                return NUM
+            return self.error(node, f"~ flips the bits of a number, got {self.pretty(vt)}")
         if vt == BOOL or isinstance(vt, Var):
             return BOOL
         if vt == DistT(BOOL):
@@ -1309,7 +1510,9 @@ class Checker:
         if op == "@":
             return self.at_op(node, lt, rt)
         if op == "|":
-            return self.condition(node, lt, rt)
+            return self.bitwise(node, op, lt, rt) if lt == NUM else self.condition(node, lt, rt)
+        if op in ("&", "^", "<<", ">>"):
+            return self.bitwise(node, op, lt, rt)
         if op == "~":
             return self.similarity(node, lt, rt)
         if op == "in":
@@ -1321,13 +1524,7 @@ class Checker:
                 self.check_condition(node, side)
             return BOOL
         if op == "to":
-            if lt == NUM and rt == NUM:
-                return DistT(NUM)
-            return self.error(
-                node,
-                f"'to' wants two numbers, got {self.pretty(lt)} and {self.pretty(rt)}",
-                hint="10 to 100",
-            )
+            return self.estimate(node, lt, rt)
         if op in ("+", "-", "*", "/", "%"):
             return self.arith(node, op, lt, rt)
         if op in ("==", "!="):
@@ -1335,6 +1532,15 @@ class Checker:
         if op in ("<", "<=", ">", ">="):
             return self.ordering(node, lt, rt)
         return self.error(node, f"unknown operator {op!r}")
+
+    def estimate(self, node, lt, rt) -> T.Type:
+        if lt == NUM and rt == NUM:
+            return DistT(NUM)
+        return self.error(
+            node,
+            f"'to' wants two numbers, got {self.pretty(lt)} and {self.pretty(rt)}",
+            hint="10 to 100",
+        )
 
     def near_op(self, node, left, right, within) -> T.Type:
         lt, rt = T.widen(self.expr(left)), T.widen(self.expr(right))
@@ -1379,6 +1585,17 @@ class Checker:
             return self.error(node, f"{what} have no default tolerance, state one", hint=hint)
         self.expect(within, self.expr(within), NUM, "near's within")
         return DistT(BOOL) if lifted else BOOL
+
+    def bitwise(self, node, op: str, lt: T.Type, rt: T.Type) -> T.Type:
+        if lt == NUM and rt == NUM:
+            return NUM
+        # `|` sits below `or` so that `d | d > 3` reads as conditioning, which
+        # puts a bitwise or below the comparisons too. Say so, because the
+        # grouping is the only thing wrong with the line.
+        hint = "bracket it, (a | b) == c" if op == "|" and rt == BOOL else None
+        return self.error(
+            node, f"cannot {op} {self.pretty(lt)} and {self.pretty(rt)}", hint
+        )
 
     def condition(self, node, lt: T.Type, rt: T.Type) -> T.Type:
         if not isinstance(lt, DistT):
@@ -1478,8 +1695,15 @@ class Checker:
 
         if num_dist(lt) and num_dist(rt):
             return DistT(BOOL) if DistT(NUM) in (lt, rt) else BOOL
-        if lt == rt and lt in (STR, DUR):
-            return BOOL
+        if lt == rt and isinstance(lt, T.TupleT):
+            return BOOL if _orderable(lt) else self.error(
+                node, f"{self.pretty(lt)} has no order, so it cannot be compared"
+            )
+        if lt == rt and (lt in (STR, DUR) or isinstance(lt, T.TVar)):
+            return BOOL if _orderable(lt) else self.error(
+                node, f"{self.pretty(lt)} has no order, so it cannot be compared",
+                hint=f"declare it [{self.pretty(lt)}: ord]",
+            )
         return self.error(node, f"cannot compare {self.pretty(lt)} and {self.pretty(rt)}")
 
     def at_op(self, node, lt, rt) -> T.Type:
@@ -1512,6 +1736,11 @@ class Checker:
         if isinstance(rt, ListT):
             self.expect(node, lt, rt.elem, "'in'")
             return BOOL
+        if isinstance(rt, (T.MapT, T.SetT)):
+            key = rt.key if isinstance(rt, T.MapT) else rt.elem
+            self.expect(node, lt, key, "'in'")
+            _keyable(self, node, key, "map key" if isinstance(rt, T.MapT) else "set element")
+            return BOOL
         if rt == STR or isinstance(rt, RecordT):
             self.expect(node, lt, STR, "'in'")
             return BOOL
@@ -1524,6 +1753,20 @@ class Checker:
             return BOOL
         return self.error(node, f"'in' cannot search {self.pretty(rt)}")
 
+    def ann_map(self, t, node) -> T.Type:
+        key = self.resolve_ann(t.key, node)
+        _keyable(self, node, key, "map key")
+        return T.MapT(key, self.resolve_ann(t.value, node))
+
+    def ann_set(self, t, node) -> T.Type:
+        elem = self.resolve_ann(t.elem, node)
+        _keyable(self, node, elem, "set element")
+        return T.SetT(elem)
+
+    def map_key(self, node, ot, index) -> None:
+        self.expect(index, self.expr(index), ot.key, "map key")
+        _keyable(self, node, ot.key, "map key")
+
     def index(self, node, obj, index) -> T.Type:
         ot = T.widen(resolve(self.expr(obj), self.subst))
         if ot == JSONT:
@@ -1534,9 +1777,23 @@ class Checker:
         if isinstance(ot, ListT):
             self.expect(index, self.expr(index), NUM, "list index")
             return ot.elem
+        if isinstance(ot, T.MapT):
+            self.map_key(node, ot, index)
+            return ot.value
         if ot == STR:
             self.expect(index, self.expr(index), NUM, "string index")
             return STR
+        if isinstance(ot, T.TupleT):
+            # Each position has its own type, so the position has to be on
+            # the page. A computed one has no answer to give.
+            if not isinstance(index, A.Num) or index.value != int(index.value):
+                return self.error(index, "a tuple position must be a whole number written out")
+            spot = int(index.value)
+            if not 0 <= spot < len(ot.parts):
+                return self.error(
+                    index, f"{self.pretty(ot)} has no position {spot}"
+                )
+            return ot.parts[spot]
         if isinstance(ot, RecordT):
             if not isinstance(index, A.Str):
                 return self.error(index, "record keys must be string literals")
@@ -1601,6 +1858,19 @@ class Checker:
             if named and fn.ident not in NAMED_BUILTINS:
                 self.error(node, f"{fn.ident} does not take named arguments")
             return BUILTINS[fn.ident](self, node, args, arg_types)
+        if (
+            getattr(node, "piped", "")
+            and isinstance(fn, A.Name)
+            and self.lookup(fn.ident) is None
+            and fn.ident not in BUILTIN_DOCS
+            and by_name(fn.ident)
+        ):
+            subject = args[0].ident if isinstance(args[0], A.Name) else "x"
+            return self.error(
+                node,
+                f"unknown name {fn.ident!r}",
+                hint=f"{fn.ident} is a method, so write {subject}.{fn.ident}(...)",
+            )
         ft = resolve(self.expr(fn), self.subst)
         if (
             not isinstance(ft, (FnT, Var))
@@ -1615,8 +1885,13 @@ class Checker:
             )
         return self.apply(node, ft, args, named)
 
-    def apply(self, node, ft: T.Type, args, named) -> T.Type:
-        """Check a call against an already-known callable type."""
+    def apply(self, node, ft: T.Type, args, named, receiver=None) -> T.Type:
+        """Check a call against an already-known callable type.
+
+        A receiver is the value written before the dot, given as its node
+        and the type the caller already worked out. It fills the first
+        slot without being visited a second time, which would record its
+        name twice and report any fault in it twice."""
         if isinstance(ft, Var):
             for a in args:
                 self.expr(a)
@@ -1625,12 +1900,26 @@ class Checker:
             return self.error(node, f"{self.pretty(ft)} is not callable")
         if named and not ft.names:
             self.error(node, "this function's parameters have no names here")
+        assigned, known = {}, {}
+        if receiver is not None:
+            assigned[0], known[0] = receiver
+        first = len(known)
         total = len(ft.params)
-        if len(args) > total:
+        if len(args) + first > total:
+            # A dot or a pipe puts one argument there that the author did
+            # not write, so the count they see is one short of this one.
+            if receiver is not None:
+                counting = ", counting the value before the dot"
+            elif getattr(node, "piped", ""):
+                counting = ", counting the piped value"
+            else:
+                counting = ""
             return self.error(
-                node, f"this function wants at most {total} arguments, got {len(args)}"
+                node,
+                f"this function wants at most {total} arguments,"
+                f" got {len(args) + first}{counting}",
             )
-        assigned = dict(enumerate(args))
+        assigned.update({i + first: a for i, a in enumerate(args)})
         for name, value in named:
             if name not in ft.names:
                 self.error(node, f"this function has no parameter {name!r}")
@@ -1646,11 +1935,30 @@ class Checker:
                 missing = ft.names[i] if i < len(ft.names) and ft.names[i] else str(i + 1)
                 self.error(node, f"missing argument {missing!r}")
         for i, a in sorted(assigned.items()):
-            self.expect(a, self.expr(a), ft.params[i], "argument")
+            at = known[i] if i in known else self.expr(a, ft.params[i])
+            self.expect(a, at, ft.params[i], "argument")
+        self.check_bounds(node, ft)
         return ft.ret
 
+    def check_bounds(self, node, ft: FnT) -> None:
+        """A bound is a promise the body already relied on, so it is judged
+        here, once the arguments have said what the parameter stands for."""
+        found: dict = {}
+        for p in ft.params:
+            T.bounded_vars(p, found)
+        for v in found.values():
+            got = resolve(v, self.subst)
+            if not _orderable(got):
+                self.error(
+                    node,
+                    f"{v.tyvar} must have an order, and {self.pretty(got)} has none",
+                )
+
     def method(self, node, obj, name, args, named) -> T.Type:
-        ot = T.widen(resolve(self.expr(obj), self.subst))
+        # The raw type is what a parameter is judged against. Widening a
+        # literal would refuse a call that a literal union accepts.
+        raw = resolve(self.expr(obj), self.subst)
+        ot = T.widen(raw)
         if ot == JSONT:
             return self.error(
                 node, "Json has no methods until it is converted",
@@ -1672,13 +1980,39 @@ class Checker:
             handler = LIST_METHODS.get(name)
         elif ot == STR:
             handler = STR_METHODS.get(name)
-        elif isinstance(ot, StreamT):
-            handler = STREAM_METHODS.get(name)
         elif isinstance(ot, Media):
             handler = MEDIA_METHODS.get((ot, name)) or MEDIA_METHODS.get((_base_media(ot), name))
+        else:
+            table = METHOD_TABLES.get(type(ot))
+            handler = table.get(name) if table else None
         if handler is None:
-            return self.error(node, f"{self.pretty(ot)} has no method {name!r}")
+            return self.free(node, obj, raw, name, args, named, ot)
         return handler(self, node, ot, args, named)
+
+    def free(self, node, obj, raw, name, args, named, ot) -> T.Type:
+        """A dot onto a function in scope, reached only where no method
+        answered. The tables above win, so declaring a function can never
+        change what a method already means, and where nothing answers at
+        all the message is the one a reader got before."""
+        b = self.lookup(name)
+        ft = T.instantiate(resolve(b.type, self.subst)) if b is not None else None
+        # A binding that is not callable is not what the author asked
+        # about, so it keeps the message about the method it is not.
+        if isinstance(ft, (FnT, Var)):
+            self.result.occs.append(
+                Occ(node.line, node.col, node.col + len(name), name,
+                    b.type, b.line, b.col, b.end)
+            )
+            return self.apply(node, ft, args, named, receiver=(obj, raw))
+        if b is None and name in BUILTINS:
+            if named and name not in NAMED_BUILTINS:
+                self.error(node, f"{name} does not take named arguments")
+            # A builtin handler reads its argument nodes for positions and
+            # literals and never types them, so the receiver's node can go
+            # in beside the type already worked out for it.
+            types = [raw, *(resolve(self.expr(a), self.subst) for a in args)]
+            return BUILTINS[name](self, node, [obj, *args], types)
+        return self.error(node, f"{self.pretty(ot)} has no method {name!r}")
 
 
 Checker.ISSUE = T.record({"path": STR, "message": STR})
@@ -1699,6 +2033,8 @@ ANNOTATIONS = {
     StreamT: lambda self, t, node: StreamT(self.resolve_ann(t.elem, node)),
     DistT: lambda self, t, node: DistT(self.resolve_ann(t.payload, node)),
     OptT: lambda self, t, node: OptT(self.resolve_ann(t.inner, node)),
+    T.MapT: Checker.ann_map,
+    T.SetT: Checker.ann_set,
     FnT: lambda self, t, node: FnT(
         tuple(self.resolve_ann(p, node) for p in t.params),
         self.resolve_ann(t.ret, node),
@@ -1844,14 +2180,15 @@ def _fields(c: Checker, node, args, arg_types):
 
 
 def _len(c: Checker, node, args, arg_types):
-    if len(arg_types) == 1 and (isinstance(arg_types[0], (ListT, RecordT)) or arg_types[0] == STR):
+    holders = (ListT, RecordT, T.MapT, T.SetT)
+    if len(arg_types) == 1 and (isinstance(arg_types[0], holders) or arg_types[0] == STR):
         return NUM
-    return c.error(node, "len wants a list, string or record")
+    return c.error(node, "len wants a list, string, record, map or set")
 
 
 def _range(c: Checker, node, args, arg_types):
-    if len(arg_types) not in (1, 2) or any(t != NUM for t in arg_types):
-        return c.error(node, "range wants one or two numbers")
+    if len(arg_types) not in (1, 2, 3) or any(t != NUM for t in arg_types):
+        return c.error(node, "range wants one to three numbers")
     return ListT(NUM)
 
 
@@ -1885,8 +2222,25 @@ def _num_of(c: Checker, node, args, arg_types):
     return c.error(node, "num wants a number or a string")
 
 
+def _map_of(c: Checker, node, args, arg_types):
+    if args:
+        return c.error(node, "Map takes no arguments", hint="let counts = Map()")
+    return T.MapT(Var(), Var())
+
+
+def _set_of(c: Checker, node, args, arg_types):
+    if not args:
+        return T.SetT(Var())
+    if len(arg_types) != 1 or not isinstance(arg_types[0], ListT):
+        return c.error(node, "Set wants nothing, or one list to start from")
+    _keyable(c, node, arg_types[0].elem, "set element")
+    return T.SetT(arg_types[0].elem)
+
+
 BUILTINS = {
     "print": _print,
+    "Map": _map_of,
+    "Set": _set_of,
     "len": _len,
     "fields": _fields,
     "fail": _fail_builtin,
@@ -1894,6 +2248,8 @@ BUILTINS = {
     "json_object": _simple([ListT(STR), ListT(JSONT)], JSONT),
     "json_names": _simple([JSONT], ListT(STR)),
     "json_at": _simple([JSONT, STR], OptT(JSONT)),
+    "json_kind": _simple([JSONT], STR),
+    "json_items": _simple([JSONT], ListT(JSONT)),
     "cell": _simple([], T.CELL),
     "cell_ptr": _simple([T.CELL], T.PTR),
     "cell_str": _simple([T.CELL], OptT(STR)),
@@ -1943,6 +2299,9 @@ BUILTINS = {
     "ord": _simple([STR], NUM),
     "chr": _simple([NUM], STR),
     "json_str": _simple([JSONT], STR),
+    "md5_hex": _simple([STR], STR),
+    "sha1_hex": _simple([STR], STR),
+    "sha256_hex": _simple([STR], STR),
 }
 
 NAMED_BUILTINS = {"slider", "observe", "connect"}
@@ -2121,6 +2480,194 @@ def _list_tally(c: Checker, node, ot, args, named):
         )
     return ListT(T.record({"value": elem, "count": NUM}))
 
+# The types `<` accepts, which is what sorting and min/max need. A type
+# variable is still open, so it passes and the unifier decides later.
+ORDERABLE = (NUM, STR, DUR)
+
+
+def _orderable(t) -> bool:
+    if isinstance(t, T.TVar):
+        return t.bound == "ord"
+    # A tuple compares position by position, so it has an order exactly
+    # when every position does. That is what makes it a map key.
+    if isinstance(t, T.TupleT):
+        return all(_orderable(part) for part in t.parts)
+    return isinstance(t, Var) or t in ORDERABLE
+
+
+def _keyable(c: Checker, node, t, what: str) -> None:
+    """monty hashes exactly the types it can order, so one rule serves
+    both. An unresolved key is judged wherever it is pinned down."""
+    got = resolve(t, c.subst)
+    if not isinstance(got, Var) and not _orderable(got):
+        c.error(node, f"a {what} must have an order, and {c.pretty(got)} has none")
+
+
+def _order_hint(t, fallback: str) -> str:
+    """A type parameter with no bound is one word away from working, so
+    point at the word rather than at the by: escape hatch."""
+    if isinstance(t, T.TVar):
+        return f"declare it [{t.name}: ord]"
+    return fallback
+
+
+def _list_sort(c: Checker, node, ot, args, named):
+    if args:
+        return c.error(
+            node, "sort takes no positional arguments", hint="xs.sort(by: fn(o) => o.total)"
+        )
+    if any(name not in ("by", "desc") for name, _ in named):
+        return c.error(node, "sort takes by: and desc:", hint="xs.sort(by: fn(o) => o.total, desc: true)")
+    by = None
+    for name, value in named:
+        if name == "by":
+            by = value
+        else:
+            c.expect(value, c.expr(value), BOOL, "sort's desc")
+    if by is None:
+        if not _orderable(ot.elem):
+            return c.error(
+                node,
+                f"cannot sort {c.pretty(ot)}, {c.pretty(ot.elem)} has no order",
+                hint=_order_hint(ot.elem, "xs.sort(by: fn(o) => o.total)"),
+            )
+        return ot
+    key = Var()
+    c.expect(by, c.expr(by), FnT((ot.elem,), key), "sort's by")
+    found = resolve(key, c.subst)
+    if not _orderable(found):
+        return c.error(node, f"sort's by returns {c.pretty(found)}, which has no order")
+    return ot
+
+
+def _list_extreme(c: Checker, node, ot, args, named):
+    if named or args:
+        return c.error(node, f"{node.name} takes no arguments")
+    if not _orderable(ot.elem):
+        return c.error(
+            node, f"cannot take the {node.name} of {c.pretty(ot)}",
+            hint=_order_hint(ot.elem, f"xs.{node.name}_by(fn(o) => o.total)"),
+        )
+    return OptT(ot.elem)
+
+
+def _list_extreme_by(c: Checker, node, ot, args, named):
+    if named or len(args) != 1:
+        return c.error(node, f"{node.name} wants one key function", hint="xs.max_by(fn(o) => o.total)")
+    key = Var()
+    c.expect(args[0], c.expr(args[0]), FnT((ot.elem,), key), f"{node.name}'s key")
+    found = resolve(key, c.subst)
+    if not _orderable(found):
+        return c.error(node, f"{node.name}'s key returns {c.pretty(found)}, which has no order")
+    return OptT(ot.elem)
+
+
+def _list_no_args(ret):
+    def handler(c: Checker, node, ot, args, named):
+        if named or args:
+            return c.error(node, f"{node.name} takes no arguments")
+        return ret(ot)
+
+    return handler
+
+
+def _list_predicate(ret):
+    def handler(c: Checker, node, ot, args, named):
+        if named or len(args) != 1:
+            return c.error(node, f"{node.name} wants one function")
+        c.expect(args[0], c.expr(args[0]), FnT((ot.elem,), BOOL), node.name)
+        return ret(ot)
+
+    return handler
+
+
+def _list_element(ret):
+    def handler(c: Checker, node, ot, args, named):
+        if named or len(args) != 1:
+            return c.error(node, f"{node.name} wants one value to look for")
+        c.expect(args[0], c.expr(args[0]), ot.elem, node.name)
+        return ret(ot)
+
+    return handler
+
+
+def _list_count_arg(ret):
+    def handler(c: Checker, node, ot, args, named):
+        if named or len(args) != 1:
+            return c.error(node, f"{node.name} wants one whole number")
+        c.expect(args[0], c.expr(args[0]), NUM, node.name)
+        return ret(ot)
+
+    return handler
+
+
+def _list_unique(c: Checker, node, ot, args, named):
+    # The key only has to be comparable for equality, and every monty value
+    # is, so `by` puts no constraint on what it returns.
+    if args or any(name != "by" for name, _ in named):
+        return c.error(
+            node, "unique takes no positional arguments", hint="xs.unique(by: fn(o) => o.id)"
+        )
+    if named:
+        c.expect(named[0][1], c.expr(named[0][1]), FnT((ot.elem,), Var()), "unique's by")
+    return ot
+
+
+def _list_compact(c: Checker, node, ot, args, named):
+    if named or args:
+        return c.error(node, "compact takes no arguments")
+    inner = resolve(ot.elem, c.subst)
+    if isinstance(inner, Var):
+        return ListT(Var())
+    if not isinstance(inner, OptT):
+        return c.error(node, f"cannot compact {c.pretty(ot)}, none of it can be missing")
+    return ListT(inner.inner)
+
+
+def _list_chunk(c: Checker, node, ot, args, named):
+    by = [value for name, value in named if name == "by"]
+    if len(by) != len(named) or len(args) + len(by) != 1:
+        return c.error(
+            node,
+            "chunk wants a size or a by, and not both",
+            hint="xs.chunk(3) or xs.chunk(by: fn(o) => o.grade)",
+        )
+    if args:
+        c.expect(args[0], c.expr(args[0]), NUM, "chunk")
+    else:
+        c.expect(by[0], c.expr(by[0]), FnT((ot.elem,), Var()), "chunk's by")
+    return ListT(ot)
+
+
+def _list_flatten(c: Checker, node, ot, args, named):
+    if named or args:
+        return c.error(node, "flatten takes no arguments")
+    if not isinstance(ot.elem, (ListT, Var)):
+        return c.error(node, f"cannot flatten {c.pretty(ot)}, its elements are not lists")
+    return ot.elem if isinstance(ot.elem, ListT) else ListT(Var())
+
+
+def _list_flat_map(c: Checker, node, ot, args, named):
+    if named or len(args) != 1:
+        return c.error(node, "flat_map wants one function returning a list")
+    u = Var()
+    c.expect(args[0], c.expr(args[0]), FnT((ot.elem,), ListT(u)), "flat_map")
+    return ListT(resolve(u, c.subst))
+
+
+def _list_sum(c: Checker, node, ot, args, named):
+    if named or args:
+        return c.error(node, "sum takes no arguments")
+    c.expect(node, ot, ListT(NUM), "sum")
+    return NUM
+
+
+def _list_sum_by(c: Checker, node, ot, args, named):
+    if named or len(args) != 1:
+        return c.error(node, "sum_by wants one key function", hint="xs.sum_by(fn(o) => o.total)")
+    c.expect(args[0], c.expr(args[0]), FnT((ot.elem,), NUM), "sum_by's key")
+    return NUM
+
 
 LIST_METHODS = {
     "tally": _list_tally,
@@ -2128,6 +2675,32 @@ LIST_METHODS = {
     "filter": _list_filter,
     "reduce": _list_reduce,
     "join": _list_join,
+    "sort": _list_sort,
+    "reverse": _list_no_args(lambda ot: ot),
+    "unique": _list_unique,
+    "compact": _list_compact,
+    "pairs": _list_no_args(lambda ot: ListT(ot)),
+    "first": _list_no_args(lambda ot: OptT(ot.elem)),
+    "last": _list_no_args(lambda ot: OptT(ot.elem)),
+    "flatten": _list_flatten,
+    "flat_map": _list_flat_map,
+    "sum": _list_sum,
+    "sum_by": _list_sum_by,
+    "min": _list_extreme,
+    "max": _list_extreme,
+    "min_by": _list_extreme_by,
+    "max_by": _list_extreme_by,
+    "find": _list_predicate(lambda ot: OptT(ot.elem)),
+    "any": _list_predicate(lambda _: BOOL),
+    "all": _list_predicate(lambda _: BOOL),
+    "count": _list_predicate(lambda _: NUM),
+    "contains": _list_element(lambda _: BOOL),
+    "index_of": _list_element(lambda _: OptT(NUM)),
+    "chunk": _list_chunk,
+    "windows": _list_count_arg(lambda ot: ListT(ot)),
+    "stride": _list_count_arg(lambda ot: ot),
+    "take": _list_count_arg(lambda ot: ot),
+    "drop": _list_count_arg(lambda ot: ot),
 }
 
 
@@ -2203,6 +2776,16 @@ def _str_pad(c: Checker, node, ot, args, named):
     return STR
 
 
+def _str_one_str(ret):
+    def handler(c: Checker, node, ot, args, named):
+        if named or len(args) != 1:
+            return c.error(node, f"{node.name} wants one string")
+        c.expect(args[0], c.expr(args[0]), STR, node.name)
+        return ret
+
+    return handler
+
+
 STR_METHODS = {
     "lines": _str_lines,
     "split": _str_split,
@@ -2211,6 +2794,10 @@ STR_METHODS = {
     "trim": _str_fold,
     "trim_start": _str_fold,
     "trim_end": _str_fold,
+    "reverse": _str_fold,
+    "title": _str_fold,
+    "chars": _str_lines,
+    "words": _str_lines,
     "matches": _str_matches,
     "search": _str_matches,
     "replace": _str_replace,
@@ -2220,8 +2807,50 @@ STR_METHODS = {
     "repeat": _str_repeat,
     "pad_start": _str_pad,
     "pad_end": _str_pad,
+    "contains": _str_one_str(BOOL),
+    "count": _str_one_str(NUM),
+    "find_all": _str_one_str(ListT(STR)),
+    "count_matches": _str_one_str(NUM),
 }
 STREAM_METHODS = {"take": _stream_take}
+
+
+def _keyed_method(want, ret, what: str):
+    """A method taking exactly the map's key or the set's element."""
+
+    def handler(c: Checker, node, ot, args, named):
+        if named or len(args) != 1:
+            return c.error(node, f"{node.name} wants one {what}")
+        c.expect(args[0], c.expr(args[0]), want(ot), node.name)
+        _keyable(c, node, want(ot), what)
+        return ret(ot)
+
+    return handler
+
+
+_MAP_KEY = (lambda ot: ot.key, "map key")
+_SET_ELEM = (lambda ot: ot.elem, "set element")
+
+MAP_METHODS = {
+    "get": _keyed_method(_MAP_KEY[0], lambda ot: OptT(ot.value), _MAP_KEY[1]),
+    "has": _keyed_method(_MAP_KEY[0], lambda _: BOOL, _MAP_KEY[1]),
+    "remove": _keyed_method(_MAP_KEY[0], lambda _: BOOL, _MAP_KEY[1]),
+    "keys": _list_no_args(lambda ot: ListT(ot.key)),
+    "values": _list_no_args(lambda ot: ListT(ot.value)),
+}
+
+SET_METHODS = {
+    "add": _keyed_method(_SET_ELEM[0], lambda _: BOOL, _SET_ELEM[1]),
+    "has": _keyed_method(_SET_ELEM[0], lambda _: BOOL, _SET_ELEM[1]),
+    "remove": _keyed_method(_SET_ELEM[0], lambda _: BOOL, _SET_ELEM[1]),
+    "items": _list_no_args(lambda ot: ListT(ot.elem)),
+}
+
+METHOD_TABLES = {
+    StreamT: STREAM_METHODS,
+    T.MapT: MAP_METHODS,
+    T.SetT: SET_METHODS,
+}
 
 def _connect_builtin(c: Checker, node, args, arg_types):
     if len(args) != 2:
@@ -2311,10 +2940,12 @@ DOC_TARGETS = (
     | set(LIST_METHODS)
     | set(STR_METHODS)
     | set(STREAM_METHODS)
+    | set(MAP_METHODS)
+    | set(SET_METHODS)
     | {"num", "str", "bool", "dur", "Json", "Image", "Region", "Colour", "Audio", "Video",
        "Clip", "Transcript", "Stream", "Dist", "list"}
     | {"match", "missing", "if", "for", "while", "fn", "let", "type", "use",
        "test", "assert", "yield", "as", "where", "to", "in", "or", "and", "not",
        "near", "within"}
-    | {"@", "~", "??", "&"}
+    | {"@", "~", "??", "&", "|>"}
 )

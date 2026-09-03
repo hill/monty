@@ -16,7 +16,7 @@ from . import ast as A
 from . import modules
 from .format import Formatter
 from .parser import parse
-from .types import pretty_type
+from .types import pretty_type, tyvar_source
 
 
 @dataclass
@@ -61,7 +61,7 @@ def signature(stmt, formatter: Formatter, inferred: dict | None = None) -> str |
         return None
     if isinstance(stmt, (A.FnDef, A.NativeFn)):
         params = ", ".join(formatter.param_source(p) for p in stmt.params)
-        generics = f"[{', '.join(stmt.tyvars)}]" if stmt.tyvars else ""
+        generics = tyvar_source(stmt.tyvars, stmt.bounds)
         ret = f" -> {pretty_type(stmt.ret_ann)}" if stmt.ret_ann is not None else ""
         return f"fn {name}{generics}({params}){ret}"
     if isinstance(stmt, A.NativeType):

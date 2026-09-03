@@ -37,7 +37,7 @@ fn owed(o: Order) -> num {
 let orders, err = json("examples/orders.json") as Order[]
 
 for o in orders {
-  print(f"{o.id}: {o.customer} owes {owed(o)} {o.currency}")
+  print("${o.id}: ${o.customer} owes ${owed(o)} ${o.currency}")
 }
 for issue in err {
   print("rejected:", issue)
@@ -85,4 +85,41 @@ test "a row that breaks a constraint does not convert" {
   assert fails {
     json_text("[{\"customer\": \"\", \"id\": \"x\", \"items\": [], \"total\": 1}]") as Order[]
   }
+}
+
+# `discount` is a `num?`, so a list of discounts carries the absences with
+# it until something drops them. That is what `compact` is for.
+
+test "the discounts actually given, without the gaps" {
+  let some = [one_line_order(5), one_line_order(missing), one_line_order(20)]
+  let given = some.map(fn(o: Order) => o.discount).compact()
+  assert given == [5, 20]
+  assert given.sum() == 25
+}
+
+test "one order per currency, the first of each" {
+  assert orders.unique(by: fn(o: Order) => o.currency).map(fn(o: Order) => o.id) == ["A-1041", "A-1042"]
+}
+
+# `chunk(by:)` starts a run wherever the key changes, so it groups
+# neighbours. Sort first to group across the whole list.
+test "chunking skus, before and after a sort" {
+  let skus = orders.flat_map(fn(o: Order) => o.items).map(fn(i: Item) => i.sku)
+  assert skus == ["MT-100", "MT-201", "MT-100"]
+  assert skus.chunk(by: fn(s: str) => s) == [["MT-100"], ["MT-201"], ["MT-100"]]
+  assert skus.sort().chunk(by: fn(s: str) => s) == [["MT-100", "MT-100"], ["MT-201"]]
+}
+
+test "the step between each neighbouring pair of totals" {
+  let totals = [10, 14, 9]
+  assert totals.pairs().map(fn(w: num[]) => w[1] - w[0]) == [4, -5]
+  assert totals.windows(2) == totals.pairs()
+  assert totals.windows(4) == []
+}
+
+test "range steps, and counts down only when the step says so" {
+  assert range(0, 10, 3) == [0, 3, 6, 9]
+  assert range(10, 0, -3) == [10, 7, 4, 1]
+  assert range(5, 0) == []
+  assert range(0, 6).stride(2) == [0, 2, 4]
 }

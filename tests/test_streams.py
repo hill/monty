@@ -187,6 +187,14 @@ def test_generators_compose_and_take(run):
     assert run(src) == ["a!", "b!"]
 
 
+def test_standard_map_stream_may_change_the_element_type(run):
+    src = """use "std"
+let words = std.map_stream(std.counting(1), fn(n: num) -> str { return str(n) })
+std.collect(words.take(2))
+"""
+    assert run(src) == ["1", "2"]
+
+
 def test_generator_is_lazy(run, capsys):
     src = (
         "fn noisy(xs: num[]) -> Stream[num] {\n"
@@ -410,7 +418,7 @@ def test_serve_handles_one_caller_at_a_time(run):
         f"let served = []\n"
         f"for sock in serve({port}).take(1) {{\n"
         "  for line in sock.lines().take(1) {\n"
-        '    sock.send(f"got {line}\\n")\n'
+        '    sock.send("got ${line}\\n")\n'
         "    served = served + [line]\n"
         "  }\n"
         "  sock.close()\n"

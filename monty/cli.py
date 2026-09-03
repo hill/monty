@@ -23,7 +23,10 @@ def _print_help():
     print("  -e '<code>'       evaluate inline monty and print the trailing value")
     print("  -                 run a program from stdin")
     print("  session           stateful eval, JSON lines over stdio")
-    print("  mcp               serve monty_eval to agents over MCP")
+    print("  mcp               serve eval and Mentat tools over MCP")
+    print("  mentat [root]     static analysis, JSON lines over stdio")
+    print("  ask <json> [root] make one static Mentat query")
+    print("  diff <a> <b>      compare checked definitions")
     print("  notebook <file>   open a reactive, local monty notebook")
     print("  export <file>     render a monty notebook to HTML")
     print("  kernel <file>     serve a notebook kernel over stdio for editors")
@@ -480,6 +483,16 @@ def _lint_project(as_json: bool = False) -> int:
             findings.append(
                 {"path": str(path), "line": d.line, "col": d.col, "message": d.message, "hint": d.hint}
             )
+        for hole in result.holes:
+            findings.append(
+                {
+                    "path": str(path),
+                    "line": hole.node.line,
+                    "col": hole.node.col,
+                    "message": "typed hole remains in the program",
+                    "hint": "ask `monty mentat` what fits here",
+                }
+            )
     if as_json:
         print(json.dumps(findings))
         return int(bool(findings))
@@ -496,7 +509,8 @@ def _lint_project(as_json: bool = False) -> int:
 
 
 COMMANDS = [
-    "repl", "run", "fmt", "lint", "test", "doc", "session", "mcp",
+    "repl", "run", "fmt", "lint", "test", "doc", "session", "mcp", "mentat", "ask",
+    "diff",
     "notebook", "export", "kernel", "setup",
 ]
 
@@ -576,6 +590,55 @@ def _cmd_mcp(args: list) -> None:
     sys.exit(serve_mcp())
 
 
+def _cmd_mentat(args: list) -> None:
+    if len(args) > 2:
+        _refuse("usage: monty mentat [root]")
+    from .mentat import serve_mentat
+
+    sys.exit(serve_mentat(args[1] if len(args) == 2 else "."))
+
+
+def _cmd_ask(args: list) -> None:
+    if len(args) not in (2, 3):
+        _refuse("usage: monty ask '<json>' [root]")
+    import json
+
+    from .mentat import Mentat
+
+    try:
+        request = json.loads(args[1])
+    except json.JSONDecodeError as error:
+        reply = Mentat._error("malformed-json", str(error))
+    else:
+        reply = Mentat(args[2] if len(args) == 3 else ".").ask(request)
+    print(json.dumps(reply, separators=(",", ":"), ensure_ascii=False))
+    sys.exit(0 if reply["ok"] else 1)
+
+
+def _cmd_diff(args: list) -> None:
+    if len(args) not in (3, 4) or (len(args) == 4 and args[3] != "--json"):
+        _refuse("usage: monty diff <before.mt> <after.mt> [--json]")
+    import json
+
+    from .mentat import semantic_diff
+
+    before, after = Path(args[1]), Path(args[2])
+    try:
+        result = semantic_diff(before.read_text(), after.read_text(), after)
+    except (MontyError, OSError) as error:
+        message = error.render() if isinstance(error, MontyError) else str(error)
+        print(f"error: {message}", file=sys.stderr)
+        sys.exit(2)
+    if len(args) == 4:
+        print(json.dumps(result, separators=(",", ":"), ensure_ascii=False))
+    else:
+        for change in result["definitions"]:
+            before_name = change["before"] or "<added>"
+            after_name = change["after"] or "<removed>"
+            print(f"{change['change']}: {before_name} -> {after_name}")
+    sys.exit(1 if result["definitions"] else 0)
+
+
 def _cmd_eval(args: list) -> None:
     _exact(args, 2, "usage: monty -e '<code>'")
     sys.exit(_eval(args[1]))
@@ -643,6 +706,9 @@ HANDLERS = {
     "test": _cmd_test,
     "session": _cmd_session,
     "mcp": _cmd_mcp,
+    "mentat": _cmd_mentat,
+    "ask": _cmd_ask,
+    "diff": _cmd_diff,
     "-e": _cmd_eval,
     "-": _cmd_stdin,
     "doc": _cmd_doc,

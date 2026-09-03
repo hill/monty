@@ -18,10 +18,10 @@ print(order.id, order.customer, order.total, order.currency, order.note ?? "-")
 let batch = json_text("[\n  {\"id\": \"a-1\", \"customer\": \"Nadia\", \"total\": 1},\n  {\"id\": \"a-2\", \"customer\": \"\", \"total\": -3},\n  {\"id\": \"a-3\", \"customer\": \"Ada\", \"total\": 2, \"currency\": \"EUR\"},\n  {\"id\": \"a-4\", \"customer\": \"Bo\", \"total\": 3, \"currency\": \"YEN\"}\n]")
 let orders, issues = batch as Order[]
 for o in orders {
-  print(f"{o.id}: {o.customer} owes {o.total} {o.currency}")
+  print("${o.id}: ${o.customer} owes ${o.total} ${o.currency}")
 }
 for issue in issues {
-  print(f"rejected {issue.path}: {issue.message}")
+  print("rejected ${issue.path}: ${issue.message}")
 }
 
 type Point = {

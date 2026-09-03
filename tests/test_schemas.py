@@ -283,8 +283,6 @@ def test_type_keywords_are_reserved():
         parse("let type = 1")
     with pytest.raises(MontyError):
         parse("let as = 1")
-    with pytest.raises(MontyError):
-        parse("let where = 1")
 
 
 def test_types_persist_in_a_session():

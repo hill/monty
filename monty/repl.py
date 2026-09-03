@@ -5,11 +5,20 @@ import sys
 from pathlib import Path
 
 from . import lineedit
-from .check import BUILTINS, LIST_METHODS, MEDIA_METHODS, STR_METHODS, STREAM_METHODS
+from .check import (
+    BUILTINS,
+    LIST_METHODS,
+    MAP_METHODS,
+    MEDIA_METHODS,
+    SET_METHODS,
+    STR_METHODS,
+    STREAM_METHODS,
+)
 from .display import render
 from .errors import MontyError
 from .interp import Interpreter
 from .lexer import KEYWORDS
+from .values import Builtin, Closure, MontyMap, MontySet
 
 VERSION = "0.1"
 HISTORY = Path("~/.monty/history").expanduser()
@@ -22,7 +31,12 @@ TOKEN_COLORS = {
     "comment": "\x1b[2m",
     "number": "\x1b[36m",
     "keyword": "\x1b[35m",
+    "interpolation": "\x1b[33m",
 }
+
+#: A ${...} inside a string span. One brace deep is enough for a
+#: highlighter; the lexer owns the real nesting rules.
+_INTERPOLATION = re.compile(r"(?<!\\)\$\{[^}]*\}?")
 
 #: A normal curve, drawn dim at the tails and bright at the mean.
 CURVE = "▁▂▃▅▇█▇▅▃▂▁"
@@ -31,7 +45,7 @@ RAMP = (238, 241, 244, 247, 250, 253, 250, 247, 244, 241, 238)
 #: One pass over a line: strings first so a # inside one stays a string,
 #: then comments, numbers and durations, then words.
 _TOKENS = re.compile(
-    r'(?P<string>f?"(?:\\.|[^"\\])*(?:"|$))'
+    r'(?P<string>"(?:\\.|[^"\\])*(?:"|$))'
     r"|(?P<comment>#.*$)"
     r"|(?P<number>(?:\b\d+(?:\.\d+)?|\.\d+)s?\b)"
     r"|(?P<word>[A-Za-z_][A-Za-z0-9_]*)"
@@ -58,6 +72,19 @@ def spans(line: str) -> list[tuple[int, int, str]]:
             if match.group(0) not in KEYWORDS:
                 continue
             kind = "keyword"
+        if kind == "string":
+            at = match.start()
+            for inner in _INTERPOLATION.finditer(match.group(0)):
+                if match.start() + inner.start() > at:
+                    found.append((at, match.start() + inner.start(), TOKEN_COLORS["string"]))
+                found.append((
+                    match.start() + inner.start(),
+                    match.start() + inner.end(),
+                    TOKEN_COLORS["interpolation"],
+                ))
+                at = match.start() + inner.end()
+            found.append((at, match.end(), TOKEN_COLORS["string"]))
+            continue
         found.append((match.start(), match.end(), TOKEN_COLORS[kind]))
     return found
 
@@ -103,13 +130,25 @@ def completion_candidates(text: str, buffer: str, interpreter: Interpreter) -> l
             members = set(STR_METHODS)
         elif isinstance(owner, list):
             members = set(LIST_METHODS)
+        elif isinstance(owner, MontyMap):
+            members = set(MAP_METHODS)
+        elif isinstance(owner, MontySet):
+            members = set(SET_METHODS)
         else:
             members = (
                 {name for _, name in MEDIA_METHODS}
                 | set(LIST_METHODS)
                 | set(STR_METHODS)
                 | set(STREAM_METHODS)
+                | set(MAP_METHODS)
+                | set(SET_METHODS)
             )
+        # A dot falls back to a function in scope, so every callable is a
+        # candidate after one, whatever the owner turned out to be.
+        members |= {
+            name for name, value in interpreter.globals.vars.items()
+            if isinstance(value, (Closure, Builtin)) and not name.startswith("_")
+        }
         return sorted(name for name in members if name.startswith(text))
     names = set(KEYWORDS) | set(BUILTINS) | set(interpreter.globals.vars)
     return sorted(name for name in names if name.startswith(text) and not name.startswith("_"))

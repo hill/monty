@@ -1,4 +1,4 @@
-"""f-strings, anonymous fn expressions and reduce."""
+"""String interpolation, anonymous fn expressions and reduce."""
 
 import pytest
 
@@ -12,56 +12,69 @@ def errors(src: str) -> list[str]:
     return [d.message for d in Checker().check_program(parse(src)).diags]
 
 
-# f-strings
+# string interpolation
 
 
 def test_interpolation(run):
-    assert run('let name = "Ada"\nf"hi {name}, {1 + 2}"') == "hi Ada, 3"
+    assert run('let name = "Ada"\n"hi ${name}, ${1 + 2}"') == "hi Ada, 3"
 
 
 def test_strings_insert_raw_other_values_canonical(run):
-    assert run('f"{[1, 2]} and {true} and {missing}"') == "[1, 2] and true and missing"
+    assert run('"${[1, 2]} and ${true} and ${missing}"') == "[1, 2] and true and missing"
 
 
-def test_escaped_braces(run):
-    assert run('f"{{not an expr}} {1}"') == "{not an expr} 1"
+def test_a_bare_dollar_and_braces_stay_literal(run):
+    assert run('"cost $5k {not an expr} ${1}"') == "cost $5k {not an expr} 1"
+
+
+def test_an_escaped_dollar_stays_text(run):
+    assert run(r'"\${1 + 1}"') == "${1 + 1}"
 
 
 def test_escapes_and_nested_strings(run):
-    assert run('f"a\\n{"b" + "c"}"') == "a\nbc"
+    assert run('"a\\n${"b" + "c"}"') == "a\nbc"
+
+
+def test_a_nested_template_interpolates(run):
+    assert run('let x = 7\n"outer ${"inner ${x}"}"') == "outer inner 7"
 
 
 def test_nested_record_literal(run):
-    assert run('f"{ {a: 1}.a }"') == "1"
-
-
-def test_single_close_brace_is_an_error():
-    with pytest.raises(MontyError, match="single '}'"):
-        parse('f"oops}"')
+    assert run('"${ {a: 1}.a }"') == "1"
 
 
 def test_empty_interpolation_is_an_error():
-    with pytest.raises(MontyError, match="empty interpolation"):
-        parse('f"{}"')
+    with pytest.raises(MontyError, match="empty"):
+        parse('"${}"')
 
 
 def test_unterminated_interpolation():
-    with pytest.raises(MontyError, match="unterminated interpolation"):
-        parse('f"{1 + "')
+    with pytest.raises(MontyError, match="unterminated"):
+        parse('"${1 + ')
 
 
-def test_fstring_type_is_str():
-    assert errors('let s: str = f"{1}"') == []
+def test_the_f_prefix_is_taught_away():
+    with pytest.raises(MontyError, match="f prefix is gone"):
+        parse('f"hi {name}"')
 
 
-def test_fstring_checks_inner_expressions():
-    assert "unknown name" in errors('f"{nope}"')[0]
+def test_template_type_is_str():
+    assert errors('let s: str = "${1}"') == []
 
 
-def test_fstring_formats_canonically():
-    src = 'let s = f"hi {name}, {{lit}} total {r.total * 2}"\n'
+def test_template_checks_inner_expressions():
+    assert "unknown name" in errors('"${nope}"')[0]
+
+
+def test_templates_format_canonically():
+    src = 'let s = "hi ${name}, {lit} total ${r.total * 2}"\n'
     pre = "let name = \"x\"\nlet r = {total: 1}\n"
     assert format_source(pre + src) == pre + src
+
+
+def test_a_literal_dollar_brace_round_trips_the_formatter():
+    src = 'let s = "keep \\${this} text"\n'
+    assert format_source(src) == src
 
 
 # anonymous fns and reduce

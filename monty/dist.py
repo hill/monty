@@ -39,10 +39,15 @@ class Dist:
     across `d | a | b` and the posterior stays correlated with the prior.
     """
 
-    def __init__(self, sampler=None, samples=None, weights=None, label=None, via=None):
+    def __init__(
+        self, sampler=None, samples=None, weights=None, label=None, via=None, *, factors=None
+    ):
         self._sampler = sampler
         self._samples = samples
-        self._weights = weights
+        self._factors = dict(factors or {})
+        if weights is not None:
+            self._factors[object()] = list(weights)
+        self._identity = object()
         self.label = label
         self.via = via
 
@@ -56,15 +61,18 @@ class Dist:
         return self._samples
 
     def weights(self) -> list:
-        if self._weights is None:
+        if not self._factors:
             return [1.0] * len(self.samples())
-        return self._weights
+        weights = [1.0] * len(self.samples())
+        for factor in self._factors.values():
+            weights = [left * right for left, right in zip(weights, factor)]
+        return weights
 
     def weighted(self) -> bool:
-        return self._weights is not None
+        return bool(self._factors)
 
     def is_boolean(self) -> bool:
-        return all(isinstance(s, bool) for s in self.samples()[:20])
+        return all(isinstance(s, bool) for s in self.samples())
 
     def monty_repr(self) -> str:
         core = self.label or self._describe()
@@ -74,22 +82,27 @@ class Dist:
         s = self.samples()
         if self.is_boolean():
             return f"bernoulli({prob(self):.2f})"
-        if all(isinstance(x, (int, float)) for x in s[:20]):
+        if all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in s):
             return f"dist(mean {mean(self):.3g}, sd {sd(self):.3g})"
         vals = sorted({repr(x) for x in s})
         return f"dist over {{{', '.join(vals[:4])}{', ...' if len(vals) > 4 else ''}}}"
 
 
 def gauss(mu: float, sigma: float) -> Dist:
+    if not sigma > 0:
+        raise MontyError("gauss wants a positive spread")
     return Dist(lambda r: r.gauss(mu, sigma), label=f"gauss({mu:g}, {sigma:g})")
 
 
 def uniform(a: float, b: float) -> Dist:
+    if not a < b:
+        raise MontyError("uniform wants the smaller number first")
     return Dist(lambda r: r.uniform(a, b), label=f"uniform({a:g}, {b:g})")
 
 
 def bernoulli(p: float, via=None) -> Dist:
-    p = max(0.0, min(1.0, p))
+    if not 0.0 <= p <= 1.0:
+        raise MontyError("bernoulli wants a probability between 0 and 1")
     return Dist(lambda r: r.random() < p, label=f"bernoulli({p:.2f})", via=via)
 
 
@@ -126,26 +139,37 @@ def _broadcast(v):
     return v.samples() if isinstance(v, Dist) else [v] * N_SAMPLES
 
 
-def _joint_weights(*parts):
-    """Weights of a value built from several distributions, sample by sample."""
-    dists = [p for p in parts if isinstance(p, Dist) and p.weighted()]
-    if not dists:
-        return None
-    weights = list(dists[0].weights())
-    for d in dists[1:]:
-        weights = [w * x for w, x in zip(weights, d.weights())]
-    return weights
+def _joint_factors(*parts) -> dict:
+    """Evidence factors of related values, with each observation kept once."""
+    factors = {}
+    for part in parts:
+        if isinstance(part, Dist):
+            factors.update(part._factors)
+    return factors
+
+
+def _joint_via(*parts) -> str | None:
+    vias = []
+    for part in parts:
+        if isinstance(part, Dist) and part.via and part.via not in vias:
+            vias.append(part.via)
+    return ", ".join(vias) or None
 
 
 def lift2(op, a, b) -> Dist:
-    return Dist.from_samples(
-        [op(x, y) for x, y in zip(_broadcast(a), _broadcast(b))],
-        weights=_joint_weights(a, b),
+    return Dist(
+        samples=[op(x, y) for x, y in zip(_broadcast(a), _broadcast(b))],
+        factors=_joint_factors(a, b),
+        via=_joint_via(a, b),
     )
 
 
 def lift1(op, a: Dist) -> Dist:
-    return Dist.from_samples([op(x) for x in a.samples()], weights=_joint_weights(a))
+    return Dist(
+        samples=[op(x) for x in a.samples()],
+        factors=_joint_factors(a),
+        via=a.via,
+    )
 
 
 def _total(weights: list) -> float:
@@ -166,7 +190,7 @@ def prob(d) -> float:
 
 def _numeric(d: Dist, who: str) -> list:
     s = d.samples()
-    if not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in s[:20]):
+    if not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in s):
         raise MontyError(f"{who} wants a numeric distribution")
     return s
 
@@ -202,12 +226,11 @@ def given(d: Dist, cond: Dist) -> Dist:
     """Conditioning by weighting. Samples stay aligned with the prior's."""
     if not isinstance(cond, Dist) or not cond.is_boolean():
         raise MontyError("given wants a boolean-valued distribution as its condition")
-    weights = [
-        w * c * (1.0 if ok else 0.0)
-        for w, c, ok in zip(d.weights(), cond.weights(), cond.samples())
-    ]
-    _total(weights)
-    return Dist.from_samples(d.samples(), weights=weights, via=d.via)
+    factors = _joint_factors(d, cond)
+    factors[("condition", cond._identity)] = [1.0 if ok else 0.0 for ok in cond.samples()]
+    posterior = Dist(samples=d.samples(), factors=factors, via=d.via)
+    _total(posterior.weights())
+    return posterior
 
 
 _spread = sd
@@ -255,7 +278,7 @@ def hist(d: Dist, width: int = 40) -> str:
     if d.is_boolean():
         pairs = [(False, mass(lambda x: not x)), (True, mass(bool))]
         labels = ["false", "true"]
-    elif all(isinstance(x, (int, float)) for x in s[:20]):
+    elif all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in s):
         if all(float(x).is_integer() for x in s) and len({int(x) for x in s}) <= 15:
             keys = sorted({int(x) for x in s})
             pairs = [(k, mass(lambda x, k=k: int(x) == k)) for k in keys]

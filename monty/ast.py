@@ -29,6 +29,11 @@ class Missing(Node):
     pass
 
 @dataclass
+class Hole(Node):
+    """A typed gap which static analysis accepts and execution refuses."""
+
+
+@dataclass
 class FString(Node):
     parts: list  # ("text", Str) and ("expr", node) in order
 
@@ -45,6 +50,10 @@ class Name(Node):
 
 @dataclass
 class ListLit(Node):
+    items: list
+
+@dataclass
+class TupleLit(Node):
     items: list
 
 @dataclass
@@ -76,6 +85,10 @@ class Call(Node):
     fn: Node
     args: list
     named: list  # (name, expr)
+    # "" for an ordinary call. "call" or "bare" when written x |> f(...) or
+    # x |> f, either way with args[0] holding the piped value. Which of the
+    # two is the author's, and the formatter gives it back unchanged.
+    piped: str = ""
 
 @dataclass
 class Method(Node):
@@ -83,6 +96,7 @@ class Method(Node):
     name: str
     args: list
     named: list
+    piped: str = ""
 
 @dataclass
 class Attr(Node):
@@ -126,6 +140,15 @@ class Sift(Node):
     expr: Node
     type: object
 
+@dataclass
+class IfExpr(Node):
+    """if c { a } else { b }, one expression a side. The statement form
+    holds blocks; this holds values, so it stays on one line and both
+    sides have to produce something."""
+    cond: Node
+    then: Node
+    other: Node
+
 
 # Statements
 @dataclass
@@ -153,6 +176,11 @@ class PRecord(Node):
 class PList(Node):
     items: list  # patterns
     rest: object = None  # a PBind gathering the remaining elements
+
+
+@dataclass
+class PTuple(Node):
+    items: list  # patterns, one per position, no rest
 
 
 # Refutable patterns, which only a match may use.
@@ -231,6 +259,7 @@ class FnDef(Node):
     body: list
     ret_ann: object | None = None
     tyvars: tuple = ()  # type parameter names, fn head[T](...)
+    bounds: tuple = ()  # ((name, bound), ...) for the ones written T: ord
     arrow: bool = False  # written fn name(x) => expr; body is [Return(expr)]
     doc: str | None = None
     doc_line: int = 0
@@ -251,6 +280,10 @@ class For(Node):
 
 @dataclass
 class Break(Node):
+    pass
+
+@dataclass
+class Continue(Node):
     pass
 
 @dataclass
@@ -316,6 +349,7 @@ class NativeFn(Node):
     params: list
     ret_ann: object | None = None
     tyvars: tuple = ()
+    bounds: tuple = ()
     doc: str | None = None
     doc_line: int = 0
 
@@ -360,6 +394,9 @@ def pattern_names(pat):
                 yield from pattern_names(sub)
             if rest is not None:
                 yield rest.name
+        case PTuple(items=items):
+            for sub in items:
+                yield from pattern_names(sub)
 
 
 def has_yield(stmts: list) -> bool:
@@ -374,6 +411,17 @@ def has_yield(stmts: list) -> bool:
             case For(body=body) | While(body=body):
                 if has_yield(body):
                     return True
+    return False
+
+
+def has_hole(value) -> bool:
+    """Whether an AST value contains a typed hole."""
+    if isinstance(value, Hole):
+        return True
+    if isinstance(value, Node):
+        return any(has_hole(part) for part in vars(value).values())
+    if isinstance(value, (list, tuple)):
+        return any(has_hole(part) for part in value)
     return False
 
 @dataclass

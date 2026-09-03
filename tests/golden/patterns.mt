@@ -16,9 +16,9 @@ for n in [-1, 0, 1, 3, 99] {
 fn shape(xs: num[]) -> str {
   return match xs {
     []               => "none"
-    [only]           => f"just {only}"
-    [a, b]           => f"pair {a} {b}"
-    [first, ...rest] => f"{first} then {len(rest)} more"
+    [only]           => "just ${only}"
+    [a, b]           => "pair ${a} ${b}"
+    [first, ...rest] => "${first} then ${len(rest)} more"
   }
 }
 for xs in [[], [7], [1, 2], [1, 2, 3, 4]] {
@@ -27,10 +27,10 @@ for xs in [[], [7], [1, 2], [1, 2, 3, 4]] {
 
 fn route(r: {total: num, vendor: str}) -> str {
   return match r {
-    {vendor: "ACME", total: t} if t > 100 => f"acme-large-{t}"
+    {vendor: "ACME", total: t} if t > 100 => "acme-large-${t}"
     {vendor: "ACME"}                      => "acme-small"
-    {vendor: v, total: 0}                 => f"{v}-free"
-    {vendor: v}                           => f"other-{v}"
+    {vendor: v, total: 0}                 => "${v}-free"
+    {vendor: v}                           => "other-${v}"
   }
 }
 print(route({vendor: "ACME", total: 2000}))
@@ -81,6 +81,6 @@ print(match "hello" {
 })
 
 print(match [[1], [2, 3]] {
-  [[a], _] => f"nested list pattern bound {a}"
+  [[a], _] => "nested list pattern bound ${a}"
   _        => "fell through"
 })

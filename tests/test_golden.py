@@ -35,13 +35,13 @@ PARSE_ERRORS = [
     ("for x [1] { }", "expected 'in'"),
     ("x = = 1", "unexpected"),
     ("[1, 2", "unexpected end of file"),
-    ("{a: 1", "expected a field name"),
+    ("{a: 1", "unexpected end of file"),
     ("f(1, 2", "unexpected end of file"),
     ("match 1 {", "expected"),
     ("type = num", "expected a type name"),
     ("fn f() { return", "unterminated block"),
     ("x.", "expected a name"),
-    ("use x", "a use wants a path in quotes"),
+    ("use x", "a use wants a plain path"),
 ]
 
 

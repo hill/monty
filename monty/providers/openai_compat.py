@@ -30,7 +30,7 @@ class OpenAICompatVLM(Provider):
     def __init__(self, base_url: str):
         self.base = base_url.rstrip("/")
         self.model = os.environ.get("MONTY_VLM") or self._first_model()
-        self.model_id = f"openai/{self.model}"
+        self.model_id = f"openai/{self.base}/{self.model}"
 
     def _first_model(self) -> str:
         try:

@@ -5,7 +5,12 @@
 a = Analysis(
     ["entry.py"],
     pathex=[".."],
-    datas=[("../monty/providers/worker.py", ".")],
+    datas=[
+        ("../monty/providers/worker.py", "."),
+        ("../std", "std"),
+        ("../sys", "sys"),
+        ("../web", "web"),
+    ],
     excludes=[
         "torch", "torchvision", "ultralytics", "open_clip", "open_clip_torch",
         "PIL", "ocrmac", "mlx", "mlx_whisper", "pygls", "lsprotocol",

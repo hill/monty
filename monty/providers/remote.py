@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+import threading
 from pathlib import Path
 from typing import ClassVar
 
@@ -35,6 +36,7 @@ class WorkerClient:
 
     def __init__(self):
         d = runtime_dir()
+        self._lock = threading.Lock()
         self.proc = subprocess.Popen(
             [str(d / ".venv" / "bin" / "python"), str(d / "worker.py")],
             stdin=subprocess.PIPE,
@@ -45,23 +47,30 @@ class WorkerClient:
         self.model_ids = self.request("hello")["model_ids"]
 
     def request(self, op: str, **params):
-        self._next_id += 1
-        payload = {"id": self._next_id, "op": op, **params}
-        try:
-            self.proc.stdin.write(json.dumps(payload) + "\n")
-            self.proc.stdin.flush()
-            line = self.proc.stdout.readline()
-        except (BrokenPipeError, OSError):
-            line = ""
-        if not line:
-            raise MontyError(
-                "the media worker died",
-                hint="monty setup   (rebuilds the worker venv)",
-            )
-        reply = json.loads(line)
-        if "error" in reply:
-            raise MontyError(f"media worker: {reply['error']}")
-        return reply["result"]
+        with self._lock:
+            self._next_id += 1
+            request_id = self._next_id
+            payload = {"id": request_id, "op": op, **params}
+            try:
+                self.proc.stdin.write(json.dumps(payload) + "\n")
+                self.proc.stdin.flush()
+                line = self.proc.stdout.readline()
+            except (BrokenPipeError, OSError):
+                line = ""
+            if not line:
+                raise MontyError(
+                    "the media worker died",
+                    hint="monty setup   (rebuilds the worker venv)",
+                )
+            try:
+                reply = json.loads(line)
+            except (TypeError, ValueError):
+                raise MontyError("the media worker sent an invalid reply") from None
+            if reply.get("id") != request_id:
+                raise MontyError("the media worker replied to the wrong request")
+            if "error" in reply:
+                raise MontyError(f"media worker: {reply['error']}")
+            return reply["result"]
 
 
 class WorkerProvider(Provider):

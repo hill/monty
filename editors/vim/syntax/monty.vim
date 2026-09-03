@@ -8,12 +8,10 @@ endif
 syn iskeyword @,48-57,_
 
 " Strings come first so a # inside one stays a string.
-syn match montyEscape "\\\%([ntr0\"\\]\|u\x\{4}\|x\x\{2}\)" contained
-syn region montyString start=+"+ skip=+\\.+ end=+"+ contains=montyEscape
-syn match montyFEscape "\\.\|{{\|}}" contained
-syn region montyInterp matchgroup=montyInterpBrace start="{" end="}" contained
+syn match montyEscape "\\\%([$ntr0\"\\]\|u\x\{4}\|x\x\{2}\)" contained
+syn region montyInterp matchgroup=montyInterpBrace start="\${" end="}" contained
       \ contains=montyString,montyNumber,montyKeyword,montyBuiltin,montyOperator
-syn region montyFString start=+f"+ skip=+\\.+ end=+"+ contains=montyFEscape,montyInterp
+syn region montyString start=+"+ skip=+\\.+ end=+"+ contains=montyEscape,montyInterp
 
 " A later match outranks an earlier one at the same position, so the doc form
 " has to come second to win the ## it shares with the plain form.
@@ -56,16 +54,14 @@ syn match montyMember "\.\zs\h\w*"
 
 syn match montyOperator "[+\-*/%=<>&?]\|==\|!=\|<=\|>="
 " The operators monty adds, plus the two arrows. Defined last so the arrows
-" beat the bare minus and equals above.
-syn match montyEvidence "??\|[~@|]\|->\|=>"
+" beat the bare minus and equals above, and |> beats the bare bar.
+syn match montyEvidence "|>\|??\|[~@|]\|->\|=>"
 syn match montyDelimiter "\.\.\."
 
 hi def link montyComment Comment
 hi def link montyDocComment SpecialComment
 hi def link montyString String
-hi def link montyFString String
 hi def link montyEscape SpecialChar
-hi def link montyFEscape SpecialChar
 hi def link montyInterpBrace Special
 hi def link montyNumber Number
 hi def link montyDuration Number

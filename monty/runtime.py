@@ -83,9 +83,11 @@ class Runtime:
         if self._has_module("PIL"):
             from PIL import Image as PILImage
 
-            from .media import scratch  # media asks the runtime for a provider
+            from .media import _scratch_name, scratch  # media asks the runtime for a provider
 
-            out = scratch() / f"crop-{abs(hash((path, tuple(box))))}.png"
+            out = scratch() / (
+                _scratch_name("crop", content_hash(path), tuple(box)) + ".png"
+            )
             if not out.exists():
                 with PILImage.open(path) as im:
                     im.crop(tuple(int(v) for v in box)).save(out)

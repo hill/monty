@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -19,6 +20,41 @@ def write(path, text):
     target = Path(str(path)).expanduser()
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(str(text))
+
+
+def exists(path):
+    return Path(str(path)).expanduser().exists()
+
+
+def mkdir(path):
+    Path(str(path)).expanduser().mkdir(parents=True, exist_ok=True)
+
+
+def _relocate(source, dest, verb):
+    """The shared guard. Writing replaces because the caller authored the
+    content, and relocating does not, because the file under the
+    destination is a different file that nobody named."""
+    src = Path(str(source)).expanduser()
+    target = Path(str(dest)).expanduser()
+    if not src.exists():
+        raise MontyError(f"cannot {verb} {source}, it is not there")
+    if target.exists():
+        raise MontyError(f"cannot {verb} onto {dest}, something is already there")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    return src, target
+
+
+def move(source, dest):
+    src, target = _relocate(source, dest, "move")
+    shutil.move(str(src), str(target))
+
+
+def copy(source, dest):
+    src, target = _relocate(source, dest, "copy")
+    if src.is_dir():
+        shutil.copytree(str(src), str(target))
+    else:
+        shutil.copy2(str(src), str(target))
 
 
 def random(n):

@@ -37,6 +37,19 @@ class Parser:
         t = self.peek()
         return t.kind == "KW" and t.value in kws
 
+    def at_soft(self, *words: str) -> bool:
+        """A word that acts as an operator here and is an ordinary name
+        anywhere else. It has to sit on the line it extends: otherwise a
+        statement opening with `to = 5` would be read as the tail of the
+        expression above it, and the misparse points nowhere useful."""
+        t = self.peek()
+        return (
+            t.kind == "NAME"
+            and t.value in words
+            and self.pos > 0
+            and t.line == self.toks[self.pos - 1].line
+        )
+
     def expect_op(self, op: str) -> Token:
         if not self.at_op(op):
             t = self.peek()
@@ -45,8 +58,17 @@ class Parser:
             raise MontyError(f"expected {op!r}, found {t.value!r}", t.line)
         return self.next()
 
+    def expect_separator(self, closer: str):
+        """Consume the comma between items, or accept the closing token."""
+        if self.peek().kind == "EOF":
+            raise MontyError("unexpected end of file", self.peek().line)
+        if not self.at_op(closer):
+            self.expect_op(",")
+
     def expect_name(self, what: str) -> Token:
         t = self.next()
+        if t.kind == "KW":
+            raise MontyError(f"expected {what}, and {t.value!r} is a keyword", t.line)
         if t.kind != "NAME":
             raise MontyError(f"expected {what}", t.line)
         return t
@@ -131,7 +153,7 @@ class Parser:
 
     def let_stmt(self) -> A.Node:
         t = self.next()
-        if self.at_op("{", "["):
+        if self.at_op("{", "[", "("):
             pattern = self.pattern()
             self.expect_op("=")
             return A.LetPattern(pattern, self.expression(), line=t.line, col=t.col)
@@ -156,7 +178,7 @@ class Parser:
             raise MontyError(
                 "a two-name let takes an 'as' conversion",
                 name.line,
-                hint="let orders, issues = raw as Order[]",
+                hint="let orders, issues = raw as Order[], or let [a, b] = xs to unpack",
             )
         return A.LetPair(
             name.value, second.value, value,
@@ -166,7 +188,7 @@ class Parser:
     def fn_stmt(self) -> A.Node:
         self.next()
         name = self.expect_name("a function name")
-        tyvars = self.tyvar_list()
+        tyvars, bounds = self.tyvar_list()
         self.expect_op("(")
         params = self.param_list()
         ret_ann = None
@@ -175,14 +197,19 @@ class Parser:
             ret_ann = self.type_expr()
         body, arrow = self.fn_body(name.line)
         return A.FnDef(
-            name.value, params, body, ret_ann=ret_ann, tyvars=tyvars, arrow=arrow,
-            line=name.line, col=name.col,
+            name.value, params, body, ret_ann=ret_ann, tyvars=tyvars, bounds=bounds,
+            arrow=arrow, line=name.line, col=name.col,
         )
 
     def type_stmt(self) -> A.Node:
         self.next()
         name = self.expect_name("a type name")
-        tyvars = self.tyvar_list()
+        tyvars, bounds = self.tyvar_list()
+        if bounds:
+            raise MontyError(
+                "a type alias takes no bound on its parameters", name.line,
+                hint="a bound only means something where the body can use it",
+            )
         self.expect_op("=")
         return A.TypeDecl(
             name.value, self.type_expr(), tyvars=tyvars, line=name.line, col=name.col
@@ -199,7 +226,7 @@ class Parser:
         lib = self.next()
         if lib.kind != "STR":
             raise MontyError(
-                "a foreign block names its library in quotes", t.line,
+                "a foreign block names its library plainly, ${} does not belong here", t.line,
                 hint='foreign "sqlite3" { ... }',
             )
         self.expect_op("{")
@@ -229,8 +256,7 @@ class Parser:
         params = []
         while not self.at_op(")"):
             params.append(self.foreign_param(structs))
-            if self.at_op(","):
-                self.next()
+            self.expect_separator(")")
         self.next()
         ret = "nil"
         if self.at_op("->"):
@@ -247,8 +273,7 @@ class Parser:
             field = self.expect_field("a field name")
             self.expect_op(":")
             fields.append((field.value, self.foreign_type(structs)))
-            if self.at_op(","):
-                self.next()
+            self.expect_separator("}")
         self.next()
         return A.ForeignStruct(name.value, fields, line=kw.line, col=name.col)
 
@@ -266,7 +291,7 @@ class Parser:
             )
         self.next()
         name = self.expect_name("a function name")
-        tyvars = self.tyvar_list()
+        tyvars, bounds = self.tyvar_list()
         self.expect_op("(")
         params = self.param_list()
         ret_ann = None
@@ -274,7 +299,7 @@ class Parser:
             self.next()
             ret_ann = self.type_expr()
         return A.NativeFn(
-            name.value, params, ret_ann=ret_ann, tyvars=tyvars,
+            name.value, params, ret_ann=ret_ann, tyvars=tyvars, bounds=bounds,
             line=name.line, col=name.col,
         )
 
@@ -286,7 +311,7 @@ class Parser:
         spec = self.next()
         if spec.kind != "STR":
             raise MontyError(
-                "a use wants a path in quotes", t.line,
+                "a use wants a plain path, ${} does not belong here", t.line,
                 hint='use "packages/sqlite" as sqlite',
             )
         alias = None
@@ -311,7 +336,7 @@ class Parser:
     def for_stmt(self) -> A.Node:
         t = self.next()
         pattern = None
-        if self.at_op("{", "["):
+        if self.at_op("{", "[", "("):
             pattern = self.pattern()
             var_value, var_line, var_col = "", pattern.line, pattern.col
         else:
@@ -343,6 +368,12 @@ class Parser:
         if not self.loops:
             raise MontyError("break belongs inside a loop", t.line)
         return A.Break(line=t.line, col=t.col)
+
+    def continue_stmt(self) -> A.Node:
+        t = self.next()
+        if not self.loops:
+            raise MontyError("continue belongs inside a loop", t.line)
+        return A.Continue(line=t.line, col=t.col)
 
     def yield_stmt(self) -> A.Node:
         t = self.next()
@@ -380,8 +411,7 @@ class Parser:
             params = []
             while not self.at_op(")"):
                 params.append(self.foreign_param(structs)[1])
-                if self.at_op(","):
-                    self.next()
+                self.expect_separator(")")
             self.next()
             ret = "nil"
             if self.at_op("->"):
@@ -402,12 +432,12 @@ class Parser:
         label = self.next()
         if label.kind != "STR":
             raise MontyError(
-                "a test wants a name in quotes", t.line, hint='test "it works" { ... }'
+                "a test wants a plain name, ${} does not belong here", t.line, hint='test "it works" { ... }'
             )
         var, var_col, pattern, cases = "", 0, None, None
         if self.at_kw("for"):
             self.next()
-            if self.at_op("{", "["):
+            if self.at_op("{", "[", "("):
                 pattern = self.pattern()
                 var_col = pattern.col
             else:
@@ -450,6 +480,26 @@ class Parser:
             raise MontyError("match wants at least one arm", t.line)
         return A.Match(subject, arms, line=t.line, col=t.col)
 
+    def if_expr(self, t: Token) -> A.Node:
+        cond = self.expression()
+        then = self.braced_value("if")
+        if not self.at_kw("else"):
+            raise MontyError(
+                "an if used as a value needs an else", self.peek().line,
+                hint="let d = if up { 1 } else { -1 }",
+            )
+        self.next()
+        other = self.if_expr(self.next()) if self.at_kw("if") else self.braced_value("else")
+        return A.IfExpr(cond, then, other, line=t.line, col=t.col)
+
+    def braced_value(self, what: str) -> A.Node:
+        self.expect_op("{")
+        if self.at_op("}"):
+            raise MontyError(f"the {what} branch of a value needs an expression", self.peek().line)
+        value = self.expression()
+        self.expect_op("}")
+        return value
+
     def if_stmt(self) -> A.Node:
         t = self.next()  # if
         cond = self.expression()
@@ -466,7 +516,7 @@ class Parser:
         params = []
         seen_default = False
         while not self.at_op(")"):
-            if self.at_op("{", "["):
+            if self.at_op("{", "[", "("):
                 pat = self.pattern()
                 self.expect_op(":")
                 ann = self.type_expr()
@@ -490,8 +540,7 @@ class Parser:
                         p.line,
                     )
                 params.append(A.Param(p.value, ann, line=p.line, col=p.col, default=default))
-            if self.at_op(","):
-                self.next()
+            self.expect_separator(")")
         self.next()
         return params
 
@@ -528,6 +577,8 @@ class Parser:
             return self.record_pattern(refutable)
         if self.at_op("["):
             return self.list_pattern(refutable)
+        if self.at_op("("):
+            return self.tuple_pattern(refutable)
         raise MontyError("expected a pattern", t.line)
 
     def match_atom(self, t: Token) -> A.Node | None:
@@ -574,8 +625,7 @@ class Parser:
                 fields.append((name.value, self.pattern(refutable)))
             else:
                 fields.append((name.value, A.PBind(name.value, line=name.line, col=name.col)))
-            if self.at_op(","):
-                self.next()
+            self.expect_separator("}")
         self.expect_op("}")
         if not fields and rest is None:
             raise MontyError("an empty record pattern binds nothing", t.line)
@@ -590,30 +640,52 @@ class Parser:
                 rest = self.rest_pattern("]")
                 break
             items.append(self.pattern(refutable))
-            if self.at_op(","):
-                self.next()
+            self.expect_separator("]")
         self.expect_op("]")
         if not items and rest is None and not refutable:
             # Refutably [] is the useful case: it names the empty list.
             raise MontyError("an empty list pattern binds nothing", t.line)
         return A.PList(items, rest, line=t.line, col=t.col)
 
+    def tuple_pattern(self, refutable: bool) -> A.Node:
+        t = self.next()
+        items = []
+        while not self.at_op(")"):
+            items.append(self.pattern(refutable))
+            self.expect_separator(")")
+        self.expect_op(")")
+        if len(items) < 2:
+            raise MontyError("a tuple pattern wants at least two positions", t.line)
+        return A.PTuple(items, line=t.line, col=t.col)
+
     # types
 
     def tyvar_list(self) -> tuple:
-        """[T, U] after a fn or type name; empty when absent."""
+        """[T, U: ord] after a fn or type name; empty when absent. Gives
+        back the names and the bounds written against them."""
         if not self.at_op("["):
-            return ()
+            return (), ()
         self.next()
-        names = []
+        names, bounds = [], []
         while not self.at_op("]"):
             names.append(self.expect_name("a type parameter name").value)
-            if self.at_op(","):
+            if self.at_op(":"):
                 self.next()
+                bounds.append((names[-1], self.tyvar_bound()))
+            self.expect_separator("]")
         self.next()
         if not names:
             raise MontyError("an empty type parameter list", self.peek().line)
-        return tuple(names)
+        return tuple(names), tuple(bounds)
+
+    def tyvar_bound(self) -> str:
+        t = self.expect_name("a bound")
+        if t.value != "ord":
+            raise MontyError(
+                f"{t.value!r} is not a bound", t.line,
+                hint="'ord' is the only one, and it means the type has an order",
+            )
+        return t.value
 
     def type_expr(self) -> T.Type:
         first = self.type_and()
@@ -654,8 +726,7 @@ class Parser:
             members = []
             while not self.at_op("]"):
                 members.append(self.type_literal())
-                if self.at_op(","):
-                    self.next()
+                self.expect_separator("]")
             self.next()
             if not members:
                 raise MontyError("a membership type wants at least one value", t.line)
@@ -667,7 +738,7 @@ class Parser:
                         t.line,
                     )
             base = T.UnionT(tuple(members))
-        if self.at_kw("where"):
+        if self.at_soft("where"):
             t = self.next()
             if not (isinstance(base, (T.ListT, T.NamedT)) or base in (T.NUM, T.STR, T.BOOL, T.DUR)):
                 raise MontyError(
@@ -725,11 +796,27 @@ class Parser:
         if self.at_op("("):
             self.next()
             inner = self.type_expr()
+            if not self.at_op(","):
+                self.expect_op(")")
+                return inner
+            # The comma marks a tuple here as it does in an expression, so
+            # (num) is still a bracketed num.
+            parts = [inner]
+            while self.at_op(","):
+                self.next()
+                parts.append(self.type_expr())
             self.expect_op(")")
-            return inner
+            return T.TupleT(tuple(parts))
         raise MontyError(f"expected a type, found {t.value!r}", t.line)
 
     def named_type(self, t: Token) -> T.Type:
+        if t.value == "Map" and self.at_op("["):
+            self.next()
+            key = self.type_expr()
+            self.expect_op(",")
+            value = self.type_expr()
+            self.expect_op("]")
+            return T.MapT(key, value)
         if t.value in WRAPPERS and self.at_op("["):
             self.next()
             inner = self.type_expr()
@@ -767,8 +854,7 @@ class Parser:
         params = []
         while not self.at_op(")"):
             params.append(self.type_expr())
-            if self.at_op(","):
-                self.next()
+            self.expect_separator(")")
         self.next()
         self.expect_op("->")
         return T.FnT(tuple(params), self.type_expr())
@@ -789,8 +875,7 @@ class Parser:
                         hint="a field with a default is never missing; drop the ?",
                     )
                 defaults[name.value] = self.literal_default(name.value)
-            if self.at_op(","):
-                self.next()
+            self.expect_separator("}")
         self.next()
         return T.record(fields, defaults)
 
@@ -868,18 +953,36 @@ class Parser:
         return self.comparison()
 
     def comparison(self) -> A.Node:
-        left = self.coalesce()
-        while self.at_op("==", "!=", "<", "<=", ">", ">=") or self.at_kw("in", "near"):
+        left = self.bit_xor()
+        while self.at_op("==", "!=", "<", "<=", ">", ">=") or self.at_kw("in") or self.at_soft("near"):
             t = self.next()
             if t.value == "near":
-                right = self.coalesce()
+                right = self.bit_xor()
                 within = None
-                if self.at_kw("within"):
+                if self.at_soft("within"):
                     self.next()
-                    within = self.coalesce()
+                    within = self.bit_xor()
                 left = A.Near(left, right, within, line=t.line, col=t.col)
             else:
-                left = A.Binary(t.value, left, self.coalesce(), line=t.line, col=t.col)
+                left = A.Binary(t.value, left, self.bit_xor(), line=t.line, col=t.col)
+        return left
+
+    # Bitwise or is the one that cannot sit here. `|` conditions a
+    # distribution and binds looser than everything, so `a | b` reaches the
+    # same node from the top of the chain and the checker tells them apart
+    # by what the left side is.
+    def bit_xor(self) -> A.Node:
+        left = self.bit_and()
+        while self.at_op("^"):
+            t = self.next()
+            left = A.Binary("^", left, self.bit_and(), line=t.line, col=t.col)
+        return left
+
+    def bit_and(self) -> A.Node:
+        left = self.coalesce()
+        while self.at_op("&"):
+            t = self.next()
+            left = A.Binary("&", left, self.coalesce(), line=t.line, col=t.col)
         return left
 
     def coalesce(self) -> A.Node:
@@ -897,12 +1000,19 @@ class Parser:
         return left
 
     def estimate(self) -> A.Node:
-        left = self.additive()
-        if self.at_kw("to"):
+        left = self.shift()
+        if self.at_soft("to"):
             t = self.next()
-            left = A.Binary("to", left, self.additive(), line=t.line, col=t.col)
-            if self.at_kw("to"):
+            left = A.Binary("to", left, self.shift(), line=t.line, col=t.col)
+            if self.at_soft("to"):
                 raise MontyError("'to' does not chain, write one range", self.peek().line)
+        return left
+
+    def shift(self) -> A.Node:
+        left = self.additive()
+        while self.at_op("<<", ">>"):
+            t = self.next()
+            left = A.Binary(t.value, left, self.additive(), line=t.line, col=t.col)
         return left
 
     def additive(self) -> A.Node:
@@ -920,9 +1030,9 @@ class Parser:
         return left
 
     def unary(self) -> A.Node:
-        if self.at_op("-"):
+        if self.at_op("-", "~"):
             t = self.next()
-            return A.Unary("-", self.unary(), line=t.line, col=t.col)
+            return A.Unary(t.value, self.unary(), line=t.line, col=t.col)
         return self.postfix()
 
     def postfix(self) -> A.Node:
@@ -952,6 +1062,9 @@ class Parser:
                     node = A.Attr(node, name.value, line=name.line, col=name.col)
             elif self.at_op("["):
                 node = self.subscript(node, self.next())
+            elif self.at_op("|>"):
+                self.next()
+                node = self.pipe_target(node)
             elif self.at_kw("as"):
                 t = self.next()
                 optional = False
@@ -984,6 +1097,31 @@ class Parser:
         stop = None if self.at_op("]", ",") else self.expression()
         return A.Span(start, stop, line=t.line, col=t.col)
 
+    def pipe_target(self, subject: A.Node) -> A.Node:
+        """The right side of |>, with the subject as its first argument.
+
+        A pipe is a call written the other way round, so it becomes the
+        same node an ordinary call does and only the flag survives. The
+        position is the target's, not the arrow's, so an error about the
+        function points at the function."""
+        t = self.expect_name("a function name after '|>'")
+        path = [t]
+        while self.at_op(".") and self.peek(1).kind in ("NAME", "KW"):
+            self.next()
+            path.append(self.next())
+        wrote_brackets = self.at_op("(")
+        args, named = self.call_args() if wrote_brackets else ([], [])
+        args = [subject, *args]
+        how = "call" if wrote_brackets else "bare"
+        last = path[-1]
+        if len(path) == 1:
+            fn = A.Name(t.value, line=t.line, col=t.col)
+            return A.Call(fn, args, named, piped=how, line=t.line, col=t.col)
+        obj = A.Name(path[0].value, line=path[0].line, col=path[0].col)
+        for step in path[1:-1]:
+            obj = A.Attr(obj, step.value, line=step.line, col=step.col)
+        return A.Method(obj, last.value, args, named, piped=how, line=last.line, col=last.col)
+
     def call_args(self) -> tuple[list, list]:
         self.expect_op("(")
         args, named = [], []
@@ -996,8 +1134,7 @@ class Parser:
                 if named:
                     raise MontyError("positional argument after a named one", self.peek().line)
                 args.append(self.expression())
-            if self.at_op(","):
-                self.next()
+            self.expect_separator(")")
         self.next()
         return args, named
 
@@ -1005,6 +1142,8 @@ class Parser:
         t = self.next()
         if t.kind == "EOF":
             raise MontyError("unexpected end of file", t.line)
+        if t.kind == "OP" and t.value == "?":
+            return A.Hole(line=t.line, col=t.col)
         atom = ATOMS.get(t.kind)
         if atom is not None:
             return atom(t.value, line=t.line, col=t.col)
@@ -1024,6 +1163,8 @@ class Parser:
             return A.Missing(line=t.line, col=t.col)
         if t.value == "match":
             return self.match_expr(t)
+        if t.value == "if":
+            return self.if_expr(t)
         if t.value == "fn" and self.at_op("("):
             self.next()
             params = self.param_list()
@@ -1056,21 +1197,31 @@ class Parser:
         expr = sub.expression()
         if sub.peek().kind != "EOF":
             raise MontyError(
-                f"unexpected {sub.peek().value!r} in f-string interpolation", line
+                f"unexpected {sub.peek().value!r} in ${{}} interpolation", line
             )
         return expr
 
     def group(self, t: Token) -> A.Node:
         expr = self.expression()
+        if not self.at_op(","):
+            self.expect_op(")")
+            return expr
+        # A comma is the whole difference between grouping and a tuple, so
+        # (x) stays the expression x and there is no one-part tuple.
+        items = [expr]
+        while self.at_op(","):
+            self.next()
+            if self.at_op(")"):
+                break
+            items.append(self.expression())
         self.expect_op(")")
-        return expr
+        return A.TupleLit(items, line=t.line, col=t.col)
 
     def list_literal(self, t: Token) -> A.Node:
         items = []
         while not self.at_op("]"):
             items.append(self.expression())
-            if self.at_op(","):
-                self.next()
+            self.expect_separator("]")
         self.next()
         return A.ListLit(items, line=t.line, col=t.col)
 
@@ -1086,8 +1237,7 @@ class Parser:
                     raise MontyError("expected a field name", name.line)
                 self.expect_op(":")
                 fields.append((name.value, self.expression()))
-            if self.at_op(","):
-                self.next()
+            self.expect_separator("}")
         self.next()
         return A.RecordLit(fields, line=t.line, col=t.col)
 
@@ -1111,6 +1261,7 @@ STATEMENTS = {
     "for": Parser.for_stmt,
     "while": Parser.while_stmt,
     "break": Parser.break_stmt,
+    "continue": Parser.continue_stmt,
     "yield": Parser.yield_stmt,
     "return": Parser.return_stmt,
 }
@@ -1121,7 +1272,7 @@ OPENERS = {"(": Parser.group, "[": Parser.list_literal, "{": Parser.record_liter
 
 PATTERN_LITERALS = {"NUM": "num", "DUR": "dur", "STR": "str"}
 
-WRAPPERS = {"list": T.ListT, "Dist": T.DistT, "Stream": T.StreamT}
+WRAPPERS = {"list": T.ListT, "Dist": T.DistT, "Stream": T.StreamT, "Set": T.SetT}
 
 
 def parse(src: str) -> list:

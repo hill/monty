@@ -1,0 +1,79 @@
+# Monty guidance for language models
+
+Monty is a typed, probabilistic language for media and uncertain data. Source
+files use the `.mt` extension.
+
+Use the Mentat static-analysis service before editing Monty source. It answers
+type, completion, dependency, identity, diff, and edit-impact questions
+without running code.
+
+## Primary references
+
+- `skills/use-monty-mentat/SKILL.md` gives the required agent workflow.
+- `skills/use-monty-mentat/references/protocol-and-examples.md` gives exact
+  requests and worked transcripts.
+- `docs/mentat.md` defines the full production protocol.
+- `README.md` introduces the language.
+
+## Start here
+
+Inspect the protocol.
+
+```sh
+monty ask '{"ask":"describe"}' .
+```
+
+Inspect a file's public API.
+
+```sh
+monty ask '{"ask":"surface","path":"main.mt"}' .
+```
+
+Find typed holes.
+
+```sh
+monty ask '{"ask":"holes","path":"main.mt"}' .
+```
+
+Start a warm JSON-lines process for several requests.
+
+```sh
+monty mentat .
+```
+
+Use `monty_ask` when the Monty MCP server exists.
+
+## Required agent loop
+
+1. Ask `surface` before guessing names or signatures.
+2. Ask `holes` before referring to a typed-hole address.
+3. Keep the response source hash with every planned edit.
+4. Ask `fits` and then `path` for an unknown expression.
+5. Ask transitive `dependents` before public type changes.
+6. Ask `impact` with the complete proposed file before writing it.
+7. Reject analysis whose source hash no longer matches.
+8. Remove every `?` before execution.
+9. Run `monty lint` and tests under a 60-second process timeout.
+
+Mentat never writes files. Apply returned edit text through the repository's
+normal patch tool.
+
+`monty run`, `monty test`, and `monty lint` refuse source which contains a
+typed hole.
+
+Use `monty_eval` only when execution belongs in the task. Use `monty_ask` for
+static inspection.
+
+## Semantic review
+
+Use this command for two source files.
+
+```sh
+monty diff before.mt after.mt --json
+```
+
+Exit code one means the diff contains a checked change. Exit code two means
+the command failed.
+
+Mentat fingerprints checked structure. Equal fingerprints do not prove all
+runtime behaviour equal.

@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 from .errors import MontyError
 
-SIMPLE_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "0": "\0", '"': '"', "\\": "\\"}
+SIMPLE_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "0": "\0", '"': '"', "\\": "\\", "$": "$"}
 
 
 def read_escape(src: str, j: int, line: int) -> tuple[str, int]:
@@ -29,15 +29,19 @@ def read_escape(src: str, j: int, line: int) -> tuple[str, int]:
         hint="a backslash that means itself is written \\\\",
     )
 
+# `to`, `near`, `within` and `where` are missing here on purpose. Each one
+# only ever follows a complete expression or type, so a name in that
+# position cannot be anything else and the parser recognises them by
+# spelling. Reserving them cost three renames in a fortnight of use.
 KEYWORDS = {
-    "let", "fn", "if", "else", "for", "while", "in", "return", "break",
+    "let", "fn", "if", "else", "for", "while", "in", "return", "break", "continue",
     "true", "false", "missing", "and", "or", "not",
-    "type", "as", "where", "yield", "test", "assert", "use", "native", "foreign",
-    "to", "match", "near", "within",
+    "type", "as", "yield", "test", "assert", "use", "native", "foreign",
+    "match",
 }
 
-TWO_CHAR = {"==", "!=", "<=", ">=", "->", "??", "=>"}
-ONE_CHAR = set("+-*/%<>=~@|(){}[],:.?&")
+TWO_CHAR = {"==", "!=", "<=", ">=", "->", "??", "=>", "<<", ">>", "|>"}
+ONE_CHAR = set("+-*/%<>=~@|(){}[],:.?&^")
 
 
 @dataclass
@@ -49,7 +53,7 @@ class Token:
 
 
 def _flush(parts: list, text: list):
-    """Close off the run of plain text an f-string has gathered so far."""
+    """Close off the run of plain text a template string has gathered."""
     if text:
         parts.append(("text", "".join(text)))
         text.clear()
@@ -98,7 +102,11 @@ class _Scanner:
         elif c.isdigit() or (c == "." and self.peek().isdigit()):
             self.read_number()
         elif c == "f" and self.peek() == '"':
-            self.read_fstring()
+            raise MontyError(
+                "the f prefix is gone, every string interpolates",
+                self.line,
+                hint='"hi ${name}"',
+            )
         elif c == '"':
             self.read_string()
         elif c.isalpha() or c == "_":
@@ -154,44 +162,25 @@ class _Scanner:
         raise MontyError(f"unexpected character {self.src[self.i]!r}", self.line)
 
     def read_string(self):
+        """A string literal. Every string is a template: ${expr} opens an
+        interpolation, a bare $ is just a dollar, and \\$ writes a literal
+        dollar that never opens one. With no ${ the token is a plain STR,
+        which is what the positions that demand a literal key off."""
         start = self.i
         start_line, start_col = self.line, self.col(start)
-        j = start + 1
-        out = []
-        while j < self.n and self.src[j] != '"':
-            if self.src[j] == "\\":
-                text, j = read_escape(self.src, j, self.line)
-                out.append(text)
-                continue
-            if self.src[j] == "\n":
-                self.newline(j)
-            out.append(self.src[j])
-            j += 1
-        if j >= self.n:
-            raise MontyError("unterminated string", start_line)
-        self.toks.append(Token("STR", "".join(out), start_line, start_col))
-        self.i = j + 1
-
-    def read_fstring(self):
-        start_line, start_col = self.line, self.col(self.i)
         parts: list = []
         text: list[str] = []
-        j = self.i + 2
+        j = start + 1
         while True:
             if j >= self.n:
-                raise MontyError("unterminated f-string", start_line)
+                raise MontyError("unterminated string", start_line)
             ch = self.src[j]
             if ch == "\\":
                 piece, j = read_escape(self.src, j, self.line)
                 text.append(piece)
-            elif self.src[j : j + 2] in ("{{", "}}"):
-                text.append(ch)
-                j += 2
-            elif ch == "}":
-                raise MontyError("single '}' in f-string, write }}", self.line)
-            elif ch == "{":
+            elif ch == "$" and self.src[j + 1 : j + 2] == "{":
                 _flush(parts, text)
-                part, j = self.read_interpolation(j)
+                part, j = self.read_interpolation(j + 1)
                 parts.append(part)
             elif ch == '"':
                 j += 1
@@ -201,6 +190,10 @@ class _Scanner:
                     self.newline(j)
                 text.append(ch)
                 j += 1
+        if not parts:
+            self.toks.append(Token("STR", "".join(text), start_line, start_col))
+            self.i = j
+            return
         _flush(parts, text)
         self.toks.append(Token("FSTR", parts, start_line, start_col))
         self.i = j
@@ -211,7 +204,7 @@ class _Scanner:
         k = self.find_close(at + 1, expr_line)
         source = self.src[at + 1 : k - 1]
         if not source.strip():
-            raise MontyError("empty interpolation in f-string", expr_line)
+            raise MontyError("empty ${} interpolation", expr_line)
         return ("expr", source, expr_line, expr_col), k
 
     def find_close(self, k: int, opened: int) -> int:
@@ -233,7 +226,7 @@ class _Scanner:
                 self.newline(k)
             k += 1
         if depth:
-            raise MontyError("unterminated interpolation in f-string", opened)
+            raise MontyError("unterminated ${} interpolation", opened)
         return k
 
     def skip_string(self, k: int) -> int:

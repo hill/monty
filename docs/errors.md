@@ -198,6 +198,14 @@ The two absence changes are small.
   missing` error. `tests/test_format.py` covers `x ?? 0 > 5` and
   `(a ?? b) ?? c`.
 - `examples/tour.monty`. One line, `print(nothing ?? 0)`.
+- `editors/`. Four files the list above misses, and every operator since
+  has needed all four. `tree-sitter-monty/grammar.js` for the rule and its
+  `PREC` entry, `tree-sitter-monty/queries/highlights.scm` for the colour,
+  `vscode/syntaxes/monty.tmLanguage.json` for a pattern ordered before any
+  rule that would match a prefix of the new spelling, and
+  `vim/syntax/monty.vim` for `montyEvidence`. A corpus case in
+  `tree-sitter-monty/test/corpus/expressions.corpus` records the grouping,
+  and `just grammar-test` proves the grammar and the parser agree.
 
 ## Sources
 

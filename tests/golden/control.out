@@ -8,9 +8,17 @@ char a
 char b
 char c
 seen 4
+continue 9
 while 5 15
 nested break 2
 destructured a 1
 destructured b 2
 positive
 block 6
+fee 20
+yes
+unnamed
+HI ?
+4
+name 1
+name 3

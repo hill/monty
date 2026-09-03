@@ -22,6 +22,32 @@ let a = 1 + 2 * 3 - 4 / 5 % 6
         (number)))))
 
 ================================================================================
+typed hole
+================================================================================
+
+fn owed(order: Order) -> num {
+  return order.total + ?
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (fn_def
+    (identifier)
+    (parameter_list
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (block
+      (return_stmt
+        (binary
+          (attr
+            (identifier)
+            (identifier))
+          (hole))))))
+
+================================================================================
 coalesce is right associative
 ================================================================================
 
@@ -342,3 +368,115 @@ let close = a near b
     (near
       (identifier)
       (identifier))))
+
+================================================================================
+tuple literal and tuple patterns
+================================================================================
+
+let p = (3, -1)
+let (x, y) = p
+for (a, b) in pairs {
+  print(a)
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (tuple_lit
+      (number)
+      (unary
+        (number))))
+  (let_pattern
+    (pattern_tuple
+      (pattern_bind
+        (identifier))
+      (pattern_bind
+        (identifier)))
+    (identifier))
+  (for_stmt
+    (pattern_tuple
+      (pattern_bind
+        (identifier))
+      (pattern_bind
+        (identifier)))
+    (identifier)
+    (block
+      (expr_stmt
+        (call
+          (identifier)
+          (argument_list
+            (identifier)))))))
+
+================================================================================
+tuple pattern in a match arm
+================================================================================
+
+let label = match p {
+  (0, _) => "origin"
+  (a, b) => "elsewhere"
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (match_expr
+      (identifier)
+      (match_arm
+        (pattern_tuple
+          (pattern_literal
+            (number))
+          (pattern_bind
+            (identifier)))
+        (string
+          (string_content)))
+      (match_arm
+        (pattern_tuple
+          (pattern_bind
+            (identifier))
+          (pattern_bind
+            (identifier)))
+        (string
+          (string_content))))))
+
+================================================================================
+pipe, bare and dotted, chained
+================================================================================
+
+let a = x |> f
+let b = x |> f(1) |> std.g()
+let c = a + b |> f()
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (pipe
+      (identifier)
+      (identifier)))
+  (let_stmt
+    (identifier)
+    (call
+      (pipe
+        (call
+          (pipe
+            (identifier)
+            (identifier))
+          (argument_list
+            (number)))
+        (identifier)
+        (identifier))
+      (argument_list)))
+  (let_stmt
+    (identifier)
+    (binary
+      (identifier)
+      (call
+        (pipe
+          (identifier)
+          (identifier))
+        (argument_list)))))

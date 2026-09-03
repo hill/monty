@@ -52,6 +52,22 @@ native fn str(value: num) -> str
 ## it with [is_null] style checks or validate through [as] instead.
 native fn num(text: str) -> num
 
+# ---- collections --------------------------------------------------------
+
+## An empty, mutable map. A key must have an order, so records cannot key a
+## map. `m[k]` fails on an absent key and `m.get(k)` hands back [missing], so
+## a program says which absence it can live with.
+##
+##     let counts = Map()
+##     counts["the"] = 2
+native fn Map[K: ord, V]() -> Map[K, V]
+
+## A mutable set. With no argument it starts empty. A list seeds it, and
+## duplicates fall away.
+##
+##     let seen = Set([1, 1, 2])
+native fn Set[T: ord](items: T[]) -> Set[T]
+
 # ---- numbers ------------------------------------------------------------
 
 ## Distance from zero. Lifts over a distribution, so `abs` of a `Dist[num]`
@@ -235,6 +251,28 @@ native fn json_at(value: Json, name: str) -> Json?
 ## Build a JSON object from a list of names and a matching list of values.
 ## For a driver assembling a row whose columns are known only at run time.
 native fn json_object(names: str[], values: Json[]) -> Json
+
+## The kind of a [Json] value, one of "null", "bool", "number", "string",
+## "array" or "object". For a driver that must branch on a shape it discovers
+## at run time. Prefer [as] wherever the shape is known.
+native fn json_kind(value: Json) -> str
+
+## The elements of a JSON array, each still [Json]. Anything that is not an
+## array stops the program.
+native fn json_items(value: Json) -> Json[]
+
+# ---- digests ------------------------------------------------------------
+
+## The MD5 digest of a string's UTF-8 bytes, as lowercase hex. monty has no
+## bytes type, so the encoding is fixed here. For change detection, not for
+## security.
+native fn md5_hex(text: str) -> str
+
+## The SHA-1 digest of a string's UTF-8 bytes, as lowercase hex.
+native fn sha1_hex(text: str) -> str
+
+## The SHA-256 digest of a string's UTF-8 bytes, as lowercase hex.
+native fn sha256_hex(text: str) -> str
 
 # ---- network ------------------------------------------------------------
 

@@ -43,7 +43,7 @@ def test_test_must_be_top_level():
 
 
 def test_test_wants_a_quoted_name():
-    with pytest.raises(MontyError, match="name in quotes"):
+    with pytest.raises(MontyError, match="a plain name"):
         parse("test nope { }")
 
 
@@ -315,6 +315,7 @@ def test_long_case_tables_break_one_per_line():
 def test_live_grid_marks_passes_green(tmp_path, monkeypatch, capsys):
     write(tmp_path, "a.mt", 'test "one" {\n  assert true\n}\ntest "two" {\n  assert true\n}')
     monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("NO_COLOR", raising=False)
     monkeypatch.setenv("MONTY_COLOR", "1")
     assert cli._test_project() == 0
     out = capsys.readouterr().out
@@ -326,6 +327,7 @@ def test_live_grid_marks_passes_green(tmp_path, monkeypatch, capsys):
 def test_live_grid_marks_failures_red_and_details_follow(tmp_path, monkeypatch, capsys):
     write(tmp_path, "a.mt", 'test "good" {\n  assert true\n}\ntest "bad" {\n  assert 1 == 2\n}')
     monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("NO_COLOR", raising=False)
     monkeypatch.setenv("MONTY_COLOR", "1")
     assert cli._test_project() == 1
     out = capsys.readouterr().out
@@ -342,6 +344,7 @@ def test_live_grid_names_a_file_that_did_not_run(tmp_path, monkeypatch, capsys):
     write(tmp_path, "a.mt", 'test "fine" {\n  assert true\n}')
     write(tmp_path, "broken.mt", "let = nope")
     monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("NO_COLOR", raising=False)
     monkeypatch.setenv("MONTY_COLOR", "1")
     assert cli._test_project() == 1
     out = capsys.readouterr().out

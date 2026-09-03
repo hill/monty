@@ -1,7 +1,9 @@
-"""Stateful evaluation for agents. One interpreter per session, so a
-probe can build on the last one, and the answer is the canonical
-presentation plus whatever printed. `monty session` speaks JSON lines
-over stdio; `monty mcp` serves the same thing as an MCP tool."""
+"""Agent services for stateful evaluation and static analysis.
+
+One interpreter lives in each evaluation session. `monty session` speaks
+JSON lines over standard streams. `monty mcp` serves evaluation beside the
+static Mentat without mixing their safety boundaries.
+"""
 
 import json
 import os
@@ -9,6 +11,7 @@ import sys
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
+from threading import Lock
 
 from .display import render
 from .errors import MontyError
@@ -94,7 +97,7 @@ def serve_session() -> None:
 
 
 def serve_mcp() -> int:
-    """An MCP server with one tool, monty_eval, holding state per session."""
+    """An MCP server for stateful evaluation and static Mentat queries."""
     try:
         from mcp.server.fastmcp import FastMCP
     except ImportError:
@@ -105,6 +108,8 @@ def serve_mcp() -> int:
         return 1
 
     store = SessionStore()
+    mentats = {}
+    mentat_lock = Lock()
     server = FastMCP("monty")
 
     @server.tool()
@@ -120,6 +125,18 @@ def serve_mcp() -> int:
         """Drop a session's bindings and start fresh."""
         store.reset(session)
         return f"session {session!r} reset"
+
+    @server.tool()
+    def monty_ask(request: dict, root: str = ".") -> dict:
+        """Ask Monty's static Mentat about types, holes, definitions,
+        dependencies, semantic changes or edit impact. This never runs
+        Monty code. Pass the project root separately from the request."""
+        from .mentat import Mentat
+
+        project = str(Path(root).resolve())
+        with mentat_lock:
+            mentat = mentats.setdefault(project, Mentat(project))
+        return mentat.ask(request)
 
     server.run()
     return 0

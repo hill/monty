@@ -54,6 +54,13 @@ def sources(target: Path) -> list[Path]:
 PACKAGES_DIR = "monty_packages"
 
 
+def importer_dir(importer: Path | None) -> Path:
+    if importer is None:
+        return Path.cwd()
+    resolved = Path(importer).resolve()
+    return resolved if resolved.is_dir() else resolved.parent
+
+
 def search_path(importer: Path | None) -> list[Path]:
     """Where a package spec is looked for, in order: an explicit override,
     then a monty_packages directory beside the code or above it, then the
@@ -61,7 +68,7 @@ def search_path(importer: Path | None) -> list[Path]:
     import os
 
     found = [Path(p) for p in os.environ.get("MONTY_PATH", "").split(os.pathsep) if p]
-    start = Path.cwd() if importer is None else Path(importer).resolve().parent
+    start = importer_dir(importer)
     found.extend(
         parent / PACKAGES_DIR
         for parent in [start, *start.parents]
@@ -89,7 +96,7 @@ def resolve(spec: str, importer: Path | None) -> Path:
     the importing file, because code is located relative to code. Anything
     else names a package and is looked for on the search path."""
     if spec.startswith(("./", "../")):
-        base = Path.cwd() if importer is None else Path(importer).resolve().parent
+        base = importer_dir(importer)
         found = _first_module([(base / spec).resolve()])
         if found is not None:
             return found
@@ -168,9 +175,24 @@ class ImportCycle(MontyError):
 class Loader:
     """Caches modules by resolved path and refuses cycles."""
 
-    def __init__(self):
+    def __init__(self, source_overrides: dict[Path, str] | None = None):
         self.checked: dict[Path, Module] = {}
         self.stack: list[Path] = []
+        self.source_overrides = {
+            Path(path).resolve(): source
+            for path, source in (source_overrides or {}).items()
+        }
+
+    def source_text(self, target: Path) -> str:
+        """Read a module, with in-memory source replacing named files.
+
+        Static tools use this boundary to check an edit before it reaches
+        disk. Runtime loaders normally have no overrides.
+        """
+        return "\n".join(
+            self.source_overrides.get(source.resolve(), source.read_text())
+            for source in sources(target)
+        )
 
     def _guard(self, target: Path):
         if target in self.stack:
@@ -187,16 +209,16 @@ class Loader:
         self.stack.append(target)
         try:
             checker = Checker(path=target, loader=self)
-            for source in sources(target):
-                result = checker.check_program(parse(source.read_text()))
-                if result.diags:
-                    first = result.diags[0]
-                    if first.cycle:
-                        raise ImportCycle(first.message)
-                    raise MontyError(
-                        f"{source.name} does not check: {first.message}",
-                        hint="run monty lint for the full report",
-                    )
+            text = self.source_text(target)
+            result = checker.check_program(parse(text))
+            if result.diags:
+                first = result.diags[0]
+                if first.cycle:
+                    raise ImportCycle(first.message)
+                raise MontyError(
+                    f"{target.name} does not check: {first.message}",
+                    hint="run monty lint for the full report",
+                )
         finally:
             self.stack.pop()
         module.values = {
@@ -222,8 +244,8 @@ class Loader:
         self.stack.append(module.path)
         try:
             interpreter = Interpreter(path=module.path, loader=self)
-            for source in sources(module.path):
-                interpreter.run(source.read_text())
+            text = self.source_text(module.path)
+            interpreter.run(text)
         finally:
             self.stack.pop()
         module.env = interpreter.globals

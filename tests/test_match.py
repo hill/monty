@@ -49,8 +49,8 @@ def test_list_patterns_and_rest(run):
         "fn shape(xs: num[]) -> str {\n"
         "  return match xs {\n"
         '    [] => "none"\n'
-        '    [only] => f"just {only}"\n'
-        '    [first, ...rest] => f"{first} then {len(rest)}"\n'
+        '    [only] => "just ${only}"\n'
+        '    [first, ...rest] => "${first} then ${len(rest)}"\n'
         "  }\n"
         "}\n"
     )

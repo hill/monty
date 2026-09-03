@@ -12,12 +12,13 @@ from monty.errors import MontyError
 from monty.lexer import Token, lex
 
 KEYWORDS = [
-    "let", "fn", "if", "else", "for", "while", "in", "return", "break",
+    "let", "fn", "if", "else", "for", "while", "in", "return", "break", "continue",
     "true", "false", "missing", "and", "or", "not",
-    "type", "as", "where", "yield", "test", "assert", "use", "native", "foreign",
-    "to", "match", "near", "within",
+    "type", "as", "yield", "test", "assert", "use", "native", "foreign",
+    "match",
 ]
-TWO_CHAR = ["==", "!=", "<=", ">=", "->", "??", "=>"]
+SOFT = ["to", "near", "within", "where"]
+TWO_CHAR = ["==", "!=", "<=", ">=", "->", "??", "=>", "|>"]
 ONE_CHAR = list("+-*/%<>=~@|(){}[],:.?&")
 
 
@@ -44,6 +45,13 @@ def test_every_keyword_is_a_keyword(word):
     assert only(word) == Token("KW", word, 1, 1)
 
 
+@pytest.mark.parametrize("word", SOFT)
+def test_a_soft_keyword_lexes_as_a_name(word):
+    """These four only ever follow a complete expression, so the parser
+    picks them out by spelling and they stay usable as names."""
+    assert only(word) == Token("NAME", word, 1, 1)
+
+
 @pytest.mark.parametrize("word", KEYWORDS)
 def test_a_keyword_with_a_suffix_is_a_name(word):
     assert only(word + "x").kind == "NAME"
@@ -59,6 +67,12 @@ def test_every_two_character_operator_lexes_whole(op):
 @pytest.mark.parametrize("op", ONE_CHAR)
 def test_every_one_character_operator_lexes(op):
     assert only(op) == Token("OP", op, 1, 1)
+
+
+def test_the_pipe_beats_the_bar_it_starts_with():
+    assert values("a |> f") == ["a", "|>", "f"]
+    assert values("a | b") == ["a", "|", "b"]
+    assert values("a || b") == ["a", "|", "|", "b"]
 
 
 def test_the_three_character_operator_beats_the_shorter_ones():
@@ -153,79 +167,104 @@ def test_a_multiline_string_advances_the_line_counter():
     assert toks[1].line == 3
 
 
-# ---- f-strings -------------------------------------------------------
+# ---- string interpolation --------------------------------------------
 
 
-def test_an_fstring_splits_into_text_and_expression_parts():
-    parts = only('f"a{x}b"').value
+def test_a_string_with_interpolation_splits_into_parts():
+    parts = only('"a${x}b"').value
     assert parts[0] == ("text", "a")
     assert parts[1][:2] == ("expr", "x")
     assert parts[2] == ("text", "b")
 
 
-def test_an_fstring_with_no_interpolation_is_one_text_part():
-    assert only('f"plain"').value == [("text", "plain")]
+def test_a_string_with_no_interpolation_is_a_plain_STR_token():
+    tok = only('"plain"')
+    assert tok.kind == "STR"
+    assert tok.value == "plain"
 
 
-def test_an_empty_fstring_has_no_parts():
-    assert only('f""').value == []
+def test_a_string_with_interpolation_is_an_FSTR_token():
+    assert only('"a${x}"').kind == "FSTR"
 
 
-def test_doubled_braces_are_literal_braces():
-    assert only('f"{{a}}"').value == [("text", "{a}")]
+def test_a_bare_dollar_is_literal():
+    assert only('"cost $5k"').value == "cost $5k"
+    assert only('"just $"').value == "just $"
+    assert only('"$ {spaced}"').value == "$ {spaced}"
+
+
+def test_an_escaped_dollar_never_opens_an_interpolation():
+    tok = only(r'"\${x}"')
+    assert tok.kind == "STR"
+    assert tok.value == "${x}"
+
+
+def test_braces_are_just_braces():
+    assert only('"{a} and {b}"').value == "{a} and {b}"
+
+
+def test_adjacent_interpolations():
+    parts = only('"${a}${b}"').value
+    assert parts[0][:2] == ("expr", "a")
+    assert parts[1][:2] == ("expr", "b")
 
 
 def test_an_interpolation_may_hold_braces_and_quotes():
-    parts = only('f"{ {a: 1} }"').value
+    parts = only('"${ {a: 1} }"').value
     assert parts[0][1].strip() == "{a: 1}"
-    parts = only('f"{ g("}") }"').value
+    parts = only('"${ g("}") }"').value
     assert parts[0][1].strip() == 'g("}")'
 
 
-def test_a_nested_fstring_interpolates():
-    parts = only('f"{f"inner {x}"}"').value
-    assert parts[0][1] == 'f"inner {x}"'
+def test_a_nested_template_interpolates():
+    parts = only('"${"inner ${x}"}"').value
+    assert parts[0][1] == '"inner ${x}"'
 
 
 def test_a_brace_inside_a_string_inside_an_interpolation_does_not_close_it():
-    assert only('f"{ g("}") }"').value[0][1].strip() == 'g("}")'
-    assert only('f"{ g("a\\"}b") }"').value[0][1].strip() == 'g("a\\"}b")'
+    assert only('"${ g("}") }"').value[0][1].strip() == 'g("}")'
+    assert only('"${ g("a\\"}b") }"').value[0][1].strip() == 'g("a\\"}b")'
 
 
 def test_a_stray_backslash_in_an_interpolation_is_left_to_the_sub_lexer():
-    assert only('f"{ a\\b }"').value[0][1].strip() == "a\\b"
+    assert only('"${ a\\b }"').value[0][1].strip() == "a\\b"
 
 
 def test_a_newline_inside_an_interpolation_advances_the_line_counter():
-    toks = lex('f"{\n  x\n}"\ny')
+    toks = lex('"${\n  x\n}"\ny')
     assert toks[0].line == 1
     assert (toks[1].value, toks[1].line, toks[1].col) == ("y", 4, 1)
 
 
-def test_a_newline_in_fstring_text_advances_the_line_counter():
-    toks = lex('f"a\nb"\ny')
-    assert toks[0].value == [("text", "a\nb")]
+def test_a_newline_in_template_text_advances_the_line_counter():
+    toks = lex('"a\nb${x}"\ny')
+    assert toks[0].value[0] == ("text", "a\nb")
     assert (toks[1].line, toks[1].col) == (3, 1)
 
 
 def test_a_newline_in_a_string_in_an_interpolation_advances_the_line_counter():
-    toks = lex('f"{ g("a\nb") }"\ny')
+    toks = lex('"${ g("a\nb") }"\ny')
     assert (toks[1].value, toks[1].line, toks[1].col) == ("y", 3, 1)
 
 
-def test_an_escape_in_fstring_text_reads_the_same_as_in_a_string():
-    assert only(r'f"a\tb日"').value == [("text", "a\tb日")]
+def test_an_escape_in_template_text_reads_the_same_as_in_a_string():
+    assert only(r'"a\tb日${x}"').value[0] == ("text", "a\tb日")
 
 
 def test_a_string_left_open_inside_an_interpolation_is_reported():
-    for src in ('f"{ g(" }"', 'f"{ g("'):
-        with pytest.raises(MontyError, match="unterminated interpolation"):
+    for src in ('"${ g(" }"', '"${ g("'):
+        with pytest.raises(MontyError, match="unterminated"):
             lex(src)
 
 
 def test_an_interpolation_carries_its_own_line_and_column():
-    parts = only('f"ab{x}"').value
+    parts = only('"ab${x}"').value
     assert parts[1][2:] == (1, 6)
+
+
+def test_the_f_prefix_teaches_the_new_form():
+    with pytest.raises(MontyError, match="the f prefix is gone"):
+        lex('f"old {x}"')
 
 
 def test_an_f_that_is_not_followed_by_a_quote_is_a_name():
@@ -261,7 +300,7 @@ def test_a_doc_comment_loses_one_leading_space_and_its_trailing_ones():
 
 
 def test_line_and_column_on_every_token_kind():
-    src = 'let x = 1\n"s" 2s\nf"{x}" name ## doc\n== ...'
+    src = 'let x = 1\n"s" 2s\n"${x}" name ## doc\n== ...'
     got = [(t.kind, t.line, t.col) for t in lex(src)]
     assert got == [
         ("KW", 1, 1),
@@ -302,13 +341,12 @@ def test_the_eof_token_lands_past_the_last_character():
     ("src", "message"),
     [
         ("1.2.3", "bad number '1.2.3'"),
-        ('f"unclosed', "unterminated f-string"),
-        ('f"a}b"', "single '}' in f-string"),
-        ('f"a{b}', "unterminated f-string"),
-        ('f"{"', "unterminated interpolation in f-string"),
-        ('f"{x"', "unterminated interpolation in f-string"),
-        ('f"{}"', "empty interpolation in f-string"),
-        ('f"{   }"', "empty interpolation in f-string"),
+        ('"${x} unclosed', "unterminated string"),
+        ('f"old prefix"', "the f prefix is gone"),
+        ('"${"', "unterminated ${} interpolation"),
+        ('"${x"', "unterminated ${} interpolation"),
+        ('"${}"', "empty ${} interpolation"),
+        ('"${   }"', "empty ${} interpolation"),
         ('"unclosed', "unterminated string"),
         ('"trailing backslash \\', "a string ends with a backslash"),
         ('"\\q"', "unknown escape \\q"),
@@ -318,7 +356,7 @@ def test_the_eof_token_lands_past_the_last_character():
         ("$", "unexpected character '$'"),
         ("!", "unexpected character '!'"),
         (";", "unexpected character ';'"),
-        ("^", "unexpected character '^'"),
+        ("\\", "unexpected character '\\\\'"),
         ("'", "unexpected character \"'\""),
     ],
 )

@@ -136,7 +136,7 @@ sock.close()
 
 for caller in serve(8080) {
   for line in caller.lines().take(1) {
-    caller.send(f"got {line}\n")
+    caller.send("got ${line}\n")
   }
   caller.close()
 }

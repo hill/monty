@@ -30,7 +30,7 @@ type Port = num where it >= 1 and it <= 65535
 type Name = str where len(it) >= 1
 
 fn open(host: Name, port: Port) -> str {
-  return f"{host}:{port}"
+  return "${host}:${port}"
 }
 
 print(open("example.org", 443))

@@ -29,5 +29,5 @@ print(chart near chart[0:8, 0:6] within 0)
 # layer exists.
 for y in range(0, 6) {
   let row = chart[0:8, y].map(fn(c: Colour) -> str { return str(round(c.luma)).pad_start(4) })
-  print(f"y={y}", row.join(""))
+  print("y=${y}", row.join(""))
 }

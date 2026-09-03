@@ -26,7 +26,7 @@ There is no ternary. An `if` with a `return` says the same thing.
 
 ```monty
 fn greet(who: str, greeting: str = "hello", loud: bool = false) -> str {
-  let line = f"{greeting}, {who}"
+  let line = "${greeting}, ${who}"
   if loud {
     return line.upper()
   }
@@ -102,7 +102,7 @@ print(first_of([3, 1, 2]), first_of(["a", "b"]))
 ```monty
 fn label(o: {sku: str, qty: num}) -> str {
   let {sku, qty} = o
-  return f"{qty} x {sku}"
+  return "${qty} x ${sku}"
 }
 
 print(label({sku: "A-11", qty: 3}))

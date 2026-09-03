@@ -1,0 +1,21 @@
+Map{"the": 3, "cat": 1, "hat": 1, "mat": 1}
+["the", "cat", "hat", "mat"] [3, 1, 1, 1] 4
+3 missing 0
+true false true
+the
+word the 3
+word cat 1
+word hat 1
+word mat 1
+true false
+Map{"the": 3, "hat": 1, "mat": 1}
+Map{} 0 [] missing
+Map{30s: "half", 1m0s: "whole"} whole
+[3, 1, 2]
+Set{3, 1, 2} 3 [3, 1, 2]
+true false true
+true false Set{1, 2}
+Set{"b", "a"} ["b", "a"]
+letter b
+letter a
+Set{} 0 [] false

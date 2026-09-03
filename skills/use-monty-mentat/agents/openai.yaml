@@ -1,0 +1,4 @@
+interface:
+  display_name: "Use Monty Mentat"
+  short_description: "Query Monty before editing Monty source"
+  default_prompt: "Use $use-monty-mentat to inspect this Monty task before editing it."

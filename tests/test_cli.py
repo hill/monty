@@ -517,13 +517,18 @@ def test_completion_offers_scope_keywords_and_members():
 
     interpreter = Interpreter()
     interpreter.run("let crowd = 1", autouse=True)
-    interpreter.run("std.first([1])", autouse=True)
+    interpreter.run("std.collect(std.counting(1).take(1))", autouse=True)
     interpreter.run('let receipt = {vendor: "a", total: 2}')
     assert "crowd" in completion_candidates("cr", "cr", interpreter)
     assert "match" in completion_candidates("mat", "mat", interpreter)
     assert completion_candidates("sp", '"a,b".sp', interpreter) == ["split"]
     assert "collect" in completion_candidates("", "std.", interpreter)
-    assert completion_candidates("", "receipt.", interpreter) == ["total", "vendor"]
+    members = completion_candidates("", "receipt.", interpreter)
+    assert {"total", "vendor"} <= set(members)
+    # A dot falls back to a function in scope, so a callable is a
+    # candidate after one whatever the owner turned out to be.
+    assert "len" in members
+    assert "crowd" not in members
     assert "_hidden" not in completion_candidates("", "", interpreter)
 
 

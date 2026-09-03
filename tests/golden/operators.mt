@@ -15,6 +15,8 @@ let xs = [10, 20, 30, 40, 50]
 print(xs[0], xs[4], xs[-1], xs[-2])
 print(xs[1:3], xs[:2], xs[3:], xs[:], xs[2:2])
 print("hello"[0], "hello"[1:4], "hello"[-1])
+# A slice clamps at both ends where a single index refuses.
+print("hello"[9:], "hello"[1:99], "hello"[-3:], "hello"[:-3], "hello"[3:1])
 
 let r = {a: 1, nested: {b: 2}}
 print(r.a, r.nested.b)
@@ -25,3 +27,8 @@ let present: num? = 5
 print(absent ?? -1, present ?? -1)
 
 print(len(xs), len("hello"), len([]), len({a: 1}))
+
+print(5 & 3, 5 | 3, 5 ^ 3, 12 & 10, 12 | 10)
+print(1 << 4, 32 >> 2, 1 << 0, 0 >> 3)
+print(~0, ~5, ~-1)
+print((5 | 2) == 7, 255 & 0 == 0)

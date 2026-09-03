@@ -16,3 +16,6 @@ ada is 36
 [2, 4]
 10
 []
+1 a missing
+3 b 1m30s
+Map{1: 2, 2: 1} Map{"a": 2, "b": 1}

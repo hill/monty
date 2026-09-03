@@ -145,6 +145,12 @@ def _sexp(node):
         return f"(near {_sexp(node.left)} {_sexp(node.right)}{tail})"
     if isinstance(node, A.Unary):
         return f"({node.op} {_sexp(node.operand)})"
+    # A dot and a pipe are the same suffix, so both render as a call on
+    # their subject and a grouping test can compare the two directly.
+    if isinstance(node, A.Method):
+        return f"(call {_sexp(node.obj)})"
+    if isinstance(node, A.Call) and node.piped:
+        return f"(call {_sexp(node.args[0])})"
     if isinstance(node, A.Num):
         return str(int(node.value))
     return type(node).__name__
@@ -232,8 +238,10 @@ def test_near_grouping_edge_cases():
     # within is only a clause of near, never an operator of its own.
     with pytest.raises(MontyError):
         _expr_sexp("1 near (2 within 3)")
-    with pytest.raises(MontyError):
-        _expr_sexp("1 within 2")
+    # Away from a near it is an ordinary name, so this is three statements.
+    from monty.parser import parse
+
+    assert len(parse("1 within 2")) == 3
 
 
 def test_near_grouping_is_visible_in_results(run):
@@ -304,6 +312,22 @@ def test_a_long_case_table_breaks_one_case_per_line():
     assert out.count("\n") == 9
 
 
+def test_a_list_the_author_broke_stays_broken():
+    grid = "let g = [\n  1, 2, 3,\n  4, 5, 6,\n]\n"
+    assert format_source(grid) == grid
+    assert format_source("let g = [\n  1,\n  2,\n]\n") == "let g = [\n  1,\n  2,\n]\n"
+
+
+def test_a_list_on_one_line_stays_on_one_line():
+    assert format_source("let g = [1,2,3]\n") == "let g = [1, 2, 3]\n"
+
+
+def test_a_tuple_formats():
+    assert format_source("let p=(1,-2)\n") == "let p = (1, -2)\n"
+    assert format_source("let (a,b)=p\n") == "let (a, b) = p\n"
+    assert format_source("match p{(0,_)=>1}\n") == "match p {\n  (0, _) => 1\n}\n"
+
+
 def test_an_error_in_a_notebook_cell_reports_the_file_line():
     import pytest
 
@@ -345,3 +369,69 @@ def test_a_cell_error_with_no_line_gets_no_line(monkeypatch):
     with pytest.raises(MontyError) as caught:
         F.format_source("# %%\nlet a = 1\n")
     assert not caught.value.line
+
+
+def test_a_pipe_groups_wherever_a_dot_groups():
+    """The whole design claim of |>, stated as a test. It is a suffix at
+    dot precedence, so no operator can come between a value and the
+    function piped onto it."""
+    for op in _LEVELS:
+        piped = f"a {op} b |> f()"
+        dotted = f"a {op} b.f()"
+        assert _expr_sexp(piped) == _expr_sexp(dotted), piped
+        _round_trips(piped)
+    assert _expr_sexp("a |> f() |> g()") == _expr_sexp("a.f().g()")
+    assert _expr_sexp("a |> f() ?? b") == _expr_sexp("a.f() ?? b")
+
+
+def test_a_pipe_chain_the_author_broke_stays_broken():
+    source = """let words = counting(1)
+  |> map_stream(f)
+  |> collect()
+"""
+    assert format_source(source) == source
+
+
+def test_a_dot_step_joins_the_pipe_step_it_follows():
+    """Only the pipe carries the author's line breaks. A dot never has,
+    and one chain cannot follow two rules."""
+    source = """let words = counting(1)
+  |> map_stream(f)
+  .take(4)
+  |> collect()
+"""
+    once = format_source(source)
+    assert once == """let words = counting(1)
+  |> map_stream(f).take(4)
+  |> collect()
+"""
+    assert format_source(once) == once
+
+
+def test_a_pipe_chain_written_on_one_line_stays_on_one_line():
+    assert format_source("let a = x |> f(1) |> g()\n") == "let a = x |> f(1) |> g()\n"
+
+
+def test_a_pipe_keeps_the_brackets_the_author_chose():
+    assert format_source("let a = x |> f\n") == "let a = x |> f\n"
+    assert format_source("let a = x |> f()\n") == "let a = x |> f()\n"
+    assert format_source("let a = x |> std.g\n") == "let a = x |> std.g\n"
+
+
+def test_a_broken_pipe_inside_a_block_indents_from_the_block():
+    source = """fn go(x: num) -> num {
+  return x
+    |> f()
+    |> g()
+}
+"""
+    assert format_source(source) == source
+
+
+def test_a_number_before_a_dot_keeps_its_brackets():
+    """3.twice() lexes as the number 3. and a name, so dropping the
+    brackets would print something that will not read back."""
+    assert format_source("let a = (3).twice()\n") == "let a = (3).twice()\n"
+    assert format_source("let a = (3).twice().twice()\n") == "let a = (3).twice().twice()\n"
+    assert format_source("let a = (3).field\n") == "let a = (3).field\n"
+    assert format_source("let a = (x).twice()\n") == "let a = x.twice()\n"

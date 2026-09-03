@@ -14,4 +14,4 @@ print(sh.area(sh.unit))
 let r: shapes.Rect = {w: 2, h: 5}
 print(shapes.area(r))
 
-print(std.first([1, 2]), std.last([1, 2]))
+print(std.collect(std.counting(1).take(2)))

@@ -437,7 +437,6 @@ def usable(stream=None) -> bool:
     return (
         stream.isatty()
         and sys.stdout.isatty()
-        and not os.environ.get("NO_COLOR")
         and os.environ.get("TERM") != "dumb"
     )
 

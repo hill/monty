@@ -217,3 +217,39 @@ fn parse(u: str) -> {host: str, port: num} {
           (record_entry
             (identifier)
             (number)))))))
+
+================================================================================
+tuple type
+================================================================================
+
+let dist: Map[(num, num), num] = Map()
+fn go(p: (str, num)) -> (num, num) { return p }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (generic_type
+      (type_identifier)
+      (tuple_type
+        (type_identifier)
+        (type_identifier))
+      (type_identifier))
+    (call
+      (identifier)
+      (argument_list)))
+  (fn_def
+    (identifier)
+    (parameter_list
+      (parameter
+        (identifier)
+        (tuple_type
+          (type_identifier)
+          (type_identifier))))
+    (tuple_type
+      (type_identifier)
+      (type_identifier))
+    (block
+      (return_stmt
+        (identifier)))))

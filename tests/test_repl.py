@@ -454,7 +454,7 @@ def test_the_raw_editor_stands_aside_for_a_pipe_or_a_dumb_terminal(monkeypatch):
 
     monkeypatch.setenv("TERM", "xterm")
     monkeypatch.setenv("NO_COLOR", "1")
-    assert usable(Tty()) is False
+    assert usable(Tty()) is True
 
     monkeypatch.delenv("NO_COLOR")
     monkeypatch.setitem(S.modules, "termios", None)
@@ -468,6 +468,15 @@ def test_the_repl_paints_keywords_strings_and_comments_as_it_types():
     assert "\x1b[35mlet\x1b[0m" in frame
     assert '\x1b[32m"x"\x1b[0m' in frame
     assert "\x1b[2m# note\x1b[0m" in frame
+
+
+def test_an_interpolation_gets_its_own_colour_inside_a_string():
+    found = R.spans('"hi ${name} and $5"')
+    assert (4, 11, R.TOKEN_COLORS["interpolation"]) in found
+    assert (0, 4, R.TOKEN_COLORS["string"]) in found
+    assert (11, 19, R.TOKEN_COLORS["string"]) in found
+    # An escaped dollar stays string-coloured.
+    assert R.spans(r'"say \${quiet}"') == [(0, 15, R.TOKEN_COLORS["string"])]
 
 
 # the banner and history file

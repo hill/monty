@@ -47,11 +47,11 @@ print("absent:", nothing == missing, "with a default:", nothing ?? 0)
 # f-strings interpolate any expression. Strings insert raw and every
 # other value uses its canonical presentation, so there is no format
 # language to learn.
-print(f"{name} has {len(xs)} items, doubled to {xs.map(double)}")
+print("${name} has ${len(xs)} items, doubled to ${xs.map(double)}")
 
 # Parameters take defaults and callers may name any argument.
 fn greet(who: str, greeting: str = "hello") -> str {
-  return f"{greeting}, {who}"
+  return "${greeting}, ${who}"
 }
 print(greet("tom"), "/", greet("tom", greeting: "hi"))
 
@@ -84,10 +84,10 @@ let export = json_text("[\n  {\"id\": \"a-1\", \"customer\": \"Nadia\", \"total\
 # Drop the second name and it raises instead.
 let orders, issues = export as Order[]
 for o in orders {
-  print(f"{o.id}: {o.customer} owes {o.total} {o.currency}")
+  print("${o.id}: ${o.customer} owes ${o.total} ${o.currency}")
 }
 for issue in issues {
-  print(f"rejected {issue.path}: {issue.message}")
+  print("rejected ${issue.path}: ${issue.message}")
 }
 
 # ---- Part 3: distributions, the heart of the language --------------

@@ -103,6 +103,25 @@ let flip2 = uniform(0, 1) < bias
     assert abs(out["two"] - 3 / 4) < 0.04
 
 
+def test_conditioning_does_not_count_inherited_weights_twice():
+    prior = D.Dist.from_samples([0.0, 1.0], weights=[1.0, 2.0])
+    condition = D.lift1(lambda sample: sample > 0, prior)
+    posterior = D.given(prior, condition)
+    assert posterior.weights() == [0.0, 2.0]
+
+
+def test_combining_the_same_weighted_value_does_not_square_its_weights():
+    value = D.Dist.from_samples([1.0, 2.0], weights=[1.0, 2.0])
+    combined = D.lift2(lambda left, right: left + right, value, value)
+    assert combined.weights() == [1.0, 2.0]
+
+
+def test_lifted_values_keep_provider_provenance():
+    source = D.bernoulli(0.5, via="detector-v1")
+    assert D.lift1(lambda value: not value, source).via == "detector-v1"
+    assert D.lift2(lambda left, right: left and right, source, source).via == "detector-v1"
+
+
 def test_and_or_lift_over_boolean_distributions(run):
     src = """let bias = uniform(0, 1)
 let flip1 = uniform(0, 1) < bias
@@ -164,6 +183,29 @@ def test_estimate_rejects_reversed_or_equal_bounds(run):
         run("5 to 1")
     with pytest.raises(MontyError, match="smaller number first"):
         run("5 to 5")
+
+
+@pytest.mark.parametrize("source", ["bernoulli(-0.1)", "bernoulli(1.1)"])
+def test_bernoulli_rejects_an_invalid_probability(run, source):
+    with pytest.raises(MontyError, match="between 0 and 1"):
+        run(source)
+
+
+def test_gauss_rejects_a_negative_spread(run):
+    with pytest.raises(MontyError, match="positive spread"):
+        run("gauss(0, -1)")
+
+
+def test_uniform_rejects_reversed_bounds(run):
+    with pytest.raises(MontyError, match="smaller number first"):
+        run("uniform(2, 1)")
+
+
+def test_distribution_kind_checks_every_sample():
+    mixed = D.Dist.from_samples([True] * 20 + [1.0])
+    assert mixed.is_boolean() is False
+    with pytest.raises(MontyError, match="numeric"):
+        D.mean(D.Dist.from_samples([1.0] * 20 + [True]))
 
 
 def test_invalid_sample_count_is_one_line(run):

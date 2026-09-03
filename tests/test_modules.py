@@ -114,6 +114,24 @@ def test_a_package_is_a_directory_of_files(project):
     assert run_main(project, 'use "./packages/mathx"\nmathx.triple(2)') == 6.0
 
 
+def test_package_files_may_refer_to_later_files(project):
+    package = project / "packages" / "forward"
+    package.mkdir()
+    (package / "a.mt").write_text("fn answer() -> num { return value() }\n")
+    (package / "z.mt").write_text("fn value() -> num { return 42 }\n")
+    assert run_main(project, 'use "./packages/forward"\nforward.answer()') == 42.0
+
+
+def test_a_package_resolves_relative_imports_from_its_directory(project):
+    package = project / "packages" / "nested"
+    package.mkdir()
+    (package / "nested.mt").write_text(
+        'use "./_helper"\nfn answer() -> num { return _helper.value() }\n'
+    )
+    (package / "_helper.mt").write_text("fn value() -> num { return 42 }\n")
+    assert run_main(project, 'use "./packages/nested"\nnested.answer()') == 42.0
+
+
 def test_a_single_file_is_also_a_module(project):
     (project / "solo.mt").write_text("fn one() -> num {\n  return 1\n}\n")
     assert run_main(project, 'use "./solo"\nsolo.one()') == 1.0
@@ -214,7 +232,7 @@ def test_use_must_be_top_level():
 
 
 def test_use_wants_a_quoted_path():
-    with pytest.raises(MontyError, match="path in quotes"):
+    with pytest.raises(MontyError, match="a plain path"):
         parse("use nope")
 
 

@@ -58,6 +58,7 @@ is a checker error with the hint "use match".
 | `{vendor, total}` | shorthand for `{vendor: vendor, total: total}` | both |
 | `[]`, `[a, b]` | a list of exactly that length | elements |
 | `[first, ...rest]` | a list of at least one element | `first`, `rest` |
+| `(row, col)` | a tuple, one sub-pattern per position | the positions |
 | `[..., last]` | a list of at least one element | `last` |
 | `p or q` | either pattern, same bindings on both sides | the shared names |
 | `p if cond` | `p`, when the guard holds | as `p` |
@@ -211,7 +212,7 @@ The irrefutable subset landed ahead of `match`, with two decisions.
    `{...receipt, seen: 3s}` that already exists. One gather-and-spread
    operator, both directions.
 2. A length mismatch in `let [a, b] = xs` is a runtime failure, not a
-   checker error. This deviates from rule 4 above; the argument is that
+   checker error. This deviates from rule 4 above, and the argument is that
    `let [a, b] = xs` is sugar for `let a = xs[0]` and friends, and
    indexing out of range is already a runtime failure. `match` remains
    the checked path once it exists.
@@ -229,5 +230,7 @@ The irrefutable subset landed ahead of `match`, with two decisions.
 Destructuring works in `let`, in parameters
 (`fn line_total({qty, unit}: Item)`), and in `for` loops
 (`for {id, total} in orders`). Record patterns are open, rename with
-`field: name`, and gather with `...rest`; list patterns take exact
-lengths or a trailing `...rest`.
+`field: name`, and gather with `...rest`. List patterns take exact
+lengths or a trailing `...rest`. A tuple pattern, `(row, col)`, names
+every position and has no `...rest`, because a tuple's width is part of
+its type.

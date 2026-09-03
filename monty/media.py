@@ -1,3 +1,4 @@
+import hashlib
 import json
 import subprocess
 import tempfile
@@ -7,12 +8,19 @@ from pathlib import Path
 from . import dist as D
 from . import types as T
 from . import validate as V
+from .cache import content_hash
 from .errors import MontyError
 from .providers import base
 from .runtime import runtime
 from .values import MISSING, Duration
 
 _scratch: Path | None = None
+
+
+def _scratch_name(prefix: str, *parts) -> str:
+    payload = json.dumps(parts, sort_keys=True, separators=(",", ":"), default=str)
+    digest = hashlib.sha256(payload.encode()).hexdigest()[:20]
+    return f"{prefix}-{digest}"
 
 
 def scratch() -> Path:
@@ -30,6 +38,8 @@ def _require_file(path: str, kind: str) -> str:
 
 
 def _cosine(a: list, b: list) -> float:
+    if len(a) != len(b):
+        raise MontyError("embeddings must have the same dimension")
     dot = sum(x * y for x, y in zip(a, b))
     na = sum(x * x for x in a) ** 0.5
     nb = sum(x * x for x in b) ** 0.5
@@ -56,14 +66,15 @@ def _coerce_record(raw: dict, record: dict) -> dict:
         if v is None:
             out[field] = MISSING
         elif spec == "num":
-            try:
-                out[field] = float(v)
-            except (TypeError, ValueError):
-                out[field] = MISSING
+            out[field] = (
+                float(v)
+                if isinstance(v, (int, float)) and not isinstance(v, bool)
+                else MISSING
+            )
         elif spec == "bool":
-            out[field] = bool(v)
+            out[field] = v if isinstance(v, bool) else MISSING
         else:
-            out[field] = str(v)
+            out[field] = v if isinstance(v, str) else MISSING
     return out
 
 
@@ -180,6 +191,30 @@ class Span:
 
     start: float | None
     stop: float | None
+class DetectionScore:
+    """A detector ranking score without a probability calibration claim."""
+
+    def __init__(self, value: float, via: str):
+        self.value = value
+        self.via = via
+
+    def monty_repr(self) -> str:
+        return f"score({self.value:.2f}) via {self.via}"
+
+
+def _detection_evidence(conf: float, via: str, calibrated: bool):
+    if calibrated:
+        return D.bernoulli(conf, via=via)
+    return DetectionScore(conf, via)
+
+
+def _calibrated_detector(operation: str):
+    provider = runtime().provider(base.DETECT)
+    if not provider.calibrated_confidence:
+        raise MontyError(
+            f"{operation} needs a calibrated detector before scores can become probabilities"
+        )
+    return provider
 
 
 class MImage:
@@ -221,28 +256,36 @@ class MImage:
         )
 
     def m_find(self, query: str) -> list:
-        provider = runtime().provider(base.DETECT).name
+        provider = runtime().provider(base.DETECT)
         return [
-            Region(self, d["box"], d["conf"], d.get("label", query), via=provider)
+            Region(
+                self,
+                d["box"],
+                d["conf"],
+                d.get("label", query),
+                via=provider.name,
+                calibrated=provider.calibrated_confidence,
+            )
             for d in self._detections(query)
         ]
 
     def m_count(self, query: str) -> D.Dist:
+        provider = _calibrated_detector("count")
         confs = [d["conf"] for d in self._detections(query)]
-        via = runtime().provider(base.DETECT).name
         d = D.Dist(
             lambda r: float(sum(r.random() < c for c in confs)),
             label=f'count("{query}")',
-            via=via,
+            via=provider.name,
         )
         return d
 
     def contains(self, query: str) -> D.Dist:
+        provider = _calibrated_detector("image containment")
         confs = [d["conf"] for d in self._detections(query)]
         p = 1.0
         for c in confs:
             p *= 1.0 - c
-        return D.bernoulli(1.0 - p, via=runtime().provider(base.DETECT).name)
+        return D.bernoulli(1.0 - p, via=provider.name)
 
     def m_describe(self) -> str:
         return runtime().cached(
@@ -287,6 +330,8 @@ class MImage:
 
     def index(self, key):
         if isinstance(key, Region):
+            if key.path != self.path:
+                raise MontyError("an image and its region must have the same source image")
             return MImage(self.path, key.box)
         raise MontyError(
             "one image index is a region, like img[hits[0]]; two are pixels,"
@@ -421,11 +466,29 @@ class MImage:
 class Region(MImage):
     """A detected area of an image. Usable anywhere an image is."""
 
-    def __init__(self, parent: MImage, box, conf: float, label: str, via: str):
-        super().__init__(parent.path, tuple(box))
+    def __init__(
+        self,
+        parent: MImage,
+        box,
+        conf: float,
+        label: str,
+        via: str,
+        calibrated: bool = False,
+    ):
+        root_box = tuple(box)
+        if parent.box is not None:
+            offset_x, offset_y = parent.box[:2]
+            x1, y1, x2, y2 = root_box
+            root_box = (
+                x1 + offset_x,
+                y1 + offset_y,
+                x2 + offset_x,
+                y2 + offset_y,
+            )
+        super().__init__(parent.path, root_box)
         self.conf = conf
         self.label = label
-        self.evidence = D.bernoulli(conf, via=via)
+        self.evidence = _detection_evidence(conf, via, calibrated)
 
     def monty_repr(self) -> str:
         x1, y1, x2, y2 = (int(v) for v in self.box)
@@ -475,6 +538,7 @@ class Transcript:
 class MAudio:
     def __init__(self, path: str, start: float = 0.0, end: float | None = None):
         self.path = _require_file(path, "audio")
+        _check_media_range(start, end)
         self.start = start
         self.end = end
 
@@ -487,11 +551,13 @@ class MAudio:
     def file(self) -> str:
         if not self.start and self.end is None:
             return self.path
-        out = scratch() / f"cut-{abs(hash((self.path, self.start, self.end)))}.wav"
+        out = scratch() / (
+            _scratch_name("cut", content_hash(self.path), self.start, self.end) + ".wav"
+        )
         if not out.exists():
             cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", self.path, "-ss", str(self.start)]
             if self.end is not None:
-                cmd += ["-to", str(self.end)]
+                cmd += ["-t", f"{self.end - self.start:g}"]
             cmd += [str(out)]
             _run_ffmpeg(cmd)
         return str(out)
@@ -542,7 +608,24 @@ class MAudio:
     def slice(self, start, stop) -> "MAudio":
         s = start.seconds if isinstance(start, Duration) else (start or 0.0)
         e = stop.seconds if isinstance(stop, Duration) else stop
-        return MAudio(self.path, self.start + (s or 0.0), None if e is None else self.start + e)
+        return MAudio(self.path, *_nested_range(self.start, self.end, s, e))
+
+
+def _check_media_range(start: float, end: float | None):
+    if start < 0 or (end is not None and end <= start):
+        raise MontyError("media slices need a valid time range")
+
+
+def _nested_range(parent_start, parent_end, start, end) -> tuple:
+    if start < 0 or (end is not None and end <= start):
+        raise MontyError("a media slice needs a valid time range")
+    absolute_start = parent_start + start
+    absolute_end = parent_end if end is None else parent_start + end
+    if parent_end is not None and (
+        absolute_start >= parent_end or absolute_end is None or absolute_end > parent_end
+    ):
+        raise MontyError("a media slice must stay inside its parent")
+    return absolute_start, absolute_end
 
 
 def _run_ffmpeg(cmd: list):
@@ -557,6 +640,7 @@ def _run_ffmpeg(cmd: list):
 class MVideo:
     def __init__(self, path: str, start: float = 0.0, end: float | None = None):
         self.path = _require_file(path, "video")
+        _check_media_range(start, end)
         self.start = start
         self.end = end
 
@@ -580,8 +664,12 @@ class MVideo:
         return float(json.loads(out.stdout)["format"]["duration"]) - self.start
 
     def m_frames(self, every=None) -> list:
-        step = every.seconds if isinstance(every, Duration) else (every or 1.0)
-        outdir = scratch() / f"frames-{abs(hash((self.path, self.start, self.end, step)))}"
+        step = every.seconds if isinstance(every, Duration) else (1.0 if every is None else every)
+        if step <= 0:
+            raise MontyError("frames wants a positive frame interval")
+        outdir = scratch() / _scratch_name(
+            "frames", content_hash(self.path), self.start, self.end, step
+        )
         if not outdir.exists():
             outdir.mkdir()
             cmd = ["ffmpeg", "-y", "-loglevel", "error", "-ss", str(self.start), "-i", self.path]
@@ -631,16 +719,17 @@ class MVideo:
         return max((f.similarity(text) for f in frames[:8]), default=0.0)
 
     def contains(self, query: str) -> "D.Dist":
+        provider = _calibrated_detector("video containment")
         clips = self.m_find(query)
         p = 1.0
         for c in clips:
             p *= 1.0 - c.conf
-        return D.bernoulli(1.0 - p, via=runtime().provider(base.DETECT).name)
+        return D.bernoulli(1.0 - p, via=provider.name)
 
     def slice(self, start, stop) -> "MVideo":
         s = start.seconds if isinstance(start, Duration) else (start or 0.0)
         e = stop.seconds if isinstance(stop, Duration) else stop
-        return MVideo(self.path, self.start + (s or 0.0), None if e is None else self.start + e)
+        return MVideo(self.path, *_nested_range(self.start, self.end, s, e))
 
 
 class Clip(MVideo):
@@ -650,7 +739,10 @@ class Clip(MVideo):
         super().__init__(parent.path, start, end)
         self.conf = conf
         self.label = label
-        self.evidence = D.bernoulli(conf, via=runtime().provider(base.DETECT).name)
+        provider = runtime().provider(base.DETECT)
+        self.evidence = _detection_evidence(
+            conf, provider.name, provider.calibrated_confidence
+        )
 
     def monty_repr(self) -> str:
         return (

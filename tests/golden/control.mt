@@ -38,6 +38,15 @@ for x in [1, 2, 3, 4, 5] {
 }
 print("seen", seen)
 
+let odds = 0
+for x in [1, 2, 3, 4, 5] {
+  if x % 2 == 0 {
+    continue
+  }
+  odds = odds + x
+}
+print("continue", odds)
+
 let i = 0
 let total = 0
 while i < 5 {
@@ -79,3 +88,38 @@ let block = match true {
   }
 }
 print("block", block)
+
+let fee = if 12 > 10 { 20 } else { 5 }
+print("fee", fee)
+print(if false { "no" } else if true { "yes" } else { "never" })
+let label: str? = missing
+print(if label == missing { "unnamed" } else { label })
+
+# A branch that always departs takes its narrowing with it, so what
+# follows the if reads under the other branch's alone.
+fn shout(text: str?) -> str {
+  if text == missing {
+    return "?"
+  }
+  return text.upper()
+}
+print(shout("hi"), shout(missing))
+
+fn width(text: str?) -> num {
+  if text == missing {
+    fail("no text")
+  }
+  return len(text)
+}
+print(width("four"))
+
+let lookup: Map[num, str] = Map()
+lookup[1] = "a"
+lookup[3] = "ccc"
+for key in [1, 2, 3] {
+  let name = lookup.get(key)
+  if name == missing {
+    continue
+  }
+  print("name", len(name))
+}

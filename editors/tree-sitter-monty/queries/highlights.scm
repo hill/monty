@@ -59,6 +59,7 @@
 (duration) @constant.numeric
 (boolean) @constant.builtin.boolean
 (missing) @constant.builtin
+(hole) @constant.builtin
 
 (escape_sequence) @constant.character.escape
 (string) @string
@@ -84,9 +85,9 @@
 
 ; ---- operators ------------------------------------------------------
 
-; Sift, pipe, similarity and coalesce carry monty's meaning, so they take the
-; keyword colour rather than the arithmetic one.
-["@" "|" "~" "??"] @keyword.operator
+; Sift, conditioning, the pipe, similarity and coalesce carry monty's
+; meaning, so they take the keyword colour rather than the arithmetic one.
+["@" "|" "|>" "~" "??"] @keyword.operator
 
 ["=" "->" "=>" "+" "-" "*" "/" "%" "==" "!=" "<" "<=" ">" ">=" "&" "?"] @operator
 

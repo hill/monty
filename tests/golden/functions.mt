@@ -14,7 +14,7 @@ print(greet("tom", mark: "?"))
 print(greet(greeting: "yo", who: "ada", mark: "."))
 
 fn square(x: num) => x * x
-fn label(x: num) => f"<{x}>"
+fn label(x: num) => "<${x}>"
 print(square(4), label(9))
 
 fn first_of[T](items: T[]) -> T {
@@ -59,7 +59,7 @@ fn no_return(x: num) {
 print(no_return(1))
 
 fn describe({name, age}: {age: num, name: str}) -> str {
-  return f"{name} is {age}"
+  return "${name} is ${age}"
 }
 print(describe({name: "ada", age: 36}))
 
@@ -67,3 +67,24 @@ print([1, 2, 3].map(square))
 print([1, 2, 3, 4].filter(fn(n: num) => n % 2 == 0))
 print([1, 2, 3, 4].reduce(add, 0))
 print([].map(square))
+
+# A type parameter is opaque unless a bound says otherwise. `ord` is the
+# one bound, and it buys comparison, sorting and use as a map key.
+fn head[T](xs: T[]) -> T? {
+  return xs.first()
+}
+print(head([1, 2]), head(["a"]), head([]))
+
+fn largest[T: ord](xs: T[]) -> T? {
+  return xs.sort().last()
+}
+print(largest([3, 1, 2]), largest(["b", "a"]), largest([30s, 90s]))
+
+fn tally[T: ord](xs: T[]) -> Map[T, num] {
+  let counts: Map[T, num] = Map()
+  for x in xs {
+    counts[x] = (counts.get(x) ?? 0) + 1
+  }
+  return counts
+}
+print(tally([1, 2, 1]), tally(["a", "b", "a"]))

@@ -7,7 +7,7 @@
 // The expression ladder, lowest binding first, from Parser.expression down to
 // Parser.postfix.
 const PREC = {
-  pipe: 1,
+  condition: 1,
   or: 2,
   and: 3,
   conf: 4,
@@ -32,10 +32,10 @@ const TYPE = {
 };
 
 const KEYWORDS = [
-  'let', 'fn', 'if', 'else', 'for', 'while', 'in', 'return', 'break',
+  'let', 'fn', 'if', 'else', 'for', 'while', 'in', 'return', 'break', 'continue',
   'true', 'false', 'missing', 'and', 'or', 'not',
-  'type', 'as', 'where', 'yield', 'test', 'assert', 'use', 'native', 'foreign',
-  'to', 'match', 'near', 'within',
+  'type', 'as', 'yield', 'test', 'assert', 'use', 'native', 'foreign',
+  'match',
 ];
 
 const DIGITS = choice(/\d+(\.\d+)?/, /\.\d+/);
@@ -92,6 +92,7 @@ module.exports = grammar({
       $.for_stmt,
       $.while_stmt,
       $.break_stmt,
+      $.continue_stmt,
       $.yield_stmt,
       $.return_stmt,
       $.assign,
@@ -287,6 +288,8 @@ module.exports = grammar({
 
     break_stmt: _ => 'break',
 
+    continue_stmt: _ => 'continue',
+
     yield_stmt: $ => seq('yield', field('value', $._expression)),
 
     return_stmt: $ => prec.right(seq('return', optional(field('value', $._expression)))),
@@ -309,17 +312,20 @@ module.exports = grammar({
       $.fstring,
       $.boolean,
       $.missing,
+      $.hole,
       $.binary,
       $.near,
       $.unary,
       $.sift,
       $.call,
       $.method_call,
+      $.pipe,
       $.attr,
       $.index,
       $.slice,
       $.cast,
       $.list_lit,
+      $.tuple_lit,
       $.record_lit,
       $.parenthesized,
       $.match_expr,
@@ -337,7 +343,7 @@ module.exports = grammar({
 
     binary: $ => choice(
       ...[
-        ['|', PREC.pipe],
+        ['|', PREC.condition],
         ['or', PREC.or],
         ['and', PREC.and],
         ['@', PREC.conf],
@@ -410,6 +416,20 @@ module.exports = grammar({
       field('arguments', $.argument_list),
     )),
 
+    // A suffix, not a binary operator, so it groups exactly as `.` does
+    // and chains left to right without a precedence of its own. Brackets
+    // are optional, and where they appear the `call` rule supplies them,
+    // the same way `attr` and `call` between them spell a method call.
+    // Right associativity keeps a dotted target whole: reducing early
+    // would leave `x |> std.g` as an attr of the pipe, not a pipe onto
+    // `std.g`.
+    pipe: $ => prec.right(PREC.postfix + 1, seq(
+      field('value', $._expression),
+      '|>',
+      field('function', $.identifier),
+      repeat(seq('.', field('name', $._field_name))),
+    )),
+
     attr: $ => prec(PREC.postfix, seq(
       field('object', $._expression),
       '.',
@@ -471,6 +491,16 @@ module.exports = grammar({
 
     parenthesized: $ => seq('(', $._expression, ')'),
 
+    // The comma is the whole difference from a parenthesized expression,
+    // so there is no one-position tuple.
+    tuple_lit: $ => seq(
+      '(',
+      $._expression,
+      repeat1(seq(',', $._expression)),
+      optional(','),
+      ')',
+    ),
+
     match_expr: $ => seq(
       'match',
       field('subject', $._expression),
@@ -501,12 +531,14 @@ module.exports = grammar({
       $.pattern_literal,
       $.pattern_record,
       $.pattern_list,
+      $.pattern_tuple,
       $.pattern_or,
     ),
 
-    // Only a record or a list destructures outside a match arm, which is
-    // what makes `let x = ...` a plain binding rather than a pattern.
-    _destructure: $ => choice($.pattern_record, $.pattern_list),
+    // Only a record, a list or a tuple destructures outside a match arm,
+    // which is what makes `let x = ...` a plain binding rather than a
+    // pattern.
+    _destructure: $ => choice($.pattern_record, $.pattern_list, $.pattern_tuple),
 
     pattern_or: $ => prec.left(seq($._pattern, 'or', $._pattern)),
 
@@ -539,6 +571,15 @@ module.exports = grammar({
       ']',
     ),
 
+    // Every position is named, so no rest.
+    pattern_tuple: $ => seq(
+      '(',
+      $._pattern,
+      repeat1(seq(',', $._pattern)),
+      optional(','),
+      ')',
+    ),
+
     pattern_rest: $ => seq('...', field('name', $.identifier)),
 
     // types, from Parser.type_expr
@@ -555,6 +596,7 @@ module.exports = grammar({
       $.fn_type,
       $.record_type,
       $.literal_type,
+      $.tuple_type,
       $.parenthesized_type,
       alias($.identifier, $.type_identifier),
     ),
@@ -625,6 +667,8 @@ module.exports = grammar({
 
     parenthesized_type: $ => seq('(', $._type, ')'),
 
+    tuple_type: $ => seq('(', $._type, repeat1(seq(',', $._type)), ')'),
+
     _literal: $ => choice(
       $.number,
       $.duration,
@@ -651,6 +695,8 @@ module.exports = grammar({
     boolean: _ => choice('true', 'false'),
 
     missing: _ => 'missing',
+
+    hole: _ => '?',
 
     string: $ => seq(
       '"',

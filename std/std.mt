@@ -1,8 +1,8 @@
 # monty's standard library.
 #
-# Everything a program keeps rewriting: pulling a stream into a list,
-# filtering and mapping lazily, and the small list and string helpers that
-# are not primitive enough to be builtins.
+# The stream combinators: pulling a stream into a list, and filtering,
+# mapping and cutting one lazily. A stream is single-use and endless, so
+# none of these can be a method the way a list's can.
 #
 # It is an ordinary monty package, found on the search path like any
 # other, and it is written in monty so it reads as an example of the
@@ -34,7 +34,7 @@ fn keep[T](source: Stream[T], wanted: fn(T) -> bool) -> Stream[T] {
 }
 
 ## Apply a function to every element, lazily.
-fn map_stream[T](source: Stream[T], change: fn(T) -> T) -> Stream[T] {
+fn map_stream[T, U](source: Stream[T], change: fn(T) -> U) -> Stream[U] {
   for value in source {
     yield change(value)
   }
@@ -81,77 +81,6 @@ fn enumerate[T](source: Stream[T]) -> Stream[{at: num, value: T}] {
   }
 }
 
-# ---- lists ---------------------------------------------------------
-
-## The first element, or missing when there is none.
-fn first[T](items: T[]) -> T? {
-  if len(items) == 0 {
-    return missing
-  }
-  return items[0]
-}
-
-## The last element, or missing when there is none.
-fn last[T](items: T[]) -> T? {
-  if len(items) == 0 {
-    return missing
-  }
-  return items[len(items) - 1]
-}
-
-## Whether any element passes a test.
-fn any[T](items: T[], wanted: fn(T) -> bool) -> bool {
-  for item in items {
-    if wanted(item) {
-      return true
-    }
-  }
-  return false
-}
-
-## Whether every element passes a test.
-fn all_of[T](items: T[], wanted: fn(T) -> bool) -> bool {
-  for item in items {
-    if not wanted(item) {
-      return false
-    }
-  }
-  return true
-}
-
-## The elements in reverse.
-fn reverse[T](items: T[]) -> T[] {
-  let out = []
-  let i = len(items) - 1
-  while i >= 0 {
-    out = out + [items[i]]
-    i = i - 1
-  }
-  return out
-}
-
-## The list without duplicates, keeping the first of each.
-fn unique[T](items: T[]) -> T[] {
-  let out = []
-  for item in items {
-    if not item in out {
-      out = out + [item]
-    }
-  }
-  return out
-}
-
-## The list in fixed-size chunks, the last possibly short.
-fn chunks[T](items: T[], size: num where it >= 1) -> T[][] {
-  let out = []
-  let i = 0
-  while i < len(items) {
-    out = out + [items[i:i + size]]
-    i = i + size
-  }
-  return out
-}
-
 # ---- tests ---------------------------------------------------------
 
 test "collect ends the laziness" {
@@ -179,34 +108,7 @@ test "enumerate counts from zero" {
   assert pairs[1].at == 1
 }
 
-test "first and last handle the empty list" {
-  assert first([1, 2]) == 1
-  assert last([1, 2]) == 2
-  let none = []
-  assert first(none) == missing
-  assert last(none) == missing
-}
-
-test "any and all_of" for {items, some, every} in [
-  {items: [1, 2, 3], some: true, every: false},
-  {items: [2, 4], some: true, every: true},
-  {items: [1, 3], some: false, every: false},
-] {
-  let even = fn(n: num) -> bool { return n % 2 == 0 }
-  assert any(items, even) == some
-  assert all_of(items, even) == every
-}
-
-test "reverse and unique" {
-  assert reverse([1, 2, 3]) == [3, 2, 1]
-  assert reverse([]) == []
-  assert unique([1, 2, 1, 3, 2]) == [1, 2, 3]
-}
-
-test "chunks keeps a short tail" for {items, size, want} in [
-  {items: [1, 2, 3, 4], size: 2, want: 2},
-  {items: [1, 2, 3], size: 2, want: 2},
-  {items: [], size: 3, want: 0},
-] {
-  assert len(chunks(items, size)) == want
+test "a collected stream reaches the list methods" {
+  assert collect(counting(1).take(5)).filter(fn(n: num) => n % 2 == 0) == [2, 4]
+  assert collect(counting(1).take(3)).reverse() == [3, 2, 1]
 }

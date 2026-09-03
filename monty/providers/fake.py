@@ -14,6 +14,7 @@ class FakeProvider(Provider):
 
     name = "fake"
     model_id = "fake-1"
+    calibrated_confidence = True
 
     def ocr(self, path):
         stem = Path(path).stem

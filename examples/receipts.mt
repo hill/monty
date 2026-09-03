@@ -27,16 +27,16 @@ for path in files("examples/receipts/*.jpg") {
   match receipt {
     missing => {
       rejected = rejected + 1
-      print(f"{path} did not read:")
+      print("${path} did not read:")
       for issue in issues {
-        print(f"  {issue.path}: {issue.message}")
+        print("  ${issue.path}: ${issue.message}")
       }
     }
     r       => {
-      print(f"{r.vendor}: {charged(r)} {r.currency}")
+      print("${r.vendor}: ${charged(r)} ${r.currency}")
       spent = spent + charged(r)
     }
   }
 }
 
-print(f"spent {spent} across {len(files("examples/receipts/*.jpg")) - rejected} receipts")
+print("spent ${spent} across ${len(files("examples/receipts/*.jpg")) - rejected} receipts")

@@ -356,11 +356,11 @@ fn _accept_key(key: str) -> str {
 fn _parse_url(url: str) -> {authority: str, host: str, path: str, port: num, tls: bool} {
   let scheme_parts = url.split("://")
   if len(scheme_parts) < 2 {
-    fail(f"no scheme in url: {url}")
+    fail("no scheme in url: ${url}")
   }
   let scheme = scheme_parts[0].lower()
   if scheme != "http" and scheme != "https" and scheme != "ws" and scheme != "wss" {
-    fail(f"unsupported scheme {scheme} in {url}")
+    fail("unsupported scheme ${scheme} in ${url}")
   }
   let tls = scheme == "https" or scheme == "wss"
   let rest = scheme_parts[1:].join("://").split("#")[0]
@@ -380,7 +380,7 @@ fn _parse_url(url: str) -> {authority: str, host: str, path: str, port: num, tls
     host = colon[0]
     let given = colon[1] as? num
     if given == missing {
-      fail(f"bad port in {url}")
+      fail("bad port in ${url}")
     } else {
       port = given
     }
@@ -397,7 +397,7 @@ fn _resolve(base: {authority: str, host: str, path: str, port: num, tls: bool}, 
   if base.tls {
     scheme = "https"
   }
-  let origin = f"{scheme}://{base.authority}"
+  let origin = "${scheme}://${base.authority}"
   if target.starts_with("/") {
     return origin + target
   }
@@ -441,15 +441,15 @@ fn _read_headers(s: Socket) -> {chunked: bool, headers: Json, length: num, locat
 fn _read_status(s: Socket, url: str) -> num {
   let line = s.read_line() ?? ""
   if line == "" {
-    fail(f"no response from {url}")
+    fail("no response from ${url}")
   }
   let words = line.split(" ")
   if len(words) < 2 {
-    fail(f"bad response from {url}: {line}")
+    fail("bad response from ${url}: ${line}")
   }
   let status = words[1] as? num ?? -1
   if status < 0 {
-    fail(f"bad status from {url}: {line}")
+    fail("bad status from ${url}: ${line}")
   }
   return status
 }
@@ -459,11 +459,11 @@ fn _read_chunked(s: Socket, url: str) -> str {
   while true {
     let size_line = s.read_line() ?? ""
     if size_line == "" {
-      fail(f"the chunked body from {url} ended early")
+      fail("the chunked body from ${url} ended early")
     }
     let size = _hex_num(size_line.split(";")[0])
     if size < 0 {
-      fail(f"bad chunk size from {url}: {size_line}")
+      fail("bad chunk size from ${url}: ${size_line}")
     }
     if size == 0 {
       break
@@ -485,12 +485,12 @@ fn _read_chunked(s: Socket, url: str) -> str {
 fn _fetch(method: str, url: str, body: str, content_type: str, extra: str[], timeout: dur, hops: num) -> Response {
   let u = _parse_url(url)
   let s = connect(u.host, u.port, timeout: timeout, tls: u.tls)
-  let head = f"{method} {u.path} HTTP/1.1\r\nHost: {u.authority}\r\nUser-Agent: monty/0.1\r\nAccept-Encoding: identity\r\nConnection: close\r\n"
+  let head = "${method} ${u.path} HTTP/1.1\r\nHost: ${u.authority}\r\nUser-Agent: monty/0.1\r\nAccept-Encoding: identity\r\nConnection: close\r\n"
   if content_type != "" {
-    head = head + f"Content-Type: {content_type}\r\n"
+    head = head + "Content-Type: ${content_type}\r\n"
   }
   if body != "" or method == "POST" or method == "PUT" or method == "PATCH" {
-    head = head + f"Content-Length: {_byte_len(body)}\r\n"
+    head = head + "Content-Length: ${_byte_len(body)}\r\n"
   }
   for line in extra {
     head = head + line.trim() + "\r\n"
@@ -512,7 +512,7 @@ fn _fetch(method: str, url: str, body: str, content_type: str, extra: str[], tim
   let redirect = status == 301 or status == 302 or status == 303 or status == 307 or status == 308
   if redirect and meta.location != "" {
     if hops >= 5 {
-      fail(f"too many redirects at {url}")
+      fail("too many redirects at ${url}")
     }
     let target = _resolve(u, meta.location)
     let next_method = method
@@ -549,7 +549,7 @@ fn post(url: str, body: str, content_type: str = "text/plain", headers: str[] = 
 fn json(url: str, headers: str[] = [], timeout: dur = 10s) -> Json {
   let r = _fetch("GET", url, "", "", ["Accept: application/json"] + headers, timeout, 0)
   if not r.ok {
-    fail(f"GET {url} returned {r.status}")
+    fail("GET ${url} returned ${r.status}")
   }
   return json_text(r.body)
 }
@@ -570,7 +570,7 @@ fn header(r: Response, name: str) -> str? {
 fn markdown(url: str, timeout: dur = 10s) -> str {
   let r = _fetch("GET", url, "", "", ["Accept: text/html, text/plain"], timeout, 0)
   if not r.ok {
-    fail(f"GET {url} returned {r.status}")
+    fail("GET ${url} returned ${r.status}")
   }
   let kind = header(r, "content-type") ?? "text/html"
   if "html" in kind.lower() {
@@ -623,14 +623,14 @@ fn _sse_lines(s: Socket, chunked: bool) -> Stream[str] {
 fn events(url: str, headers: str[] = [], timeout: dur = 300s) -> Stream[Event] {
   let u = _parse_url(url)
   let s = connect(u.host, u.port, timeout: timeout, tls: u.tls)
-  let head = f"GET {u.path} HTTP/1.1\r\nHost: {u.authority}\r\nUser-Agent: monty/0.1\r\nAccept: text/event-stream\r\nCache-Control: no-cache\r\nAccept-Encoding: identity\r\nConnection: close\r\n"
+  let head = "GET ${u.path} HTTP/1.1\r\nHost: ${u.authority}\r\nUser-Agent: monty/0.1\r\nAccept: text/event-stream\r\nCache-Control: no-cache\r\nAccept-Encoding: identity\r\nConnection: close\r\n"
   for line in headers {
     head = head + line.trim() + "\r\n"
   }
   s.send(head + "\r\n")
   let status = _read_status(s, url)
   if status != 200 {
-    fail(f"events at {url} returned {status}")
+    fail("events at ${url} returned ${status}")
   }
   let meta = _read_headers(s)
   let event = "message"
@@ -676,17 +676,17 @@ fn ws(url: str, timeout: dur = 10s) -> Socket {
   let u = _parse_url(url)
   let s = connect(u.host, u.port, timeout: timeout, tls: u.tls)
   let key = _b64(sys.random(16))
-  s.send(f"GET {u.path} HTTP/1.1\r\nHost: {u.authority}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n")
+  s.send("GET ${u.path} HTTP/1.1\r\nHost: ${u.authority}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n\r\n")
   let status = _read_status(s, url)
   let meta = _read_headers(s)
   if status != 101 {
-    fail(f"{url} refused the websocket upgrade with {status}")
+    fail("${url} refused the websocket upgrade with ${status}")
   }
   let accept = json_at(meta.headers, "sec-websocket-accept")
   if accept == missing {
-    fail(f"{url} sent no sec-websocket-accept")
+    fail("${url} sent no sec-websocket-accept")
   } else if accept as str != _accept_key(key) {
-    fail(f"{url} answered the websocket handshake with the wrong key")
+    fail("${url} answered the websocket handshake with the wrong key")
   }
   return s
 }
@@ -796,7 +796,7 @@ fn _reason(status: num) -> str {
 
 ## Answer a request from [listen] and end its connection.
 fn reply(r: Request, status: num, body: str = "", content_type: str = "text/plain") -> nil {
-  r.peer.send(f"HTTP/1.1 {status} {_reason(status)}\r\nContent-Type: {content_type}\r\nContent-Length: {_byte_len(body)}\r\nConnection: close\r\n\r\n{body}")
+  r.peer.send("HTTP/1.1 ${status} ${_reason(status)}\r\nContent-Type: ${content_type}\r\nContent-Length: ${_byte_len(body)}\r\nConnection: close\r\n\r\n${body}")
   r.peer.close()
 }
 
@@ -1042,7 +1042,7 @@ fn to_markdown(html: str) -> str {
             if href == "" {
               out = out + ["]"]
             } else {
-              out = out + [f"]({href})"]
+              out = out + ["](${href})"]
             }
           } else {
             links = links + [_attr(tag, "href")]
@@ -1052,7 +1052,7 @@ fn to_markdown(html: str) -> str {
           if not closing {
             let src = _attr(tag, "src")
             if src != "" {
-              out = out + [f"![{_attr(tag, "alt")}]({src})"]
+              out = out + ["![${_attr(tag, "alt")}](${src})"]
             }
           }
         } else if name == "td" or name == "th" {

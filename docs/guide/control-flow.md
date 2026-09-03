@@ -72,9 +72,9 @@ let point = {x: 3, y: 0}
 
 print(match point {
   {x: 0, y: 0} => "origin"
-  {x: a, y: 0} => f"on the x axis at {a}"
-  {x: 0, y: b} => f"on the y axis at {b}"
-  {x: a, y: b} => f"at {a},{b}"
+  {x: a, y: 0} => "on the x axis at ${a}"
+  {x: 0, y: b} => "on the y axis at ${b}"
+  {x: a, y: b} => "at ${a},${b}"
 })
 ```
 

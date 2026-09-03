@@ -8,7 +8,7 @@ from .cells import parse_notebook
 from .errors import MontyError
 from .ffi import Callback, Struct
 from .parser import parse
-from .types import RecordT, pretty_type
+from .types import RecordT, pretty_type, tyvar_source
 from .values import Duration, pretty
 
 RIGHT_ASSOC = {"??"}
@@ -29,9 +29,13 @@ PRECEDENCE = {
     ">=": 5,
     "in": 5,
     "near": 5,
+    "^": 5.1,
+    "&": 5.2,
     "??": 5.5,
     "~": 6,
     "to": 6.5,
+    "<<": 6.7,
+    ">>": 6.7,
     "+": 7,
     "-": 7,
     "*": 8,
@@ -39,6 +43,12 @@ PRECEDENCE = {
     "%": 8,
 }
 
+
+
+def string_source(value: str) -> str:
+    """A string literal as the lexer reads it back. json.dumps covers the
+    C escapes; ${ must not re-lex as an interpolation, so it leaves as \\${."""
+    return json.dumps(value, ensure_ascii=False).replace("${", "\\${")
 
 def _number(value: float) -> str:
     return str(int(value)) if value.is_integer() else repr(value)
@@ -141,14 +151,16 @@ class Formatter:
         self.comments_before(_last_line(node) + 1, indent + 1)
         self.emit("}", indent)
 
-    def signature(self, name: str, params: list, tyvars, ret_ann) -> str:
+    def signature(self, name: str, params: list, tyvars, ret_ann, bounds=()) -> str:
         rendered = ", ".join(self.param_source(param) for param in params)
-        generics = f"[{', '.join(tyvars)}]" if tyvars else ""
+        generics = tyvar_source(tyvars, bounds)
         returns = f" -> {pretty_type(ret_ann)}" if ret_ann is not None else ""
         return f"{name}{generics}({rendered}){returns}"
 
     def fn_def(self, node, indent: int, inline_comment: str) -> None:
-        head = "fn " + self.signature(node.name, node.params, node.tyvars, node.ret_ann)
+        head = "fn " + self.signature(
+            node.name, node.params, node.tyvars, node.ret_ann, node.bounds
+        )
         if node.arrow:
             value = self.expression(node.body[0].value)
             self.emit(f"{head} => {value}{inline_comment}", indent)
@@ -161,7 +173,7 @@ class Formatter:
         self.else_tail(node.other, indent)
 
     def test_def(self, node, indent: int, inline_comment: str) -> None:
-        header = f"test {json.dumps(node.name, ensure_ascii=False)}"
+        header = f"test {string_source(node.name)}"
         if node.cases is not None:
             target = self.target_source(node.pattern, node.var)
             prefix = f"{header} for {target} in "
@@ -171,7 +183,7 @@ class Formatter:
     def use_source(self, node) -> str:
         from .modules import default_alias  # modules loads a package through this layer
 
-        text = f"use {json.dumps(node.path, ensure_ascii=False)}"
+        text = f"use {string_source(node.path)}"
         if node.alias != default_alias(node.path):
             text += f" as {node.alias}"
         return text
@@ -226,6 +238,8 @@ class Formatter:
                 self.braced(header, body, node, indent)
             case A.Break():
                 self.emit(f"break{inline_comment}", indent)
+            case A.Continue():
+                self.emit(f"continue{inline_comment}", indent)
             case A.While(cond=cond, body=body):
                 self.braced(f"while {self.expression(cond)} {{{inline_comment}", body, node, indent)
             case A.Return(value=value):
@@ -240,14 +254,14 @@ class Formatter:
             case A.TestDef():
                 self.test_def(node, indent, inline_comment)
             case A.Foreign(lib=lib, decls=decls):
-                self.emit(f"foreign {json.dumps(lib)} {{{inline_comment}", indent)
+                self.emit(f"foreign {string_source(lib)} {{{inline_comment}", indent)
                 for decl in decls:
                     self.emit(self.foreign_decl(decl), indent + 1)
                 self.emit("}", indent)
             case A.NativeType(name=name):
                 self.emit(f"native type {name}{inline_comment}", indent)
             case A.NativeFn(name=name, params=params, ret_ann=ret_ann, tyvars=tyvars):
-                head = self.signature(name, params, tyvars, ret_ann)
+                head = self.signature(name, params, tyvars, ret_ann, node.bounds)
                 self.emit(f"native fn {head}{inline_comment}", indent)
             case A.Use():
                 self.emit(f"{self.use_source(node)}{inline_comment}", indent)
@@ -344,7 +358,7 @@ class Formatter:
         return self.expression(node, precedence, right)
 
     def unary_source(self, node, parent_precedence, right) -> str:
-        precedence = 9 if node.op == "-" else PRECEDENCE["not"]
+        precedence = 9 if node.op in ("-", "~") else PRECEDENCE["not"]
         separator = " " if node.op == "not" else ""
         text = f"{node.op}{separator}{self.expression(node.operand, precedence)}"
         return f"({text})" if precedence < parent_precedence else text
@@ -381,13 +395,12 @@ class Formatter:
         return f"({text})" if parent_precedence > 9 else text
 
     def fstring_source(self, node) -> str:
-        out = ['f"']
+        out = ['"']
         for kind, part in node.parts:
             if kind == "text":
-                escaped = json.dumps(part.value, ensure_ascii=False)[1:-1]
-                out.append(escaped.replace("{", "{{").replace("}", "}}"))
+                out.append(string_source(part.value)[1:-1])
             else:
-                out.append("{" + self.expression(part) + "}")
+                out.append("${" + self.expression(part) + "}")
         out.append('"')
         return "".join(out)
 
@@ -399,6 +412,26 @@ class Formatter:
         body = " ".join(self.inline_statement(s) for s in node.body)
         return f"fn({rendered}){returns} {{ {body} }}"
 
+    def list_source(self, node) -> str:
+        """A literal the author broke stays broken, keeping the items on the
+        lines they were written on. A table of data reads as a table, and no
+        line budget can tell one from a list that merely got long."""
+        if _last_line(node) == node.line:
+            return "[" + ", ".join(self.expression(item) for item in node.items) + "]"
+        indent = self.current_indent
+        self.current_indent = indent + 1
+        pad = "  " * (indent + 1)
+        rows = []
+        for item in node.items:
+            source = self.expression(item)
+            if rows and item.line == rows[-1][0]:
+                rows[-1][1].append(source)
+            else:
+                rows.append((item.line, [source]))
+        self.current_indent = indent
+        body = "\n".join(f"{pad}{', '.join(row)}," for _, row in rows)
+        return "[\n" + body + f"\n{'  ' * indent}]"
+
     def record_source(self, node) -> str:
         inner = ", ".join(
             f"...{self.expression(value)}" if name is None
@@ -407,9 +440,33 @@ class Formatter:
         )
         return "{" + inner + "}"
 
+    def receiver(self, node) -> str:
+        """What goes before a dot. A number literal reads its own dot, so
+        3.twice() lexes as the number 3. and a name. Brackets are the only
+        thing that keeps the two apart."""
+        text = self.expression(node, 10)
+        return f"({text})" if isinstance(node, A.Num) else text
+
     def method_source(self, node) -> str:
+        if node.piped:
+            return self.pipe_source(node, f"{self.receiver(node.obj)}.{node.name}")
         arguments = self.arguments(node.args, node.named)
-        return f"{self.expression(node.obj, 10)}.{node.name}({arguments})"
+        return f"{self.receiver(node.obj)}.{node.name}({arguments})"
+
+    def pipe_source(self, node, target: str) -> str:
+        """A chain the author broke stays broken, one step a line.
+
+        A target written without brackets keeps none. They add nothing
+        where there is no argument to hold, and a formatter that puts them
+        back would make the shorter spelling unusable. Every step sits at
+        the same indent, since a chain is a sequence rather than a nest."""
+        subject, *rest = node.args
+        arguments = self.arguments(rest, node.named)
+        step = f"|> {target}" if node.piped == "bare" else f"|> {target}({arguments})"
+        left = self.expression(subject, 10)
+        if _last_line(subject) == node.line:
+            return f"{left} {step}"
+        return f"{left}\n{'  ' * (self.current_indent + 1)}{step}"
 
     def slice_source(self, node) -> str:
         start = self.expression(node.start) if node.start is not None else ""
@@ -475,7 +532,7 @@ class Formatter:
         if pat.kind == "bool":
             return "true" if pat.value else "false"
         if pat.kind == "str":
-            return json.dumps(pat.value, ensure_ascii=False)
+            return string_source(pat.value)
         if pat.kind == "dur":
             return Duration(pat.value).monty_repr()
         return _number(pat.value)
@@ -490,6 +547,9 @@ class Formatter:
         if pat.rest is not None:
             parts.append(f"...{pat.rest.name}")
         return "{" + ", ".join(parts) + "}"
+
+    def tuple_pattern(self, pat) -> str:
+        return "(" + ", ".join(self.pattern_source(sub) for sub in pat.items) + ")"
 
     def list_pattern(self, pat) -> str:
         parts = [self.pattern_source(sub) for sub in pat.items]
@@ -523,10 +583,18 @@ class Formatter:
                 return f"while {self.expression(cond)} {{ {self.inline_block(body)} }}"
             case A.Break():
                 return "break"
+            case A.Continue():
+                return "continue"
         raise TypeError(f"cannot inline {type(node).__name__}")
 
     def inline_block(self, body: list) -> str:
         return " ".join(self.inline_statement(statement) for statement in body)
+
+    def if_expr_source(self, node) -> str:
+        text = f"if {self.expression(node.cond)} {{ {self.expression(node.then)} }} else "
+        if isinstance(node.other, A.IfExpr):
+            return text + self.if_expr_source(node.other)
+        return text + f"{{ {self.expression(node.other)} }}"
 
     def inline_if(self, node) -> str:
         text = f"if {self.expression(node.cond)} {{ {self.inline_block(node.then)} }}"
@@ -554,22 +622,27 @@ GRADED = {
 PLAIN = {
     A.Num: lambda self, node: _number(node.value),
     A.Dur: lambda self, node: f"{_number(node.seconds)}s",
-    A.Str: lambda self, node: json.dumps(node.value, ensure_ascii=False),
+    A.Str: lambda self, node: string_source(node.value),
     A.Bool: lambda self, node: "true" if node.value else "false",
     A.Missing: lambda self, node: "missing",
+    A.Hole: lambda self, node: "?",
     A.Name: lambda self, node: node.ident,
     A.FString: Formatter.fstring_source,
     A.FnExpr: Formatter.fn_expr,
     A.Match: Formatter.match_source,
-    A.ListLit: lambda self, node: "["
+    A.IfExpr: Formatter.if_expr_source,
+    A.ListLit: Formatter.list_source,
+    A.TupleLit: lambda self, node: "("
     + ", ".join(self.expression(item) for item in node.items)
-    + "]",
+    + ")",
     A.RecordLit: Formatter.record_source,
     A.Call: lambda self, node: (
-        f"{self.expression(node.fn, 10)}({self.arguments(node.args, node.named)})"
+        self.pipe_source(node, self.expression(node.fn, 10))
+        if node.piped
+        else f"{self.expression(node.fn, 10)}({self.arguments(node.args, node.named)})"
     ),
     A.Method: Formatter.method_source,
-    A.Attr: lambda self, node: f"{self.expression(node.obj, 10)}.{node.name}",
+    A.Attr: lambda self, node: f"{self.receiver(node.obj)}.{node.name}",
     A.Index: lambda self, node: (
         f"{self.expression(node.obj, 10)}[{self.expression(node.index)}]"
     ),
@@ -587,6 +660,7 @@ PATTERNS = {
     ),
     A.PRecord: Formatter.record_pattern,
     A.PList: Formatter.list_pattern,
+    A.PTuple: Formatter.tuple_pattern,
 }
 
 

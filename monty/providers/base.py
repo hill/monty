@@ -28,6 +28,7 @@ class Provider:
 
     name = "provider"
     model_id = "unknown"
+    calibrated_confidence = False
 
 
 def missing_dep(package: str, extra: str = "media") -> MontyError:

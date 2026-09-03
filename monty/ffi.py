@@ -244,6 +244,7 @@ def signature(params: list, ret, names=()) -> T.FnT:
         tuple(monty_param(p) for p in params),
         monty_return(ret),
         (),
+        (),
         tuple(names),
     )
 

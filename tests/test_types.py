@@ -384,10 +384,8 @@ def test_a_refinement_flows_in_as_its_base():
     assert fits(NON_NEGATIVE, T.NUM)
 
 
-def test_a_base_flows_into_a_refinement_unchecked():
-    """The constraint runs at `as` and at a literal argument. Between two
-    typed values the base flows in, which is the Ada subtype rule."""
-    assert fits(T.NUM, NON_NEGATIVE)
+def test_a_base_does_not_flow_into_a_refinement_unchecked():
+    assert not fits(T.NUM, NON_NEGATIVE)
 
 
 def test_a_literal_flows_into_the_same_literal_and_no_other():
@@ -422,19 +420,33 @@ def test_an_opaque_type_flows_into_its_supertype_only():
     assert not fits(T.IMAGE, T.AUDIO)
 
 
-@pytest.mark.parametrize("wrap", [T.ListT, T.StreamT, T.DistT])
-def test_a_container_flows_when_its_element_does(wrap):
+@pytest.mark.parametrize("wrap", [T.StreamT, T.DistT])
+def test_an_immutable_container_flows_when_its_element_does(wrap):
     assert fits(wrap(T.REGION), wrap(T.IMAGE))
     assert not fits(wrap(T.NUM), wrap(T.STR))
 
 
-def test_a_record_needs_the_same_field_names():
+def test_mutable_containers_are_invariant():
+    assert not fits(T.ListT(T.REGION), T.ListT(T.IMAGE))
+    assert not fits(T.MapT(T.STR, T.REGION), T.MapT(T.STR, T.IMAGE))
+    assert not fits(T.SetT(T.REGION), T.SetT(T.IMAGE))
+
+
+def test_invariant_generic_elements_do_not_bind_a_variable_to_itself():
+    left, right = T.Var(), T.Var()
+    subst = {}
+    assert T.assignable(T.ListT(left), T.ListT(right), subst)
+    assert T.resolve(left, subst) == T.resolve(right, subst)
+
+
+def test_a_record_may_have_more_fields_than_its_destination():
+    assert fits(T.record({"a": T.NUM, "b": T.STR}), T.record({"a": T.NUM}))
     assert not fits(T.record({"a": T.NUM}), T.record({"a": T.NUM, "b": T.NUM}))
     assert not fits(T.record({"a": T.NUM}), T.record({"b": T.NUM}))
 
 
-def test_a_record_flows_when_every_field_does():
-    assert fits(T.record({"a": T.REGION}), T.record({"a": T.IMAGE}))
+def test_mutable_record_fields_are_invariant():
+    assert not fits(T.record({"a": T.REGION}), T.record({"a": T.IMAGE}))
     assert not fits(T.record({"a": T.NUM}), T.record({"a": T.STR}))
 
 
@@ -502,12 +514,12 @@ def test_a_long_union_reads_as_a_membership():
 
 
 def test_a_named_function_parameter_reads_with_its_name():
-    t = T.FnT((T.NUM, T.STR), T.NUM, (), ("x", "label"))
+    t = T.FnT((T.NUM, T.STR), T.NUM, (), (), ("x", "label"))
     assert pretty(t) == "fn(x: num, label: str) -> num"
 
 
 def test_an_optional_parameter_says_it_has_a_default():
-    t = T.FnT((T.NUM, T.STR), T.NUM, (), ("x", "label"), 1)
+    t = T.FnT((T.NUM, T.STR), T.NUM, (), (), ("x", "label"), 1)
     assert pretty(t) == "fn(x: num, label: str = ...) -> num"
 
 

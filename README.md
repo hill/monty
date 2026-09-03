@@ -139,6 +139,15 @@ program, `sys.env`, `sys.cwd`, `sys.write` and `sys.sh`, and
 `monty lint --json` reports findings as data.
 [`docs/eval.md`](docs/eval.md) has the design.
 
+`monty mentat` serves static analysis for coding agents through JSON lines.
+It reports typed holes, matching expressions, dependency paths, definition
+fingerprints, semantic changes, and the impact of unsaved edits. `monty mcp`
+exposes the same static service as `monty_ask`, beside the separate
+`monty_eval` execution tool. See [`docs/mentat.md`](docs/mentat.md) for the
+protocol and LLM workflows. Coding agents can start with [`llms.txt`](llms.txt).
+The reusable [`use-monty-mentat`](skills/use-monty-mentat/SKILL.md) skill gives
+agents a query-first editing workflow and worked examples.
+
 The REPL colours code as you type it, not after you press enter. An entry
 that ends on an open bracket or an open string keeps going on the next
 line, indented, so a type or a function is typed as written. Enter submits
@@ -211,8 +220,8 @@ monty notebook examples/interactive.mt
 monty export examples/interactive.mt
 ```
 
-Notebook cells are ordinary comments and Monty code in the same `.mt` file;
-outputs and transient UI state are not written into source control. The local
+Notebook cells are ordinary comments and Monty code in the same `.mt` file.
+Outputs and transient UI state are not written into source control. The local
 notebook derives dependencies from the Monty AST, marks invalid output stale,
 reacts to `slider` values without callback code, and leaves model-backed cells
 for an explicit run. Distribution, image, region, audio, video, transcript, and
@@ -220,8 +229,8 @@ gallery values have rich renderers. Exports embed their media and need no
 running Monty server.
 
 Media support is optional. `monty setup` creates a separate runtime for OCR,
-detection, similarity and transcription; model weights download on first use.
-Video and Ollama-backed vision operations additionally need:
+detection, similarity and transcription, and model weights download on
+first use. Video and Ollama-backed vision operations also need:
 
 ```sh
 monty setup
@@ -233,14 +242,16 @@ ollama pull qwen3-vl:4b
 
 Values are numbers, strings, bools, lists, records, durations (`3.5s`),
 `missing`, media and distributions. `let`, `fn`, `if`, `for` behave as you
-would expect. `#` starts a comment.
+would expect, and `if` is an expression as well as a statement, so
+`let fee = if heavy { 20 } else { 5 }` needs no temporary. `#` starts a
+comment.
 
 Every value has a canonical Monty presentation. The REPL, scripts, and
-notebooks display a trailing expression using it automatically; users never
+notebooks display a trailing expression using it automatically, and users never
 call a formatting or `pretty` function. `print` writes strings as text and uses
 the canonical presentation for other values. A record or list too long for
 one line wraps, one entry per line in source style, so a parsed export
-prints readably; a `Json` value displays its data as indented JSON.
+prints readably. A `Json` value displays its data as indented JSON.
 
 monty is strongly typed in the TypeScript style. `let` types are inferred,
 function parameters need annotations, return types are inferred, and the
@@ -253,11 +264,39 @@ fn cars(p: Image, cutoff: num) -> Region[] {
 ```
 
 The type grammar is `num`, `str`, `bool`, `dur`, the six media types,
-`Json`, `T[]`, `Dist[T]`, `{field: T}`, `fn(T) -> R` and `T?` for a value
+`Json`, `T[]`, `(A, B)`, `Map[K, V]`, `Set[T]`, `Dist[T]`, `{field: T}`,
+`fn(T) -> R` and `T?` for a value
 that may be `missing`. An optional narrows through `if x == missing { }
 else { }` and takes a default with `x ?? 0`. The payoff is that the
 evidence discipline is static. Branching on a `Dist[bool]` is a compile
 error with the `@` fix-it, not a runtime surprise.
+
+A tuple is a fixed run of positions, each with its own type. `(3, -1)` is
+a `(num, num)`, `p[0]` reads a position, and the position has to be
+written out because a computed one has no type to give. A tuple compares
+position by position, so it orders when every position does, which makes
+it a map key and a set element. `let (x, y) = p` and
+`for (row, col) in cells` unpack one, and so does a match arm.
+
+```
+let dist: Map[(num, num), num] = Map()
+dist[(3, -1)] = 7
+for (row, col) in [(1, 2), (3, 4)] {
+  print(dist.get((row, col)) ?? 0)
+}
+```
+
+`&`, `|`, `^`, `<<`, `>>` and prefix `~` are the bitwise operators, over
+whole numbers only. A fraction is refused rather than truncated. `|` on a
+distribution is the conditional bar instead, so a bitwise `|` inside a
+comparison wants brackets. `|>` is a third meaning of the bar, and the
+only one that is not a binary operator. `x |> f(a)` calls `f(x, a)`. It
+is a suffix at the same precedence as `.`, so it chains left to right and
+`a + b |> f()` is `a + f(b)`, exactly as `a + b.f()` is. Brackets are
+optional, so `x |> trim` and `x |> trim()` are the same call, and the
+formatter leaves whichever you wrote. A dot prefers a method and a pipe
+never looks at one, so `xs.sort()` is the list method and `xs |> sort()`
+is the free function of that name.
 
 ### Schemas
 
@@ -279,7 +318,7 @@ let receipt = json("export.json") as Receipt
 let paid = receipt.total + (receipt.tax ?? 0)
 ```
 
-`json(path)`, `json_text(text)` and `read(path)` read files; the first two
+`json(path)`, `json_text(text)` and `read(path)` read files. The first two
 return `Json`, a value with no fields and no methods. `raw as Receipt`
 validates and either returns a `Receipt` or stops the cell listing every
 issue with its path. `raw as? Receipt` returns `missing` instead, and
@@ -288,9 +327,12 @@ Binding the issues is what stops a conversion from raising:
 list instead of ending the cell. The same binding over a list type
 partitions a mixed export in one line,
 `let orders, bad = raw as Order[]`, into the rows that fit, converted,
-and the issues of the rows that do not, with `[row]` paths; and
+and the issues of the rows that do not, with `[row]` paths, and
 `raw @ Order[]` keeps just the rows that fit, the same gesture as
-`regions @ 0.9`. Records copy
+`regions @ 0.9`. When the shape is not known at all, `json_kind` says
+which of `object`, `array`, `string`, `number`, `bool` or `null` a value
+turned out to be, `json_names` and `json_at` walk an object, `json_items`
+walks an array, and `as? num` or `as? str` takes the leaf. Records copy
 with `{...receipt, seen: 3s}`, types compose with `Receipt & {seen: dur}`,
 and `img.ask(Receipt)` sends the same type to the vision model as a JSON
 schema, with enums, bounds and required fields intact. See
@@ -333,32 +375,115 @@ function fails `monty lint`. An indented `#=>` line is a doctest that
 
 ### Strings and functions
 
-A function whose body is one expression can say so: `fn double(n: num)
-=> n * 2`, and inline, `xs.filter(fn(line: str) => len(line) > 0)`. The
+A function whose body is one expression can say so, as in
+`fn double(n: num) => n * 2`, and inline,
+`xs.filter(fn(line: str) => len(line) > 0)`. The
 `=>` is the same arrow a match arm uses, a block body keeps its explicit
 `return`, and `fn(n: num) => {value: n}` returns the record a block
 could not.
 
-`f"{o.id} owes {o.total}"` interpolates any expression; strings insert
-raw and every other value uses its canonical presentation, so there is
-no format-specifier language to learn. `+` concatenates two strings and
-nothing else; mixing types is what f-strings are for. Functions are
+`"${o.id} owes ${o.total}"` interpolates any expression, in any string,
+with no prefix. A bare `$` is just a dollar, `"cost $5k"` means what it
+says, and `\$` writes a literal `${`. Strings insert raw and every
+other value uses its canonical presentation, so there is no
+format-specifier language to learn. `+` concatenates two strings and
+nothing else, and mixing types is what interpolation is for. Functions are
 values, and `fn(x: num) -> num { return x * 2 }` is an expression, so
 `xs.map(fn(s: str) -> num { return len(s) })`, `filter` and
 `reduce(f, init)` cover the fold patterns without naming throwaway
-helpers. Parameters may take defaults, `fn total(base: num, rate: num =
-0)`, and callers may name any argument, `total(100, rate: 0.5)`, the
+helpers. Beside them a list carries the ordinary ones. There is `sort`,
+which takes `by: fn(o: Order) => o.total` when the elements have no order
+of their own and `desc: true` to run the other way,
+`reverse`, `first`, `last`, `find`, `contains`, `index_of`,
+`any`, `all`, `count`, `unique`, `flatten`, `flat_map`, `chunk`,
+`windows`, `pairs`, `stride`, `take`, `drop`, `sum`, `sum_by`, `min`,
+`max`, `min_by` and `max_by`, with `join` turning a `str[]` back into one
+string. `first`, `last`, `find`, `min`, `max`, `min_by` and `max_by`
+give a `T?`, because an empty list has an answer and it is `missing`,
+and `compact` takes a `T?[]` back to a `T[]` so the emptiness stops
+travelling.
+
+```
+["a1", "b", "c2"].map(fn(s: str) -> str? => s.search("[0-9]")).compact()
+# ["1", "2"], and a str[] rather than a str?[]
+
+let temps = [3, 5, 4, 9]
+temps.pairs().map(fn(w: num[]) => w[1] - w[0])  # [2, -1, 5], each step
+temps.windows(3)                                # [[3, 5, 4], [5, 4, 9]]
+
+range(0, 10, 2)                                 # [0, 2, 4, 6, 8]
+range(10, 0, -2)                                # [10, 8, 6, 4, 2]
+range(0, 10).stride(3)                          # [0, 3, 6, 9]
+```
+
+`range(n)` counts to `n`, `range(a, b)` from `a`, and a third argument
+steps. Counting down wants that step written out, because `range(5, 0)`
+is empty here as it is everywhere else, and reversing it on your behalf
+would hide the day a computed bound crosses over.
+
+`sort` and `unique` and `chunk` all take a `by`, a function from an
+element to the part of it that matters. `unique(by:)` keeps the first of
+each key and `chunk(by:)` starts a fresh run wherever the key changes, so
+it groups neighbours and wants a sorted list to group globally.
+
+```
+let marks = [{id: 1, grade: "a"}, {id: 2, grade: "a"}, {id: 3, grade: "b"}]
+marks.unique(by: fn(m: Mark) => m.grade)  # one mark per grade
+marks.chunk(by: fn(m: Mark) => m.grade)   # [[1, 2], [3]], a run per grade
+```
+
+Every method's signature
+lives in `monty/signatures.py`, which is what the editor reads for hover
+and completion, so the two cannot disagree.
+
+That table is closed, and a `.mt` file cannot add to it. Where a dot
+finds no method, monty looks for a function of that name in scope, so
+`input.parse_machine()` is `parse_machine(input)` and `xs.len()` is
+`len(xs)`. Where neither answers, the error is the one it always was, so
+the fallback only runs where the code would have failed anyway. The
+method wins whenever there is one, which is the job `|>` keeps. Packages
+are namespaced, so this reaches the file's own functions and the builtins
+and never `std.collect`. A number literal eats its own dot, so
+`(42).str()` wants the brackets.
+
+Parameters may take
+defaults, as in `fn total(base: num, rate: num = 0)`, and callers may
+name any argument, `total(100, rate: 0.5)`, the
 convention the builtins already use. Destructuring works in `let`,
-parameters and `for` loops: `let {vendor, total} = receipt`,
-`let [first, ...rest] = xs`, `for {id, total} in orders`; record
+parameters and `for` loops, so `let {vendor, total} = receipt`,
+`let [first, ...rest] = xs` and `for {id, total} in orders` all bind. Record
 patterns are open, rename with `field: name`, and `...` gathers the
 rest, mirroring the `{...receipt}` spread. Functions and type aliases
-take type parameters:
+take type parameters, so
 `fn head[T](xs: T[]) -> T` works over any element type, and
 `type Pair[T] = {first: T, second: T}` applies as `Pair[num]`. Inside
 the body a `T` is opaque, and every use of a generic function
 instantiates it fresh, so one program can call `head` on a `num[]` and
-a `str[]` without the two uses touching.
+a `str[]` without the two uses touching. A parameter can carry the one
+bound monty has, `ord`, written `fn best[T: ord](xs: T[]) -> T?`. Inside
+the body a `T: ord` may be sorted, compared and used as a map key, and a
+caller passing a type with no order is refused at the call.
+
+A `Map[K, V]` holds keys against values and a `Set[T]` holds membership,
+both mutable and both in the order things first went in. `Map()` and
+`Set()` build them, `Set(xs)` starts from a list, `m[k]` reads and
+writes, and `len`, `in` and `for` work on either. A map's `get` gives a
+`V?` where `m[k]` fails on a missing key, and `has`, `remove`, `keys`
+and `values` cover the rest. A set has `add`, `has`, `remove` and
+`items`, and `add` returns whether the element was new. The key or the
+element needs an order, the same rule that decides what monty can hash,
+so a record cannot be one.
+
+```
+let counts = Map()
+for w in read("book.txt").words() {
+  counts[w] = (counts.get(w) ?? 0) + 1
+}
+counts.keys().max_by(fn(k: str) => counts[k])   # the commonest word
+
+let seen = Set()
+xs.filter(fn(n: num) => seen.add(n))            # unique, in one pass
+```
 
 ### The standard library
 
@@ -374,9 +499,9 @@ print(std.collect(evens.take(4)))       # [2, 4, 6, 8]
 ```
 
 It holds the lazy stream combinators (`collect`, `keep`, `map_stream`,
-`take_while`, `drop_while`, `enumerate`, `counting`) and the list helpers
-that are not primitive enough to be builtins (`first`, `last`, `any`,
-`all_of`, `reverse`, `unique`, `chunks`).
+`take_while`, `drop_while`, `enumerate`, `counting`). A stream is
+single-use and endless, so none of them can be a method the way a
+list's can.
 
 ### Packages
 
@@ -396,7 +521,7 @@ exported except names starting with `_`, and a module is checked and run
 once. Checking never executes a module, so `monty lint` and the language
 server stay side-effect free.
 
-A spec starting with `./` is a path; anything else is a package, looked
+A spec starting with `./` is a path, and anything else is a package, looked
 for in `$MONTY_PATH`, then any `monty_packages` directory beside the file
 or above it, then `~/.monty/monty_packages`. A package is only a
 directory, so installing one is putting it where monty looks:
@@ -420,7 +545,7 @@ record, and a monty function may be passed as a C callback. A callback
 that fails cannot unwind through a C frame, so its failure is held, C is
 given a defined value, and it is raised again at the call site.
 
-The C types are spelling for the marshalling; the monty-facing signature
+The C types are spelling for the marshalling. The monty-facing signature
 is ordinary monty. Only `run` and `test` load a library, so linting a
 project still runs nothing.
 [monty-sqlite](https://github.com/hill/monty-sqlite) is the worked
@@ -444,18 +569,37 @@ See [`docs/packages.md`](docs/packages.md).
 take strings apart, `s.matches("^error")` and `s.search("[0-9]+")` are a
 small regular-expression surface, and `s.replace(from, to)` is plain
 text. `starts_with`, `ends_with`, `index_of` (a `num?`, so `?? -1` is
-the old-school spelling), `repeat`, `pad_start`/`pad_end` and
-`trim_start`/`trim_end` round out the everyday set, `ord` and `chr`
-reach character codes, and `round(x, 2)` finally says how many decimals
-you meant. Data that arrives, rather than rests, is a
+the old-school spelling), `repeat`, `pad_start`/`pad_end`, `lower`,
+`upper`, `trim` and `trim_start`/`trim_end` round out the everyday set,
+`reverse`, `title`, `chars`, `words`, `contains`, `count`, `find_all` and
+`count_matches`
+handle the rest of what you reach for daily, `ord` and `chr` reach
+character codes, `md5_hex`, `sha1_hex` and `sha256_hex` hash a string to
+its hex digest, `json_str` renders a `Json` value back to text, and
+`round(x, 2)` finally says how many decimals you meant. `s.count("an")`
+counts a substring where `xs.count(f)` counts what a predicate matches,
+because a string's elements are the substrings inside it. Data that arrives, rather than rests, is a
 `Stream[T]`, a lazy single-use sequence that `for` pulls one element at
 a time: `stdin()` yields piped lines until EOF, `tail("server.log")`
 follows a file forever, and `watch("inbox/*.jpg")` yields each matching
-path once, existing files first. `take(n)` bounds an unbounded stream;
-everything else, `len`, indexing, `map`, belongs to lists, which a `for`
+path once, existing files first. `take(n)` bounds an unbounded stream.
+Everything else, `len`, indexing, `map`, belongs to lists, which a `for`
 body collects into. A function containing `yield` is a generator and
 returns a `Stream`, lazily, so filters and transforms over streams are
-three-line functions. Model calls inside a stream loop hit the ordinary
+three-line functions. A stream is single-use and endless, so a package
+cannot hang those functions off it as methods, and `|>` is how they read
+in order anyway.
+
+```
+let words = counting(1)
+  |> std.map_stream(fn(n: num) => n * 2)
+  .take(4)
+  |> std.collect()
+```
+
+A list method chain builds a whole list at every step. This builds
+nothing until `collect` pulls it, which makes a pipe the one long chain
+in monty that stays lazy. Model calls inside a stream loop hit the ordinary
 cache, so a monitor that crashes and restarts repeats no work.
 A socket is a conversation, not a stream. `connect(host, port, timeout: 5s)`
 returns a `Socket` whose `send` writes exactly its text, `lines(idle: 10s)`
@@ -520,8 +664,8 @@ concentrates the weight. Every distribution carries `MONTY_SAMPLES` samples
 Reusing a variable stays correlated, so `d - d` is exactly 0. Branching on
 evidence needs a confidence level, written `@`. The form `(d > 12) @ 0.9`
 collapses evidence to a bool by asking whether the probability clears 0.9.
-Probability uses mathematical notation: `p(x)` is the probability of evidence
-`x`, while `p(x | y)` is the probability of `x` given `y`. The pipe by itself
+Probability uses mathematical notation. `p(x)` is the probability of
+evidence `x`, and `p(x | y)` is the probability of `x` given `y`. The pipe by itself
 conditions any distribution, so `mean(d | d > 10)` computes a conditional mean.
 This idea comes from
 [Uncertain\<T\>](https://www.cs.utexas.edu/~bornholt/papers/uncertaint-asplos14.pdf).
@@ -594,9 +738,9 @@ cascades model calls. That is future work, along with static evidence
 annotations and real conditioning.
 Design notes with sources for the next ideas, estimates, spatial relations,
 cell identity, the error model, pattern matching, schemas, doc comments and
-guardrails, live in [`docs/`](docs/). [`docs/proposals/mentat.md`](docs/proposals/mentat.md) is the largest of
-them: what a compiler could answer if asking it were free, which is the
-case when the thing asking is a program. [`docs/proposals/demos.md`](docs/proposals/demos.md) writes the programs those
+guardrails, live in [`docs/`](docs/). [`docs/mentat.md`](docs/mentat.md) documents
+the implemented static service for programs which write programs.
+[`docs/proposals/demos.md`](docs/proposals/demos.md) writes the programs those
 notes would allow, so you can read the composition before any of it exists.
 
 monty is an experiment, not a tool you should depend on. The fun is in what it

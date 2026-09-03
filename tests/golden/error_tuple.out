@@ -1,0 +1,10 @@
+error (line 4, col 9): (num, num) has no position 2
+error (line 5, col 9): a tuple position must be a whole number written out
+error (line 7, col 9): a tuple position must be a whole number written out
+error (line 9, col 5): (num, num) has 2 positions and the pattern names 3
+error (line 10, col 5): cannot destructure num as a tuple
+error (line 12, col 9): cannot compare (num, num) and (num, num, num)
+error (line 13, col 9): cannot compare (num, num) and (str, str)
+error (line 14, col 24): ({a: num}, {a: num}) has no order, so it cannot be compared
+error (line 16, col 5): a set element must have an order, and ({a: num}, num) has none
+error (line 19, col 3): (num, num) has 2 positions and the pattern names 3

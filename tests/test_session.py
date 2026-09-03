@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+import types
 
 from monty.session import Session, SessionStore
 
@@ -30,7 +31,7 @@ def test_printed_output_is_captured():
 
 
 def test_packages_import_themselves():
-    assert Session().eval("std.first([7, 8])")["value"] == "7"
+    assert Session().eval("std.collect(std.counting(7).take(2))")["value"] == "[7, 8]"
 
 
 def test_answer_is_one_compact_block():
@@ -85,3 +86,42 @@ def test_non_object_json_gets_a_polite_reply():
     assert replies[0]["ok"] is False
     assert "JSON object" in replies[0]["error"]
     assert replies[1]["value"] == "2"
+
+
+def test_mcp_exposes_the_static_mentat(monkeypatch, tmp_path):
+    tools = {}
+
+    class FakeMCP:
+        def __init__(self, _name):
+            pass
+
+        def tool(self):
+            def register(function):
+                tools[function.__name__] = function
+                return function
+
+            return register
+
+        def run(self):
+            pass
+
+    fastmcp = types.ModuleType("mcp.server.fastmcp")
+    fastmcp.FastMCP = FakeMCP
+    server = types.ModuleType("mcp.server")
+    server.fastmcp = fastmcp
+    mcp = types.ModuleType("mcp")
+    mcp.server = server
+    monkeypatch.setitem(sys.modules, "mcp", mcp)
+    monkeypatch.setitem(sys.modules, "mcp.server", server)
+    monkeypatch.setitem(sys.modules, "mcp.server.fastmcp", fastmcp)
+    (tmp_path / "main.mt").write_text("fn answer() -> num { return ? }\n")
+
+    from monty.session import serve_mcp
+
+    assert serve_mcp() == 0
+    reply = tools["monty_ask"](
+        {"ask": "holes", "path": "main.mt"}, root=str(tmp_path)
+    )
+
+    assert reply["ok"] is True
+    assert reply["holes"][0]["required"] == "num"

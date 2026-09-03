@@ -28,8 +28,8 @@ print("NO_SUCH_VAR:", getenv("NO_SUCH_VAR") ?? "(unset)")
 # and disagree on anything else, which is the classic FFI trap.
 let ascii = "hello"
 let japanese = "日本語"
-print(f"ascii    bytes {strlen(ascii)} chars {len(ascii)}")
-print(f"japanese bytes {strlen(japanese)} chars {len(japanese)}")
+print("ascii    bytes ${strlen(ascii)} chars ${len(ascii)}")
+print("japanese bytes ${strlen(japanese)} chars ${len(japanese)}")
 
 test "a C function is just a function" {
   assert strlen("") == 0

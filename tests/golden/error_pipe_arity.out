@@ -1,0 +1,1 @@
+error (line 7, col 12): this function wants at most 2 arguments, got 3, counting the piped value

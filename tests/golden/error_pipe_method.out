@@ -1,0 +1,2 @@
+error (line 4, col 13): unknown name 'map'
+  try: map is a method, so write xs.map(...)

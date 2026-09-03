@@ -36,6 +36,8 @@ def _norm(pattern):
             return ("record", {name: _norm(sub) for name, sub in fields})
         case A.PList(items=items, rest=rest):
             return ("list", [_norm(item) for item in items], rest is not None)
+        case A.PTuple(items=items):
+            return ("tuple", [_norm(item) for item in items])
     return WILD
 
 
@@ -62,6 +64,8 @@ def _signature(t, rows):
         return [("lit", member.value) for member in t.members]
     if isinstance(t, T.RecordT):
         return [("record",)]
+    if isinstance(t, T.TupleT):
+        return [("tuple",)]
     if isinstance(t, T.ListT):
         longest = 0
         for row in rows:
@@ -78,6 +82,8 @@ def _arity(ctor, t):
         return [t.inner if isinstance(t, T.OptT) else T.Var()]
     if ctor[0] == "record":
         return [ft for _, ft in t.fields]
+    if ctor[0] == "tuple":
+        return list(t.parts)
     if ctor[0] in ("len", "more"):
         elem = t.elem if isinstance(t, T.ListT) else T.Var()
         return [elem] * ctor[1]
@@ -103,6 +109,8 @@ def _specialise(pattern, ctor, t):
     if ctor[0] == "record":
         named = pattern[1]
         return [named.get(fname, WILD) for fname, _ in t.fields]
+    if ctor[0] == "tuple":
+        return list(pattern[1])
     if ctor[0] in ("len", "more"):
         items, has_rest = pattern[1], pattern[2]
         if not has_rest and (ctor[0] == "more" or len(items) != ctor[1]):
@@ -140,6 +148,8 @@ def _render(ctor, t, subs):
             if sub != "_"
         ]
         return f"{{{', '.join(shown)}}}" if shown else "_"
+    if ctor[0] == "tuple":
+        return f"({', '.join(subs)})"
     if ctor[0] == "len":
         return f"[{', '.join(subs)}]"
     if ctor[0] == "more":
@@ -211,6 +221,8 @@ def _ctor_of(pattern, t):
         return ("lit", pattern[2])
     if pattern[0] == "record":
         return ("record",)
+    if pattern[0] == "tuple":
+        return ("tuple",)
     if pattern[0] == "list":
         items, has_rest = pattern[1], pattern[2]
         return ("more", len(items)) if has_rest else ("len", len(items))

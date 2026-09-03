@@ -6,6 +6,8 @@ shape is syntactically reachable and the parser turns it down. Those are
 the branches a restructuring is most likely to drop.
 """
 
+from dataclasses import fields, is_dataclass, replace
+
 import pytest
 
 from monty import ast as A
@@ -58,7 +60,7 @@ def test_a_test_below_the_top_level_is_refused():
 
 
 def test_a_foreign_block_wants_its_library_in_quotes():
-    refuses("foreign c {\n}", "names its library in quotes")
+    refuses("foreign c {\n}", "names its library plainly")
 
 
 def test_a_foreign_block_that_never_closes_is_refused():
@@ -131,7 +133,7 @@ def test_return_without_a_value_is_allowed():
 
 
 def test_a_test_wants_a_name_in_quotes():
-    refuses("test works {\n}", "wants a name in quotes")
+    refuses("test works {\n}", "wants a plain name")
 
 
 def test_a_parameterized_test_wants_in():
@@ -294,8 +296,23 @@ def test_a_positional_argument_cannot_follow_a_named_one():
     refuses("f(a: 1, 2)", "positional argument after a named one")
 
 
+@pytest.mark.parametrize(
+    "source",
+    [
+        "f(1 2)",
+        "[1 2]",
+        "{a: 1 b: 2}",
+        "fn f(a: num b: num) { }",
+        "let [a b] = xs",
+        "type Pair = {left: num right: num}",
+    ],
+)
+def test_comma_separated_forms_require_the_comma(source):
+    refuses(source, "expected ','")
+
+
 def test_an_interpolation_holds_one_expression():
-    refuses('f"{1 2}"', "in f-string interpolation")
+    refuses('"${1 2}"', r"in \$\{\} interpolation")
 
 
 def test_to_does_not_chain():
@@ -342,3 +359,68 @@ def test_a_missing_operator_at_the_end_of_the_file_says_so():
 
 def test_a_match_wants_an_arm():
     refuses("match x {\n}", "match wants at least one arm")
+
+
+# the pipe
+
+
+def unplaced(node):
+    """A node with every line and col set to zero, so two trees written
+    differently can be compared on shape alone."""
+    if isinstance(node, list):
+        return [unplaced(item) for item in node]
+    if isinstance(node, tuple):
+        return tuple(unplaced(item) for item in node)
+    if not is_dataclass(node):
+        return node
+    return replace(
+        node,
+        **{f.name: unplaced(getattr(node, f.name)) for f in fields(node) if f.name not in ("line", "col")},
+        line=0,
+        col=0,
+    )
+
+
+def test_a_pipe_splices_the_subject_into_the_first_slot():
+    piped = one("x |> f(a)").expr
+    plain = one("f(x, a)").expr
+    assert piped.piped == "call" and not plain.piped
+    assert unplaced(replace(piped, piped="")) == unplaced(plain)
+
+
+def test_a_pipe_without_brackets_still_calls():
+    node = one("x |> f").expr
+    assert isinstance(node, A.Call)
+    assert node.piped == "bare"
+    assert node.fn.ident == "f"
+    assert [a.ident for a in node.args] == ["x"]
+
+
+def test_a_dotted_pipe_target_is_a_method_on_the_path():
+    node = one("x |> std.collect()").expr
+    assert isinstance(node, A.Method)
+    assert node.name == "collect"
+    assert node.obj.ident == "std"
+    assert [a.ident for a in node.args] == ["x"]
+
+
+def test_a_pipe_chains_left_to_right():
+    outer = one("x |> f() |> g()").expr
+    assert outer.fn.ident == "g"
+    assert outer.args[0].fn.ident == "f"
+    assert outer.args[0].args[0].ident == "x"
+
+
+def test_a_pipe_binds_tighter_than_any_binary_operator():
+    node = one("a + b |> f()").expr
+    assert isinstance(node, A.Binary) and node.op == "+"
+    assert node.right.fn.ident == "f"
+
+
+def test_a_pipe_takes_its_position_from_the_target():
+    node = one("x\n  |> f()").expr
+    assert node.line == 2
+
+
+def test_a_pipe_wants_a_name_after_it():
+    refuses("x |> 3", "a function name after '|>'")

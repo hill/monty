@@ -66,6 +66,32 @@ class StreamT(Type):
 
 
 @dataclass(frozen=True)
+class MapT(Type):
+    """Keys to values, mutable, in insertion order. The key needs an
+    order, which is the same set of types monty can hash."""
+
+    key: Type
+    value: Type
+
+
+@dataclass(frozen=True)
+class SetT(Type):
+    """Membership, mutable, in insertion order. Same rule on the element
+    as a map has on its key."""
+
+    elem: Type
+
+
+@dataclass(frozen=True)
+class TupleT(Type):
+    """A fixed number of positions, each with its own type. A list is one
+    type repeated and a record names its parts, so this is what is left
+    for a coordinate: two numbers whose meaning is their position."""
+
+    parts: tuple
+
+
+@dataclass(frozen=True)
 class DistT(Type):
     payload: Type
 
@@ -80,6 +106,7 @@ class FnT(Type):
     params: tuple
     ret: Type
     tyvars: tuple = ()  # names quantified over params and ret
+    bounds: tuple = ()  # ((tyvar name, bound name), ...) for the bounded ones
     # Display and call-site metadata; two fn types with the same shape
     # are the same type whatever the parameters are called.
     names: tuple = field(default=(), compare=False)
@@ -148,9 +175,13 @@ class RefinedT(Type):
 
 @dataclass(frozen=True)
 class TVar(Type):
-    """A declared type parameter, opaque inside its function's body."""
+    """A declared type parameter, opaque inside its function's body. A
+    bound is the one thing the body may assume about it."""
 
     name: str
+    # Two parameters of the same name are the same parameter, so the bound
+    # stays out of equality.
+    bound: str = field(default="", compare=False)
 
 
 @dataclass(frozen=True)
@@ -203,8 +234,10 @@ def widen(t: Type) -> Type:
 def _inner_types(t: Type) -> tuple:
     """The types a compound type holds, in the order they were written.
     A type with nothing inside it gives back nothing."""
-    if isinstance(t, (ListT, StreamT)):
+    if isinstance(t, (ListT, StreamT, SetT)):
         return (t.elem,)
+    if isinstance(t, MapT):
+        return (t.key, t.value)
     if isinstance(t, DistT):
         return (t.payload,)
     if isinstance(t, OptT):
@@ -213,6 +246,8 @@ def _inner_types(t: Type) -> tuple:
         return (*t.params, t.ret)
     if isinstance(t, RecordT):
         return tuple(f for _, f in t.fields)
+    if isinstance(t, TupleT):
+        return t.parts
     if isinstance(t, RefinedT):
         return (t.base,)
     return ()
@@ -225,14 +260,22 @@ def _map_inner(t: Type, f) -> Type:
         return ListT(f(t.elem))
     if isinstance(t, StreamT):
         return StreamT(f(t.elem))
+    if isinstance(t, SetT):
+        return SetT(f(t.elem))
+    if isinstance(t, MapT):
+        return MapT(f(t.key), f(t.value))
     if isinstance(t, DistT):
         return DistT(f(t.payload))
     if isinstance(t, OptT):
         return OptT(f(t.inner))
     if isinstance(t, FnT):
-        return FnT(tuple(f(p) for p in t.params), f(t.ret), t.tyvars, t.names, t.min_args)
+        return FnT(
+            tuple(f(p) for p in t.params), f(t.ret), t.tyvars, t.bounds, t.names, t.min_args
+        )
     if isinstance(t, RecordT):
         return RecordT(tuple((n, f(x)) for n, x in t.fields), t.defaults)
+    if isinstance(t, TupleT):
+        return TupleT(tuple(f(p) for p in t.parts))
     if isinstance(t, RefinedT):
         return RefinedT(f(t.base), t.pred)
     return t
@@ -309,11 +352,12 @@ def instantiate(t: Type) -> Type:
     replaced by unification variables. Rank-1: happens at every mention."""
     if not isinstance(t, FnT) or not t.tyvars:
         return t
-    mapping = {name: Var() for name in t.tyvars}
+    bounds = dict(t.bounds)
+    mapping = {n: Var(bound=bounds.get(n, ""), tyvar=n) for n in t.tyvars}
     return FnT(
         tuple(substitute(p, mapping) for p in t.params),
         substitute(t.ret, mapping),
-        (), t.names, t.min_args,
+        (), (), t.names, t.min_args,
     )
 
 
@@ -321,6 +365,26 @@ def contains_tvar(t: Type) -> bool:
     if isinstance(t, TVar):
         return True
     return any(contains_tvar(inner) for inner in _inner_types(t))
+
+
+def tyvar_source(tyvars: tuple, bounds: tuple = ()) -> str:
+    """[T, U: ord] as it is written, or "" when there are none."""
+    if not tyvars:
+        return ""
+    b = dict(bounds)
+    return "[" + ", ".join(f"{n}: {b[n]}" if n in b else n for n in tyvars) + "]"
+
+
+def bounded_vars(t: Type, found: dict) -> dict:
+    """Every bounded unification variable inside t, keyed by id. A call
+    site pins these down, so the bound is judged on what it pinned."""
+    if isinstance(t, Var):
+        if t.bound:
+            found[t.id] = t
+    else:
+        for inner in _inner_types(t):
+            bounded_vars(inner, found)
+    return found
 
 
 def resolve_named(t: Type, names: dict, tyvars: dict | None = None) -> Type:
@@ -372,6 +436,10 @@ _var_counter = [0]
 @dataclass(eq=False)
 class Var(Type):
     id: int = field(default_factory=lambda: _var_counter.__setitem__(0, _var_counter[0] + 1) or _var_counter[0])
+    # What the type parameter it came from demanded, and what it was
+    # called there, so a failed bound can name it. Identity is the id.
+    bound: str = field(default="", compare=False)
+    tyvar: str = field(default="", compare=False)
 
 
 def resolve(t: Type, subst: dict) -> Type:
@@ -388,9 +456,13 @@ def assignable(src: Type, dst: Type, subst: dict) -> bool:
     """Can a src value flow into a dst slot? Unifies vars as it goes."""
     src, dst = resolve(src, subst), resolve(dst, subst)
     if isinstance(dst, Var):
+        if isinstance(src, Var) and src.id == dst.id:
+            return True
         subst[dst.id] = src
         return True
     if isinstance(src, Var):
+        if isinstance(dst, Var) and src.id == dst.id:
+            return True
         subst[src.id] = dst
         return True
     if src == dst:
@@ -399,12 +471,10 @@ def assignable(src: Type, dst: Type, subst: dict) -> bool:
         if isinstance(src, OptT):
             return assignable(src.inner, dst.inner, subst)
         return src == MISSING or assignable(src, dst.inner, subst)
+    if isinstance(dst, RefinedT):
+        return False
     if isinstance(src, RefinedT):
         return assignable(src.base, dst, subst)
-    if isinstance(dst, RefinedT):
-        # Constraints check at as and at literal arguments; between typed
-        # values a base flows in unchecked, the Ada subtype rule.
-        return assignable(src, dst.base, subst)
     if isinstance(src, (LitT, UnionT)):
         return _schema_assignable(src, dst, subst)
     return _shape_assignable(src, dst, subst)
@@ -424,9 +494,18 @@ def _schema_assignable(src: Type, dst: Type, subst: dict) -> bool:
     return assignable(src.base, dst, subst)
 
 
-# The one type each holds, for the constructors whose rule is just that
-# rule applied to it.
-_ELEM = {ListT: "elem", StreamT: "elem", DistT: "payload"}
+# The one type each immutable container holds.
+_COVARIANT_ELEM = {StreamT: "elem", DistT: "payload"}
+
+
+def _invariant(left: Type, right: Type, subst: dict) -> bool:
+    """Unify two mutable positions only when values can flow both ways."""
+    trial = dict(subst)
+    if not assignable(left, right, trial) or not assignable(right, left, trial):
+        return False
+    subst.clear()
+    subst.update(trial)
+    return True
 
 
 def _shape_assignable(src: Type, dst: Type, subst: dict) -> bool:
@@ -436,15 +515,24 @@ def _shape_assignable(src: Type, dst: Type, subst: dict) -> bool:
         return SUPERTYPE.get(src) == dst
     if type(src) is not type(dst):
         return False
-    held = _ELEM.get(type(src))
+    held = _COVARIANT_ELEM.get(type(src))
     if held is not None:
         return assignable(getattr(src, held), getattr(dst, held), subst)
+    if isinstance(src, (ListT, SetT)):
+        return _invariant(src.elem, dst.elem, subst)
+    if isinstance(src, MapT):
+        return _invariant(src.key, dst.key, subst) and _invariant(src.value, dst.value, subst)
     if isinstance(src, RecordT):
-        if [n for n, _ in src.fields] != [n for n, _ in dst.fields]:
+        source_fields = dict(src.fields)
+        if any(name not in source_fields for name, _ in dst.fields):
             return False
         return all(
-            assignable(sf, df, subst) for (_, sf), (_, df) in zip(src.fields, dst.fields)
+            _invariant(source_fields[name], wanted, subst) for name, wanted in dst.fields
         )
+    if isinstance(src, TupleT):
+        if len(src.parts) != len(dst.parts):
+            return False
+        return all(assignable(s, d, subst) for s, d in zip(src.parts, dst.parts))
     if isinstance(src, FnT):
         if len(src.params) != len(dst.params):
             return False
@@ -498,6 +586,18 @@ def _r_stream(t: StreamT, subst, names) -> str:
     return f"Stream[{pretty_type(t.elem, subst, names)}]"
 
 
+def _r_map(t: MapT, subst, names) -> str:
+    return f"Map[{pretty_type(t.key, subst, names)}, {pretty_type(t.value, subst, names)}]"
+
+
+def _r_set(t: SetT, subst, names) -> str:
+    return f"Set[{pretty_type(t.elem, subst, names)}]"
+
+
+def _r_tuple(t: TupleT, subst, names) -> str:
+    return "(" + ", ".join(pretty_type(p, subst, names) for p in t.parts) + ")"
+
+
 def _r_opt(t: OptT, subst, names) -> str:
     if isinstance(resolve(t.inner, subst or {}), Var):
         return "missing"  # an optional nothing has been assigned to yet
@@ -513,7 +613,7 @@ def _r_fn(t: FnT, subst, names) -> str:
             if i >= t.required:
                 text += " = ..."
         rendered.append(text)
-    prefix = f"[{', '.join(t.tyvars)}]" if t.tyvars else ""
+    prefix = tyvar_source(t.tyvars, t.bounds)
     return f"fn{prefix}({', '.join(rendered)}) -> {pretty_type(t.ret, subst, names)}"
 
 
@@ -564,6 +664,7 @@ def _r_var(t: Var, subst, names) -> str:
 _RENDER = {
     Prim: _r_name, Opaque: _r_name, TVar: _r_name, NamedT: _r_name,
     ListT: _r_list, DistT: _r_dist, StreamT: _r_stream, OptT: _r_opt,
+    MapT: _r_map, SetT: _r_set, TupleT: _r_tuple,
     FnT: _r_fn, RecordT: _r_record, LitT: _r_lit, UnionT: _r_union,
     RefinedT: _r_refined, AppT: _r_app, AliasScheme: _r_scheme, AndT: _r_and,
     Var: _r_var,

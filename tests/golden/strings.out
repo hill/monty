@@ -11,6 +11,15 @@ ababab
 true false
 1 missing
 a / b / c 
+olleh 
+["h", "e", "l", "l", "o"] []
+["one", "two"] []
+Don't Stop Believing 
+true false
+2 0
+["1", "22", "333"] []
+["a1", "b2"]
+3 0
 bare
 monty v3
 expr: 7
@@ -21,3 +30,5 @@ nested quote: inner 3
 braces: {literal} and 3
 a string inserts raw, so monty has no quotes
 3 3 3
+dollar stays: cost $5k and $ alone
+escaped: ${not run} but 3 runs
