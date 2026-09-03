@@ -1,11 +1,11 @@
 """The canonical formatter for Monty source code."""
 
-from dataclasses import fields, is_dataclass
-
 from . import ast as A
-from .cells import parse_notebook
+from .ast import last_line
+from .cells import CELL_MARKER, parse_notebook
 from .errors import MontyError
 from .ffi import Callback, Struct
+from .lexer import comments
 from .parser import parse
 from .types import RecordT, pretty_type, tyvar_source
 from .values import Duration, pretty, string_source
@@ -14,82 +14,38 @@ RIGHT_ASSOC = {"??"}
 
 COMPARISONS = ("==", "!=", "<", "<=", ">", ">=")
 
-PRECEDENCE = {
-    "|": 0.5,
-    "or": 1,
-    "and": 2,
-    "@": 3,
-    "not": 4,
-    "==": 5,
-    "!=": 5,
-    "<": 5,
-    "<=": 5,
-    ">": 5,
-    ">=": 5,
-    "in": 5,
-    "near": 5,
-    "^": 5.1,
-    "&": 5.2,
-    "??": 5.5,
-    "~": 6,
-    "to": 6.5,
-    "<<": 6.7,
-    ">>": 6.7,
-    "+": 7,
-    "-": 7,
-    "*": 8,
-    "/": 8,
-    "%": 8,
-}
+# Loosest binding first, one tier per method in the parser's expression
+# chain. Only the order matters, so the table reads as that chain does.
+TIERS = (
+    ("|",),
+    ("or",),
+    ("and",),
+    ("@",),
+    ("not",),
+    ("==", "!=", "<", "<=", ">", ">=", "in", "near"),
+    ("^",),
+    ("&",),
+    ("??",),
+    ("~",),
+    ("to",),
+    ("<<", ">>"),
+    ("+", "-"),
+    ("*", "/", "%"),
+)
 
+PRECEDENCE = {op: tier for tier, ops in enumerate(TIERS, 1) for op in ops}
+
+UNARY = len(TIERS) + 1  # -x and ~x, tighter than any infix operator
+ATOMIC = UNARY + 1  # a receiver, a call target or anything else that never needs brackets
 
 
 def _number(value: float) -> str:
     return str(int(value)) if value.is_integer() else repr(value)
 
 
-def _comments(src: str) -> list[tuple[int, str]]:
-    """Return comments outside strings, retaining their source line."""
-    comments = []
-    in_string = False
-    escaped = False
-    for line_number, line in enumerate(src.splitlines(), 1):
-        for index, char in enumerate(line):
-            if in_string:
-                if escaped:
-                    escaped = False
-                elif char == "\\":
-                    escaped = True
-                elif char == '"':
-                    in_string = False
-            elif char == '"':
-                in_string = True
-            elif char == "#":
-                # Line-leading ## blocks are doc comments and live in the AST.
-                if not (line[index : index + 2] == "##" and not line[:index].strip()):
-                    comments.append((line_number, line[index:].rstrip()))
-                break
-    return comments
-
-
-def _last_line(node) -> int:
-    if not is_dataclass(node):
-        return 0
-    last = getattr(node, "line", 0)
-    for field in fields(node):
-        value = getattr(node, field.name)
-        values = value if isinstance(value, list) else [value]
-        for item in values:
-            if isinstance(item, tuple):
-                values = [*values, *item]
-            elif is_dataclass(item):
-                last = max(last, _last_line(item))
-    return last
-
-
 class Formatter:
     def __init__(self, source: str):
-        self.comments = _comments(source)
+        self.comments = comments(source)
         self.blank_lines = {
             line_number
             for line_number, line in enumerate(source.splitlines(), 1)
@@ -97,8 +53,10 @@ class Formatter:
         }
         self.comment_index = 0
         self.lines: list[str] = []
-
-    current_indent = 0
+        # The indent of the statement being written, for the three
+        # expressions that break across lines and have to line their
+        # continuations up with it.
+        self.current_indent = 0
 
     def emit(self, text: str, indent: int) -> None:
         self.lines.append("  " * indent + text)
@@ -137,12 +95,23 @@ class Formatter:
         for statement in statements:
             self.statement(statement, indent)
 
+    def capture(self, statements: list, indent: int) -> list[str]:
+        """The lines a block renders to, without writing them out. A match
+        arm holds a block that sits inside a line the caller is still
+        building, and the comment cursor has to keep moving with it."""
+        held, self.lines = self.lines, []
+        try:
+            self.block(statements, indent)
+            return self.lines
+        finally:
+            self.lines = held
+
     def braced(self, header: str, body: list, node, indent: int) -> None:
         """A statement whose body is a block. Comments between the last
         statement and the closing brace belong inside the block."""
         self.emit(header, indent)
         self.block(body, indent + 1)
-        self.comments_before(_last_line(node) + 1, indent + 1)
+        self.comments_before(node.end, indent + 1)
         self.emit("}", indent)
 
     def signature(self, name: str, params: list, tyvars, ret_ann, bounds=()) -> str:
@@ -166,6 +135,28 @@ class Formatter:
         self.block(node.then, indent + 1)
         self.else_tail(node.other, indent)
 
+    def for_source(self, node, indent: int, inline_comment: str) -> None:
+        target = self.target_source(node.pattern, node.var)
+        header = f"for {target} in {self.expression(node.iterable)} {{{inline_comment}"
+        self.braced(header, node.body, node, indent)
+
+    def while_source(self, node, indent: int, inline_comment: str) -> None:
+        header = f"while {self.expression(node.cond)} {{{inline_comment}"
+        self.braced(header, node.body, node, indent)
+
+    def hook_source(self, node, indent: int, inline_comment: str) -> None:
+        self.braced(f"{node.kind} {{{inline_comment}", node.body, node, indent)
+
+    def foreign_source(self, node, indent: int, inline_comment: str) -> None:
+        self.emit(f"foreign {string_source(node.lib)} {{{inline_comment}", indent)
+        for decl in node.decls:
+            self.emit(self.foreign_decl(decl), indent + 1)
+        self.emit("}", indent)
+
+    def native_fn_source(self, node) -> str:
+        head = self.signature(node.name, node.params, node.tyvars, node.ret_ann, node.bounds)
+        return f"native fn {head}"
+
     def test_def(self, node, indent: int, inline_comment: str) -> None:
         header = f"test {string_source(node.name)}"
         if node.cases is not None:
@@ -182,9 +173,16 @@ class Formatter:
             text += f" as {node.alias}"
         return text
 
+    def assert_text(self, node) -> str:
+        """assert fails { ... } carries a block, so only the plain form has
+        a one-line spelling."""
+        if node.body is not None:
+            raise TypeError(f"cannot inline {type(node).__name__}")
+        return f"assert {self.expression(node.expr)}"
+
     def assert_source(self, node, indent: int, inline_comment: str) -> None:
         if node.body is None:
-            self.emit(f"assert {self.expression(node.expr)}{inline_comment}", indent)
+            self.emit(f"{self.assert_text(node)}{inline_comment}", indent)
             return
         self.braced(f"assert fails {{{inline_comment}", node.body, node, indent)
 
@@ -192,7 +190,7 @@ class Formatter:
         """What a for loop or a parameterised test binds each round."""
         return self.pattern_source(pattern) if pattern is not None else var
 
-    def statement(self, node, indent: int) -> None:  # noqa: C901 - one arm per statement kind
+    def statement(self, node, indent: int) -> None:
         self.current_indent = indent
         doc = getattr(node, "doc", None)
         anchor = node.doc_line if doc is not None else node.line
@@ -202,71 +200,14 @@ class Formatter:
             for line in doc.split("\n"):
                 self.emit(f"## {line}".rstrip(), indent)
         inline_comment = self.comment_at(node.line)
-
-        match node:
-            case A.Let(name=name, value=value, ann=ann):
-                annotation = f": {pretty_type(ann)}" if ann is not None else ""
-                self.emit(f"let {name}{annotation} = {self.expression(value)}{inline_comment}", indent)
-            case A.LetPattern(pattern=pattern, value=value):
-                self.emit(
-                    f"let {self.pattern_source(pattern)} = {self.expression(value)}{inline_comment}",
-                    indent,
-                )
-            case A.LetPair(first=first, second=second, value=value):
-                self.emit(
-                    f"let {first}, {second} = {self.expression(value)}{inline_comment}",
-                    indent,
-                )
-            case A.Assign(target=target, value=value):
-                self.emit(
-                    f"{self.expression(target)} = {self.expression(value)}{inline_comment}",
-                    indent,
-                )
-            case A.FnDef():
-                self.fn_def(node, indent, inline_comment)
-            case A.If():
-                self.if_source(node, indent, inline_comment)
-            case A.For(var=var, iterable=iterable, body=body, pattern=pattern):
-                target = self.target_source(pattern, var)
-                header = f"for {target} in {self.expression(iterable)} {{{inline_comment}"
-                self.braced(header, body, node, indent)
-            case A.Break():
-                self.emit(f"break{inline_comment}", indent)
-            case A.Continue():
-                self.emit(f"continue{inline_comment}", indent)
-            case A.While(cond=cond, body=body):
-                self.braced(f"while {self.expression(cond)} {{{inline_comment}", body, node, indent)
-            case A.Return(value=value):
-                suffix = f" {self.expression(value)}" if value is not None else ""
-                self.emit(f"return{suffix}{inline_comment}", indent)
-            case A.Yield(value=value):
-                self.emit(f"yield {self.expression(value)}{inline_comment}", indent)
-            case A.TypeDecl(name=name, type=t, tyvars=tyvars):
-                if tyvars:
-                    name = f"{name}[{', '.join(tyvars)}]"
-                self.type_decl(name, t, indent, inline_comment)
-            case A.TestDef():
-                self.test_def(node, indent, inline_comment)
-            case A.Foreign(lib=lib, decls=decls):
-                self.emit(f"foreign {string_source(lib)} {{{inline_comment}", indent)
-                for decl in decls:
-                    self.emit(self.foreign_decl(decl), indent + 1)
-                self.emit("}", indent)
-            case A.NativeType(name=name):
-                self.emit(f"native type {name}{inline_comment}", indent)
-            case A.NativeFn(name=name, params=params, ret_ann=ret_ann, tyvars=tyvars):
-                head = self.signature(name, params, tyvars, ret_ann, node.bounds)
-                self.emit(f"native fn {head}{inline_comment}", indent)
-            case A.Use():
-                self.emit(f"{self.use_source(node)}{inline_comment}", indent)
-            case A.Hook(kind=kind, body=body):
-                self.braced(f"{kind} {{{inline_comment}", body, node, indent)
-            case A.Assert():
-                self.assert_source(node, indent, inline_comment)
-            case A.ExprStmt(expr=expr):
-                self.emit(f"{self.expression(expr)}{inline_comment}", indent)
-            case _:
-                raise TypeError(f"cannot format statement {type(node).__name__}")
+        block = BLOCKS.get(type(node))
+        if block is not None:
+            block(self, node, indent, inline_comment)
+            return
+        line = LINES.get(type(node))
+        if line is None:
+            raise TypeError(f"cannot format statement {type(node).__name__}")
+        self.emit(f"{line(self, node)}{inline_comment}", indent)
 
     def foreign_decl(self, decl) -> str:
         if isinstance(decl, A.ForeignStruct):
@@ -299,7 +240,9 @@ class Formatter:
         rendered = ",\n".join(f"{pad}{self.expression(item)}" for item in cases.items)
         return "[\n" + rendered + f",\n{'  ' * indent}]"
 
-    def type_decl(self, name: str, t, indent: int, inline_comment: str) -> None:
+    def type_decl(self, node, indent: int, inline_comment: str) -> None:
+        name = f"{node.name}[{', '.join(node.tyvars)}]" if node.tyvars else node.name
+        t = node.type
         if isinstance(t, RecordT) and t.fields:
             self.emit(f"type {name} = {{{inline_comment}", indent)
             defaults = dict(t.defaults)
@@ -352,7 +295,7 @@ class Formatter:
         return self.expression(node, precedence, right)
 
     def unary_source(self, node, parent_precedence, right) -> str:
-        precedence = 9 if node.op in ("-", "~") else PRECEDENCE["not"]
+        precedence = UNARY if node.op in ("-", "~") else PRECEDENCE["not"]
         separator = " " if node.op == "not" else ""
         text = f"{node.op}{separator}{self.expression(node.operand, precedence)}"
         return f"({text})" if precedence < parent_precedence else text
@@ -381,8 +324,8 @@ class Formatter:
 
     def as_source(self, node, parent_precedence, right) -> str:
         marker = "as?" if node.optional else "as"
-        text = f"{self.expression(node.expr, 10)} {marker} {self.type_source(node.type)}"
-        return f"({text})" if parent_precedence > 9 else text
+        text = f"{self.expression(node.expr, ATOMIC)} {marker} {self.type_source(node.type)}"
+        return f"({text})" if parent_precedence >= ATOMIC else text
 
     def fstring_source(self, node) -> str:
         out = ['"']
@@ -406,7 +349,7 @@ class Formatter:
         """A literal the author broke stays broken, keeping the items on the
         lines they were written on. A table of data reads as a table, and no
         line budget can tell one from a list that merely got long."""
-        if _last_line(node) == node.line:
+        if last_line(node) == node.line:
             return "[" + ", ".join(self.expression(item) for item in node.items) + "]"
         indent = self.current_indent
         self.current_indent = indent + 1
@@ -434,7 +377,7 @@ class Formatter:
         """What goes before a dot. A number literal reads its own dot, so
         3.twice() lexes as the number 3. and a name. Brackets are the only
         thing that keeps the two apart."""
-        text = self.expression(node, 10)
+        text = self.expression(node, ATOMIC)
         return f"({text})" if isinstance(node, A.Num) else text
 
     def method_source(self, node) -> str:
@@ -453,18 +396,18 @@ class Formatter:
         subject, *rest = node.args
         arguments = self.arguments(rest, node.named)
         step = f"|> {target}" if node.piped == "bare" else f"|> {target}({arguments})"
-        left = self.expression(subject, 10)
-        if _last_line(subject) == node.line:
+        left = self.expression(subject, ATOMIC)
+        if last_line(subject) == node.line:
             return f"{left} {step}"
         return f"{left}\n{'  ' * (self.current_indent + 1)}{step}"
 
     def slice_source(self, node) -> str:
         start = self.expression(node.start) if node.start is not None else ""
         stop = self.expression(node.stop) if node.stop is not None else ""
-        return f"{self.expression(node.obj, 10)}[{start}:{stop}]"
+        return f"{self.expression(node.obj, ATOMIC)}[{start}:{stop}]"
 
     def pick_source(self, node) -> str:
-        return f"{self.expression(node.obj, 10)}[{self.axis(node.x)}, {self.axis(node.y)}]"
+        return f"{self.expression(node.obj, ATOMIC)}[{self.axis(node.x)}, {self.axis(node.y)}]"
 
     def axis(self, part) -> str:
         if not isinstance(part, A.Span):
@@ -496,12 +439,7 @@ class Formatter:
         for arm, head in zip(node.arms, heads):
             self.current_indent = indent
             if isinstance(arm.body, list):
-                saved = self.lines
-                self.lines = []
-                for inner in arm.body:
-                    self.statement(inner, indent + 2)
-                body_lines = self.lines
-                self.lines = saved
+                body_lines = self.capture(arm.body, indent + 2)
                 rendered.append("  " * (indent + 1) + f"{head.ljust(width)} => {{")
                 rendered.extend(body_lines)
                 rendered.append("  " * (indent + 1) + "}")
@@ -548,34 +486,13 @@ class Formatter:
         return "[" + ", ".join(parts) + "]"
 
     def inline_statement(self, node) -> str:
-        """A statement on one line, for anonymous fn bodies."""
-        match node:
-            case A.Let(name=name, value=value, ann=ann):
-                annotation = f": {pretty_type(ann)}" if ann is not None else ""
-                return f"let {name}{annotation} = {self.expression(value)}"
-            case A.Assign(target=target, value=value):
-                return f"{self.expression(target)} = {self.expression(value)}"
-            case A.Return(value=value):
-                return f"return {self.expression(value)}" if value is not None else "return"
-            case A.Yield(value=value):
-                return f"yield {self.expression(value)}"
-            case A.Assert(expr=expr, body=body) if body is None:
-                return f"assert {self.expression(expr)}"
-            case A.ExprStmt(expr=expr):
-                return self.expression(expr)
-            case A.If():
-                return self.inline_if(node)
-            case A.For(var=var, iterable=iterable, body=body, pattern=pattern):
-                target = self.target_source(pattern, var)
-                inner = self.inline_block(body)
-                return f"for {target} in {self.expression(iterable)} {{ {inner} }}"
-            case A.While(cond=cond, body=body):
-                return f"while {self.expression(cond)} {{ {self.inline_block(body)} }}"
-            case A.Break():
-                return "break"
-            case A.Continue():
-                return "continue"
-        raise TypeError(f"cannot inline {type(node).__name__}")
+        """A statement on one line, for anonymous fn bodies. A statement
+        that holds a block has its own one-line spelling; the rest read the
+        same either way."""
+        render = INLINE.get(type(node)) or LINES.get(type(node))
+        if render is None:
+            raise TypeError(f"cannot inline {type(node).__name__}")
+        return render(self, node)
 
     def inline_block(self, body: list) -> str:
         return " ".join(self.inline_statement(statement) for statement in body)
@@ -592,11 +509,70 @@ class Formatter:
             text += f" else {{ {self.inline_block(node.other)} }}"
         return text
 
+    def inline_for(self, node) -> str:
+        target = self.target_source(node.pattern, node.var)
+        inner = self.inline_block(node.body)
+        return f"for {target} in {self.expression(node.iterable)} {{ {inner} }}"
+
+    def inline_while(self, node) -> str:
+        return f"while {self.expression(node.cond)} {{ {self.inline_block(node.body)} }}"
+
+    def let_source(self, node) -> str:
+        annotation = f": {pretty_type(node.ann)}" if node.ann is not None else ""
+        return f"let {node.name}{annotation} = {self.expression(node.value)}"
+
     def arguments(self, args: list, named: list) -> str:
         rendered = [self.expression(arg) for arg in args]
         rendered.extend(f"{name}: {self.expression(value)}" for name, value in named)
         return ", ".join(rendered)
 
+
+# A statement that is one line, wherever it is written. The caller adds the
+# indent and any trailing comment, so these are the only spelling of each.
+LINES = {
+    A.Let: Formatter.let_source,
+    A.LetPattern: lambda self, node: (
+        f"let {self.pattern_source(node.pattern)} = {self.expression(node.value)}"
+    ),
+    A.LetPair: lambda self, node: (
+        f"let {node.first}, {node.second} = {self.expression(node.value)}"
+    ),
+    A.Assign: lambda self, node: (
+        f"{self.expression(node.target)} = {self.expression(node.value)}"
+    ),
+    A.Break: lambda self, node: "break",
+    A.Continue: lambda self, node: "continue",
+    A.Return: lambda self, node: (
+        "return" if node.value is None else f"return {self.expression(node.value)}"
+    ),
+    A.Yield: lambda self, node: f"yield {self.expression(node.value)}",
+    A.NativeType: lambda self, node: f"native type {node.name}",
+    A.NativeFn: Formatter.native_fn_source,
+    A.Use: Formatter.use_source,
+    A.ExprStmt: lambda self, node: self.expression(node.expr),
+}
+
+# A statement written across lines. Each writes its own, since where the
+# comments and the closing brace go is part of the shape.
+BLOCKS = {
+    A.FnDef: Formatter.fn_def,
+    A.If: Formatter.if_source,
+    A.For: Formatter.for_source,
+    A.While: Formatter.while_source,
+    A.TypeDecl: Formatter.type_decl,
+    A.TestDef: Formatter.test_def,
+    A.Foreign: Formatter.foreign_source,
+    A.Hook: Formatter.hook_source,
+    A.Assert: Formatter.assert_source,
+}
+
+# The one-line spelling of a statement that otherwise holds a block.
+INLINE = {
+    A.If: Formatter.inline_if,
+    A.For: Formatter.inline_for,
+    A.While: Formatter.inline_while,
+    A.Assert: Formatter.assert_text,
+}
 
 # An expression whose brackets depend on where it sits. Each takes the
 # precedence of the operator above it and which side it sits on.
@@ -626,14 +602,14 @@ PLAIN = {
     + ")",
     A.RecordLit: Formatter.record_source,
     A.Call: lambda self, node: (
-        self.pipe_source(node, self.expression(node.fn, 10))
+        self.pipe_source(node, self.expression(node.fn, ATOMIC))
         if node.piped
-        else f"{self.expression(node.fn, 10)}({self.arguments(node.args, node.named)})"
+        else f"{self.expression(node.fn, ATOMIC)}({self.arguments(node.args, node.named)})"
     ),
     A.Method: Formatter.method_source,
     A.Attr: lambda self, node: f"{self.receiver(node.obj)}.{node.name}",
     A.Index: lambda self, node: (
-        f"{self.expression(node.obj, 10)}[{self.expression(node.index)}]"
+        f"{self.expression(node.obj, ATOMIC)}[{self.expression(node.index)}]"
     ),
     A.Slice: Formatter.slice_source,
     A.Pick: Formatter.pick_source,
@@ -655,7 +631,7 @@ PATTERNS = {
 
 def format_source(src: str) -> str:
     """Format a Monty program using the language's only supported style."""
-    if any(line.lstrip().startswith("# %%") for line in src.splitlines()):
+    if any(CELL_MARKER.match(line) for line in src.splitlines()):
         document = parse_notebook(src)
         replacements = []
         for cell in document.cells:

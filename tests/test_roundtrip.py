@@ -18,15 +18,12 @@ from monty.format import format_source
 from monty.parser import parse
 
 ROOT = Path(__file__).parent.parent
-PROGRAMS = (
+CASES = (
     sorted((ROOT / "tests" / "golden").glob("*.mt"))
     + sorted((ROOT / "tests" / "golden" / "lib").glob("*.mt"))
-    + sorted((ROOT / "examples").glob("*.mt"))
-    + sorted((ROOT / "web").glob("*.mt"))
+    + sorted((ROOT / "examples").rglob("*.mt"))
+    + sorted((ROOT / "web").rglob("*.mt"))
 )
-# These are corpus entries precisely because they do not parse.
-UNPARSEABLE = {"error_parse"}
-CASES = [p for p in PROGRAMS if p.stem not in UNPARSEABLE]
 
 
 def shape(node) -> str:
@@ -37,7 +34,7 @@ def shape(node) -> str:
         inner = ", ".join(
             f"{f.name}={shape(getattr(node, f.name))}"
             for f in fields(node)
-            if f.name not in ("line", "col")
+            if f.name not in ("line", "col", "end")
         )
         return f"{type(node).__name__}({inner})"
     if isinstance(node, (list, tuple)):

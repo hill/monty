@@ -62,6 +62,34 @@ print("# not a comment", x)
     assert formatted == source
 
 
+def test_a_hash_inside_an_interpolation_is_not_a_comment():
+    source = 'let a = "x ${f("#y")} z"\nlet b = 2\n'
+
+    formatted = format_source(source)
+
+    assert formatted == source
+    assert format_source(formatted) == formatted
+
+
+def test_a_record_written_across_lines_keeps_its_list_broken():
+    source = 'let rows = [{name: "a",\n  score: 1}]\n'
+
+    assert format_source(source) == """let rows = [
+  {name: "a", score: 1},
+]
+"""
+
+
+def test_a_comment_above_a_closing_brace_stays_in_the_block():
+    source = """fn f() {
+  let a = 1
+  # done
+}
+"""
+
+    assert format_source(source) == source
+
+
 def test_preserves_single_blank_lines_between_logical_sections():
     source = """let x=1
 
@@ -343,7 +371,7 @@ def test_a_node_the_formatter_does_not_know():
     import pytest
 
     from monty import ast as A
-    from monty.format import Formatter, _last_line
+    from monty.format import Formatter
 
     formatter = Formatter("")
     with pytest.raises(TypeError, match="cannot format statement"):
@@ -352,7 +380,9 @@ def test_a_node_the_formatter_does_not_know():
         formatter.expression(A.Break(line=1))
     with pytest.raises(TypeError, match="cannot format pattern"):
         formatter.pattern_source(A.Name("x", line=1))
-    assert _last_line("not a node") == 0
+    with pytest.raises(TypeError, match="cannot inline"):
+        formatter.inline_statement(A.Foreign("c", [], line=1))
+    assert A.last_line("not a node") == 0
 
 
 def test_a_cell_error_with_no_line_gets_no_line(monkeypatch):

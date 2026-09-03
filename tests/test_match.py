@@ -1,20 +1,10 @@
 """match: refutable patterns, guards, narrowing and exhaustiveness."""
 
 import pytest
+from conftest import errors, ok
 
-from monty.check import Checker
 from monty.errors import MontyError
 from monty.format import format_source
-from monty.parser import parse
-
-
-def errors(src: str) -> list[str]:
-    return [d.message for d in Checker().check_program(parse(src)).diags]
-
-
-def ok(src: str):
-    assert errors(src) == []
-
 
 # runtime semantics
 

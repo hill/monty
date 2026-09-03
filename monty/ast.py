@@ -1,10 +1,24 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, is_dataclass
 
 
 @dataclass
 class Node:
     line: int = field(default=0, kw_only=True)
     col: int = field(default=0, kw_only=True)
+    # The line of the token that closes the node, for the statements whose
+    # body is a block. A comment between the last statement and the `}`
+    # belongs inside the block, and nothing else records where the `}` is.
+    end: int = field(default=0, kw_only=True)
+
+
+def last_line(node) -> int:
+    """The last source line any part of a node was written on."""
+    if isinstance(node, (list, tuple)):
+        return max((last_line(item) for item in node), default=0)
+    if not is_dataclass(node):
+        return 0
+    lines = [last_line(getattr(node, f.name)) for f in fields(node)]
+    return max([getattr(node, "line", 0), *lines])
 
 
 # Expressions
@@ -146,11 +160,9 @@ class IfExpr(Node):
 
 # Statements
 @dataclass
-class Param:
+class Param(Node):
     name: str
     ann: object  # types.Type, required by the checker
-    line: int = 0
-    col: int = 0
     default: object = None  # expression evaluated in the defining scope
     pattern: object = None  # a destructuring pattern instead of a plain name
 

@@ -6,13 +6,96 @@ that can never fire. Guarded arms are excluded from the matrix, because
 a guard may fail, but each still gets its own reachability query.
 """
 
-import json
+from dataclasses import dataclass
 
 from . import ast as A
 from . import types as T
 from .values import Duration
 
-WILD = ("wild",)
+# A pattern with its bindings, guards and positions dropped, which is all
+# the algorithm reads. The names mirror the AST's, since _norm is a
+# straight translation of one into the other.
+
+
+@dataclass(frozen=True)
+class Wild:
+    """_, or a name, or a field nobody mentioned. Everything reaches it."""
+
+
+@dataclass(frozen=True)
+class PMissing:
+    pass
+
+
+@dataclass(frozen=True)
+class PLit:
+    kind: str
+    value: object
+
+
+@dataclass(frozen=True)
+class POr:
+    options: tuple
+
+
+@dataclass(frozen=True)
+class PRecord:
+    fields: dict  # field name to pattern
+
+
+@dataclass(frozen=True)
+class PList:
+    items: tuple
+    rest: bool
+
+
+@dataclass(frozen=True)
+class PTuple:
+    items: tuple
+
+
+WILD = Wild()
+
+
+# One way a value of the subject's type can be built. A column is covered
+# when every constructor in its signature is, so these are what the rows
+# are split by.
+
+
+@dataclass(frozen=True)
+class Missing:
+    pass
+
+
+@dataclass(frozen=True)
+class Present:
+    """Any value an optional holds, as against the absence of one."""
+
+
+@dataclass(frozen=True)
+class Lit:
+    value: object
+
+
+@dataclass(frozen=True)
+class Record:
+    pass
+
+
+@dataclass(frozen=True)
+class Tuple:
+    pass
+
+
+@dataclass(frozen=True)
+class Len:
+    count: int
+
+
+@dataclass(frozen=True)
+class More:
+    """A list longer than every length the arms spell out."""
+    count: int
 
 
 def _strip(t):
@@ -27,25 +110,25 @@ def _norm(pattern):
         case A.PWild() | A.PBind():
             return WILD
         case A.PMissing():
-            return ("missing",)
+            return PMissing()
         case A.PLit(value=value, kind=kind):
-            return ("lit", kind, value)
+            return PLit(kind, value)
         case A.POr(options=options):
-            return ("or", [_norm(option) for option in options])
+            return POr(tuple(_norm(option) for option in options))
         case A.PRecord(fields=fields):
-            return ("record", {name: _norm(sub) for name, sub in fields})
+            return PRecord({name: _norm(sub) for name, sub in fields})
         case A.PList(items=items, rest=rest):
-            return ("list", [_norm(item) for item in items], rest is not None)
+            return PList(tuple(_norm(item) for item in items), rest is not None)
         case A.PTuple(items=items):
-            return ("tuple", [_norm(item) for item in items])
+            return PTuple(tuple(_norm(item) for item in items))
     return WILD
 
 
 def _expand(row):
     """Rows whose head is an or-pattern split into one row per option."""
     head = row[0]
-    if head[0] == "or":
-        for option in head[1]:
+    if isinstance(head, POr):
+        for option in head.options:
             yield from _expand([option, *row[1:]])
     else:
         yield row
@@ -55,38 +138,38 @@ def _signature(t, rows):
     """The constructor set for a column, or None when it is infinite."""
     t = _strip(t)
     if isinstance(t, T.OptT) or t == T.MISSING:
-        return [("missing",), ("present",)]
+        return [Missing(), Present()]
     if t == T.BOOL:
-        return [("lit", True), ("lit", False)]
+        return [Lit(True), Lit(False)]
     if isinstance(t, T.LitT):
-        return [("lit", t.value)]
+        return [Lit(t.value)]
     if isinstance(t, T.UnionT):
-        return [("lit", member.value) for member in t.members]
+        return [Lit(member.value) for member in t.members]
     if isinstance(t, T.RecordT):
-        return [("record",)]
+        return [Record()]
     if isinstance(t, T.TupleT):
-        return [("tuple",)]
+        return [Tuple()]
     if isinstance(t, T.ListT):
         longest = 0
         for row in rows:
             for expanded in _expand(row):
-                if expanded[0][0] == "list":
-                    longest = max(longest, len(expanded[0][1]))
-        return [("len", n) for n in range(longest + 1)] + [("more", longest + 1)]
+                if isinstance(expanded[0], PList):
+                    longest = max(longest, len(expanded[0].items))
+        return [Len(n) for n in range(longest + 1)] + [More(longest + 1)]
     return None
 
 
 def _arity(ctor, t):
     t = _strip(t)
-    if ctor[0] == "present":
+    if isinstance(ctor, Present):
         return [t.inner if isinstance(t, T.OptT) else T.Var()]
-    if ctor[0] == "record":
+    if isinstance(ctor, Record):
         return [ft for _, ft in t.fields]
-    if ctor[0] == "tuple":
+    if isinstance(ctor, Tuple):
         return list(t.parts)
-    if ctor[0] in ("len", "more"):
+    if isinstance(ctor, (Len, More)):
         elem = t.elem if isinstance(t, T.ListT) else T.Var()
-        return [elem] * ctor[1]
+        return [elem] * ctor.count
     return []
 
 
@@ -94,67 +177,88 @@ def _specialise(pattern, ctor, t):
     """The sub-row a pattern contributes under a constructor, or None."""
     t = _strip(t)
     width = len(_arity(ctor, t))
-    if pattern is WILD:
+    if isinstance(pattern, Wild):
         return [WILD] * width
-    if ctor[0] == "missing":
-        return [] if pattern[0] == "missing" else None
-    if ctor[0] == "present":
-        return None if pattern[0] == "missing" else [pattern]
-    if ctor[0] == "lit":
-        if pattern[0] == "lit" and pattern[2] == ctor[1] and (
-            isinstance(pattern[2], bool) == isinstance(ctor[1], bool)
+    if isinstance(ctor, Missing):
+        return [] if isinstance(pattern, PMissing) else None
+    if isinstance(ctor, Present):
+        return None if isinstance(pattern, PMissing) else [pattern]
+    if isinstance(ctor, Lit):
+        # true and 1 are the same number to Python and different values
+        # here, so the kinds have to agree as well as the values.
+        if isinstance(pattern, PLit) and pattern.value == ctor.value and (
+            isinstance(pattern.value, bool) == isinstance(ctor.value, bool)
         ):
             return []
         return None
-    if ctor[0] == "record":
-        named = pattern[1]
-        return [named.get(fname, WILD) for fname, _ in t.fields]
-    if ctor[0] == "tuple":
-        return list(pattern[1])
-    if ctor[0] in ("len", "more"):
-        items, has_rest = pattern[1], pattern[2]
-        if not has_rest and (ctor[0] == "more" or len(items) != ctor[1]):
+    if isinstance(ctor, Record):
+        return [pattern.fields.get(fname, WILD) for fname, _ in t.fields]
+    if isinstance(ctor, Tuple):
+        return list(pattern.items)
+    if isinstance(ctor, (Len, More)):
+        items = list(pattern.items)
+        if not pattern.rest and (isinstance(ctor, More) or len(items) != ctor.count):
             return None
-        if has_rest and len(items) > ctor[1]:
+        if pattern.rest and len(items) > ctor.count:
             return None
         return items + [WILD] * (width - len(items))
     return None
 
 
-def _lit_source(value):
+def _lit_pattern(value) -> A.PLit:
+    """A value as the pattern that matches it. A duration arrives as the
+    object and a PLit holds its seconds, as the parser writes one."""
     if isinstance(value, bool):
-        return "true" if value else "false"
+        return A.PLit(value, "bool")
     if isinstance(value, str):
-        return json.dumps(value, ensure_ascii=False)
+        return A.PLit(value, "str")
     if isinstance(value, Duration):
-        return value.monty_repr()
-    if isinstance(value, float) and value.is_integer():
-        return str(int(value))
-    return str(value)
+        return A.PLit(value.seconds, "dur")
+    return A.PLit(value, "num")
 
 
 def _render(ctor, t, subs):
+    """The witness for one constructor, as a pattern. Its arguments are
+    already witnesses, so this only wraps them in the shape."""
     t = _strip(t)
-    if ctor[0] == "missing":
-        return "missing"
-    if ctor[0] == "present":
-        return subs[0] if subs[0] != "_" else "a present value"
-    if ctor[0] == "lit":
-        return _lit_source(ctor[1])
-    if ctor[0] == "record":
+    if isinstance(ctor, Missing):
+        return A.PMissing()
+    if isinstance(ctor, Present):
+        # A bare _ here would read as "any value, missing included", which
+        # is the case the arms did cover.
+        if isinstance(subs[0], A.PWild):
+            return A.PBind("a present value")
+        return subs[0]
+    if isinstance(ctor, Lit):
+        return _lit_pattern(ctor.value)
+    if isinstance(ctor, Record):
+        # A field the arms already cover says nothing about why they miss.
         shown = [
-            f"{fname}: {sub}"
+            (fname, sub)
             for (fname, _), sub in zip(t.fields, subs)
-            if sub != "_"
+            if not isinstance(sub, A.PWild)
         ]
-        return f"{{{', '.join(shown)}}}" if shown else "_"
-    if ctor[0] == "tuple":
-        return f"({', '.join(subs)})"
-    if ctor[0] == "len":
-        return f"[{', '.join(subs)}]"
-    if ctor[0] == "more":
-        return f"[{', '.join(subs)}, ...]"
-    return "_"
+        return A.PRecord(shown) if shown else A.PWild()
+    if isinstance(ctor, Tuple):
+        return A.PTuple(list(subs))
+    if isinstance(ctor, Len):
+        return A.PList(list(subs))
+    if isinstance(ctor, More):
+        return A.PList(list(subs), A.PBind(""))
+    return A.PWild()
+
+
+def _source(pattern) -> str:
+    # The formatter is the only spelling of a pattern, and it reaches this
+    # module through the checker, so this import cannot sit at the top.
+    from .format import Formatter
+
+    return Formatter("").pattern_source(pattern)
+
+
+def _lit_source(value) -> str:
+    """One literal as it would be written."""
+    return _source(_lit_pattern(value))
 
 
 def _fresh_literal(t, rows):
@@ -163,20 +267,20 @@ def _fresh_literal(t, rows):
     seen = set()
     for row in rows:
         for expanded in _expand(row):
-            if expanded[0][0] == "lit":
-                seen.add(expanded[0][2])
+            if isinstance(expanded[0], PLit):
+                seen.add(expanded[0].value)
     if not seen:
-        return "_"
+        return A.PWild()
     if t == T.NUM:
         value = 0.0
         while value in seen:
             value += 1
-        return _lit_source(value)
+        return _lit_pattern(value)
     if t == T.STR:
         for candidate in ("x", "y", "z"):
             if candidate not in seen:
-                return _lit_source(candidate)
-    return "_"
+                return _lit_pattern(candidate)
+    return A.PWild()
 
 
 def _useful(rows, query, types):
@@ -184,13 +288,13 @@ def _useful(rows, query, types):
     if not types:
         return None if rows else []
     t, q = types[0], query[0]
-    if q[0] == "or":
-        for option in q[1]:
+    if isinstance(q, POr):
+        for option in q.options:
             witness = _useful(rows, [option, *query[1:]], types)
             if witness is not None:
                 return witness
         return None
-    if q is not WILD:
+    if not isinstance(q, Wild):
         ctor = _ctor_of(q, t)
         return _try_ctor(rows, query, types, ctor, sub_query=None)
     signature = _signature(t, rows)
@@ -203,7 +307,7 @@ def _useful(rows, query, types):
     remaining = []
     for row in rows:
         for expanded in _expand(row):
-            if expanded[0] is WILD:
+            if isinstance(expanded[0], Wild):
                 remaining.append(expanded[1:])
     witness = _useful(remaining, query[1:], types[1:])
     if witness is None:
@@ -213,20 +317,18 @@ def _useful(rows, query, types):
 
 def _ctor_of(pattern, t):
     t = _strip(t)
-    if pattern[0] == "missing":
-        return ("missing",)
+    if isinstance(pattern, PMissing):
+        return Missing()
     if isinstance(t, T.OptT) or t == T.MISSING:
-        return ("present",)
-    if pattern[0] == "lit":
-        return ("lit", pattern[2])
-    if pattern[0] == "record":
-        return ("record",)
-    if pattern[0] == "tuple":
-        return ("tuple",)
-    if pattern[0] == "list":
-        items, has_rest = pattern[1], pattern[2]
-        return ("more", len(items)) if has_rest else ("len", len(items))
-    return ("record",)
+        return Present()
+    if isinstance(pattern, PLit):
+        return Lit(pattern.value)
+    if isinstance(pattern, PTuple):
+        return Tuple()
+    if isinstance(pattern, PList):
+        count = len(pattern.items)
+        return More(count) if pattern.rest else Len(count)
+    return Record()
 
 
 def _try_ctor(rows, query, types, ctor, sub_query):
@@ -238,7 +340,7 @@ def _try_ctor(rows, query, types, ctor, sub_query):
             sub = _specialise(expanded[0], ctor, t)
             if sub is not None:
                 specialised.append(sub + expanded[1:])
-    if sub_query is WILD:
+    if isinstance(sub_query, Wild):
         new_query = [WILD] * len(sub_types) + query[1:]
     else:
         sub = _specialise(query[0], ctor, t)
@@ -264,5 +366,5 @@ def check_match(subject_type, arms, subst) -> tuple[str | None, list[int]]:
         if arm.guard is None:
             covering.append([query])
     witness_row = _useful(covering, [WILD], [subject_type])
-    witness = witness_row[0] if witness_row is not None else None
+    witness = _source(witness_row[0]) if witness_row is not None else None
     return witness, unreachable

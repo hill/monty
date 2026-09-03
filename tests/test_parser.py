@@ -23,7 +23,7 @@ def one(src: str):
     return stmts[0]
 
 
-def refuses(src: str, message: str):
+def refuses_to_parse(src: str, message: str):
     with pytest.raises(MontyError, match=message):
         parse(src)
 
@@ -32,8 +32,8 @@ def refuses(src: str, message: str):
 
 
 def test_a_hook_below_the_top_level_is_refused():
-    refuses("fn f() {\n  before {\n    1\n  }\n}", "'before' belongs at the top level")
-    refuses("fn f() {\n  after {\n    1\n  }\n}", "'after' belongs at the top level")
+    refuses_to_parse("fn f() {\n  before {\n    1\n  }\n}", "'before' belongs at the top level")
+    refuses_to_parse("fn f() {\n  after {\n    1\n  }\n}", "'after' belongs at the top level")
 
 
 def test_a_hook_at_the_top_level_parses():
@@ -41,38 +41,38 @@ def test_a_hook_at_the_top_level_parses():
 
 
 def test_a_foreign_block_below_the_top_level_is_refused():
-    refuses('fn f() {\n  foreign "c" {\n  }\n}', "belongs at the top level")
+    refuses_to_parse('fn f() {\n  foreign "c" {\n  }\n}', "belongs at the top level")
 
 
 def test_a_native_declaration_below_the_top_level_is_refused():
-    refuses("fn f() {\n  native type Db\n}", "belongs at the top level")
+    refuses_to_parse("fn f() {\n  native type Db\n}", "belongs at the top level")
 
 
 def test_a_use_below_the_top_level_is_refused():
-    refuses('fn f() {\n  use "packages/x"\n}', "belongs at the top level")
+    refuses_to_parse('fn f() {\n  use "packages/x"\n}', "belongs at the top level")
 
 
 def test_a_test_below_the_top_level_is_refused():
-    refuses('fn f() {\n  test "inner" {\n  }\n}', "belongs at the top level")
+    refuses_to_parse('fn f() {\n  test "inner" {\n  }\n}', "belongs at the top level")
 
 
 # foreign blocks
 
 
 def test_a_foreign_block_wants_its_library_in_quotes():
-    refuses("foreign c {\n}", "names its library plainly")
+    refuses_to_parse("foreign c {\n}", "names its library plainly")
 
 
 def test_a_foreign_block_that_never_closes_is_refused():
-    refuses('foreign "c" {\n  fn f()', "unterminated foreign block")
+    refuses_to_parse('foreign "c" {\n  fn f()', "unterminated foreign block")
 
 
 def test_a_c_struct_is_not_declared_with_type():
-    refuses('foreign "c" {\n  type Stat = num\n}', "declared with 'struct'")
+    refuses_to_parse('foreign "c" {\n  type Stat = num\n}', "declared with 'struct'")
 
 
 def test_a_foreign_block_holds_only_structs_and_fns():
-    refuses('foreign "c" {\n  let x = 1\n}', "holds struct and fn declarations")
+    refuses_to_parse('foreign "c" {\n  let x = 1\n}', "holds struct and fn declarations")
 
 
 def test_a_foreign_fn_without_an_arrow_returns_nil():
@@ -103,14 +103,14 @@ def test_a_native_fn_without_an_arrow_has_no_return_annotation():
 
 
 def test_native_declares_a_type_or_a_function():
-    refuses("native let x = 1", "declares a type or a function")
+    refuses_to_parse("native let x = 1", "declares a type or a function")
 
 
 # loops and jumps
 
 
 def test_break_outside_a_loop_is_refused():
-    refuses("break", "break belongs inside a loop")
+    refuses_to_parse("break", "break belongs inside a loop")
 
 
 def test_break_inside_a_loop_parses():
@@ -118,11 +118,11 @@ def test_break_inside_a_loop_parses():
 
 
 def test_a_for_loop_wants_in():
-    refuses("for x [1] {\n}", "expected 'in' in for loop")
+    refuses_to_parse("for x [1] {\n}", "expected 'in' in for loop")
 
 
 def test_yield_wants_a_value():
-    refuses("fn f() {\n  yield\n}", "yield wants a value")
+    refuses_to_parse("fn f() {\n  yield\n}", "yield wants a value")
 
 
 def test_return_without_a_value_is_allowed():
@@ -133,11 +133,11 @@ def test_return_without_a_value_is_allowed():
 
 
 def test_a_test_wants_a_name_in_quotes():
-    refuses("test works {\n}", "wants a plain name")
+    refuses_to_parse("test works {\n}", "wants a plain name")
 
 
 def test_a_parameterized_test_wants_in():
-    refuses('test "cases" for case [1] {\n}', "expected 'in' after a test's case")
+    refuses_to_parse('test "cases" for case [1] {\n}', "expected 'in' after a test's case")
 
 
 def test_a_parameterized_test_may_destructure_its_case():
@@ -161,18 +161,18 @@ def test_a_negative_literal_matches():
 
 
 def test_a_literal_outside_a_match_cannot_bind():
-    refuses("let [1] = xs", "literals only match in a match")
-    refuses("let {a: true} = r", "literals only match in a match")
+    refuses_to_parse("let [1] = xs", "literals only match in a match")
+    refuses_to_parse("let {a: true} = r", "literals only match in a match")
 
 
 def test_the_rest_of_a_pattern_comes_last():
-    refuses("let {...rest, a} = r", "gathers the rest, so it comes last")
-    refuses("let [...rest, a] = xs", "gathers the rest, so it comes last")
+    refuses_to_parse("let {...rest, a} = r", "gathers the rest, so it comes last")
+    refuses_to_parse("let [...rest, a] = xs", "gathers the rest, so it comes last")
 
 
 def test_an_empty_pattern_binds_nothing():
-    refuses("let {} = r", "an empty record pattern binds nothing")
-    refuses("let [] = xs", "an empty list pattern binds nothing")
+    refuses_to_parse("let {} = r", "an empty record pattern binds nothing")
+    refuses_to_parse("let [] = xs", "an empty list pattern binds nothing")
 
 
 def test_an_empty_list_pattern_matches_an_empty_list():
@@ -181,8 +181,8 @@ def test_an_empty_list_pattern_matches_an_empty_list():
 
 
 def test_something_that_is_not_a_pattern_at_all():
-    refuses("let [+] = xs", "expected a pattern")
-    refuses("match x {\n  let => 1\n}", "expected a pattern")
+    refuses_to_parse("let [+] = xs", "expected a pattern")
+    refuses_to_parse("match x {\n  let => 1\n}", "expected a pattern")
 
 
 def test_an_or_pattern_collects_its_options():
@@ -194,15 +194,15 @@ def test_an_or_pattern_collects_its_options():
 
 
 def test_an_empty_type_parameter_list_is_refused():
-    refuses("fn f[]() {\n}", "an empty type parameter list")
+    refuses_to_parse("fn f[]() {\n}", "an empty type parameter list")
 
 
 def test_an_or_union_takes_literals_only():
-    refuses('type X = "a" or num', "only literal types can form an 'or' union")
+    refuses_to_parse('type X = "a" or num', "only literal types can form an 'or' union")
 
 
 def test_an_or_union_holds_one_kind_of_literal():
-    refuses('type X = "a" or 1', "must mix one kind of literal")
+    refuses_to_parse('type X = "a" or 1', "must mix one kind of literal")
 
 
 def test_a_union_of_numbers_parses():
@@ -214,19 +214,19 @@ def test_a_union_of_bools_parses():
 
 
 def test_a_membership_type_starts_from_a_primitive():
-    refuses('type X = {a: num} in ["a"]', "membership type starts from num, str or bool")
+    refuses_to_parse('type X = {a: num} in ["a"]', "membership type starts from num, str or bool")
 
 
 def test_a_membership_type_wants_a_value():
-    refuses("type X = num in []", "wants at least one value")
+    refuses_to_parse("type X = num in []", "wants at least one value")
 
 
 def test_a_membership_type_lists_literals():
-    refuses("type X = num in [f()]", "lists literal values")
+    refuses_to_parse("type X = num in [f()]", "lists literal values")
 
 
 def test_a_membership_type_agrees_with_its_base():
-    refuses('type X = num in [1, "a"]', "is not a num")
+    refuses_to_parse('type X = num in [1, "a"]', "is not a num")
 
 
 def test_a_membership_type_of_bools_parses():
@@ -234,7 +234,7 @@ def test_a_membership_type_of_bools_parses():
 
 
 def test_where_constrains_a_primitive_or_a_list():
-    refuses("type X = {a: num} where it.a > 0", "where constrains num, str, bool, dur or a list")
+    refuses_to_parse("type X = {a: num} where it.a > 0", "where constrains num, str, bool, dur or a list")
 
 
 def test_a_parenthesised_type_is_its_inner_type():
@@ -242,7 +242,7 @@ def test_a_parenthesised_type_is_its_inner_type():
 
 
 def test_something_that_is_not_a_type_at_all():
-    refuses("let x: = 1", "expected a type")
+    refuses_to_parse("let x: = 1", "expected a type")
 
 
 def test_a_field_default_may_be_negative():
@@ -264,15 +264,15 @@ def test_a_field_default_may_be_a_bool():
 
 
 def test_a_field_default_must_be_a_literal():
-    refuses("type X = {a: num = f()}", "must be a literal")
+    refuses_to_parse("type X = {a: num = f()}", "must be a literal")
 
 
 def test_a_negated_default_must_be_a_number():
-    refuses("type X = {a: bool = -true}", "must be a literal")
+    refuses_to_parse("type X = {a: bool = -true}", "must be a literal")
 
 
 def test_an_optional_field_cannot_also_be_defaulted():
-    refuses("type X = {a: num? = 1}", "cannot be both optional and defaulted")
+    refuses_to_parse("type X = {a: num? = 1}", "cannot be both optional and defaulted")
 
 
 # expressions
@@ -294,7 +294,7 @@ def test_at_takes_a_confidence_and_never_a_type():
 
 
 def test_a_positional_argument_cannot_follow_a_named_one():
-    refuses("f(a: 1, 2)", "positional argument after a named one")
+    refuses_to_parse("f(a: 1, 2)", "positional argument after a named one")
 
 
 @pytest.mark.parametrize(
@@ -309,23 +309,23 @@ def test_a_positional_argument_cannot_follow_a_named_one():
     ],
 )
 def test_comma_separated_forms_require_the_comma(source):
-    refuses(source, "expected ','")
+    refuses_to_parse(source, "expected ','")
 
 
 def test_an_interpolation_holds_one_expression():
-    refuses('"${1 2}"', r"in \$\{\} interpolation")
+    refuses_to_parse('"${1 2}"', r"in \$\{\} interpolation")
 
 
 def test_to_does_not_chain():
-    refuses("1 to 2 to 3", "'to' does not chain")
+    refuses_to_parse("1 to 2 to 3", "'to' does not chain")
 
 
 def test_a_keyword_is_not_an_expression():
-    refuses("let x = else", "unexpected keyword 'else'")
+    refuses_to_parse("let x = else", "unexpected keyword 'else'")
 
 
 def test_a_stray_operator_is_not_an_expression():
-    refuses("let x = ,", "unexpected token ','")
+    refuses_to_parse("let x = ,", "unexpected token ','")
 
 
 def test_a_hash_after_code_is_a_remark_not_a_doc_comment():
@@ -333,14 +333,14 @@ def test_a_hash_after_code_is_a_remark_not_a_doc_comment():
 
 
 def test_an_expression_that_runs_off_the_end():
-    refuses("let x = 1 +", "unexpected end of file")
+    refuses_to_parse("let x = 1 +", "unexpected end of file")
 
 
 # doc comments
 
 
 def test_a_doc_comment_sits_on_a_declaration():
-    refuses("## a remark\n1 + 1", "sits on a let, fn or type declaration")
+    refuses_to_parse("## a remark\n1 + 1", "sits on a let, fn or type declaration")
 
 
 def test_a_doc_comment_joins_its_lines():
@@ -351,15 +351,15 @@ def test_a_doc_comment_joins_its_lines():
 
 
 def test_an_unterminated_block_is_refused():
-    refuses("fn f() {\n  1", "unterminated block")
+    refuses_to_parse("fn f() {\n  1", "unterminated block")
 
 
 def test_a_missing_operator_at_the_end_of_the_file_says_so():
-    refuses("fn f()", "expected '{' before the end of the file")
+    refuses_to_parse("fn f()", "expected '{' before the end of the file")
 
 
 def test_a_match_wants_an_arm():
-    refuses("match x {\n}", "match wants at least one arm")
+    refuses_to_parse("match x {\n}", "match wants at least one arm")
 
 
 # the pipe
@@ -424,4 +424,4 @@ def test_a_pipe_takes_its_position_from_the_target():
 
 
 def test_a_pipe_wants_a_name_after_it():
-    refuses("x |> 3", "a function name after '|>'")
+    refuses_to_parse("x |> 3", "a function name after '|>'")

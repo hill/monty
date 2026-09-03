@@ -20,6 +20,10 @@ class Parser:
         self.pos = 0
         self.depth = 0  # block nesting, so `test` can be refused below the top level
         self.loops = 0  # loop nesting, so `break` can be refused outside one
+        # The line of the `}` that closed the last block, for the node being
+        # built around it. Only the formatter reads it, to keep a comment
+        # written above the brace inside the block.
+        self.block_end = 0
 
     def peek(self, k: int = 0) -> Token:
         return self.toks[min(self.pos + k, len(self.toks) - 1)]
@@ -37,17 +41,27 @@ class Parser:
         t = self.peek()
         return t.kind == "KW" and t.value in kws
 
-    def at_soft(self, *words: str) -> bool:
-        """A word that acts as an operator here and is an ordinary name
-        anywhere else. It has to sit on the line it extends: otherwise a
-        statement opening with `to = 5` would be read as the tail of the
-        expression above it, and the misparse points nowhere useful."""
+    def at_soft(self, word: str, followed_by: str | None = None) -> bool:
+        """A word that acts as a keyword here and is an ordinary name
+        anywhere else. `followed_by` is an operator that has to come next
+        for the reading to be certain, as the brace does in `before {`."""
         t = self.peek()
+        if t.kind != "NAME" or t.value != word:
+            return False
+        if followed_by is None:
+            return True
+        after = self.peek(1)
+        return after.kind == "OP" and after.value == followed_by
+
+    def at_infix(self, word: str) -> bool:
+        """A soft keyword that extends the expression before it. It has to
+        sit on the line it extends: otherwise a statement opening with
+        `to = 5` would be read as the tail of the expression above it, and
+        the misparse points nowhere useful."""
         return (
-            t.kind == "NAME"
-            and t.value in words
+            self.at_soft(word)
             and self.pos > 0
-            and t.line == self.toks[self.pos - 1].line
+            and self.peek().line == self.toks[self.pos - 1].line
         )
 
     def expect_op(self, op: str) -> Token:
@@ -90,6 +104,8 @@ class Parser:
         return stmts
 
     def block(self) -> list:
+        """The statements between braces. The closing brace's line is left
+        in self.block_end, for the node the caller is about to build."""
         self.expect_op("{")
         stmts = []
         self.depth += 1
@@ -98,10 +114,8 @@ class Parser:
                 raise MontyError("unterminated block", self.peek().line)
             stmts.append(self.statement())
         self.depth -= 1
-        self.next()
+        self.block_end = self.next().line
         return stmts
-
-    DOCUMENTED = ()  # set below, after the class
 
     def statement(self) -> A.Node:
         if self.peek().kind == "DOC":
@@ -110,7 +124,7 @@ class Parser:
             while self.peek().kind == "DOC":
                 parts.append(self.next().value)
             node = self.bare_statement()
-            if not isinstance(node, Parser.DOCUMENTED):
+            if not isinstance(node, DOCUMENTED):
                 raise MontyError(
                     "a ## doc comment sits on a let, fn or type declaration",
                     doc_t.line,
@@ -127,7 +141,7 @@ class Parser:
             keyword = STATEMENTS.get(t.value)
             if keyword is not None:
                 return keyword(self)
-        if self.at_hook():
+        if self.at_soft("before", "{") or self.at_soft("after", "{"):
             return self.hook_stmt()
         expr = self.expression()
         if self.at_op("=") and isinstance(expr, (A.Name, A.Index, A.Attr)):
@@ -135,19 +149,7 @@ class Parser:
             return A.Assign(expr, self.expression(), line=t.line, col=t.col)
         return A.ExprStmt(expr, line=t.line, col=t.col)
 
-    def at_hook(self) -> bool:
-        """Soft keywords: `before` and `after` are too useful as names to
-        reserve, and a NAME followed by `{` is not valid otherwise."""
-        t = self.peek()
-        after = self.peek(1)
-        return (
-            t.kind == "NAME"
-            and t.value in ("before", "after")
-            and after.kind == "OP"
-            and after.value == "{"
-        )
-
-    def top_level(self, t: Token, what: str):
+    def require_top_level(self, t: Token, what: str):
         if self.depth:
             raise MontyError(f"{what} belongs at the top level of a file", t.line)
 
@@ -195,10 +197,10 @@ class Parser:
         if self.at_op("->"):
             self.next()
             ret_ann = self.type_expr()
-        body, arrow = self.fn_body(name.line)
+        body, arrow = self.fn_body()
         return A.FnDef(
             name.value, params, body, ret_ann=ret_ann, tyvars=tyvars, bounds=bounds,
-            arrow=arrow, line=name.line, col=name.col,
+            arrow=arrow, line=name.line, col=name.col, end=self.block_end,
         )
 
     def type_stmt(self) -> A.Node:
@@ -217,12 +219,13 @@ class Parser:
 
     def hook_stmt(self) -> A.Node:
         t = self.next()
-        self.top_level(t, repr(t.value))
-        return A.Hook(t.value, self.block(), line=t.line, col=t.col)
+        self.require_top_level(t, repr(t.value))
+        body = self.block()
+        return A.Hook(t.value, body, line=t.line, col=t.col, end=self.block_end)
 
     def foreign_stmt(self) -> A.Node:
         t = self.next()
-        self.top_level(t, "a foreign block")
+        self.require_top_level(t, "a foreign block")
         lib = self.next()
         if lib.kind != "STR":
             raise MontyError(
@@ -242,7 +245,7 @@ class Parser:
     def foreign_decl(self, structs: dict) -> A.Node:
         if self.at_kw("type"):
             raise MontyError("a C struct is declared with 'struct'", self.peek().line)
-        if self.peek().kind == "NAME" and self.peek().value == "struct":
+        if self.at_soft("struct"):
             declared = self.foreign_struct(structs)
             structs[declared.name] = declared
             return declared
@@ -279,7 +282,7 @@ class Parser:
 
     def native_stmt(self) -> A.Node:
         t = self.next()
-        self.top_level(t, "a native declaration")
+        self.require_top_level(t, "a native declaration")
         if self.at_kw("type"):
             self.next()
             name = self.expect_name("a type name after 'native type'")
@@ -307,7 +310,7 @@ class Parser:
         from .modules import default_alias  # modules parses a package with this parser
 
         t = self.next()
-        self.top_level(t, "a use")
+        self.require_top_level(t, "a use")
         spec = self.next()
         if spec.kind != "STR":
             raise MontyError(
@@ -322,15 +325,10 @@ class Parser:
 
     def assert_stmt(self) -> A.Node:
         t = self.next()
-        after = self.peek(1)
-        if (
-            self.peek().kind == "NAME"
-            and self.peek().value == "fails"
-            and after.kind == "OP"
-            and after.value == "{"
-        ):
+        if self.at_soft("fails", "{"):
             self.next()
-            return A.Assert(None, self.block(), line=t.line, col=t.col)
+            body = self.block()
+            return A.Assert(None, body, line=t.line, col=t.col, end=self.block_end)
         return A.Assert(self.expression(), line=t.line, col=t.col)
 
     def for_stmt(self) -> A.Node:
@@ -349,13 +347,14 @@ class Parser:
         body = self.loop_body()
         return A.For(
             var_value, iterable, body, pattern=pattern,
-            var_col=var_col, line=var_line, col=t.col,
+            var_col=var_col, line=var_line, col=t.col, end=self.block_end,
         )
 
     def while_stmt(self) -> A.Node:
         t = self.next()
         cond = self.expression()
-        return A.While(cond, self.loop_body(), line=t.line, col=t.col)
+        body = self.loop_body()
+        return A.While(cond, body, line=t.line, col=t.col, end=self.block_end)
 
     def loop_body(self) -> list:
         self.loops += 1
@@ -428,7 +427,7 @@ class Parser:
         """test "name" { ... }, optionally parameterized with the same
         `for <pattern> in <expr>` clause an ordinary loop uses."""
         t = self.next()
-        self.top_level(t, "a test")
+        self.require_top_level(t, "a test")
         label = self.next()
         if label.kind != "STR":
             raise MontyError(
@@ -447,16 +446,18 @@ class Parser:
                 raise MontyError("expected 'in' after a test's case variable", t.line)
             self.next()
             cases = self.expression()
+        body = self.block()
         return A.TestDef(
-            label.value, self.block(), var=var, var_col=var_col,
-            pattern=pattern, cases=cases, line=t.line, col=t.col,
+            label.value, body, var=var, var_col=var_col, pattern=pattern,
+            cases=cases, line=t.line, col=t.col, end=self.block_end,
         )
 
-    def fn_body(self, line: int) -> tuple[list, bool]:
+    def fn_body(self) -> tuple[list, bool]:
         """A block, or `=> expr` sugar for a body of one return."""
         if self.at_op("=>"):
             t = self.next()
             value = self.expression()
+            self.block_end = 0  # no brace closes an arrow body
             return [A.Return(value, line=t.line, col=t.col)], True
         return self.block(), False
 
@@ -473,8 +474,10 @@ class Parser:
                 guard = self.expression()
             self.expect_op("=>")
             # A brace after => opens a block; a record result needs parens.
-            body = self.block() if self.at_op("{") else self.expression()
-            arms.append(A.Arm(pattern, guard, body, line=head.line, col=head.col))
+            block = self.at_op("{")
+            body = self.block() if block else self.expression()
+            end = self.block_end if block else 0
+            arms.append(A.Arm(pattern, guard, body, line=head.line, col=head.col, end=end))
         self.next()
         if not arms:
             raise MontyError("match wants at least one arm", t.line)
@@ -504,11 +507,17 @@ class Parser:
         t = self.next()  # if
         cond = self.expression()
         then = self.block()
+        end = self.block_end
         other = None
         if self.at_kw("else"):
             self.next()
-            other = [self.if_stmt()] if self.at_kw("if") else self.block()
-        return A.If(cond, then, other, line=t.line, col=t.col)
+            if self.at_kw("if"):
+                nested = self.if_stmt()
+                other, end = [nested], nested.end
+            else:
+                other = self.block()
+                end = self.block_end
+        return A.If(cond, then, other, line=t.line, col=t.col, end=end)
 
     def param_list(self) -> list:
         """Parameters after the opening paren: names or destructuring
@@ -707,46 +716,55 @@ class Parser:
         return T.UnionT(tuple(members))
 
     def type_and(self) -> T.Type:
-        left = self.type_where()
+        left = self.type_constrained()
         while self.at_op("&"):
             self.next()
-            left = T.AndT(left, self.type_where())
+            left = T.AndT(left, self.type_constrained())
         return left
 
-    def type_where(self) -> T.Type:
-        base = self.type_postfix()
-        if self.at_kw("in"):
-            t = self.next()
-            if base not in (T.NUM, T.STR, T.BOOL):
+    def type_constrained(self) -> T.Type:
+        """A type and the clauses that narrow it: `in [...]` cuts it down to
+        a list of values, `where` to the ones a predicate accepts. Both may
+        appear, in that order."""
+        base = self.type_membership(self.type_postfix())
+        return self.type_refinement(base) if self.at_infix("where") else base
+
+    def type_membership(self, base: T.Type) -> T.Type:
+        """`num in [1, 2, 3]`, a union of the literals written out."""
+        if not self.at_kw("in"):
+            return base
+        t = self.next()
+        if base not in (T.NUM, T.STR, T.BOOL):
+            raise MontyError(
+                f"a membership type starts from num, str or bool, not {T.pretty_type(base)}",
+                t.line,
+            )
+        self.expect_op("[")
+        members = []
+        while not self.at_op("]"):
+            members.append(self.type_literal())
+            self.expect_separator("]")
+        self.next()
+        if not members:
+            raise MontyError("a membership type wants at least one value", t.line)
+        want = {T.NUM: "num", T.STR: "str", T.BOOL: "bool"}[base]
+        for m in members:
+            if m.kind != want:
                 raise MontyError(
-                    f"a membership type starts from num, str or bool, not {T.pretty_type(base)}",
+                    f"{T.pretty_type(m)} is not a {want}, and the base type is {want}",
                     t.line,
                 )
-            self.expect_op("[")
-            members = []
-            while not self.at_op("]"):
-                members.append(self.type_literal())
-                self.expect_separator("]")
-            self.next()
-            if not members:
-                raise MontyError("a membership type wants at least one value", t.line)
-            want = {T.NUM: "num", T.STR: "str", T.BOOL: "bool"}[base]
-            for m in members:
-                if m.kind != want:
-                    raise MontyError(
-                        f"{T.pretty_type(m)} is not a {want}, and the base type is {want}",
-                        t.line,
-                    )
-            base = T.UnionT(tuple(members))
-        if self.at_soft("where"):
-            t = self.next()
-            if not (isinstance(base, (T.ListT, T.NamedT)) or base in (T.NUM, T.STR, T.BOOL, T.DUR)):
-                raise MontyError(
-                    f"where constrains num, str, bool, dur or a list, not {T.pretty_type(base)}",
-                    t.line,
-                )
-            return T.RefinedT(base, self.expression())
-        return base
+        return T.UnionT(tuple(members))
+
+    def type_refinement(self, base: T.Type) -> T.Type:
+        """`num where it > 0`, the values a predicate accepts."""
+        t = self.next()
+        if not (isinstance(base, (T.ListT, T.NamedT)) or base in (T.NUM, T.STR, T.BOOL, T.DUR)):
+            raise MontyError(
+                f"where constrains num, str, bool, dur or a list, not {T.pretty_type(base)}",
+                t.line,
+            )
+        return T.RefinedT(base, self.expression())
 
     def type_literal(self) -> T.LitT:
         t = self.next()
@@ -934,12 +952,12 @@ class Parser:
 
     def comparison(self) -> A.Node:
         left = self.bit_xor()
-        while self.at_op("==", "!=", "<", "<=", ">", ">=") or self.at_kw("in") or self.at_soft("near"):
+        while self.at_op("==", "!=", "<", "<=", ">", ">=") or self.at_kw("in") or self.at_infix("near"):
             t = self.next()
             if t.value == "near":
                 right = self.bit_xor()
                 within = None
-                if self.at_soft("within"):
+                if self.at_infix("within"):
                     self.next()
                     within = self.bit_xor()
                 left = A.Near(left, right, within, line=t.line, col=t.col)
@@ -981,10 +999,10 @@ class Parser:
 
     def estimate(self) -> A.Node:
         left = self.shift()
-        if self.at_soft("to"):
+        if self.at_infix("to"):
             t = self.next()
             left = A.Binary("to", left, self.shift(), line=t.line, col=t.col)
-            if self.at_soft("to"):
+            if self.at_infix("to"):
                 raise MontyError("'to' does not chain, write one range", self.peek().line)
         return left
 
@@ -1152,8 +1170,11 @@ class Parser:
             if self.at_op("->"):
                 self.next()
                 ret_ann = self.type_expr()
-            body, arrow = self.fn_body(t.line)
-            return A.FnExpr(params, body, ret_ann=ret_ann, arrow=arrow, line=t.line, col=t.col)
+            body, arrow = self.fn_body()
+            return A.FnExpr(
+                params, body, ret_ann=ret_ann, arrow=arrow,
+                line=t.line, col=t.col, end=self.block_end,
+            )
         raise MontyError(f"unexpected keyword {t.value!r}", t.line)
 
     def fstring(self, t: Token) -> A.Node:
@@ -1222,7 +1243,9 @@ class Parser:
         return A.RecordLit(fields, line=t.line, col=t.col)
 
 
-Parser.DOCUMENTED = (
+# The declarations a ## doc comment may sit on. Everything else takes a
+# plain remark instead.
+DOCUMENTED = (
     A.Let, A.LetPattern, A.LetPair, A.FnDef, A.TypeDecl, A.NativeFn, A.NativeType,
 )
 

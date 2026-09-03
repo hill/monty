@@ -33,7 +33,7 @@ def test_parses_code_and_markdown_cells():
 def test_replaces_only_one_cell_and_checks_revision():
     document = parse_notebook(SOURCE)
 
-    updated = document.replace_cell(1, "let cutoff = slider(0, 1, value: 0.9)\ncutoff")
+    updated = document.replace_cells({1: "let cutoff = slider(0, 1, value: 0.9)\ncutoff"})
 
     assert "value: 0.9" in updated
     assert document.cells[0].source in updated
@@ -45,7 +45,7 @@ def test_replace_cell_preserves_crlf_line_endings():
     source = "# %% value\r\nlet x = 1\r\nx\r\n"
     document = parse_notebook(source)
 
-    updated = document.replace_cell(0, "let x = 2\nx")
+    updated = document.replace_cells({0: "let x = 2\nx"})
 
     assert updated == "# %% value\r\nlet x = 2\r\nx\r\n"
 

@@ -46,7 +46,7 @@ ONE_CHAR = set("+-*/%<>=~@|(){}[],:.?&^")
 
 @dataclass
 class Token:
-    kind: str  # NUM DUR STR NAME KW OP EOF
+    kind: str  # NUM DUR STR FSTR NAME KW OP DOC EOF
     value: object
     line: int
     col: int = 0
@@ -75,6 +75,9 @@ class _Scanner:
         self.line = 1
         self.line_start = 0
         self.toks: list[Token] = []
+        # Remarks reach no later stage, so only the formatter, which has to
+        # put them back where they were, ever reads these.
+        self.comments: list[tuple[int, str]] = []
 
     def col(self, at: int) -> int:
         return at - self.line_start + 1
@@ -123,6 +126,8 @@ class _Scanner:
         if is_doc:
             text = self.src[start + 2 : self.i].removeprefix(" ")
             self.emit("DOC", text.rstrip(), start)
+        else:
+            self.comments.append((self.line, self.src[start : self.i].rstrip()))
 
     def read_number(self):
         start = self.i
@@ -245,9 +250,22 @@ class _Scanner:
         return k
 
 
-def lex(src: str) -> list[Token]:
+def _scan(src: str) -> _Scanner:
     scanner = _Scanner(src)
     while scanner.i < scanner.n:
         scanner.step()
+    return scanner
+
+
+def lex(src: str) -> list[Token]:
+    scanner = _scan(src)
     scanner.emit("EOF", None, scanner.n)
     return scanner.toks
+
+
+def comments(src: str) -> list[tuple[int, str]]:
+    """Every remark in the source, with the line it was written on. Doc
+    comments are absent: they are tokens, and the parser hangs them on the
+    declaration below. A # inside a string is text, which is why this comes
+    from the lexer rather than a scan of the lines."""
+    return _scan(src).comments

@@ -290,6 +290,14 @@ def test_a_double_hash_after_code_is_an_ordinary_comment():
     assert kinds("x ## not a doc") == ["NAME", "EOF"]
 
 
+def test_comments_are_collected_with_their_lines_and_doc_comments_are_not():
+    from monty.lexer import comments
+
+    src = 'let a = "x ${f("#y")} z"  # real\n## a doc\nlet b = 2\n'
+
+    assert comments(src) == [(1, "# real")]
+
+
 def test_a_doc_comment_loses_one_leading_space_and_its_trailing_ones():
     assert only("##  two spaces").value == " two spaces"
     assert only("##trailing   ").value == "trailing"
