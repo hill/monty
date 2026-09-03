@@ -662,11 +662,11 @@ One method family covers the three types.
 let img = image("desk.jpg")
 img.text()                      # OCR
 img.find("mug")                 # regions with evidence, filter with @ 0.8
-img.count("mug")                # a distribution over ints
+img.count("mug")                # a distribution over ints, needs a calibrated detector
 img.describe()  img.ask("what brand is the laptop?")
 img.ask({total: "num", vendor: "str"})   # the record is the schema
 img ~ "a tidy desk"             # CLIP similarity
-"mug" in img                    # Bernoulli evidence
+"mug" in img                    # Bernoulli evidence, needs a calibrated detector
 
 let call = audio("call.m4a")
 call.text()                     # transcript with word timestamps

@@ -28,6 +28,9 @@ class Provider:
 
     name = "provider"
     model_id = "unknown"
+    # `count` and `in` read a detection's confidence as a probability,
+    # which only a calibrated detector can promise. YOLO does not, so
+    # the fake provider is the only one that sets this today.
     calibrated_confidence = False
 
 

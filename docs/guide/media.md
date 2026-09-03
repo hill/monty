@@ -53,6 +53,12 @@ print(buses)
 
 Ask for the probability rather than the number when the decision matters.
 
+`count` and `"bus" in photo` turn a detector's confidence into a
+probability, which is honest only when the detector is calibrated. YOLO
+is not, so both need a provider that says it is, and today only the fake
+one used by the tests does. `find` never needs it, since it hands back
+the regions with their confidence.
+
 ```monty
 let photo = image("examples/bus.jpg")
 let buses = photo.count("bus")
