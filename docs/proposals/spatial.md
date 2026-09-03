@@ -103,7 +103,7 @@ rather than adding one, the same type dispatch `in` and `overlaps` use.
 A pair result combines geometry with the two detections' evidence.
 Geometry is crisp. The boxes either satisfy the relation or they do not.
 Evidence is the product of the two Bernoullis, computed by lifting over the
-two memoised sample vectors (`Region.evidence` at `monty/media.py:414-422`),
+two memoised sample vectors (`_detection_evidence` at `monty/media.py:204-215`),
 so a region used twice stays correlated as it does everywhere else in monty.
 
 ```text
@@ -124,7 +124,7 @@ means other people.
 This treats detector scores as probabilities. DESIGN.md warns against that,
 and the warning stands. The note keeps the trade-off visible rather than
 hiding it. The `in` operator already makes the same assumption with the same
-noisy-OR (`monty/media.py:240-246`), the provenance chips show which model
+noisy-OR (`monty/media.py:281-290`), the provenance chips show which model
 produced the score, and calibration is a provider concern that belongs in the
 evidence type when it arrives.
 
@@ -153,8 +153,8 @@ from treating the result as a bool.
 
 Spatio-temporal queries, such as "a person left of a bus while the bus is
 stopped", need two things the runtime discards today. `MVideo.m_find`
-(`monty/media.py:590-610`) keeps only the best confidence per run of frames
-and throws away the per-frame regions. `m_frames` (`monty/media.py:575-586`)
+(`monty/media.py:683-702`) keeps only the best confidence per run of frames
+and throws away the per-frame regions. `m_frames` (`monty/media.py:664-678`)
 returns bare images with no timestamps. Once a clip carries its regions, the
 same operators apply frame by frame.
 

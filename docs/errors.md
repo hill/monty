@@ -161,7 +161,7 @@ extraction with an issue naming the field.
 
 The inline schema form is not. `img.ask({total: "num"})` types every field
 optional (`monty/methods.py:341-354`), so a receipt with no total is a valid
-record with `total == missing`. `_coerce_record` (`monty/media.py:62-74`)
+record with `total == missing`. `_schema_from_record` (`monty/media.py:49-59`)
 turns a bad number into `missing` but turns any value into a `bool` or a
 `str` without complaint. DESIGN.md, "It should not silently discard
 information", forbids coercing malformed fields into plausible values.

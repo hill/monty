@@ -53,7 +53,7 @@ nothing. Changing `"mug"` to `"cup"` changes the identity of `count` and of
 ## What it buys
 
 A stable seed. Today the seed is `sha256(revision + name or source)`
-(`monty/notebook.py:211-215`), and `revision` is the hash of the whole file.
+(`monty/notebook.py:176-181`), and `revision` is the hash of the whole file.
 Any edit anywhere reseeds every stochastic cell, so a typo fix in the
 introduction changes the histogram three cells down. With the identity as
 the seed, a cell's samples change only when the cell or an ancestor changes.
@@ -107,7 +107,7 @@ no tick and no count.
 ## Limitations
 
 Frames and crops are written to a per-process temporary directory
-(`monty/media.py:15-19`) with names derived from `hash()`. A restored video
+(`monty/media.py:20-30`) with names derived from a content hash. A restored video
 cell will usually fail the artifact check until scratch files move under the
 cache directory with content-derived names. That is the next piece of work.
 

@@ -48,10 +48,6 @@ def test_unterminated_interpolation():
         parse('"${1 + ')
 
 
-def test_the_f_prefix_is_taught_away():
-    with pytest.raises(MontyError, match="f prefix is gone"):
-        parse('f"hi {name}"')
-
 
 def test_template_type_is_str():
     assert errors('let s: str = "${1}"') == []

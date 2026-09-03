@@ -420,16 +420,6 @@ def has_yield(stmts: list) -> bool:
     return False
 
 
-def has_hole(value) -> bool:
-    """Whether an AST value contains a typed hole."""
-    if isinstance(value, Hole):
-        return True
-    if isinstance(value, Node):
-        return any(has_hole(part) for part in vars(value).values())
-    if isinstance(value, (list, tuple)):
-        return any(has_hole(part) for part in value)
-    return False
-
 @dataclass
 class TypeDecl(Node):
     name: str

@@ -1,16 +1,14 @@
 # Demonstrations
 
-> Design note. Estimates and match are implemented, so the first two
-> demos run today. The rest waits.
+> Design note. Demos 1, 2, 5 and 7 rest on features that have shipped
+> (estimates, pattern matching, schemas and the error model) and run
+> today. Demos 3, 4 and 6 rest on the notes still in this folder.
 
-> The other notes each argue for one feature. These are the programs you
-> could write if all of them landed.
-
-Seven notes in this folder propose seven pieces: estimates, spatial and
-temporal relations, pattern matching, schemas, the `??` operator, cell
-identity. Each is argued alone. This note puts them together, because the
-case for a feature is easiest to see beside the features it composes with,
-and because writing the programs is the cheapest way to find where the
+Two notes in this folder, spatial relations and cell identity, each
+argue for one feature, and the notes that have moved up to `docs/`
+argued for the rest. This note puts them together, because the case for
+a feature is easiest to see beside the features it composes with, and
+because writing the programs is the cheapest way to find where the
 designs rub.
 
 Every program below is hand-written against the notes and hand-checked.
@@ -120,7 +118,7 @@ error (line 18): reply is not a Receipt
 ```
 
 Compare what happens today. `ask` marks every field optional
-(`monty/check.py:836`) and `_coerce_record` (`monty/media.py:49-64`) turns
+(`monty/methods.py:341-354`) and `_schema_from_record` (`monty/media.py:49-59`) turns
 a malformed number into `missing` and anything at all into a `str`. So
 today this receipt is *valid*, with `total == missing` and
 `currency == "GBP"`, and the error surfaces three functions later as a bad
@@ -169,7 +167,7 @@ fn route(r: Receipt) -> str {
 
 Written with `if`, the first arm needs `let tax = r.tax` on its own line
 before the comparison, because narrowing only works on a bare name
-(`monty/check.py:257-278`) — that is why `examples/receipts.monty` binds
+(`monty/check.py:1214-1235`), which is why `examples/receipts.monty` binds
 the field first. `match` narrows the field in place. Record patterns are
 open, so when the vendor adds a `loyalty_id` field next quarter, `route`
 keeps compiling.
@@ -255,7 +253,7 @@ entered after open: <person 01:12-01:26> ~ bernoulli(0.78) via yolo-world
 
 What this demo cannot do is the question everyone asks next: *a person left
 of the forklift while the forklift is moving*. `MVideo.m_find`
-(`monty/media.py:590-610`) keeps one confidence per run of frames and
+(`monty/media.py:683-702`) keeps one confidence per run of frames and
 throws the per-frame regions away, so there is nothing to relate spatially
 inside a clip. `spatial.md` puts that under Future, and it is the single
 change that would make the temporal half as useful as the spatial half.
@@ -347,7 +345,7 @@ to `"can"` and exactly two cells go stale.
 
 The reason this matters is the seed. Today it is
 `sha256(revision + name)` where `revision` hashes the whole file
-(`monty/notebook.py:211-215`), so fixing a typo in the introduction
+(`monty/notebook.py:176-181`), so fixing a typo in the introduction
 reshuffles every sample vector and the histogram three cells down moves.
 A reader watching a distribution wobble for no reason stops trusting the
 distribution.
@@ -409,7 +407,7 @@ by reading the designs.
 ## Sources
 
 The demos take their designs from the notes beside them and add nothing.
-See [`estimates.md`](estimates.md), [`spatial.md`](spatial.md),
-[`patterns.md`](patterns.md), [`schemas.md`](schemas.md),
-[`errors.md`](errors.md), [`identity.md`](identity.md) and
-[`notebook.md`](notebook.md) for the papers each borrows from.
+See [`estimates.md`](../estimates.md), [`spatial.md`](spatial.md),
+[`patterns.md`](../patterns.md), [`schemas.md`](../schemas.md),
+[`errors.md`](../errors.md), [`identity.md`](identity.md) and
+[`notebook.md`](../notebook.md) for the papers each borrows from.

@@ -104,12 +104,6 @@ class _Scanner:
             self.read_comment()
         elif c.isdigit() or (c == "." and self.peek().isdigit()):
             self.read_number()
-        elif c == "f" and self.peek() == '"':
-            raise MontyError(
-                "the f prefix is gone, every string interpolates",
-                self.line,
-                hint='"hi ${name}"',
-            )
         elif c == '"':
             self.read_string()
         elif c.isalpha() or c == "_":

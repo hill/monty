@@ -175,7 +175,7 @@ type lie about what the data looked like.
 3. A validation failure SHOULD report every issue with its path, not the
    first one.
 4. Conversion SHOULD NOT coerce silently. A string in a number field fails.
-   `_coerce_record` (`monty/media.py:62-74`) goes away with the string
+   `_schema_from_record` (`monty/media.py:49-59`) goes away with the string
    schema language.
 5. Constraints SHOULD be pure. No model calls, no file reads, no effects in
    a `where`.

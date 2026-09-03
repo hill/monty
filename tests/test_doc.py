@@ -6,7 +6,7 @@ from conftest import diags, write
 from monty import cli
 from monty.errors import MontyError
 from monty.format import format_source
-from monty.mttest import test_project
+from monty.mttest import test_project as run_project
 from monty.parser import parse
 
 # attachment
@@ -65,7 +65,7 @@ def test_doctests_run_and_fail_loudly(tmp_path, monkeypatch, capsys):
         "fn inc(n: num) -> num {\n  return n + 1\n}\n",
     )
     monkeypatch.chdir(tmp_path)
-    assert test_project(None) == 1
+    assert run_project(None) == 1
     captured = capsys.readouterr()
     assert "1 passed, 1 failed" in captured.out
     assert "doc inc(41)" in captured.err
@@ -76,7 +76,7 @@ def test_doctests_run_and_fail_loudly(tmp_path, monkeypatch, capsys):
 def test_a_file_with_only_docs_and_no_examples_is_not_executed(tmp_path, monkeypatch, capsys):
     write(tmp_path, "quiet.mt", '## A note on [greet].\nfn greet() -> str { return "hi" }\nprint(greet())\n')
     monkeypatch.chdir(tmp_path)
-    assert test_project(None) == 0
+    assert run_project(None) == 0
     assert "no tests found" in capsys.readouterr().out
 
 
@@ -84,11 +84,11 @@ def test_doctests_are_seeded_stably(tmp_path, monkeypatch, capsys):
     src = "## A sample.\n##\n##   mean(gauss(10, 2))  #=> {answer}\nlet g = 1\n"
     write(tmp_path, "a.mt", src.replace("{answer}", "10"))
     monkeypatch.chdir(tmp_path)
-    test_project(None)
+    run_project(None)
     got = [line for line in capsys.readouterr().err.splitlines() if "got" in line]
     answer = got[0].split()[-1] if got else "10"
     write(tmp_path, "a.mt", src.replace("{answer}", answer))
-    assert test_project(None) == 0
+    assert run_project(None) == 0
 
 
 # formatting and monty doc

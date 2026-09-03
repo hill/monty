@@ -262,10 +262,6 @@ def test_an_interpolation_carries_its_own_line_and_column():
     assert parts[1][2:] == (1, 6)
 
 
-def test_the_f_prefix_teaches_the_new_form():
-    with pytest.raises(MontyError, match="the f prefix is gone"):
-        lex('f"old {x}"')
-
 
 def test_an_f_that_is_not_followed_by_a_quote_is_a_name():
     assert kinds("f") == ["NAME", "EOF"]
@@ -350,7 +346,6 @@ def test_the_eof_token_lands_past_the_last_character():
     [
         ("1.2.3", "bad number '1.2.3'"),
         ('"${x} unclosed', "unterminated string"),
-        ('f"old prefix"', "the f prefix is gone"),
         ('"${"', "unterminated ${} interpolation"),
         ('"${x"', "unterminated ${} interpolation"),
         ('"${}"', "empty ${} interpolation"),
