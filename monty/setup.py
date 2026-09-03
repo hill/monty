@@ -3,12 +3,14 @@
 import shutil
 import subprocess
 import sys
-import urllib.error
-import urllib.request
 from pathlib import Path
 
+from .providers.openai_compat import VLM_PROBES, reachable
 from .providers.remote import runtime_dir, worker_available
 
+# The same list as the media extra in pyproject.toml, kept here because a
+# frozen binary ships without that file. tests/test_packaging.py holds the
+# two together.
 RUNTIME_PYPROJECT = """\
 [project]
 name = "monty-runtime"
@@ -44,16 +46,6 @@ def _check(label: str, ok: bool, fix: str):
     return ok
 
 
-def _vlm_reachable() -> bool:
-    for url in ("http://localhost:11434/api/version", "http://localhost:8080/v1/models"):
-        try:
-            urllib.request.urlopen(url, timeout=2)
-            return True
-        except (urllib.error.URLError, OSError):
-            continue
-    return False
-
-
 def main() -> int:
     uv = shutil.which("uv")
     if uv is None:
@@ -78,7 +70,7 @@ def main() -> int:
     _check("ffmpeg", shutil.which("ffmpeg") is not None, "brew install ffmpeg")
     _check(
         "vlm server",
-        _vlm_reachable(),
+        any(reachable(url) for url in VLM_PROBES),
         "llama-server, LM Studio or ollama, or set MONTY_VLM_URL",
     )
     print('\nmodel weights download on first use. try: monty repl, then image("x.jpg").text()')

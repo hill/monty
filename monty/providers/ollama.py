@@ -5,10 +5,10 @@ import urllib.error
 import urllib.request
 
 from ..errors import MontyError
-from .base import Provider
+from .base import VLMProvider
 
 
-class OllamaVLM(Provider):
+class OllamaVLM(VLMProvider):
     """Vision-language operations over Ollama's chat API."""
 
     name = "ollama"
@@ -43,23 +43,3 @@ class OllamaVLM(Provider):
                 hint=f"ollama serve, then ollama pull {self.model}",
             )
         return data["message"]["content"]
-
-    def describe(self, paths):
-        prompt = "Describe this image in two sentences." if len(paths) == 1 else (
-            "These are frames sampled from one video, in order. "
-            "Describe what happens in two sentences."
-        )
-        return self._chat(prompt, paths).strip()
-
-    def ask(self, paths, question, schema=None):
-        if schema is not None:
-            prompt = question or (
-                "Extract the requested fields from the image. "
-                "Answer with JSON matching the schema."
-            )
-            raw = self._chat(prompt, paths, schema=schema)
-            try:
-                return json.loads(raw)
-            except json.JSONDecodeError:
-                raise MontyError(f"the model returned invalid JSON: {raw[:120]}")
-        return self._chat(question, paths).strip()

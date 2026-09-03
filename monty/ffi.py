@@ -381,7 +381,6 @@ def bind(lib_name: str, name: str, params: list, ret, base=None, names=()):
         raise MontyError(f"{lib_name} does not export {name!r}")
     handle.argtypes = [c_type(p) for p in params]
     handle.restype = c_type(ret)
-    takes_callback = any(isinstance(p, Callback) for p in params)
 
     def call(interpreter, line, *args, **given):
         if given:
@@ -416,8 +415,6 @@ def bind(lib_name: str, name: str, params: list, ret, base=None, names=()):
         return _result(ret, returned, name)
 
     call.wants_interpreter = True
-    call.foreign_name = name
-    call.takes_callback = takes_callback
     return call
 
 

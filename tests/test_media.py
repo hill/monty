@@ -2,7 +2,7 @@ import pytest
 
 from monty import dist as D
 from monty.errors import MontyError
-from monty.media import MAudio, MImage, MVideo, Region, _coerce_record, _cosine
+from monty.media import MAudio, MImage, MVideo, Region, _coerce_record, cosine
 from monty.values import MISSING, Duration
 
 
@@ -81,7 +81,7 @@ def test_an_image_rejects_a_region_from_another_source(tmp_path, desk):
 
 def test_cosine_rejects_vectors_with_different_dimensions():
     with pytest.raises(MontyError, match="same dimension"):
-        _cosine([1.0, 2.0], [1.0])
+        cosine([1.0, 2.0], [1.0])
 
 
 def test_at_filters_regions(run, desk):

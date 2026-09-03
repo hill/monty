@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from ..errors import MontyError
-from .base import Provider
+from .base import Provider, model_ids
 
 
 def runtime_dir() -> Path:
@@ -44,7 +44,7 @@ class WorkerClient:
             text=True,
         )
         self._next_id = 0
-        self.model_ids = self.request("hello")["model_ids"]
+        self.request("hello")  # the venv answers before any model is asked for
 
     def request(self, op: str, **params):
         with self._lock:
@@ -86,7 +86,9 @@ class WorkerProvider(Provider):
     def __init__(self, capability: str):
         self.name = self.NAMES.get(capability, capability)
         self.client = WorkerClient.shared()
-        self.model_id = self.client.model_ids.get(capability, f"worker-{capability}")
+        # The worker loads the model the environment names, and so does the
+        # in-process provider, so one table answers for both.
+        self.model_id = model_ids().get(capability, f"worker-{capability}")
 
     def ocr(self, path):
         return self.client.request("ocr", path=path)
@@ -102,6 +104,3 @@ class WorkerProvider(Provider):
 
     def transcribe(self, path):
         return self.client.request("transcribe", path=path)
-
-    def crop(self, path, box) -> str:
-        return self.client.request("crop", path=path, box=list(box))["path"]

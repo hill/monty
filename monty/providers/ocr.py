@@ -1,11 +1,11 @@
-from .base import Provider, missing_dep
+from .base import OCR, Provider, missing_dep, model_ids
 
 
 class VisionOCR(Provider):
     """Apple's Vision framework via ocrmac. No model download, ~100-300ms."""
 
     name = "apple-vision"
-    model_id = "apple-vision-ocr-1"
+    model_id = model_ids()[OCR]
 
     def ocr(self, path):
         try:

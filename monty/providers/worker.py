@@ -16,21 +16,11 @@ import tempfile
 
 _models = {}
 
-MODEL_IDS = {
-    "ocr": "apple-vision-ocr-1",
-    "embed": "open_clip/{arch}/{weights}".format(
-        arch=os.environ.get("MONTY_CLIP_MODEL", "MobileCLIP-S2"),
-        weights=os.environ.get("MONTY_CLIP_WEIGHTS", "datacompdr"),
-    ),
-    "detect": "yolo-world/{w}".format(w=os.environ.get("MONTY_YOLO_MODEL", "yolov8s-worldv2.pt")),
-    "transcribe": "mlx-whisper/{m}".format(
-        m=os.environ.get("MONTY_WHISPER_MODEL", "mlx-community/whisper-large-v3-turbo")
-    ),
-}
-
 
 def op_hello():
-    return {"model_ids": MODEL_IDS}
+    """Proof the venv starts. Cache keys are the caller's, because the
+    caller and this process read the same environment for model names."""
+    return {"ok": True}
 
 
 def op_ocr(path):

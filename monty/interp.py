@@ -29,13 +29,14 @@ from .values import (
     Closure,
     Duration,
     JsonValue,
-    Module,
     MontyMap,
     MontySet,
+    Namespace,
     Socket,
     Stream,
     pretty,
     pretty_block,
+    seconds,
 )
 
 
@@ -86,7 +87,6 @@ class Env:
         self.vars[name] = value
 
 
-NUM_T = T.NUM
 _UNLOADED = object()  # the native half has not been looked for yet
 _UNBOUND = object()  # no binding, as against a binding whose value is nil
 
@@ -145,7 +145,7 @@ def similarity(a, b, line: int) -> float:
             return left.similarity(right)
     if isinstance(a, str) and isinstance(b, str):
         p = runtime().provider(providers.EMBED)
-        return M._cosine(p.embed_text(a), p.embed_text(b))
+        return M.cosine(p.embed_text(a), p.embed_text(b))
     raise MontyError(f"cannot take ~ of {pretty(a)} and {pretty(b)}", line)
 
 
@@ -201,8 +201,6 @@ def arith(op: str, left, right, line: int):
 def compare(op: str, left, right, line: int):
     if lifted(left, right):
         return D.lift2(COMPARE[op], left, right)
-    if isinstance(left, Duration) and isinstance(right, Duration):
-        return COMPARE[op](left.seconds, right.seconds)
     if op in ("==", "!="):
         eq = monty_eq(left, right)
         return eq if op == "==" else not eq
@@ -335,8 +333,8 @@ def match_value(pattern, value):
 
 
 def duration_arith(op: str, left, right, line: int):
-    ls = left.seconds if isinstance(left, Duration) else left
-    rs = right.seconds if isinstance(right, Duration) else right
+    ls = seconds(left)
+    rs = seconds(right)
     both = isinstance(left, Duration) and isinstance(right, Duration)
     if op in ("+", "-") and both:
         return Duration(ARITH[op](ls, rs))
@@ -345,6 +343,16 @@ def duration_arith(op: str, left, right, line: int):
     if op == "/" and isinstance(left, Duration):
         return ls / rs if both else Duration(ls / rs)
     raise MontyError(f"cannot {op} {pretty(left)} and {pretty(right)}", line)
+
+
+def hole_error(line: int) -> MontyError:
+    """A hole is caught before the run starts and again if one is reached
+    inside a function the checker never saw, so both say the same thing."""
+    return MontyError(
+        "cannot run a program with a typed hole",
+        line,
+        hint="ask `monty mentat` what fits here",
+    )
 
 
 class Interpreter:
@@ -404,12 +412,7 @@ class Interpreter:
         if check.diags:
             raise MontyCheckError(check.diags)
         if check.holes:
-            first = check.holes[0].node
-            raise MontyError(
-                "cannot run a program with a typed hole",
-                first.line,
-                hint="ask `monty mentat` what fits here",
-            )
+            raise hole_error(check.holes[0].node.line)
         # Declare top-level names first, so a call may appear above the
         # function it names and a type may name one declared later. Twice,
         # because a declaration can depend on another; the first round is
@@ -489,13 +492,12 @@ class Interpreter:
         return None
 
     def closure(self, name: str, params: list, body: list, env: Env) -> Closure:
-        made = Closure(
+        return Closure(
             name, [p.name for p in params], body, env,
             {p.name: p.default for p in params if p.default is not None},
             {i: p.pattern for i, p in enumerate(params) if p.pattern is not None},
+            A.has_yield(body),
         )
-        made.is_generator = A.has_yield(body)
-        return made
 
     def exec_let(self, stmt, env: Env):
         result = self.eval(stmt.value, env)
@@ -530,7 +532,7 @@ class Interpreter:
 
     def exec_use(self, spec: str, alias: str, env: Env):
         module = self.loader.load(spec, self.path)
-        env.declare(alias, Module(alias, {n: module.env.vars[n] for n in module.values}))
+        env.declare(alias, Namespace(alias, {n: module.env.vars[n] for n in module.values}))
         for name, t in module.types.items():
             self.types[f"{alias}.{name}"] = t
 
@@ -694,7 +696,7 @@ class Interpreter:
                     raise MontyError(f"cannot assign into {pretty(container)}", target.line)
             case A.Attr(obj=obj, name=name):
                 container = self.eval(obj, env)
-                if isinstance(container, Module):
+                if isinstance(container, Namespace):
                     raise MontyError(
                         f"cannot assign into the module {container.name!r}", target.line
                     )
@@ -724,11 +726,7 @@ class Interpreter:
             case A.Missing():
                 return MISSING
             case A.Hole():
-                raise MontyError(
-                    "cannot run a program with a typed hole",
-                    node.line,
-                    hint="ask `monty mentat` what fits here",
-                )
+                raise hole_error(node.line)
             case A.FString(parts=parts):
                 return self.fstring(parts, env)
             case A.FnExpr(params=params, body=body):
@@ -863,7 +861,7 @@ class Interpreter:
 
     def eval_attr(self, node, env: Env):
         target = self.eval(node.obj, env)
-        if isinstance(target, Module):
+        if isinstance(target, Namespace):
             if node.name not in target.fields:
                 raise MontyError(f"module {target.name!r} has no {node.name!r}", node.line)
             return target.fields[node.name]
@@ -984,7 +982,7 @@ class Interpreter:
         """The conversion behind `as`, shared with an annotated let, so both
         report the same failure."""
         t = self.resolve_type(ann, line)
-        if t == NUM_T and isinstance(value, str):
+        if t == T.NUM and isinstance(value, str):
             # x as num parses a string at the top level only; a string in
             # a number field still fails.
             try:
@@ -1128,7 +1126,7 @@ class Interpreter:
 
     def call_closure(self, fn, args: list, kwargs: dict, line: int, piped: str = ""):
         env = self.call_env(fn, args, kwargs, line, piped)
-        if getattr(fn, "is_generator", False):
+        if fn.is_generator:
             def gen():
                 try:
                     yield from self.exec_gen(fn.body, env)
@@ -1144,7 +1142,7 @@ class Interpreter:
 
     def method(self, target, name: str, args: list, kwargs: dict, line: int,
                env: Env, piped: str = ""):
-        if isinstance(target, (Module, dict)):
+        if isinstance(target, (Namespace, dict)):
             return self.field_method(target, name, args, kwargs, line, env, piped)
         handler = getattr(target, "m_" + name, None)
         if handler is not None:
@@ -1167,10 +1165,10 @@ class Interpreter:
 
     def field_method(self, target, name: str, args: list, kwargs: dict, line: int,
                      env: Env, piped: str = ""):
-        fields = target.fields if isinstance(target, Module) else target
+        fields = target.fields if isinstance(target, Namespace) else target
         if name in fields:
             return self.call(fields[name], args, kwargs, line, piped)
-        what = f"module {target.name!r}" if isinstance(target, Module) else "record"
+        what = f"module {target.name!r}" if isinstance(target, Namespace) else "record"
         raise MontyError(f"{what} has no {name!r}", line)
 
 
@@ -1678,10 +1676,10 @@ def _parse_json(text: str, path):
 
 
 def _connect(host, port, timeout=None, tls=False):
-    seconds = timeout.seconds if isinstance(timeout, Duration) else 10.0
+    wait = seconds(timeout, 10.0)
     address = f"{host}:{int(port)}"
     try:
-        raw = socketlib.create_connection((str(host), int(port)), timeout=seconds)
+        raw = socketlib.create_connection((str(host), int(port)), timeout=wait)
     except OSError as error:
         raise MontyError(f"could not connect to {address}: {error}") from None
     if tls:
@@ -1754,9 +1752,9 @@ def _near(a, b, within=None):
         return a.compare(b, within)["same"]
     if isinstance(a, Duration) != isinstance(b, Duration):
         raise MontyError(f"near cannot compare {pretty(a)} and {pretty(b)}")
-    x = a.seconds if isinstance(a, Duration) else a
-    y = b.seconds if isinstance(b, Duration) else b
-    tolerance = within.seconds if isinstance(within, Duration) else within
+    x = seconds(a)
+    y = seconds(b)
+    tolerance = seconds(within)
     if tolerance is None:
         # One part in a million, with an absolute floor so comparisons
         # against zero do not demand exactness.

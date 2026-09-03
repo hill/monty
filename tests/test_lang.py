@@ -1,14 +1,15 @@
+"""What the golden corpus cannot say.
+
+tests/golden/*.mt pins every operator and literal by printing it, which
+catches presentation as well as value. A test here earns its place by
+pinning something that prints nothing: a refusal, a mutation, or an
+identity between two spellings.
+"""
+
 import pytest
 
 from monty.errors import MontyError
-from monty.values import MISSING, Duration
-
-
-def test_arithmetic(run):
-    assert run("1 + 2 * 3") == 7.0
-    assert run("(1 + 2) * 3") == 9.0
-    assert run("10 % 3") == 1.0
-    assert run("-4 + 1") == -3.0
+from monty.values import Duration
 
 
 def test_division_by_zero(run):
@@ -20,32 +21,7 @@ def test_let_and_assign(run):
     assert run("let x = 2\nx = x + 3\nx") == 5.0
 
 
-def test_strings(run):
-    assert run('"foo" + "bar"') == "foobar"
-    assert run('"hello"[1]') == "e"
-    assert run('"ell" in "hello"') is True
-
-
-def test_bools_and_comparison(run):
-    assert run("3 > 2 and 1 <= 1") is True
-    assert run("not (1 == 2)") is True
-    assert run("true or false") is True
-
-
-def test_missing(run):
-    assert run("missing") is MISSING
-    assert run("missing == missing") is True
-
-
-def test_lists(run):
-    assert run("[1, 2, 3][1]") == 2.0
-    assert run("len([1, 2] + [3])") == 3.0
-    assert run("[10, 20, 30][1:3]") == [20.0, 30.0]
-    assert run("2 in [1, 2]") is True
-
-
-def test_records(run):
-    assert run("let r = {a: 1, b: 2}\nr.a + r.b") == 3.0
+def test_a_record_field_can_be_assigned_and_read_by_name(run):
     assert run('let r = {a: 1}\nr.a = 5\nr["a"]') == 5.0
 
 

@@ -3,6 +3,7 @@ import os
 import random
 
 from .errors import MontyError
+from .values import is_number
 
 
 def _sample_count() -> int:
@@ -74,6 +75,9 @@ class Dist:
     def is_boolean(self) -> bool:
         return all(isinstance(s, bool) for s in self.samples())
 
+    def is_numeric(self) -> bool:
+        return all(is_number(s) for s in self.samples())
+
     def monty_repr(self) -> str:
         core = self.label or self._describe()
         return f"{core} via {self.via}" if self.via else core
@@ -82,7 +86,7 @@ class Dist:
         s = self.samples()
         if self.is_boolean():
             return f"bernoulli({prob(self):.2f})"
-        if all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in s):
+        if self.is_numeric():
             return f"dist(mean {mean(self):.3g}, sd {sd(self):.3g})"
         vals = sorted({repr(x) for x in s})
         return f"dist over {{{', '.join(vals[:4])}{', ...' if len(vals) > 4 else ''}}}"
@@ -115,7 +119,7 @@ def estimate(low, high, line: int | None = None) -> Dist:
     because estimated quantities spread out on the high side and never go
     negative; normal otherwise."""
     for side in (low, high):
-        if not isinstance(side, (int, float)) or isinstance(side, bool):
+        if not is_number(side):
             raise MontyError("'to' wants two numbers", line, hint="10 to 100")
     if not low < high:
         raise MontyError("'to' wants the smaller number first", line, hint="10 to 100")
@@ -189,10 +193,9 @@ def prob(d) -> float:
 
 
 def _numeric(d: Dist, who: str) -> list:
-    s = d.samples()
-    if not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in s):
+    if not d.is_numeric():
         raise MontyError(f"{who} wants a numeric distribution")
-    return s
+    return d.samples()
 
 
 def mean(d: Dist) -> float:
@@ -233,7 +236,11 @@ def given(d: Dist, cond: Dist) -> Dist:
     return posterior
 
 
-_spread = sd
+def _default_noise(d: Dist) -> float:
+    """A tenth of the prior's spread, for a caller who states no measurement
+    error. It lives out here because observe's `sd:` argument, whose name
+    monty programs write, shadows sd() inside the body."""
+    return sd(d) / 10
 
 
 def observe(d: Dist, value: float, sd: float | None = None) -> Dist:
@@ -243,7 +250,7 @@ def observe(d: Dist, value: float, sd: float | None = None) -> Dist:
     `d | observe(d, 0.3)` is importance weighting rather than rejection.
     """
     s = _numeric(d, "observe")
-    noise = _spread(d) / 10 if sd is None else sd
+    noise = _default_noise(d) if sd is None else sd
     if not noise > 0:
         raise MontyError("observe needs a positive sd", hint="observe(d, 0.3, sd: 0.1)")
     weights = [math.exp(-0.5 * ((x - value) / noise) ** 2) for x in s]
@@ -278,7 +285,7 @@ def hist(d: Dist, width: int = 40) -> str:
     if d.is_boolean():
         pairs = [(False, mass(lambda x: not x)), (True, mass(bool))]
         labels = ["false", "true"]
-    elif all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in s):
+    elif d.is_numeric():
         if all(float(x).is_integer() for x in s) and len({int(x) for x in s}) <= 15:
             keys = sorted({int(x) for x in s})
             pairs = [(k, mass(lambda x, k=k: int(x) == k)) for k in keys]

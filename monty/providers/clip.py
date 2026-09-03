@@ -1,6 +1,6 @@
 import os
 
-from .base import Provider, missing_dep
+from .base import EMBED, Provider, missing_dep, model_ids
 
 
 class ClipEmbedder(Provider):
@@ -9,10 +9,9 @@ class ClipEmbedder(Provider):
     name = "mobileclip"
 
     def __init__(self):
-        arch = os.environ.get("MONTY_CLIP_MODEL", "MobileCLIP-S2")
-        pretrained = os.environ.get("MONTY_CLIP_WEIGHTS", "datacompdr")
-        self.model_id = f"open_clip/{arch}/{pretrained}"
-        self._arch, self._pretrained = arch, pretrained
+        self.model_id = model_ids()[EMBED]
+        self._arch = os.environ.get("MONTY_CLIP_MODEL", "MobileCLIP-S2")
+        self._pretrained = os.environ.get("MONTY_CLIP_WEIGHTS", "datacompdr")
         self._model = None
 
     def _load(self):

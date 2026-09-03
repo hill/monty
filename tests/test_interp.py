@@ -1,4 +1,4 @@
-"""What the interpreter refuses at run time.
+"""What the interpreter refuses_to_run at run time.
 
 Nearly every program reaches the interpreter having passed the checker,
 so these refusals are hard to provoke through `run`. `bare` executes a
@@ -14,7 +14,7 @@ from monty import ast as A
 from monty.errors import MontyError
 from monty.interp import Env, Interpreter, binary, match_value
 from monty.parser import parse
-from monty.values import MISSING, Duration, Module
+from monty.values import MISSING, Duration, Namespace
 
 
 def bare(src: str):
@@ -26,7 +26,7 @@ def bare(src: str):
     return result
 
 
-def refuses(src: str, message: str):
+def refuses_to_run(src: str, message: str):
     with pytest.raises(MontyError, match=message):
         bare(src)
 
@@ -123,11 +123,11 @@ def test_a_hook_outside_monty_test_does_nothing():
 
 
 def test_a_loop_wants_something_to_loop_over():
-    refuses("for x in 1 {\n}", "cannot loop over")
+    refuses_to_run("for x in 1 {\n}", "cannot loop over")
 
 
 def test_a_type_alias_naming_something_unknown():
-    refuses("type X = Unknown", "Unknown")
+    refuses_to_run("type X = Unknown", "Unknown")
 
 
 def test_a_string_loops_over_its_characters():
@@ -136,7 +136,7 @@ def test_a_string_loops_over_its_characters():
 
 def test_a_loop_that_never_ends_is_stopped(monkeypatch):
     monkeypatch.setattr("monty.interp.LOOP_LIMIT", 10)
-    refuses("while true {\n  let x = 1\n}", "this loop does not end")
+    refuses_to_run("while true {\n  let x = 1\n}", "this loop does not end")
 
 
 # generators
@@ -166,11 +166,11 @@ def test_a_generator_loop_destructures_each_item():
 
 
 def test_only_a_record_spreads():
-    refuses("{...1}", "can only spread a record")
+    refuses_to_run("{...1}", "can only spread a record")
 
 
 def test_negating_something_that_is_not_a_number():
-    refuses('-"a"', "cannot negate")
+    refuses_to_run('-"a"', "cannot negate")
 
 
 def test_or_with_a_distribution_on_its_right():
@@ -188,40 +188,40 @@ def test_and_with_a_distribution_on_its_left():
 
 def test_a_module_that_has_no_such_name():
     interp = Interpreter()
-    interp.globals.declare("m", Module("m", {}))
+    interp.globals.declare("m", Namespace("m", {}))
     with pytest.raises(MontyError, match="module 'm' has no 'nope'"):
         interp.eval(parse("m.nope")[0].expr, interp.globals)
 
 
 def test_a_module_that_has_no_such_method():
     interp = Interpreter()
-    interp.globals.declare("m", Module("m", {}))
+    interp.globals.declare("m", Namespace("m", {}))
     with pytest.raises(MontyError, match="module 'm' has no 'nope'"):
         interp.eval(parse("m.nope()")[0].expr, interp.globals)
 
 
 def test_a_record_that_has_no_such_field():
-    refuses("{a: 1}.b", "record has no field 'b'")
+    refuses_to_run("{a: 1}.b", "record has no field 'b'")
 
 
 def test_a_field_read_from_something_with_no_fields():
-    refuses("true.b", "has no field 'b'")
+    refuses_to_run("true.b", "has no field 'b'")
 
 
 def test_an_index_that_names_no_field():
-    refuses('{a: 1}["b"]', "record has no field 'b'")
+    refuses_to_run('{a: 1}["b"]', "record has no field 'b'")
 
 
 def test_indexing_something_that_does_not_hold_items():
-    refuses("true[0]", "cannot index")
+    refuses_to_run("true[0]", "cannot index")
 
 
 def test_a_match_that_no_arm_covers():
-    refuses("match 5 {\n  1 => 1\n}", "no arm matched")
+    refuses_to_run("match 5 {\n  1 => 1\n}", "no arm matched")
 
 
 def test_slicing_something_that_has_no_parts():
-    refuses("true[0:1]", "cannot slice")
+    refuses_to_run("true[0:1]", "cannot slice")
 
 
 def test_a_node_the_interpreter_cannot_evaluate():
@@ -233,64 +233,64 @@ def test_a_node_the_interpreter_cannot_evaluate():
 
 
 def test_more_arguments_than_parameters():
-    refuses("fn f(a) {\n}\nf(1, 2)", "wants at most 1 arguments")
+    refuses_to_run("fn f(a) {\n}\nf(1, 2)", "wants at most 1 arguments")
 
 
 def test_a_named_argument_no_parameter_answers_to():
-    refuses("fn f(a) {\n}\nf(b: 1)", "has no parameter 'b'")
+    refuses_to_run("fn f(a) {\n}\nf(b: 1)", "has no parameter 'b'")
 
 
 def test_an_argument_given_twice():
-    refuses("fn f(a) {\n}\nf(1, a: 2)", "given twice")
+    refuses_to_run("fn f(a) {\n}\nf(1, a: 2)", "given twice")
 
 
 def test_an_argument_left_out():
-    refuses("fn f(a) {\n}\nf()", "missing argument")
+    refuses_to_run("fn f(a) {\n}\nf()", "missing argument")
 
 
 def test_calling_something_that_is_not_a_function():
-    refuses("let x = 1\nx()", "is not callable")
+    refuses_to_run("let x = 1\nx()", "is not callable")
 
 
 # methods
 
 
 def test_a_record_that_has_no_such_method():
-    refuses("{a: 1}.nope()", "record has no 'nope'")
+    refuses_to_run("{a: 1}.nope()", "record has no 'nope'")
 
 
 def test_a_method_called_with_the_wrong_arguments():
-    refuses("fn g() {\n  yield 1\n}\ng().take()", "has no method 'take'")
+    refuses_to_run("fn g() {\n  yield 1\n}\ng().take()", "has no method 'take'")
 
 
 def test_a_string_method_nobody_defines():
-    refuses('"a".nope()', "has no method 'nope'")
+    refuses_to_run('"a".nope()', "has no method 'nope'")
 
 
 def test_a_list_method_nobody_defines():
-    refuses("[1].nope()", "has no method 'nope'")
+    refuses_to_run("[1].nope()", "has no method 'nope'")
 
 
 def test_a_count_that_is_not_a_whole_number():
-    refuses("[1, 2].chunk(1.5)", "chunk wants a whole size")
-    refuses("[1, 2].take(-1)", "take wants a whole count")
-    refuses("[1, 2].drop(-1)", "drop wants a whole count")
+    refuses_to_run("[1, 2].chunk(1.5)", "chunk wants a whole size")
+    refuses_to_run("[1, 2].take(-1)", "take wants a whole count")
+    refuses_to_run("[1, 2].drop(-1)", "drop wants a whole count")
 
 
 def test_chunking_by_zero_would_never_finish():
-    refuses("[1, 2].chunk(0)", "at least 1")
+    refuses_to_run("[1, 2].chunk(0)", "at least 1")
 
 
 def test_flat_map_whose_function_returns_a_bare_value():
-    refuses("[1].flat_map(fn(n) => n)", "returning a list")
+    refuses_to_run("[1].flat_map(fn(n) => n)", "returning a list")
 
 
 def test_counting_an_empty_substring_would_never_end():
-    refuses('"aa".count("")', "non-empty string")
+    refuses_to_run('"aa".count("")', "non-empty string")
 
 
 def test_a_pattern_the_regex_engine_rejects():
-    refuses('"a".find_all("[")', "bad pattern")
+    refuses_to_run('"a".find_all("[")', "bad pattern")
 
 
 def test_sort_keeps_equal_keys_in_the_order_they_arrived():
@@ -318,10 +318,10 @@ def test_the_extremes_of_a_list_of_durations():
 
 
 def test_a_window_or_a_stride_of_zero_would_never_finish():
-    refuses("[1, 2].windows(0)", "windows wants a size of at least 1")
-    refuses("[1, 2].stride(0)", "stride wants a step of at least 1")
-    refuses("[1, 2].windows(1.5)", "windows wants a whole size")
-    refuses("[1, 2].stride(-1)", "stride wants a whole step")
+    refuses_to_run("[1, 2].windows(0)", "windows wants a size of at least 1")
+    refuses_to_run("[1, 2].stride(0)", "stride wants a step of at least 1")
+    refuses_to_run("[1, 2].windows(1.5)", "windows wants a whole size")
+    refuses_to_run("[1, 2].stride(-1)", "stride wants a whole step")
 
 
 def test_a_window_wider_than_the_list_gives_none():
@@ -381,18 +381,18 @@ def test_range_steps_and_counts_down_only_when_told_to():
 
 
 def test_a_range_that_never_reaches_its_end():
-    refuses("range(0, 5, 0)", "range wants a whole step other than 0")
-    refuses("range(0, 5, 0.5)", "range wants a whole step other than 0")
+    refuses_to_run("range(0, 5, 0)", "range wants a whole step other than 0")
+    refuses_to_run("range(0, 5, 0.5)", "range wants a whole step other than 0")
 
 
 @pytest.mark.parametrize("source", ["range(0.5, 3)", "range(0, 3.5)"])
 def test_a_range_needs_whole_bounds(source):
-    refuses(source, "range wants whole bounds")
+    refuses_to_run(source, "range wants whole bounds")
 
 
 @pytest.mark.parametrize("source", ["bernoulli(0.5) @ -0.1", "bernoulli(0.5) @ 1.1"])
 def test_confidence_thresholds_stay_between_zero_and_one(source):
-    refuses(source, "between 0 and 1")
+    refuses_to_run(source, "between 0 and 1")
 
 
 def test_sort_descending_keeps_equal_elements_in_their_written_order():
@@ -420,7 +420,7 @@ def test_sum_by_adds_a_number_off_each_element():
 def test_count_matches_counts_without_building_the_list():
     assert bare('"a1b22".count_matches("[0-9]+")') == 2.0
     assert bare('"abc".count_matches("[0-9]")') == 0.0
-    refuses('"a".count_matches("(")', "bad pattern")
+    refuses_to_run('"a".count_matches("(")', "bad pattern")
 
 
 def test_find_all_answers_with_whole_matches_even_when_the_pattern_captures():
@@ -441,7 +441,7 @@ def test_json_items_wants_an_array():
         "number",
         "number",
     ]
-    refuses('json_text("{}").items()', "items wants a JSON array")
+    refuses_to_run('json_text("{}").items()', "items wants a JSON array")
 
 
 def test_a_tuple_compares_position_by_position():
@@ -463,8 +463,8 @@ def test_a_tuple_of_durations_orders_by_length():
 
 
 def test_destructuring_refuses_a_tuple_of_the_wrong_width():
-    refuses("let (a, b) = (1, 2, 3)", r"cannot destructure \(1, 2, 3\) as a tuple")
-    refuses("let (a, b) = 5", "cannot destructure 5 as a tuple")
+    refuses_to_run("let (a, b) = (1, 2, 3)", r"cannot destructure \(1, 2, 3\) as a tuple")
+    refuses_to_run("let (a, b) = 5", "cannot destructure 5 as a tuple")
 
 
 def test_a_tuple_pattern_matches_by_width_and_by_position():
@@ -480,8 +480,8 @@ def test_a_slice_clamps_where_a_single_index_refuses():
     assert bare('"hello"[3:1]') == ""
     assert bare("[1, 2, 3][9:]") == []
     assert bare("[1, 2, 3][-9:]") == [1.0, 2.0, 3.0]
-    refuses('"hello"[0.5:]', "a slice bound must be a whole number")
-    refuses('"hello"[:1.5]', "a slice bound must be a whole number")
+    refuses_to_run('"hello"[0.5:]', "a slice bound must be a whole number")
+    refuses_to_run('"hello"[:1.5]', "a slice bound must be a whole number")
 
 
 # a dot finds a method or nothing
@@ -496,8 +496,8 @@ def test_a_method_beats_a_function_of_the_same_name():
 
 
 def test_a_binding_that_is_not_callable_keeps_the_method_message():
-    refuses("let total = 3\n[1, 2].total()", "has no method 'total'")
-    refuses('let vendor = 1\n{a: 1}.vendor()', "record has no 'vendor'")
+    refuses_to_run("let total = 3\n[1, 2].total()", "has no method 'total'")
+    refuses_to_run('let vendor = 1\n{a: 1}.vendor()', "record has no 'vendor'")
 
 
 def test_a_binding_holding_nil_is_a_binding():
@@ -509,4 +509,4 @@ def test_a_binding_holding_nil_is_a_binding():
     assert env.find("gone") is not None
     with pytest.raises(MontyError, match="unknown name 'gone'"):
         env.get("gone", 1)
-    refuses("let f = null()\n[1, 2].f()", "has no method 'f'")
+    refuses_to_run("let f = null()\n[1, 2].f()", "has no method 'f'")

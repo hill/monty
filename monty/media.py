@@ -12,7 +12,7 @@ from .cache import content_hash
 from .errors import MontyError
 from .providers import base
 from .runtime import runtime
-from .values import MISSING, Duration
+from .values import MISSING, Duration, is_number, seconds
 
 _scratch: Path | None = None
 
@@ -37,7 +37,7 @@ def _require_file(path: str, kind: str) -> str:
     return str(p)
 
 
-def _cosine(a: list, b: list) -> float:
+def cosine(a: list, b: list) -> float:
     if len(a) != len(b):
         raise MontyError("embeddings must have the same dimension")
     dot = sum(x * y for x, y in zip(a, b))
@@ -66,11 +66,7 @@ def _coerce_record(raw: dict, record: dict) -> dict:
         if v is None:
             out[field] = MISSING
         elif spec == "num":
-            out[field] = (
-                float(v)
-                if isinstance(v, (int, float)) and not isinstance(v, bool)
-                else MISSING
-            )
+            out[field] = float(v) if is_number(v) else MISSING
         elif spec == "bool":
             out[field] = v if isinstance(v, bool) else MISSING
         else:
@@ -187,10 +183,13 @@ def _span(span, extent: int, line: int) -> range:
 
 @dataclass(frozen=True)
 class Span:
-    """One axis of a two-key subscript, when that axis is a slice."""
+    """The evaluated bounds of one axis of a two-key subscript. The parser
+    builds ast.Span from source; this is what it becomes at run time."""
 
     start: float | None
     stop: float | None
+
+
 class DetectionScore:
     """A detector ranking score without a probability calibration claim."""
 
@@ -326,7 +325,7 @@ class MImage:
 
     def similarity(self, text: str) -> float:
         text_vec = runtime().provider(base.EMBED).embed_text(text)
-        return _cosine(self.embedding(), text_vec)
+        return cosine(self.embedding(), text_vec)
 
     def index(self, key):
         if isinstance(key, Region):
@@ -532,12 +531,17 @@ class Transcript:
 
     def similarity(self, text: str) -> float:
         p = runtime().provider(base.EMBED)
-        return _cosine(p.embed_text(self.text), p.embed_text(text))
+        return cosine(p.embed_text(self.text), p.embed_text(text))
 
 
-class MAudio:
+class TimedMedia:
+    """A file and a time range within it. Subclasses name the kind, which
+    is what the reader sees and what a missing file is reported as."""
+
+    kind = "media"
+
     def __init__(self, path: str, start: float = 0.0, end: float | None = None):
-        self.path = _require_file(path, "audio")
+        self.path = _require_file(path, self.kind)
         _check_media_range(start, end)
         self.start = start
         self.end = end
@@ -545,8 +549,17 @@ class MAudio:
     def monty_repr(self) -> str:
         name = Path(self.path).name
         if self.start or self.end is not None:
-            return f"<audio {name}[{self.start:g}s:{'' if self.end is None else f'{self.end:g}s'}]>"
-        return f"<audio {name}>"
+            stop = "" if self.end is None else f"{self.end:g}s"
+            return f"<{self.kind} {name}[{self.start:g}s:{stop}]>"
+        return f"<{self.kind} {name}>"
+
+    def slice(self, start, stop) -> "TimedMedia":
+        span = _nested_range(self.start, self.end, seconds(start, 0.0), seconds(stop))
+        return type(self)(self.path, *span)
+
+
+class MAudio(TimedMedia):
+    kind = "audio"
 
     def file(self) -> str:
         if not self.start and self.end is None:
@@ -605,11 +618,6 @@ class MAudio:
             [], f"Transcript:\n{t.text}\n\nQuestion: {question}"
         )
 
-    def slice(self, start, stop) -> "MAudio":
-        s = start.seconds if isinstance(start, Duration) else (start or 0.0)
-        e = stop.seconds if isinstance(stop, Duration) else stop
-        return MAudio(self.path, *_nested_range(self.start, self.end, s, e))
-
 
 def _check_media_range(start: float, end: float | None):
     if start < 0 or (end is not None and end <= start):
@@ -637,18 +645,8 @@ def _run_ffmpeg(cmd: list):
         raise MontyError(f"ffmpeg failed: {e.stderr.decode()[:200]}")
 
 
-class MVideo:
-    def __init__(self, path: str, start: float = 0.0, end: float | None = None):
-        self.path = _require_file(path, "video")
-        _check_media_range(start, end)
-        self.start = start
-        self.end = end
-
-    def monty_repr(self) -> str:
-        name = Path(self.path).name
-        if self.start or self.end is not None:
-            return f"<video {name}[{self.start:g}s:{'' if self.end is None else f'{self.end:g}s'}]>"
-        return f"<video {name}>"
+class MVideo(TimedMedia):
+    kind = "video"
 
     def duration(self) -> float:
         if self.end is not None:
@@ -664,7 +662,7 @@ class MVideo:
         return float(json.loads(out.stdout)["format"]["duration"]) - self.start
 
     def m_frames(self, every=None) -> list:
-        step = every.seconds if isinstance(every, Duration) else (1.0 if every is None else every)
+        step = seconds(every, 1.0)
         if step <= 0:
             raise MontyError("frames wants a positive frame interval")
         outdir = scratch() / _scratch_name(
@@ -683,7 +681,7 @@ class MVideo:
         return self.start + i * step
 
     def m_find(self, query: str, every=None) -> list:
-        step = every.seconds if isinstance(every, Duration) else (every or 1.0)
+        step = seconds(every, 1.0)
         frames = self.m_frames(Duration(step))
         hits = [(i, f.m_find(query)) for i, f in enumerate(frames)]
         clips = []
@@ -726,11 +724,6 @@ class MVideo:
             p *= 1.0 - c.conf
         return D.bernoulli(1.0 - p, via=provider.name)
 
-    def slice(self, start, stop) -> "MVideo":
-        s = start.seconds if isinstance(start, Duration) else (start or 0.0)
-        e = stop.seconds if isinstance(stop, Duration) else stop
-        return MVideo(self.path, *_nested_range(self.start, self.end, s, e))
-
 
 class Clip(MVideo):
     """A time range of a video where something was found."""
@@ -749,3 +742,8 @@ class Clip(MVideo):
             f"<clip {self.label} {self.start:g}s to {self.end:g}s>"
             f" ~ {self.evidence.monty_repr()}"
         )
+
+    def slice(self, start, stop) -> MVideo:
+        # A range of a clip is a range of video. It drops the label and the
+        # confidence, because neither was claimed about the smaller range.
+        return MVideo(self.path, self.start, self.end).slice(start, stop)

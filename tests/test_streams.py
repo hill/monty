@@ -5,15 +5,9 @@ import threading
 import time
 
 import pytest
+from conftest import errors
 
-from monty.check import Checker
 from monty.errors import MontyError
-from monty.parser import parse
-
-
-def errors(src: str) -> list[str]:
-    return [d.message for d in Checker().check_program(parse(src)).diags]
-
 
 # lines and split
 
@@ -588,6 +582,48 @@ def test_tls_against_a_plain_server_fails_loudly(run):
     finally:
         worker.join()
         server.close()
+
+
+class ChunkedSocket:
+    """A raw socket that hands over exactly the chunks it was given."""
+
+    def __init__(self, chunks):
+        self.chunks = list(chunks)
+        self.timeout = None
+
+    def recv(self, _size):
+        return self.chunks.pop(0) if self.chunks else b""
+
+    def settimeout(self, wait):
+        self.timeout = wait
+
+    def gettimeout(self):
+        return self.timeout
+
+
+def test_lines_survives_a_character_split_across_two_reads():
+    from monty.values import Socket
+
+    # "é" is two bytes, and a read boundary can land between them.
+    socket = Socket(ChunkedSocket([b"caf\xc3", b"\xa9\nnext\n"]), "test")
+    assert list(socket.m_lines()) == ["café", "next"]
+
+
+def test_lines_continues_where_the_byte_readers_left_off():
+    from monty.values import Socket
+
+    socket = Socket(ChunkedSocket([b"head\nca", b"f\xc3\xa9\ntail\n"]), "test")
+    assert socket.m_read_line() == "head"
+    assert list(socket.m_lines()) == ["café", "tail"]
+
+
+def test_lines_takes_its_idle_deadline_from_the_duration():
+    from monty.values import Duration, Socket
+
+    raw = ChunkedSocket([b"one\n"])
+    socket = Socket(raw, "test")
+    assert list(socket.m_lines(Duration(2.5))) == ["one"]
+    assert raw.timeout == 2.5
 
 
 def test_byte_read_types(run):

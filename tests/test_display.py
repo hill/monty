@@ -115,6 +115,38 @@ def test_long_records_wrap():
     )
 
 
+def test_long_maps_and_sets_wrap():
+    from monty.values import MontyMap, MontySet, pretty_block
+
+    names = ["Nadia", "Tomasz", "Priya", "Bartholomew", "Constantine"]
+    assert pretty_block(MontyMap({n: float(i) for i, n in enumerate(names)})) == (
+        "Map{\n"
+        '  "Nadia": 0,\n'
+        '  "Tomasz": 1,\n'
+        '  "Priya": 2,\n'
+        '  "Bartholomew": 3,\n'
+        '  "Constantine": 4,\n'
+        "}"
+    )
+    assert pretty_block(MontySet(names)) == (
+        "Set{\n"
+        '  "Nadia",\n'
+        '  "Tomasz",\n'
+        '  "Priya",\n'
+        '  "Bartholomew",\n'
+        '  "Constantine",\n'
+        "}"
+    )
+
+
+def test_short_maps_and_sets_stay_inline():
+    from monty.values import MontyMap, MontySet, pretty_block
+
+    assert pretty_block(MontyMap({"a": 1.0})) == 'Map{"a": 1}'
+    assert pretty_block(MontySet([1.0, 2.0])) == "Set{1, 2}"
+    assert pretty_block(MontyMap()) == "Map{}"
+
+
 def test_json_displays_its_data():
     from monty.display import render
     from monty.values import JsonValue

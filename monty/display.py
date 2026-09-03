@@ -115,6 +115,75 @@ def _quantile(samples: list[float], weights: list[float], probability: float) ->
     return ordered[-1][0]
 
 
+# How many distinct values a numeric distribution may take before it is
+# presented as bins rather than one entry per value.
+DISCRETE_LIMIT = 20
+BINS = 20
+
+
+def _boolean_values(distribution: D.Dist) -> list:
+    probability = D.prob(distribution)
+    return [
+        {"value": False, "probability": 1 - probability},
+        {"value": True, "probability": probability},
+    ]
+
+
+def _numeric_summary(distribution: D.Dist, numeric: list, weights: list) -> dict:
+    return {
+        "mean": D.mean(distribution),
+        "sd": D.sd(distribution),
+        "min": min(numeric),
+        "max": max(numeric),
+        "quantiles": {
+            f"{p}": _quantile(numeric, weights, p)
+            for p in (0.05, 0.25, 0.5, 0.75, 0.95)
+        },
+    }
+
+
+def _discrete_values(numeric: list, weights: list, total: float) -> list:
+    mass: dict = {}
+    for value, weight in zip(numeric, weights):
+        mass[value] = mass.get(value, 0.0) + weight
+    return [
+        {
+            "value": int(value) if value.is_integer() else value,
+            "probability": mass[value] / total,
+        }
+        for value in sorted(mass)
+    ]
+
+
+def _continuous_bins(
+    distribution: D.Dist, numeric: list, weights: list, total: float
+) -> list:
+    low, high = D.support(distribution)
+    width = (high - low) / BINS or 1.0
+    counts = [0.0] * BINS
+    for value, weight in zip(numeric, weights):
+        counts[min(BINS - 1, max(0, int((value - low) / width)))] += weight
+    return [
+        {
+            "start": low + index * width,
+            "end": low + (index + 1) * width,
+            "probability": count / total,
+        }
+        for index, count in enumerate(counts)
+    ]
+
+
+def _categorical_values(samples: list, weights: list, total: float) -> list:
+    counts: dict = {}
+    for value, weight in zip(samples, weights):
+        label = pretty(value)
+        counts[label] = counts.get(label, 0.0) + weight
+    return [
+        {"value": value, "probability": count / total}
+        for value, count in sorted(counts.items())
+    ]
+
+
 def _distribution_data(distribution: D.Dist, preferred: str | None = None) -> dict:
     samples = distribution.samples()
     weights = distribution.weights()
@@ -128,76 +197,27 @@ def _distribution_data(distribution: D.Dist, preferred: str | None = None) -> di
         "preferred": preferred,
     }
     if distribution.is_boolean():
-        probability = D.prob(distribution)
+        return {**base, "domain": "boolean", "values": _boolean_values(distribution)}
+    if not distribution.is_numeric():
         return {
             **base,
-            "domain": "boolean",
-            "values": [
-                {"value": False, "probability": 1 - probability},
-                {"value": True, "probability": probability},
-            ],
+            "domain": "categorical",
+            "values": _categorical_values(samples, weights, total),
         }
-    if all(isinstance(value, (int, float)) and not isinstance(value, bool) for value in samples):
-        numeric = [float(value) for value in samples]
-        unique = sorted(set(numeric))
-        summary = {
-            "mean": D.mean(distribution),
-            "sd": D.sd(distribution),
-            "min": min(numeric),
-            "max": max(numeric),
-            "quantiles": {
-                "0.05": _quantile(numeric, weights, 0.05),
-                "0.25": _quantile(numeric, weights, 0.25),
-                "0.5": _quantile(numeric, weights, 0.5),
-                "0.75": _quantile(numeric, weights, 0.75),
-                "0.95": _quantile(numeric, weights, 0.95),
-            },
-        }
-        mass = {}
-        for value, weight in zip(numeric, weights):
-            mass[value] = mass.get(value, 0.0) + weight
-        if len(unique) <= 20:
-            return {
-                **base,
-                "domain": "discrete",
-                "summary": summary,
-                "values": [
-                    {
-                        "value": int(value) if value.is_integer() else value,
-                        "probability": mass[value] / total,
-                    }
-                    for value in unique
-                ],
-            }
-        low, high = D.support(distribution)
-        width = (high - low) / 20 or 1.0
-        counts = [0.0] * 20
-        for value, weight in zip(numeric, weights):
-            counts[min(19, max(0, int((value - low) / width)))] += weight
+    numeric = [float(value) for value in samples]
+    summary = _numeric_summary(distribution, numeric, weights)
+    if len(set(numeric)) <= DISCRETE_LIMIT:
         return {
             **base,
-            "domain": "continuous",
+            "domain": "discrete",
             "summary": summary,
-            "bins": [
-                {
-                    "start": low + index * width,
-                    "end": low + (index + 1) * width,
-                    "probability": count / total,
-                }
-                for index, count in enumerate(counts)
-            ],
+            "values": _discrete_values(numeric, weights, total),
         }
-    counts = {}
-    for value, weight in zip(samples, weights):
-        label = pretty(value)
-        counts[label] = counts.get(label, 0.0) + weight
     return {
         **base,
-        "domain": "categorical",
-        "values": [
-            {"value": value, "probability": count / total}
-            for value, count in sorted(counts.items())
-        ],
+        "domain": "continuous",
+        "summary": summary,
+        "bins": _continuous_bins(distribution, numeric, weights, total),
     }
 
 
@@ -262,6 +282,112 @@ def _list_data(items: list) -> dict:
     return {}
 
 
+def _region_view(region: M.Region) -> dict:
+    return {
+        "application/vnd.monty.image+json": {
+            **_image_data(region),
+            "regions": [_region_data(region)],
+        }
+    }
+
+
+def _image_view(image: M.MImage) -> dict:
+    return {"application/vnd.monty.image+json": _image_data(image)}
+
+
+def _colour_view(colour: M.Colour) -> dict:
+    return {
+        "application/vnd.monty.colour+json": {
+            "kind": "colour",
+            "hex": colour.monty_repr(),
+            "r": colour.r,
+            "g": colour.g,
+            "b": colour.b,
+            "a": colour.a,
+            "luma": round(colour.luma, 2),
+        }
+    }
+
+
+def _audio_view(audio: M.MAudio) -> dict:
+    return {
+        "application/vnd.monty.audio+json": {
+            "kind": "audio",
+            "artifact": Artifact(audio.path),
+            "start": audio.start,
+            "end": audio.end,
+        }
+    }
+
+
+def _video_view(video: M.MVideo) -> dict:
+    return {
+        "application/vnd.monty.video+json": {
+            "kind": "video",
+            "artifact": Artifact(video.path),
+            "start": video.start,
+            "end": video.end,
+        }
+    }
+
+
+def _clip_view(clip: M.Clip) -> dict:
+    payload = _video_view(clip)
+    payload["application/vnd.monty.video+json"]["clips"] = [
+        {
+            "start": clip.start,
+            "end": clip.end,
+            "label": clip.label,
+            "confidence": clip.conf,
+        }
+    ]
+    return payload
+
+
+def _transcript_view(transcript: M.Transcript) -> dict:
+    return {
+        "application/vnd.monty.transcript+json": {
+            "kind": "transcript",
+            "text": transcript.text,
+            "words": transcript.words,
+            "via": transcript.via,
+            "artifact": Artifact(transcript.source) if transcript.source else None,
+            "start": transcript.start,
+            "end": transcript.end,
+        }
+    }
+
+
+def _slider_view(slider: Slider) -> dict:
+    return {
+        "application/vnd.monty.input+json": {
+            "kind": "slider",
+            "binding": slider.binding,
+            "minimum": slider.minimum,
+            "maximum": slider.maximum,
+            "value": float(slider),
+            "default": slider.default,
+            "step": slider.step,
+            "label": slider.label,
+        }
+    }
+
+
+# Looked up along the value's base classes, so a Region is presented as a
+# region rather than as the image it is one of.
+VIEWS = {
+    M.Region: _region_view,
+    M.MImage: _image_view,
+    M.Colour: _colour_view,
+    M.MAudio: _audio_view,
+    M.Clip: _clip_view,
+    M.MVideo: _video_view,
+    M.Transcript: _transcript_view,
+    Slider: _slider_view,
+    list: _list_data,
+}
+
+
 def render(value) -> RenderBundle:
     """Return canonical text and any rich semantic representations for a value."""
     display_value = value
@@ -271,75 +397,14 @@ def render(value) -> RenderBundle:
         value = value.value
 
     data: dict[str, object] = {"text/plain": pretty_block(display_value)}
+    # A distribution is the one shape whose payload depends on how it was
+    # asked for, so it does not go through the table.
     if isinstance(value, D.Dist):
         data["application/vnd.monty.distribution+json"] = _distribution_data(value, preferred)
-    elif isinstance(value, M.Region):
-        data["application/vnd.monty.image+json"] = {
-            **_image_data(value),
-            "regions": [_region_data(value)],
-        }
-    elif isinstance(value, M.Colour):
-        data["application/vnd.monty.colour+json"] = {
-            "kind": "colour",
-            "hex": value.monty_repr(),
-            "r": value.r,
-            "g": value.g,
-            "b": value.b,
-            "a": value.a,
-            "luma": round(value.luma, 2),
-        }
-    elif isinstance(value, M.MImage):
-        data["application/vnd.monty.image+json"] = _image_data(value)
-    elif isinstance(value, M.MAudio):
-        data["application/vnd.monty.audio+json"] = {
-            "kind": "audio",
-            "artifact": Artifact(value.path),
-            "start": value.start,
-            "end": value.end,
-        }
-    elif isinstance(value, M.Clip):
-        data["application/vnd.monty.video+json"] = {
-            "kind": "video",
-            "artifact": Artifact(value.path),
-            "start": value.start,
-            "end": value.end,
-            "clips": [
-                {
-                    "start": value.start,
-                    "end": value.end,
-                    "label": value.label,
-                    "confidence": value.conf,
-                }
-            ],
-        }
-    elif isinstance(value, M.MVideo):
-        data["application/vnd.monty.video+json"] = {
-            "kind": "video",
-            "artifact": Artifact(value.path),
-            "start": value.start,
-            "end": value.end,
-        }
-    elif isinstance(value, M.Transcript):
-        data["application/vnd.monty.transcript+json"] = {
-            "kind": "transcript",
-            "text": value.text,
-            "words": value.words,
-            "via": value.via,
-            "artifact": Artifact(value.source) if value.source else None,
-            "start": value.start,
-            "end": value.end,
-        }
-    elif isinstance(value, Slider):
-        data["application/vnd.monty.input+json"] = {
-            "kind": "slider",
-            "binding": value.binding,
-            "minimum": value.minimum,
-            "maximum": value.maximum,
-            "value": float(value),
-            "default": value.default,
-            "step": value.step,
-            "label": value.label,
-        }
-    elif isinstance(value, list):
-        data.update(_list_data(value))
+        return RenderBundle(data)
+    for cls in type(value).__mro__:
+        view = VIEWS.get(cls)
+        if view is not None:
+            data.update(view(value))
+            break
     return RenderBundle(data)

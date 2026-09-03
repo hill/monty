@@ -177,190 +177,20 @@ fn _b64(data: num[]) -> str {
   return out.join("")
 }
 
-# ---- bit arithmetic ------------------------------------------------
-# monty has no bitwise operators, so 4-bit results are tabled once at
-# load and wider operations combine nibbles. Numbers stay under 2^53,
-# where every integer is exact.
-
-fn _bit_table(kind: str) -> num[][] {
-  let rows = []
-  let a = 0
-  while a < 16 {
-    let row = []
-    let b = 0
-    while b < 16 {
-      let out = 0
-      let bit = 1
-      let x = a
-      let y = b
-      while bit < 16 {
-        let xb = x % 2
-        let yb = y % 2
-        let hit = false
-        if kind == "xor" {
-          hit = xb + yb == 1
-        } else if kind == "and" {
-          hit = xb + yb == 2
-        } else {
-          hit = xb + yb >= 1
-        }
-        if hit {
-          out = out + bit
-        }
-        x = floor(x / 2)
-        y = floor(y / 2)
-        bit = bit * 2
-      }
-      row.push(out)
-      b = b + 1
-    }
-    rows.push(row)
-    a = a + 1
-  }
-  return rows
-}
-
-let _xor4 = _bit_table("xor")
-let _and4 = _bit_table("and")
-let _or4 = _bit_table("or")
-
-fn _xor8(a: num, b: num) -> num {
-  return _xor4[floor(a / 16)][floor(b / 16)] * 16 + _xor4[a % 16][b % 16]
-}
-
-fn _combine32(a: num, b: num, table: num[][]) -> num {
-  let out = 0
-  let scale = 1
-  let x = a
-  let y = b
-  let i = 0
-  while i < 8 {
-    out = out + table[x % 16][y % 16] * scale
-    x = floor(x / 16)
-    y = floor(y / 16)
-    scale = scale * 16
-    i = i + 1
-  }
-  return out
-}
-
-fn _xor32(a: num, b: num) -> num {
-  return _combine32(a, b, _xor4)
-}
-
-fn _and32(a: num, b: num) -> num {
-  return _combine32(a, b, _and4)
-}
-
-fn _or32(a: num, b: num) -> num {
-  return _combine32(a, b, _or4)
-}
-
-fn _not32(a: num) -> num {
-  return 4294967295 - a
-}
-
-fn _pow(base: num, exponent: num) -> num {
-  let out = 1
-  let i = 0
-  while i < exponent {
-    out = out * base
-    i = i + 1
-  }
-  return out
-}
-
-## Rotate a 32-bit word left by [count] bits, split so no intermediate
-## leaves exact float range.
-fn _rotl(x: num, count: num) -> num {
-  let low = _pow(2, 32 - count)
-  return x % low * _pow(2, count) + floor(x / low)
-}
-
-# ---- SHA-1 ---------------------------------------------------------
-# RFC 3174, needed once per websocket handshake to verify the accept
-# key. One handshake hashes two 64-byte blocks, which the nibble tables
-# keep well under a second.
-
-fn _sha1(data: num[]) -> num[] {
-  let bits = len(data) * 8
-  let padded = data + [128]
-  while len(padded) % 64 != 56 {
-    padded = padded + [0]
-  }
-  let i = 7
-  while i >= 0 {
-    padded = padded + [floor(bits / _pow(256, i)) % 256]
-    i = i - 1
-  }
-  let h0 = 1732584193
-  let h1 = 4023233417
-  let h2 = 2562383102
-  let h3 = 271733878
-  let h4 = 3285377520
-  let block = 0
-  while block < len(padded) {
-    let w = []
-    let t = 0
-    while t < 16 {
-      let base = block + t * 4
-      w.push(padded[base] * 16777216 + padded[base + 1] * 65536 + padded[base + 2] * 256 + padded[base + 3])
-      t = t + 1
-    }
-    while t < 80 {
-      w.push(_rotl(_xor32(_xor32(w[t - 3], w[t - 8]), _xor32(w[t - 14], w[t - 16])), 1))
-      t = t + 1
-    }
-    let a = h0
-    let b = h1
-    let c = h2
-    let d = h3
-    let e = h4
-    let round = 0
-    while round < 80 {
-      let f = 0
-      let k = 0
-      if round < 20 {
-        f = _or32(_and32(b, c), _and32(_not32(b), d))
-        k = 1518500249
-      } else if round < 40 {
-        f = _xor32(_xor32(b, c), d)
-        k = 1859775393
-      } else if round < 60 {
-        f = _or32(_or32(_and32(b, c), _and32(b, d)), _and32(c, d))
-        k = 2400959708
-      } else {
-        f = _xor32(_xor32(b, c), d)
-        k = 3395469782
-      }
-      let next = (_rotl(a, 5) + f + e + k + w[round]) % 4294967296
-      e = d
-      d = c
-      c = _rotl(b, 30)
-      b = a
-      a = next
-      round = round + 1
-    }
-    h0 = (h0 + a) % 4294967296
-    h1 = (h1 + b) % 4294967296
-    h2 = (h2 + c) % 4294967296
-    h3 = (h3 + d) % 4294967296
-    h4 = (h4 + e) % 4294967296
-    block = block + 64
-  }
+## The bytes a hex digest names, two characters to a byte.
+fn _hex_bytes(text: str) -> num[] {
   let out = []
-  for word in [h0, h1, h2, h3, h4] {
-    out.push(floor(word / 16777216))
-    out.push(floor(word / 65536) % 256)
-    out.push(floor(word / 256) % 256)
-    out.push(word % 256)
+  let i = 0
+  while i + 1 < len(text) {
+    out.push(_hex_num(text[i:i + 2]))
+    i = i + 2
   }
   return out
 }
 
 ## The Sec-WebSocket-Accept value RFC 6455 derives from a key.
 fn _accept_key(key: str) -> str {
-  return _b64(_sha1(_utf8_bytes(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")))
+  return _b64(_hex_bytes(sys.sha1(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")))
 }
 
 # ---- urls ----------------------------------------------------------
@@ -717,7 +547,7 @@ fn _ws_frame(s: Socket, opcode: num, payload: num[]) -> nil {
   frame = frame + mask
   let i = 0
   while i < n {
-    frame = frame + [_xor8(payload[i], mask[i % 4])]
+    frame = frame + [payload[i] ^ mask[i % 4]]
     i = i + 1
   }
   s.send_raw(frame)

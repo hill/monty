@@ -1,3 +1,4 @@
+import importlib.util
 import os
 from collections import OrderedDict
 from pathlib import Path
@@ -29,12 +30,15 @@ class Runtime:
             self._providers[capability] = self._default(capability)
         return self._providers[capability]
 
-    # The module whose importability decides direct vs worker per capability.
-    _DIRECT_DEPS: ClassVar[dict] = {
-        base.OCR: "ocrmac",
-        base.EMBED: "open_clip",
-        base.DETECT: "ultralytics",
-        base.TRANSCRIBE: "mlx_whisper",
+    # Per capability: the module whose importability decides direct against
+    # worker, then the provider to build in process. The provider modules
+    # are named rather than imported so a run that never touches media
+    # never pays for them.
+    _DIRECT: ClassVar[dict] = {
+        base.OCR: ("ocrmac", ".providers.ocr", "VisionOCR"),
+        base.EMBED: ("open_clip", ".providers.clip", "ClipEmbedder"),
+        base.DETECT: ("ultralytics", ".providers.yolo", "YoloWorldDetector"),
+        base.TRANSCRIBE: ("mlx_whisper", ".providers.whisper", "WhisperTranscriber"),
     }
 
     def _default(self, capability: str) -> base.Provider:
@@ -46,33 +50,18 @@ class Runtime:
             from .providers.openai_compat import default_vlm
 
             return default_vlm()
-        if capability not in self._DIRECT_DEPS:
+        if capability not in self._DIRECT:
             raise MontyError(f"no provider for capability {capability!r}")
-        if not self._has_module(self._DIRECT_DEPS[capability]):
+        dependency, module, attr = self._DIRECT[capability]
+        if not self._has_module(dependency):
             from .providers.remote import WorkerProvider, worker_available
 
             if worker_available():
                 return WorkerProvider(capability)
-        if capability == base.OCR:
-            from .providers.ocr import VisionOCR
-
-            return VisionOCR()
-        if capability == base.EMBED:
-            from .providers.clip import ClipEmbedder
-
-            return ClipEmbedder()
-        if capability == base.DETECT:
-            from .providers.yolo import YoloWorldDetector
-
-            return YoloWorldDetector()
-        from .providers.whisper import WhisperTranscriber
-
-        return WhisperTranscriber()
+        return getattr(importlib.import_module(module, __package__), attr)()
 
     @staticmethod
     def _has_module(name: str) -> bool:
-        import importlib.util
-
         try:
             return importlib.util.find_spec(name) is not None
         except (ImportError, ValueError):
@@ -80,23 +69,17 @@ class Runtime:
 
     def crop(self, path: str, box: tuple) -> str:
         """Render a crop to a file, in-process with PIL or via the worker."""
-        if self._has_module("PIL"):
-            from PIL import Image as PILImage
+        if not self._has_module("PIL"):
+            return self._ask_worker("crop", path, box)["path"]
+        from PIL import Image as PILImage
 
-            from .media import _scratch_name, scratch  # media asks the runtime for a provider
+        from .media import _scratch_name, scratch  # media asks the runtime for a provider
 
-            out = scratch() / (
-                _scratch_name("crop", content_hash(path), tuple(box)) + ".png"
-            )
-            if not out.exists():
-                with PILImage.open(path) as im:
-                    im.crop(tuple(int(v) for v in box)).save(out)
-            return str(out)
-        from .providers.remote import WorkerProvider, worker_available
-
-        if worker_available():
-            return WorkerProvider(base.OCR).crop(path, box)
-        raise base.missing_dep("pillow")
+        out = scratch() / (_scratch_name("crop", content_hash(path), tuple(box)) + ".png")
+        if not out.exists():
+            with PILImage.open(path) as im:
+                im.crop(tuple(int(v) for v in box)).save(out)
+        return str(out)
 
     # A decoded 4K frame is 33MB, so the buffer cache is bounded by bytes
     # rather than by entries and evicts the oldest.

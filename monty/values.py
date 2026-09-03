@@ -30,6 +30,20 @@ class Duration:
         return f"{s:g}s"
 
 
+def seconds(value, default=None):
+    """A duration as a plain number of seconds. A bare number is already in
+    seconds, and nothing at all takes the default."""
+    if isinstance(value, Duration):
+        return value.seconds
+    return default if value is None else value
+
+
+def is_number(value) -> bool:
+    """A number as monty counts them. Python makes a bool an int, and monty
+    does not, so the narrower type has to be excluded by hand."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
 # bool sits before number because a bool is an int in Python, and the
 # wider answer would swallow the narrower one.
 JSON_KINDS = (
@@ -97,9 +111,10 @@ class JsonValue:
 
 
 @dataclass
-class Module:
-    """An imported module, reached through its namespace. It reads like a
-    record and is deliberately not one: its names cannot be reassigned."""
+class Namespace:
+    """An imported module's bindings, reached through its alias. It reads
+    like a record and is deliberately not one: its names cannot be
+    reassigned."""
 
     name: str
     fields: dict
@@ -195,10 +210,8 @@ class Socket:
     newline-framed text lazily, close ends it. The framing is the
     caller's, monty adds nothing on the wire.
 
-    The byte-exact readers (read, read_line, read_all, read_raw) share
-    one buffer, so a program can read a header line and then a counted
-    body from the same conversation. lines() keeps its own buffer and
-    cannot be mixed with them."""
+    Every reader shares one buffer, so a program can read a header line,
+    then a counted body, then lines again from the same conversation."""
 
     def __init__(self, raw, label: str):
         self.raw = raw
@@ -289,31 +302,13 @@ class Socket:
         return [float(b) for b in data]
 
     def m_lines(self, idle=None):
-
-        wait = idle.seconds if isinstance(idle, Duration) else idle
-
         def gen():
-            buffer = b""
+            self.raw.settimeout(seconds(idle))
             while True:
-                try:
-                    self.raw.settimeout(wait)
-                    chunk = self.raw.recv(4096)
-                except TimeoutError:
-                    raise MontyError(
-                        f"{self.label} sent nothing for {Duration(wait).monty_repr()}"
-                    ) from None
-                except OSError as error:
-                    if self.closed:
-                        return
-                    raise MontyError(f"read from {self.label} failed: {error}") from None
-                if not chunk:
-                    if buffer:
-                        yield buffer.decode(errors="replace")
+                line = self.m_read_line()
+                if line is MISSING:
                     return
-                buffer += chunk
-                while b"\n" in buffer:
-                    line, _, buffer = buffer.partition(b"\n")
-                    yield line.decode(errors="replace").rstrip("\r")
+                yield line
 
         return Stream(f"lines {self.label}", gen())
 
@@ -351,6 +346,7 @@ class Closure:
     env: object
     defaults: dict = None  # name -> default expression
     patterns: dict = None  # index -> destructuring pattern
+    is_generator: bool = False
 
     def monty_repr(self) -> str:
         shown = [p or "{…}" for p in self.params]
@@ -367,10 +363,14 @@ class Builtin:
 
 
 def pretty_block(v, width: int = 60) -> str:
-    """The canonical presentation, wrapped. A record or list whose inline
-    form exceeds width breaks across lines, one entry per line, in the
-    style monty source is formatted. Json shows its data as JSON."""
+    """The canonical presentation, wrapped. A record, list, map or set
+    whose inline form exceeds width breaks across lines, one entry per
+    line, in the style monty source is formatted. Json shows its data as
+    JSON."""
     return _block(v, 0, width)
+
+
+_WRAPS = (dict, list, MontyMap, MontySet)
 
 
 def _block(v, depth: int, width: int) -> str:
@@ -378,12 +378,20 @@ def _block(v, depth: int, width: int) -> str:
         text = json.dumps(v.data, indent=2, ensure_ascii=False)
         return text.replace("\n", "\n" + "  " * depth)
     inline = pretty(v)
-    if not isinstance(v, (dict, list)) or not v or len(inline) <= width:
+    if not isinstance(v, _WRAPS) or not v or len(inline) <= width:
         return inline
     pad = "  " * (depth + 1)
     if isinstance(v, dict):
         entries = [f"{pad}{k}: {_block(x, depth + 1, width)}" for k, x in v.items()]
         open_, close = "{", "}"
+    elif isinstance(v, MontyMap):
+        entries = [
+            f"{pad}{pretty(k)}: {_block(x, depth + 1, width)}" for k, x in v.items.items()
+        ]
+        open_, close = "Map{", "}"
+    elif isinstance(v, MontySet):
+        entries = [f"{pad}{_block(x, depth + 1, width)}" for x in v]
+        open_, close = "Set{", "}"
     else:
         entries = [f"{pad}{_block(x, depth + 1, width)}" for x in v]
         open_, close = "[", "]"

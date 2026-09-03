@@ -5,6 +5,7 @@ fact, an extent is a fact, and neither arrives as evidence.
 """
 
 import pytest
+from conftest import diags, errors
 
 from monty.check import Checker
 from monty.errors import MontyError
@@ -15,12 +16,8 @@ CHART = "examples/chart.ppm"
 LIGHT, BLEND, DARK = "#e9e6f3", "#8a8895", "#1e1e2e"
 
 
-def errors(src: str) -> list[str]:
-    return [d.message for d in Checker().check_program(parse(src)).diags]
-
-
 def hints(src: str) -> list[str]:
-    return [d.hint for d in Checker().check_program(parse(src)).diags]
+    return [d.hint for d in diags(src)]
 
 
 @pytest.fixture

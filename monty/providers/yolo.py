@@ -1,6 +1,6 @@
 import os
 
-from .base import Provider, missing_dep
+from .base import DETECT, Provider, missing_dep, model_ids
 
 
 class YoloWorldDetector(Provider):
@@ -10,7 +10,7 @@ class YoloWorldDetector(Provider):
 
     def __init__(self):
         self._weights = os.environ.get("MONTY_YOLO_MODEL", "yolov8s-worldv2.pt")
-        self.model_id = f"yolo-world/{self._weights}"
+        self.model_id = model_ids()[DETECT]
         self._model = None
 
     def _load(self):

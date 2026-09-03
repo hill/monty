@@ -8,7 +8,14 @@ import urllib.error
 import urllib.request
 
 from ..errors import MontyError
-from .base import Provider
+from .base import Provider, VLMProvider
+
+# Where a local VLM server listens if nobody said otherwise: ollama, then
+# llama.cpp. `monty setup` reports on the same two.
+VLM_PROBES = (
+    "http://localhost:11434/api/version",
+    "http://localhost:8080/v1/models",
+)
 
 
 def _get(url: str, timeout: float = 3.0):
@@ -24,7 +31,7 @@ def reachable(url: str) -> bool:
         return False
 
 
-class OpenAICompatVLM(Provider):
+class OpenAICompatVLM(VLMProvider):
     name = "openai-compat"
 
     def __init__(self, base_url: str):
@@ -78,38 +85,17 @@ class OpenAICompatVLM(Provider):
             )
         return data["choices"][0]["message"]["content"]
 
-    def describe(self, paths):
-        prompt = "Describe this image in two sentences." if len(paths) == 1 else (
-            "These are frames sampled from one video, in order. "
-            "Describe what happens in two sentences."
-        )
-        return self._chat(prompt, paths).strip()
-
-    def ask(self, paths, question, schema=None):
-        if schema is not None:
-            prompt = question or (
-                "Extract the requested fields from the image. "
-                "Answer with JSON matching the schema."
-            )
-            raw = self._chat(prompt, paths, schema=schema)
-            try:
-                return json.loads(raw)
-            except json.JSONDecodeError:
-                raise MontyError(f"the model returned invalid JSON: {raw[:120]}")
-        return self._chat(question, paths).strip()
-
 
 def default_vlm() -> Provider:
     """Pick a VLM server. Explicit URL wins, then Ollama, then llama.cpp."""
     url = os.environ.get("MONTY_VLM_URL")
     if url:
         return OpenAICompatVLM(url)
-    if reachable("http://localhost:11434/api/version"):
-        from .ollama import OllamaVLM
-
-        return OllamaVLM()
-    if reachable("http://localhost:8080/v1/models"):
+    ollama_probe, llama_probe = VLM_PROBES
+    if not reachable(ollama_probe) and reachable(llama_probe):
         return OpenAICompatVLM("http://localhost:8080/v1")
+    # Ollama is both the first choice and what a machine with no server at
+    # all gets, so its error message is the one that says what to install.
     from .ollama import OllamaVLM
 
     return OllamaVLM()

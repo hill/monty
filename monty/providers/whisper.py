@@ -1,6 +1,6 @@
 import os
 
-from .base import Provider, missing_dep
+from .base import TRANSCRIBE, Provider, missing_dep, model_ids
 
 
 class WhisperTranscriber(Provider):
@@ -12,7 +12,7 @@ class WhisperTranscriber(Provider):
         self.repo = os.environ.get(
             "MONTY_WHISPER_MODEL", "mlx-community/whisper-large-v3-turbo"
         )
-        self.model_id = f"mlx-whisper/{self.repo}"
+        self.model_id = model_ids()[TRANSCRIBE]
 
     def transcribe(self, path):
         try:
