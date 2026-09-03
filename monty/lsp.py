@@ -7,90 +7,41 @@ they came from."""
 
 import re
 from dataclasses import dataclass
+from pathlib import Path
 
 from lsprotocol import types as lsp
 from pygls.server import LanguageServer
 
 from . import ast as A
+from . import docs, lexer
 from . import types as T
 from .check import Checker
 from .errors import MontyError
 from .parser import parse
-from .signatures import SIGNATURES, by_name
+from .signatures import SIGNATURES, by_name, render
 from .types import STR, AliasScheme, FnT, ListT, RecordT, StreamT, pretty_type
 from .values import pretty
 
 NOTEBOOK_TYPE = "monty-notebook"
 
-# Words worth offering, not the reserved set: `to` and `near` are
-# operators a caller still wants completed, and are legal names besides.
-KEYWORDS = ["let", "fn", "if", "else", "for", "while", "in", "return", "break", "continue", "and", "or", "not",
-            "true", "false", "missing", "type", "as", "where", "each", "yield", "test", "assert", "before", "after", "use", "native", "foreign", "to", "match", "near", "within"]
+# Words worth offering: the reserved set plus the soft keywords, which are
+# operators a caller still wants completed and are legal names besides.
+SOFT_KEYWORDS = ["where", "before", "after", "to", "near", "within"]
+KEYWORDS = sorted(lexer.KEYWORDS) + SOFT_KEYWORDS
 
-BUILTINS = {
-    "print": "print(values...) writes to stdout",
-    "len": "len(list | string | record) -> num",
-    "fields": "fields(record) -> str[], the field names in order",
-    "fail": 'fail("message") stops the program with that message',
-    "json_of": "json_of(value) -> Json, the inverse of `as`",
-    "json_object": "json_object(names, values) -> Json, with names known only at run time",
-    "json_names": "json_names(json) -> str[], the fields of a Json object",
-    "json_at": "json_at(json, name) -> Json?, one field of a Json object",
-    "cell": "cell() -> cell, a slot for a C out parameter",
-    "cell_ptr": "cell_ptr(c) -> ptr, the pointer a C function wrote",
-    "cell_str": "cell_str(c) -> str?, the C string a C function wrote",
-    "ptr_of": "ptr_of(n) -> ptr, a pointer with a given address",
-    "null": "null() -> ptr, the null pointer",
-    "is_null": "is_null(p) -> bool",
-    "range": "range(n), range(a, b) or range(a, b, step) -> list of nums",
-    "files": 'files("photos/*.jpg") -> str[]',
-    "read": 'read("notes.txt") -> str, the file as text',
-    "connect": 'connect("host", 8080, timeout: 5s, tls: true) -> Socket, one TCP conversation',
-    "serve": "serve(8080) -> Stream[Socket], one caller at a time, loopback only",
-    "stdin": "stdin() -> Stream[str], lines piped to the process, ends at EOF",
-    "tail": 'tail("server.log") -> Stream[str], follows the file from its end',
-    "watch": 'watch("inbox/*.jpg") -> Stream[str], paths as files appear',
-    "json": 'json("data.json") -> Json; convert it with as, as? or validate',
-    "json_text": 'json_text(text) -> Json; convert it with as, as? or validate',
-    "image": 'image("path.jpg") -> Image',
-    "rgb": "rgb(30, 30, 46) -> Colour, channels 0 to 255, a fourth is alpha",
-    "colour": 'colour("#1e1e2e") -> Colour, CSS hex, 3, 4, 6 or 8 digits',
-    "audio": 'audio("path.m4a") -> Audio',
-    "video": 'video("path.mp4") -> Video',
-    "gauss": "gauss(mu, sigma) -> Dist[num]",
-    "uniform": "uniform(a, b) -> Dist[num]",
-    "bernoulli": "bernoulli(p) -> Dist[bool]",
-    "choice": "choice(list[T]) -> Dist[T]",
-    "sample": "sample(Dist[T]) -> T",
-    "mean": "mean(Dist[num]) -> num",
-    "sd": "sd(Dist[num]) -> num",
-    "p": "p(Dist[bool]) -> num in [0, 1]; p(x | y) is conditional probability",
-    "prob": "Compatibility alias for p(Dist[bool])",
-    "given": "given(Dist[T], Dist[bool]) -> Dist[T], conditioned by weighting the samples",
-    "observe": "observe(Dist[num], value, sd: noise) -> Dist[bool], soft evidence of a measurement",
-    "ess": "ess(Dist[T]) -> num, the effective sample size after conditioning",
-    "hist": "hist(Dist[T]) -> View",
-    "boxplot": "boxplot(Dist[num]) -> View",
-    "density": "density(Dist[num]) -> View",
-    "slider": 'slider(min, max, value: 0.5, label: "Value") -> num',
-    "seed": "seed(n) reseeds the sampler",
-    "sum": "sum(list[num]) -> num",
-    "min": "min(list[num]) or min(a, b) -> num",
-    "max": "max(list[num]) or max(a, b) -> num",
-    "abs": "abs(num | Dist[num])",
-    "round": "round(num | Dist[num]), round(x, places) keeps that many decimals",
-    "floor": "floor(num | Dist[num])",
-    "str": "str(value) -> str",
-    "num": "num(str | num) -> num",
-    "ord": 'ord("A") -> num, the code point of one character',
-    "chr": "chr(65) -> str, the character of one code point",
-    "json_str": "json_str(json) -> str, the inverse of json_text",
-    "md5_hex": 'md5_hex("abc") -> str, the digest as hex',
-    "sha1_hex": 'sha1_hex("abc") -> str, the digest as hex',
-    "sha256_hex": 'sha256_hex("abc") -> str, the digest as hex',
-    "Map": "Map() -> Map[K, V], empty, keys in the order they are written",
-    "Set": "Set() or Set(xs) -> Set[T], in the order elements are added",
-}
+
+def _builtin_docs() -> dict:
+    """Every builtin's signature and first doc line, read from the one
+    written form of the builtin table."""
+    source = (Path(__file__).parent / "builtins.mt").read_text()
+    found = {}
+    for entry in docs.entries(source):
+        summary = (entry.doc or "").split("\n")[0]
+        found[entry.name] = f"{entry.signature}, {summary}" if summary else entry.signature
+    return found
+
+
+BUILTINS = _builtin_docs()
 
 def _recv_label(t) -> str:
     """The receiver a type dispatches on, spelled as signatures.py spells
@@ -512,15 +463,16 @@ def _declared_names(text: str):
     return out
 
 
-# Named arguments the builtins and media methods accept.
+# Named arguments the builtins accept. Methods say theirs in signatures.py.
 BUILTIN_NAMED = {
     "slider": {"value": "num", "step": "num", "label": "str"},
     "observe": {"sd": "num"},
 }
-METHOD_NAMED = {
-    "find": {"every": "dur"},
-    "frames": {"every": "dur"},
-}
+METHOD_NAMED: dict = {}
+for _sig in SIGNATURES.values():
+    for _param in _sig.params:
+        if _param.named_only:
+            METHOD_NAMED.setdefault(_sig.name, {})[_param.name] = render(_param.type)
 
 
 def _enclosing_call(before: str):

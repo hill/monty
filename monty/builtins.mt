@@ -17,7 +17,7 @@
 ## Write values to standard output, separated by spaces, with a trailing
 ## newline. Every value prints in its canonical presentation, the same one the
 ## repl uses, so a distribution prints as a distribution.
-native fn print(value: str) -> nil
+native fn print(value: any) -> nil
 
 ## How many elements a list holds, characters a string holds, or samples a
 ## distribution carries.
@@ -26,12 +26,12 @@ native fn print(value: str) -> nil
 ##     len("héllo")
 ##
 ## Characters, not bytes. A non-ASCII string is shorter than its encoding.
-native fn len(value: str) -> num
+native fn len(value: any) -> num
 
 ## The field names of a record, in the order they were written. A record's
 ## fields are part of its type, so this is for code that must work over a
 ## shape it discovers at run time, such as a database driver building a query.
-native fn fields(record: str) -> str[]
+native fn fields(record: any) -> str[]
 
 ## Stop the program with a message. Failure is not absence. Use [missing] for
 ## a value that is not there and `fail` for a program that cannot go on.
@@ -46,7 +46,7 @@ native fn fail(message: str) -> nil
 native fn range(bound: num) -> num[]
 
 ## The text of a value in its canonical presentation.
-native fn str(value: num) -> str
+native fn str(value: any) -> str
 
 ## Read a number out of text. Fails when the text is not a number, so guard
 ## it with [is_null] style checks or validate through [as] instead.
@@ -93,7 +93,7 @@ native fn max(a: num, b: num) -> num
 ## A distribution over the elements of a list, each equally likely.
 ##
 ##     let die = choice([1, 2, 3, 4, 5, 6])
-native fn choice(options: num[]) -> Dist[num]
+native fn choice[T](options: T[]) -> Dist[T]
 
 ## A normal distribution with the given mean and standard deviation.
 ##
@@ -130,7 +130,7 @@ native fn mean(d: Dist[num]) -> num
 native fn sd(d: Dist[num]) -> num
 
 ## One draw from a distribution.
-native fn sample(d: Dist[num]) -> num
+native fn sample[T](d: Dist[T]) -> T
 
 ## The effective sample size, which is how many samples still carry weight
 ## after conditioning. A low number means the answer rests on few samples and
@@ -142,9 +142,11 @@ native fn ess(d: Dist[num]) -> num
 ## twice.
 native fn seed(value: num) -> nil
 
-## Record an observation against a distribution in a notebook, so a cell can
-## show how evidence moved a belief. Takes named arguments.
-native fn observe(d: Dist[num]) -> nil
+## Soft evidence that [d] was measured as [value] with Gaussian noise, for
+## conditioning on a continuous reading. Takes the noise as `sd:`.
+##
+##     let d = gauss(10, 2) | observe(gauss(10, 2), 12, sd: 1)
+native fn observe(d: Dist[num], value: num) -> Dist[bool]
 
 # ---- views --------------------------------------------------------------
 
@@ -243,11 +245,11 @@ native fn json_object(names: str[], values: Json[]) -> Json
 # ---- network ------------------------------------------------------------
 
 ## Open a TCP connection, wrapped in TLS against the platform trust store when
-## asked. Takes named arguments for `port` and `tls`. A refused connection, a
-## timeout or a TLS failure stops the program.
+## asked. Takes named arguments for `timeout` and `tls`. A refused
+## connection, a timeout or a TLS failure stops the program.
 ##
-##     connect("example.org", port: 443, tls: true)
-native fn connect(host: str) -> Socket
+##     connect("example.org", 443, tls: true)
+native fn connect(host: str, port: num) -> Socket
 
 ## Listen on a port and yield each connection as it arrives. Loopback only.
 native fn serve(port: num) -> Stream[Socket]

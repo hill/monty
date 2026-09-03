@@ -250,3 +250,13 @@ def test_dot_completion_offers_a_declared_function():
     src = "fn twice(n: num) -> num {\n  return n * 2\n}\n"
     names = {name for name, _ in _declared_names(src)}
     assert "twice" in names
+
+
+def test_the_server_reads_the_builtin_table_rather_than_keeping_one():
+    from monty.check import BUILTINS as CHECKED
+    from monty.lexer import KEYWORDS as RESERVED
+    from monty.lsp import BUILTINS, KEYWORDS, METHOD_NAMED
+
+    assert set(BUILTINS) == set(CHECKED)
+    assert RESERVED <= set(KEYWORDS)
+    assert METHOD_NAMED["sort"] == {"by": "fn(T) -> K", "desc": "bool"}

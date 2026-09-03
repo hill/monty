@@ -185,3 +185,13 @@ def test_builtin_signatures_match_the_checker():
             f"{name}: builtins.mt says {entry.signature!r}, "
             f"checker returns {pretty_type(handler.ret)}"
         )
+
+
+def test_the_builtin_subsets_name_builtins_only():
+    """The pure predicates and the notebook's effectful calls are views of
+    the one builtin table, so a name in either has to be in it."""
+    from monty.cells import EFFECTFUL_CALLS
+    from monty.check import BUILTINS, PURE_PRED_BUILTINS
+
+    assert PURE_PRED_BUILTINS <= set(BUILTINS)
+    assert EFFECTFUL_CALLS <= set(BUILTINS)

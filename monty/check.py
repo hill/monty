@@ -9,8 +9,9 @@ from . import exhaustive as X
 from . import ffi
 from . import types as T
 from .errors import MontyError
+from .lexer import KEYWORDS
 from .methods import check_method, keyable
-from .parser import TYPE_NAMES
+from .parser import TYPE_NAMES, WRAPPERS
 from .signatures import SIGNATURES, by_name
 from .types import (
     AUDIO,
@@ -2218,6 +2219,17 @@ BUILTINS = {
     "chr": _simple([NUM], STR),
 }
 
+# The return type of every handler whose return does not depend on its
+# arguments, so builtins.mt can be checked against the table.
+for _name, _ret in {
+    "print": NIL, "len": NUM, "fields": ListT(STR), "fail": NIL, "num": NUM,
+    "str": STR, "range": ListT(NUM), "rgb": COLOUR, "ess": NUM, "mean": NUM,
+    "sd": NUM, "p": NUM, "prob": NUM, "hist": VIEW, "boxplot": VIEW,
+    "density": VIEW, "slider": NUM, "json_of": JSONT, "min": NUM, "max": NUM,
+    "observe": DistT(BOOL),
+}.items():
+    BUILTINS[_name].ret = _ret
+
 NAMED_BUILTINS = {"slider", "observe", "connect"}
 BUILTIN_DOCS = set(BUILTINS)
 
@@ -2260,16 +2272,15 @@ def _connect_builtin(c: Checker, node, args, arg_types):
 
 
 BUILTINS["connect"] = _connect_builtin
+_connect_builtin.ret = T.SOCKET
 
 
 #: Names a doc comment may reference beyond the scopes and declared types.
 DOC_TARGETS = (
     set(BUILTINS)
     | {name for _, name in SIGNATURES}
-    | {"num", "str", "bool", "dur", "Json", "Image", "Region", "Colour", "Audio", "Video",
-       "Clip", "Transcript", "Stream", "Dist", "list"}
-    | {"match", "missing", "if", "for", "while", "fn", "let", "type", "use",
-       "test", "assert", "yield", "as", "where", "to", "in", "or", "and", "not",
-       "near", "within"}
-    | {"@", "~", "??", "&", "|>"}
+    | set(TYPE_NAMES)
+    | set(WRAPPERS)
+    | KEYWORDS
+    | {"list", "where", "to", "near", "within", "@", "~", "??", "&", "|>"}
 )
