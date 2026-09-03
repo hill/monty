@@ -75,10 +75,15 @@ def search_path(importer: Path | None) -> list[Path]:
         if (parent / PACKAGES_DIR).is_dir()
     )
     found.append(Path.home() / ".monty" / PACKAGES_DIR)
-    # The standard library ships beside the interpreter, so `use "std"`
-    # works with nothing installed.
-    found.append(Path(__file__).resolve().parent.parent)
     return found
+
+
+# The packages that ship beside the interpreter, so `use "std"` works with
+# nothing installed. Named one by one because the directory they sit in
+# also holds the interpreter, the tests and the docs, and none of those is
+# a package a program should be able to reach.
+STDLIB = ("std", "sys", "web")
+STDLIB_ROOT = Path(__file__).resolve().parent.parent
 
 
 def _first_module(candidates) -> Path | None:
@@ -104,6 +109,8 @@ def resolve(spec: str, importer: Path | None) -> Path:
             f"no module at {spec!r}", hint="the path is relative to this file"
         )
     roots = search_path(importer)
+    if spec in STDLIB:
+        roots.append(STDLIB_ROOT)
     found = _first_module(root / spec for root in roots)
     if found is not None:
         return found

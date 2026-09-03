@@ -1,3 +1,4 @@
+import json
 from dataclasses import dataclass
 
 from .errors import MontyError
@@ -117,7 +118,7 @@ class MontySet:
         return item in self.items
 
     def __eq__(self, other) -> bool:
-        return isinstance(other, MontySet) and list(self.items) == list(other.items)
+        return isinstance(other, MontySet) and self.items.keys() == other.items.keys()
 
     def monty_repr(self) -> str:
         return "Set{" + ", ".join(pretty(x) for x in self.items) + "}"
@@ -331,8 +332,6 @@ def pretty_block(v, width: int = 60) -> str:
 
 def _block(v, depth: int, width: int) -> str:
     if isinstance(v, JsonValue):
-        import json
-
         text = json.dumps(v.data, indent=2, ensure_ascii=False)
         return text.replace("\n", "\n" + "  " * depth)
     inline = pretty(v)
@@ -349,18 +348,29 @@ def _block(v, depth: int, width: int) -> str:
     return f"{open_}\n{body},\n{'  ' * depth}{close}"
 
 
-def escape_string(value: str) -> str:
-    """A string as the lexer would read it back, quotes and all. A ${ pair
-    would re-lex as an interpolation, so the dollar leaves escaped; a lone
-    dollar is just a dollar."""
-    out = []
-    escapes = {"\\": "\\\\", '"': '\\"', "\n": "\\n", "\t": "\\t", "\r": "\\r"}
-    for i, ch in enumerate(value):
-        if ch == "$" and value[i + 1 : i + 2] == "{":
-            out.append("\\$")
-            continue
-        out.append(escapes.get(ch, ch))
-    return '"' + "".join(out) + '"'
+def string_source(value: str) -> str:
+    """A string literal as the lexer reads it back. json.dumps covers the
+    C escapes; ${ must not re-lex as an interpolation, so it leaves as \\${."""
+    return json.dumps(value, ensure_ascii=False).replace("${", "\\${")
+
+
+def number_text(v: float) -> str:
+    """A number someone typed comes back as typed. One that arithmetic
+    filled with noise keeps six significant digits and never fewer than
+    two decimals, so a sampled mean reads as 2911.25 and a sum of prices
+    as 1234567.9 rather than 1.23457e+06. Twelve significant digits is
+    the line between the two, because float noise always runs to
+    sixteen."""
+    if v.is_integer():
+        return str(int(v))
+    text = repr(v)
+    digits = text.split("e")[0].replace(".", "").replace("-", "").lstrip("0")
+    if len(digits) <= 12:
+        return text
+    if abs(v) < 1:
+        return f"{v:.6g}"
+    decimals = max(6 - len(str(int(abs(v)))), 2)
+    return f"{v:.{decimals}f}".rstrip("0")
 
 
 def pretty(v) -> str:
@@ -369,11 +379,11 @@ def pretty(v) -> str:
     if isinstance(v, bool):
         return "true" if v else "false"
     if isinstance(v, float):
-        return f"{int(v)}" if v.is_integer() else f"{v:.6g}"
+        return number_text(v)
     if isinstance(v, int):
         return str(v)
     if isinstance(v, str):
-        return escape_string(v)
+        return string_source(v)
     if isinstance(v, tuple):
         return "(" + ", ".join(pretty(x) for x in v) + ")"
     if isinstance(v, list):

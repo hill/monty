@@ -1601,7 +1601,11 @@ def _json_of(value):
             return v.seconds
         if isinstance(v, dict):
             return {k: plain(x) for k, x in v.items()}
-        if isinstance(v, list):
+        if isinstance(v, MontyMap):
+            if any(not isinstance(k, str) for k in v.items):
+                raise MontyError(f"cannot turn {pretty(v)} into Json", hint="a JSON object's names are strings")
+            return {k: plain(x) for k, x in v.items.items()}
+        if isinstance(v, (list, tuple, MontySet)):
             return [plain(x) for x in v]
         if isinstance(v, (bool, int, float, str)):
             return v

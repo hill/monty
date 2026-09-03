@@ -66,7 +66,7 @@ print("p(over 40k):", p(spend > 40000))
 ```
 
 ```text
-mean: 28567.7
+mean: 28567.66
 p(over 40k): 0.0515
 ```
 

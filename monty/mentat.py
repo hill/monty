@@ -1096,12 +1096,7 @@ class Mentat:
                 raise MentatRequestError(
                     "unknown-query",
                     f"unknown Mentat query {query!r}",
-                    {
-                        "queries": [
-                            *QUERY_DOCS,
-                            "dependents", "changed-since", "impact",
-                        ]
-                    },
+                    {"queries": list(QUERY_DOCS)},
                 )
         except KeyError as error:
             return self._error("unknown-definition", f"unknown definition {error.args[0]!r}")

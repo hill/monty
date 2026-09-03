@@ -1,6 +1,5 @@
 """The canonical formatter for Monty source code."""
 
-import json
 from dataclasses import fields, is_dataclass
 
 from . import ast as A
@@ -9,7 +8,7 @@ from .errors import MontyError
 from .ffi import Callback, Struct
 from .parser import parse
 from .types import RecordT, pretty_type, tyvar_source
-from .values import Duration, pretty
+from .values import Duration, pretty, string_source
 
 RIGHT_ASSOC = {"??"}
 
@@ -44,11 +43,6 @@ PRECEDENCE = {
 }
 
 
-
-def string_source(value: str) -> str:
-    """A string literal as the lexer reads it back. json.dumps covers the
-    C escapes; ${ must not re-lex as an interpolation, so it leaves as \\${."""
-    return json.dumps(value, ensure_ascii=False).replace("${", "\\${")
 
 def _number(value: float) -> str:
     return str(int(value)) if value.is_integer() else repr(value)
