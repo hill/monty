@@ -1,13 +1,10 @@
 """User-defined generics: fn head[T], type Pair[T], rank-1 instantiation."""
 
+from conftest import errors
+
 from monty.check import Checker
 from monty.format import format_source
 from monty.parser import parse
-
-
-def errors(src: str) -> list[str]:
-    return [d.message for d in Checker().check_program(parse(src)).diags]
-
 
 HEAD = "fn head[T](xs: T[]) -> T {\n  return xs[0]\n}\n"
 PAIR = "type Pair[T] = {first: T, second: T}\n"

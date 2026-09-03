@@ -3,7 +3,7 @@ unification only for generic builtin instantiation and empty lists.
 Schema types (literal unions, where constraints, defaults, Json) let a
 type double as the validator that as, as? and validate run."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from . import ast as A
 from .values import pretty
@@ -34,9 +34,6 @@ class Opaque(Type):
     The media types are instances, and so is a package's native type."""
 
     name: str
-
-
-Media = Opaque  # the media types were the first opaque types
 
 
 IMAGE = Opaque("Image")
@@ -123,8 +120,11 @@ class RecordT(Type):
     defaults: tuple = ()  # ((name, literal value), ...) sorted by name
 
 
-def record(fields: dict, defaults: dict | None = None) -> RecordT:
-    return RecordT(tuple(sorted(fields.items())), tuple(sorted((defaults or {}).items())))
+def record(fields: dict, defaults: dict | tuple | None = None) -> RecordT:
+    """Defaults arrive either as a dict or as the sorted pairs a RecordT
+    already holds, so one record can be rebuilt from another."""
+    pairs = (defaults or {}).items() if isinstance(defaults, dict) else (defaults or ())
+    return RecordT(tuple(sorted(fields.items())), tuple(sorted(pairs)))
 
 
 @dataclass(frozen=True)
@@ -231,54 +231,51 @@ def widen(t: Type) -> Type:
     return t
 
 
+# How one attribute carries its types: on its own, as a sequence of them,
+# or as the (name, type) pairs a record's fields are written in.
+_ONE = (lambda v: (v,), lambda v, mapped: mapped[0])
+_SEQ = (lambda v: tuple(v), lambda v, mapped: mapped)
+_PAIRS = (
+    lambda v: tuple(t for _, t in v),
+    lambda v, mapped: tuple(zip((n for n, _ in v), mapped)),
+)
+
+#: Each compound type's type-bearing attributes, in the order written.
+#: Anything absent holds no type, so it is a leaf.
+_PARTS = {
+    ListT: (("elem", _ONE),),
+    StreamT: (("elem", _ONE),),
+    SetT: (("elem", _ONE),),
+    MapT: (("key", _ONE), ("value", _ONE)),
+    DistT: (("payload", _ONE),),
+    OptT: (("inner", _ONE),),
+    FnT: (("params", _SEQ), ("ret", _ONE)),
+    RecordT: (("fields", _PAIRS),),
+    TupleT: (("parts", _SEQ),),
+    RefinedT: (("base", _ONE),),
+}
+
+
 def _inner_types(t: Type) -> tuple:
     """The types a compound type holds, in the order they were written.
     A type with nothing inside it gives back nothing."""
-    if isinstance(t, (ListT, StreamT, SetT)):
-        return (t.elem,)
-    if isinstance(t, MapT):
-        return (t.key, t.value)
-    if isinstance(t, DistT):
-        return (t.payload,)
-    if isinstance(t, OptT):
-        return (t.inner,)
-    if isinstance(t, FnT):
-        return (*t.params, t.ret)
-    if isinstance(t, RecordT):
-        return tuple(f for _, f in t.fields)
-    if isinstance(t, TupleT):
-        return t.parts
-    if isinstance(t, RefinedT):
-        return (t.base,)
-    return ()
+    held: list = []
+    for attr, (read, _) in _PARTS.get(type(t), ()):
+        held.extend(read(getattr(t, attr)))
+    return tuple(held)
 
 
 def _map_inner(t: Type, f) -> Type:
     """Rebuild a compound type with f applied to every type it holds.
     Anything with nothing inside it comes back as it is."""
-    if isinstance(t, ListT):
-        return ListT(f(t.elem))
-    if isinstance(t, StreamT):
-        return StreamT(f(t.elem))
-    if isinstance(t, SetT):
-        return SetT(f(t.elem))
-    if isinstance(t, MapT):
-        return MapT(f(t.key), f(t.value))
-    if isinstance(t, DistT):
-        return DistT(f(t.payload))
-    if isinstance(t, OptT):
-        return OptT(f(t.inner))
-    if isinstance(t, FnT):
-        return FnT(
-            tuple(f(p) for p in t.params), f(t.ret), t.tyvars, t.bounds, t.names, t.min_args
-        )
-    if isinstance(t, RecordT):
-        return RecordT(tuple((n, f(x)) for n, x in t.fields), t.defaults)
-    if isinstance(t, TupleT):
-        return TupleT(tuple(f(p) for p in t.parts))
-    if isinstance(t, RefinedT):
-        return RefinedT(f(t.base), t.pred)
-    return t
+    parts = _PARTS.get(type(t))
+    if parts is None:
+        return t
+    rebuilt = {}
+    for attr, (read, write) in parts:
+        value = getattr(t, attr)
+        rebuilt[attr] = write(value, tuple(f(x) for x in read(value)))
+    return replace(t, **rebuilt)
 
 
 def type_refs(t: Type):
@@ -639,13 +636,13 @@ def _r_record(t: RecordT, subst, names) -> str:
     for n, f in t.fields:
         part = f"{n}: {pretty_type(f, subst, names)}"
         if n in defaults:
-            part += f" = {pretty_value(defaults[n])}"
+            part += f" = {pretty(defaults[n])}"
         parts.append(part)
     return "{" + ", ".join(parts) + "}"
 
 
 def _r_lit(t: LitT, subst, names) -> str:
-    return pretty_value(t.value)
+    return pretty(t.value)
 
 
 def _r_union(t: UnionT, subst, names) -> str:
@@ -685,7 +682,3 @@ _RENDER = {
     RefinedT: _r_refined, AppT: _r_app, AliasScheme: _r_scheme, AndT: _r_and,
     Var: _r_var,
 }
-
-
-def pretty_value(v) -> str:
-    return pretty(v)

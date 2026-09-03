@@ -8,11 +8,17 @@ from . import ast as A
 from . import exhaustive as X
 from . import ffi
 from . import types as T
+from .builtins import (
+    BUILTIN_DOCS,
+    BUILTINS,
+    DOC_TARGETS,
+    NAMED_BUILTINS,
+    PURE_PRED_BUILTINS,
+)
 from .errors import MontyError
-from .lexer import KEYWORDS
 from .methods import check_method, keyable
-from .parser import TYPE_NAMES, WRAPPERS
-from .signatures import SIGNATURES, by_name
+from .parser import TYPE_NAMES
+from .signatures import by_name
 from .types import (
     AUDIO,
     BOOL,
@@ -28,7 +34,6 @@ from .types import (
     STR,
     TRANSCRIPT,
     VIDEO,
-    VIEW,
     DistT,
     FnT,
     ListT,
@@ -123,7 +128,45 @@ def _literal_value(node):
     return _NO_LITERAL
 
 
-PURE_PRED_BUILTINS = {"len", "abs", "round", "floor", "min", "max", "num", "str", "range"}
+#: What a failed conversion reports, one entry per field that did not fit.
+ISSUE = T.record({"path": STR, "message": STR})
+
+
+def _num_dist(t: T.Type) -> bool:
+    """A number, or a distribution over one."""
+    return t == NUM or t == DistT(NUM)
+
+
+def _lift(lt: T.Type, rt: T.Type) -> tuple:
+    """The two payloads and whether either side was a distribution, so an
+    operator can be typed on the payloads and lifted back afterwards."""
+    return (
+        lt.payload if isinstance(lt, DistT) else lt,
+        rt.payload if isinstance(rt, DistT) else rt,
+        isinstance(lt, DistT) or isinstance(rt, DistT),
+    )
+
+
+def _hole_ids(stmts) -> set:
+    """The ids of every node holding a typed hole. `expr` asks this of
+    each argument, element and field it threads an expected type into,
+    and walking those subtrees one at a time costs more than one pass."""
+    ids: set = set()
+
+    def walk(value) -> bool:
+        found = isinstance(value, A.Hole)
+        if isinstance(value, A.Node):
+            for part in vars(value).values():
+                found = walk(part) or found
+            if found:
+                ids.add(id(value))
+        elif isinstance(value, (list, tuple)):
+            for part in value:
+                found = walk(part) or found
+        return found
+
+    walk(stmts)
+    return ids
 
 
 def _tyvar_scope(tyvars, bounds) -> dict:
@@ -141,10 +184,14 @@ class Checker:
         self.type_defs: dict[str, T.Type] = {}
         self.type_sites: dict[str, tuple] = {}  # name -> (line, col, end)
         self.module_records: dict = {}  # a module's record type -> its alias
+        # Outlives _reset because register runs before it, over the same
+        # statements, and the ids are only stable while they are alive.
+        self.hole_ids: set = set()
 
     # public API
 
     def check_program(self, stmts: list) -> CheckResult:
+        self.hole_ids = _hole_ids(stmts)
         self._reset()
         saved = dict(self.module)
         saved_types = dict(self.type_defs)
@@ -244,6 +291,10 @@ class Checker:
             except TypeError:
                 pass
         return names
+
+    def _agree(self, a: T.Type, b: T.Type) -> bool:
+        """Whether a value of either type fits the other's slot."""
+        return assignable(a, b, self.subst) or assignable(b, a, self.subst)
 
     def expect(self, node, src: T.Type, dst: T.Type, what: str):
         if self._literal_against(node, resolve(dst, self.subst), what):
@@ -388,7 +439,7 @@ class Checker:
             else:
                 fields[name] = base
         self._check_defaults(t, fields, node)
-        return RecordT(tuple(sorted(fields.items())), t.defaults)
+        return T.record(fields, t.defaults)
 
     def _check_defaults(self, t: RecordT, fields: dict, node):
         for name, default in t.defaults:
@@ -468,8 +519,6 @@ class Checker:
             return t
         return TYPE_NAMES.get(node.ident)
 
-    ISSUE = None  # set below, {message: str, path: str}
-
     def let_pair(self, s, first: str, second: str, value):
         """let value, issues = expr as T. Taking the issues is what stops
         a failed conversion from raising."""
@@ -479,17 +528,11 @@ class Checker:
             first_type = t  # the rows that fit, in order
         else:
             first_type = OptT(t) if not isinstance(t, OptT) else t
-        pairs = ((first, first_type, s.col), (second, ListT(Checker.ISSUE), s.second_col))
+        pairs = ((first, first_type, s.col), (second, ListT(ISSUE), s.second_col))
         for name, nt, col in pairs:
-            b = Binding(nt, s.line, col, col + len(name))
-            self.declare(name, b)
-            self.result.occs.append(
-                Occ(s.line, col, b.end, name, nt, s.line, col, b.end)
-            )
+            self.bind_name(name, nt, s, col)
 
     # statements
-
-    DOC_REF = None  # compiled below, after the method tables
 
     def check_doc(self, s, doc: str) -> None:
         """Resolve every [name] reference a doc comment makes."""
@@ -527,12 +570,19 @@ class Checker:
             self.stmt(inner)
         self.scopes.pop()
 
-    def bind_name(self, name: str, t: T.Type, node) -> None:
-        """Declare a name, and record the definition it is."""
-        end = node.col + len(name)
-        self.declare(name, Binding(t, node.line, node.col, end))
+    def bind_name(self, name: str, t: T.Type, node, col: int | None = None) -> None:
+        """Declare a name, and record the definition it is. `col` is for a
+        name that sits somewhere other than the start of its statement."""
+        col = node.col if col is None else col
+        end = col + len(name)
+        self.declare(name, Binding(t, node.line, col, end))
+        self.result.occs.append(Occ(node.line, col, end, name, t, node.line, col, end))
+
+    def _use_occ(self, node, name: str, binding: Binding) -> None:
+        """Record a mention of a name, pointing back at its definition."""
         self.result.occs.append(
-            Occ(node.line, node.col, end, name, t, node.line, node.col, end)
+            Occ(node.line, node.col, node.col + len(name), name,
+                binding.type, binding.line, binding.col, binding.end)
         )
 
     def bind_type(self, name: str, t: T.Type, node) -> None:
@@ -763,43 +813,48 @@ class Checker:
         if node.pattern is not None:
             self.bind_pattern(node.pattern, elem)
             return
-        col = node.var_col
-        b = Binding(elem, node.line, col, col + len(var))
-        self.declare(var, b)
-        self.result.occs.append(
-            Occ(node.line, col, b.end, var, elem, node.line, col, b.end)
-        )
+        self.bind_name(var, elem, node, node.var_col)
 
     def fn_def(self, s: A.FnDef):
-        if s.tyvars:
-            self.tyvar_scopes.append(_tyvar_scope(s.tyvars, s.bounds))
+        self._check_fn_body(
+            s, s.params, s.body, s.ret_ann, name=s.name, tyvars=s.tyvars, bounds=s.bounds
+        )
+
+    def _check_fn_body(
+        self, node, params_ast, body, ret_ann, *, name=None, tyvars=(), bounds=()
+    ) -> FnT:
+        """Type a function's parameters, body and return. A named function
+        is declared before its body is checked, so it can call itself."""
+        if tyvars:
+            self.tyvar_scopes.append(_tyvar_scope(tyvars, bounds))
         params = []
-        for p in s.params:
+        for p in params_ast:
             if p.ann is None:
+                whose = f"{name!r}" if name else "an anonymous fn"
                 self.error(
-                    s,
-                    f"parameter {p.name!r} of {s.name!r} needs a type annotation",
-                    hint=f"fn {s.name}({p.name}: num, ...)",
+                    node,
+                    f"parameter {p.name!r} of {whose} needs a type annotation",
+                    hint=(
+                        f"fn {name}({p.name}: num, ...)" if name
+                        else "fn(x: num) { return x * 2 }"
+                    ),
                 )
                 params.append(Var())
             else:
-                params.append(self.resolve_ann(p.ann, s))
-        names, min_args = self.param_metadata(s.params, params)
-        ret = self.resolve_ann(s.ret_ann, s) if s.ret_ann is not None else Var()
-        elem = self.generator_elem(s, s.body, s.ret_ann, ret)
+                params.append(self.resolve_ann(p.ann, node))
+        names, min_args = self.param_metadata(params_ast, params)
+        ret = self.resolve_ann(ret_ann, node) if ret_ann is not None else Var()
+        elem = self.generator_elem(node, body, ret_ann, ret)
         if elem is not None:
             ret = StreamT(elem)
-        fn_type = FnT(tuple(params), ret, s.tyvars, s.bounds, names, min_args)
-        b = Binding(fn_type, s.line, s.col, s.col + len(s.name))
-        self.declare(s.name, b)
-        self.result.occs.append(
-            Occ(s.line, s.col, b.end, s.name, fn_type, s.line, s.col, b.end)
-        )
+        fn_type = FnT(tuple(params), ret, tyvars, bounds, names, min_args)
+        if name is not None:
+            self.bind_name(name, fn_type, node)
         self.scopes.append({})
-        self.bind_params(s.params, params)
+        self.bind_params(params_ast, params)
         self.fn_stack.append(ret)
         self.gen_stack.append(elem)
-        for inner in s.body:
+        for inner in body:
             self.stmt(inner)
         self.gen_stack.pop()
         self.fn_stack.pop()
@@ -809,16 +864,18 @@ class Checker:
             elem is None
             and not isinstance(resolved_ret, Var)
             and resolved_ret != NIL
-            and not self.leaves(s.body)
+            and not self.leaves(body)
         ):
+            whose = f" {name!r}" if name else ""
             self.error(
-                s,
-                f"function {s.name!r} can finish without returning {self.pretty(resolved_ret)}",
+                node,
+                f"function{whose} can finish without returning {self.pretty(resolved_ret)}",
             )
-        if s.tyvars:
+        if tyvars:
             self.tyvar_scopes.pop()
         if isinstance(ret, Var) and ret.id not in self.subst:
             self.subst[ret.id] = NIL
+        return fn_type
 
     def param_metadata(self, params_ast, resolved) -> tuple:
         """Names and the required-argument count, and the defaults are
@@ -841,11 +898,7 @@ class Checker:
             if p.pattern is not None:
                 self.bind_pattern(p.pattern, pt)
                 continue
-            pb = Binding(pt, p.line, p.col, p.col + len(p.name))
-            self.declare(p.name, pb)
-            self.result.occs.append(
-                Occ(p.line, p.col, pb.end, p.name, pt, p.line, p.col, pb.end)
-            )
+            self.bind_name(p.name, pt, p)
 
     def bind_pattern(self, pat, vt: T.Type, refutable=False, narrowed=frozenset()):
         """Declare every name a destructuring pattern binds."""
@@ -861,11 +914,7 @@ class Checker:
             case A.POr(options=options):
                 self.pattern_or(pat, vt, options, refutable, narrowed)
             case A.PBind(name=name):
-                b = Binding(vt, pat.line, pat.col, pat.col + len(name))
-                self.declare(name, b)
-                self.result.occs.append(
-                    Occ(pat.line, pat.col, b.end, name, vt, pat.line, pat.col, b.end)
-                )
+                self.bind_name(name, vt, pat)
             case A.PRecord(fields=fields, rest=rest):
                 self.pattern_record(pat, vt, fields, rest, refutable, narrowed)
             case A.PList(items=items, rest=rest):
@@ -982,45 +1031,7 @@ class Checker:
         return Var()
 
     def fn_expr(self, node, params_ast, body, ret_ann) -> T.Type:
-        params = []
-        for p in params_ast:
-            if p.ann is None:
-                self.error(
-                    node,
-                    f"parameter {p.name!r} of an anonymous fn needs a type annotation",
-                    hint="fn(x: num) { return x * 2 }",
-                )
-                params.append(Var())
-            else:
-                params.append(self.resolve_ann(p.ann, node))
-        names, min_args = self.param_metadata(params_ast, params)
-        ret = self.resolve_ann(ret_ann, node) if ret_ann is not None else Var()
-        elem = self.generator_elem(node, body, ret_ann, ret)
-        if elem is not None:
-            ret = StreamT(elem)
-        self.scopes.append({})
-        self.bind_params(params_ast, params)
-        self.fn_stack.append(ret)
-        self.gen_stack.append(elem)
-        for inner in body:
-            self.stmt(inner)
-        self.gen_stack.pop()
-        self.fn_stack.pop()
-        self.scopes.pop()
-        resolved_ret = resolve(ret, self.subst)
-        if (
-            elem is None
-            and not isinstance(resolved_ret, Var)
-            and resolved_ret != NIL
-            and not self.leaves(body)
-        ):
-            self.error(
-                node,
-                f"function can finish without returning {self.pretty(resolved_ret)}",
-            )
-        if isinstance(ret, Var) and ret.id not in self.subst:
-            self.subst[ret.id] = NIL
-        return FnT(tuple(params), ret, (), (), names, min_args)
+        return self._check_fn_body(node, params_ast, body, ret_ann)
 
     def leaves(self, block: list) -> bool:
         """Whether a block always departs by its last statement. `fail` counts
@@ -1162,9 +1173,7 @@ class Checker:
             return NIL
         result = Var()
         for arm, at in zip(node.arms, arm_types):
-            if not assignable(at, result, self.subst) and not assignable(
-                result, at, self.subst
-            ):
+            if not self._agree(at, result):
                 self.error(
                     arm,
                     f"match arms disagree: {self.pretty(result)} and {self.pretty(at)}",
@@ -1233,10 +1242,7 @@ class Checker:
                     self.error(target, f"unknown name {ident!r}", hint=f"let {ident} = ...")
                     return
                 self.expect(target, vt, b.type, ident)
-                self.result.occs.append(
-                    Occ(target.line, target.col, target.col + len(ident), ident,
-                        b.type, b.line, b.col, b.end)
-                )
+                self._use_occ(target, ident, b)
             case A.Index(obj=obj, index=index):
                 ot = resolve(self.expr(obj), self.subst)
                 if isinstance(ot, ListT):
@@ -1283,7 +1289,9 @@ class Checker:
     # expressions
 
     def expr(self, node, expected: T.Type | None = None) -> T.Type:
-        if expected is not None and not A.has_hole(node):
+        """`expected` is the type a hole in this position would have to be,
+        so it is dropped for any subtree that holds no hole."""
+        if expected is not None and id(node) not in self.hole_ids:
             expected = None
         t = self._expr(node, expected)
         self.result.node_types[id(node)] = t
@@ -1367,10 +1375,7 @@ class Checker:
     def name_expr(self, node, ident: str) -> T.Type:
         b = self.lookup(ident)
         if b is not None:
-            self.result.occs.append(
-                Occ(node.line, node.col, node.col + len(ident), ident,
-                    b.type, b.line, b.col, b.end)
-            )
+            self._use_occ(node, ident, b)
             return T.instantiate(resolve(b.type, self.subst))
         if ident in BUILTIN_DOCS:
             return Var()
@@ -1523,9 +1528,7 @@ class Checker:
             if within is not None:
                 self.expr(within)
             return Var()
-        lifted = isinstance(lt, DistT) or isinstance(rt, DistT)
-        lp = lt.payload if isinstance(lt, DistT) else lt
-        rp = rt.payload if isinstance(rt, DistT) else rt
+        lp, rp, lifted = _lift(lt, rt)
         if lp == STR and rp == STR:
             return self.error(
                 node,
@@ -1603,16 +1606,13 @@ class Checker:
         )
 
     def arith(self, node, op, lt, rt) -> T.Type:
-        def num_dist(t):
-            return t == NUM or t == DistT(NUM)
-
-        if num_dist(lt) and num_dist(rt):
+        if _num_dist(lt) and _num_dist(rt):
             return DistT(NUM) if DistT(NUM) in (lt, rt) else NUM
         if lt == STR and rt == STR and op == "+":
             return STR
         if (
             isinstance(lt, ListT) and isinstance(rt, ListT) and op == "+"
-            and (assignable(rt.elem, lt.elem, self.subst) or assignable(lt.elem, rt.elem, self.subst))
+            and self._agree(rt.elem, lt.elem)
         ):
             return lt
         if DUR in (lt, rt):
@@ -1638,12 +1638,11 @@ class Checker:
         return isinstance(t, OptT) and isinstance(resolve(t.inner, self.subst), Var)
 
     def equality(self, node, lt, rt) -> T.Type:
-        if isinstance(lt, DistT) or isinstance(rt, DistT):
-            lp = lt.payload if isinstance(lt, DistT) else lt
-            rp = rt.payload if isinstance(rt, DistT) else rt
-            if lp in (MISSING,) or rp in (MISSING,):
+        lp, rp, lifted = _lift(lt, rt)
+        if lifted:
+            if MISSING in (lp, rp):
                 return self.error(node, "cannot compare a distribution with missing")
-            if assignable(lp, rp, self.subst) or assignable(rp, lp, self.subst):
+            if self._agree(lp, rp):
                 return DistT(BOOL)
             return self.error(node, f"cannot compare {self.pretty(lt)} and {self.pretty(rt)}")
         if self.is_missing(lt) or self.is_missing(rt):
@@ -1660,15 +1659,12 @@ class Checker:
                 "two images do not compare with ==",
                 hint="a near b within 0",
             )
-        if assignable(lt, rt, self.subst) or assignable(rt, lt, self.subst):
+        if self._agree(lt, rt):
             return BOOL
         return self.error(node, f"cannot compare {self.pretty(lt)} and {self.pretty(rt)}")
 
     def ordering(self, node, lt, rt) -> T.Type:
-        def num_dist(t):
-            return t == NUM or t == DistT(NUM)
-
-        if num_dist(lt) and num_dist(rt):
+        if _num_dist(lt) and _num_dist(rt):
             return DistT(BOOL) if DistT(NUM) in (lt, rt) else BOOL
         if lt == rt and isinstance(lt, T.TupleT):
             return BOOL if orderable(lt) else self.error(
@@ -1940,12 +1936,6 @@ class Checker:
         return found
 
 
-Checker.ISSUE = T.record({"path": STR, "message": STR})
-
-
-# builtin signatures. Each handler returns the result type and records
-# its own diagnostics. They mirror install_builtins in interp.py.
-
 # Each annotation shape, keyed on its constructor. A shape not listed
 # here resolves to itself, because it holds no name to substitute.
 ANNOTATIONS = {
@@ -1967,273 +1957,6 @@ ANNOTATIONS = {
 }
 
 
-def _simple(param_types, ret):
-    def handler(c: Checker, node, args, arg_types):
-        if len(arg_types) != len(param_types):
-            return c.error(node, f"wanted {len(param_types)} arguments, got {len(arg_types)}")
-        for a, at, pt in zip(args, arg_types, param_types):
-            c.expect(a, at, pt, "argument")
-        return ret
-
-    handler.params = param_types
-    handler.ret = ret
-    return handler
-
-
-def _numeric_lift(c: Checker, node, args, arg_types):
-    if len(arg_types) != 1:
-        return c.error(node, "wanted 1 argument")
-    at = arg_types[0]
-    if at in (NUM, DistT(NUM)):
-        return at
-    return c.error(node, f"wanted num or Dist[num], got {c.pretty(at)}")
-
-
-def _round_builtin(c: Checker, node, args, arg_types):
-    if len(arg_types) not in (1, 2):
-        return c.error(node, "round wants (value) or (value, places)")
-    at = arg_types[0]
-    if at not in (NUM, DistT(NUM)):
-        return c.error(node, f"round wants num or Dist[num], got {c.pretty(at)}")
-    if len(args) == 2:
-        c.expect(args[1], arg_types[1], NUM, "round's places")
-    return at
-
-
-def _choice(c: Checker, node, args, arg_types):
-    if len(arg_types) != 1 or not isinstance(arg_types[0], ListT):
-        return c.error(node, "choice wants a list")
-    return DistT(arg_types[0].elem)
-
-
-def _sample(c: Checker, node, args, arg_types):
-    if len(arg_types) != 1 or not isinstance(arg_types[0], DistT):
-        return c.error(node, "sample wants a distribution")
-    return arg_types[0].payload
-
-
-def _mean(name):
-    def handler(c: Checker, node, args, arg_types):
-        if len(arg_types) != 1 or arg_types[0] != DistT(NUM):
-            got = c.pretty(arg_types[0]) if arg_types else "nothing"
-            return c.error(node, f"{name} wants a numeric distribution, got {got}")
-        return NUM
-
-    return handler
-
-
-def _prob(c: Checker, node, args, arg_types):
-    if len(arg_types) == 1 and arg_types[0] in (DistT(BOOL), BOOL):
-        return NUM
-    return c.error(node, "p wants a boolean-valued distribution, like p(d > 3)")
-
-
-def _observe(c: Checker, node, args, arg_types):
-    if len(args) != 2:
-        return c.error(node, "observe wants (distribution, value)", hint="observe(d, 0.3, sd: 0.1)")
-    c.expect(args[0], arg_types[0], DistT(NUM), "observe's distribution")
-    c.expect(args[1], arg_types[1], NUM, "observe's value")
-    for name, value in node.named:
-        if name != "sd":
-            return c.error(node, f"observe has no argument {name!r}", hint="observe(d, 0.3, sd: 0.1)")
-        c.expect(value, c.expr(value), NUM, "observe's sd")
-    return DistT(BOOL)
-
-
-def _ess(c: Checker, node, args, arg_types):
-    if len(args) != 1 or not isinstance(arg_types[0], DistT):
-        return c.error(node, "ess wants one distribution")
-    return NUM
-
-
-def _given(c: Checker, node, args, arg_types):
-    if len(arg_types) != 2 or not isinstance(arg_types[0], DistT):
-        return c.error(node, "given wants (distribution, condition)")
-    c.expect(args[1], arg_types[1], DistT(BOOL), "given's condition")
-    return arg_types[0]
-
-
-def _distribution_view(name, *, numeric=False):
-    def handler(c: Checker, node, args, arg_types):
-        if len(arg_types) != 1 or not isinstance(arg_types[0], DistT):
-            return c.error(node, f"{name} wants a distribution")
-        if numeric and arg_types[0] != DistT(NUM):
-            return c.error(node, f"{name} wants a numeric distribution")
-        return VIEW
-
-    return handler
-
-
-def _slider(c: Checker, node, args, arg_types):
-    if len(arg_types) != 2:
-        return c.error(node, "slider wants a minimum and maximum")
-    c.expect(args[0], arg_types[0], NUM, "slider minimum")
-    c.expect(args[1], arg_types[1], NUM, "slider maximum")
-    allowed = {"value": NUM, "step": NUM, "label": STR}
-    for name, value in node.named:
-        if name not in allowed:
-            c.error(value, f"slider has no argument {name!r}")
-        else:
-            c.expect(value, c.expr(value), allowed[name], f"slider {name}")
-    return NUM
-
-
-def _print(c: Checker, node, args, arg_types):
-    return NIL
-
-
-def _fail_builtin(c: Checker, node, args, arg_types):
-    if len(arg_types) != 1:
-        return c.error(node, "fail wants one message")
-    c.expect(args[0], arg_types[0], STR, "fail")
-    # It never returns, so it fits wherever it is written.
-    return Var()
-
-
-def _json_of_builtin(c: Checker, node, args, arg_types):
-    if len(arg_types) != 1:
-        return c.error(node, "json_of wants one value")
-    return JSONT
-
-
-def _fields(c: Checker, node, args, arg_types):
-    # A type parameter may well be a record: `fn insert[R](row: R)` is how a
-    # function accepts any shape, so trust it and let the runtime check.
-    if len(arg_types) != 1 or not isinstance(arg_types[0], (RecordT, T.TVar, Var)):
-        return c.error(node, "fields wants a record")
-    return ListT(STR)
-
-
-def _len(c: Checker, node, args, arg_types):
-    holders = (ListT, RecordT, T.MapT, T.SetT)
-    if len(arg_types) == 1 and (isinstance(arg_types[0], holders) or arg_types[0] == STR):
-        return NUM
-    return c.error(node, "len wants a list, string, record, map or set")
-
-
-def _range(c: Checker, node, args, arg_types):
-    if len(arg_types) not in (1, 2, 3) or any(t != NUM for t in arg_types):
-        return c.error(node, "range wants one to three numbers")
-    return ListT(NUM)
-
-
-def _rgb(c: Checker, node, args, arg_types):
-    if len(arg_types) not in (3, 4) or any(t != NUM for t in arg_types):
-        return c.error(node, "rgb wants three or four numbers, each 0 to 255")
-    return COLOUR
-
-
-def _minmax(name):
-    def handler(c: Checker, node, args, arg_types):
-        if len(arg_types) < 2:
-            return c.error(node, f"{name} wants two or more numbers", hint=f"xs.{name}() for a list")
-        for a, at in zip(args, arg_types):
-            c.expect(a, at, NUM, name)
-        return NUM
-
-    return handler
-
-
-def _str_of(c: Checker, node, args, arg_types):
-    if len(arg_types) != 1:
-        return c.error(node, "str wants 1 argument")
-    return STR
-
-
-def _num_of(c: Checker, node, args, arg_types):
-    if len(arg_types) == 1 and arg_types[0] in (NUM, STR):
-        return NUM
-    return c.error(node, "num wants a number or a string")
-
-
-def _map_of(c: Checker, node, args, arg_types):
-    if args:
-        return c.error(node, "Map takes no arguments", hint="let counts = Map()")
-    return T.MapT(Var(), Var())
-
-
-def _set_of(c: Checker, node, args, arg_types):
-    if not args:
-        return T.SetT(Var())
-    if len(arg_types) != 1 or not isinstance(arg_types[0], ListT):
-        return c.error(node, "Set wants nothing, or one list to start from")
-    keyable(c, node, arg_types[0].elem, "set element")
-    return T.SetT(arg_types[0].elem)
-
-
-BUILTINS = {
-    "print": _print,
-    "Map": _map_of,
-    "Set": _set_of,
-    "len": _len,
-    "fields": _fields,
-    "fail": _fail_builtin,
-    "json_of": _json_of_builtin,
-    "json_object": _simple([ListT(STR), ListT(JSONT)], JSONT),
-    "cell": _simple([], T.CELL),
-    "cell_ptr": _simple([T.CELL], T.PTR),
-    "cell_str": _simple([T.CELL], OptT(STR)),
-    "ptr_of": _simple([NUM], T.PTR),
-    "null": _simple([], T.PTR),
-    "is_null": _simple([T.PTR], BOOL),
-    "range": _range,
-    "files": _simple([STR], ListT(STR)),
-    "read": _simple([STR], STR),
-    "connect": None,  # replaced below, needs named-argument handling
-    "serve": _simple([NUM], StreamT(T.SOCKET)),
-    "stdin": _simple([], StreamT(STR)),
-    "tail": _simple([STR], StreamT(STR)),
-    "watch": _simple([STR], StreamT(STR)),
-    "json": _simple([STR], JSONT),
-    "json_text": _simple([STR], JSONT),
-    "image": _simple([STR], IMAGE),
-    "rgb": _rgb,
-    "colour": _simple([STR], COLOUR),
-    "audio": _simple([STR], AUDIO),
-    "video": _simple([STR], VIDEO),
-    "gauss": _simple([NUM, NUM], DistT(NUM)),
-    "uniform": _simple([NUM, NUM], DistT(NUM)),
-    "bernoulli": _simple([NUM], DistT(BOOL)),
-    "choice": _choice,
-    "sample": _sample,
-    "mean": _mean("mean"),
-    "sd": _mean("sd"),
-    "p": _prob,
-    "prob": _prob,
-    "given": _given,
-    "observe": _observe,
-    "ess": _ess,
-    "hist": _distribution_view("hist"),
-    "boxplot": _distribution_view("boxplot", numeric=True),
-    "density": _distribution_view("density", numeric=True),
-    "slider": _slider,
-    "seed": _simple([NUM], NIL),
-    "min": _minmax("min"),
-    "max": _minmax("max"),
-    "abs": _numeric_lift,
-    "round": _round_builtin,
-    "floor": _numeric_lift,
-    "str": _str_of,
-    "num": _num_of,
-    "ord": _simple([STR], NUM),
-    "chr": _simple([NUM], STR),
-}
-
-# The return type of every handler whose return does not depend on its
-# arguments, so builtins.mt can be checked against the table.
-for _name, _ret in {
-    "print": NIL, "len": NUM, "fields": ListT(STR), "fail": NIL, "num": NUM,
-    "str": STR, "range": ListT(NUM), "rgb": COLOUR, "ess": NUM, "mean": NUM,
-    "sd": NUM, "p": NUM, "prob": NUM, "hist": VIEW, "boxplot": VIEW,
-    "density": VIEW, "slider": NUM, "json_of": JSONT, "min": NUM, "max": NUM,
-    "observe": DistT(BOOL),
-}.items():
-    BUILTINS[_name].ret = _ret
-
-NAMED_BUILTINS = {"slider", "observe", "connect"}
-BUILTIN_DOCS = set(BUILTINS)
-
-
 # Members a nominal type answers directly. These are the exact layer: an
 # extent read from a header, a pixel's channels. None of them costs a model,
 # which is why they are attributes and every model-backed operation is a
@@ -2252,35 +1975,3 @@ OPAQUE_ATTRS = {
     (COLOUR, "hex"): STR,
 }
 
-def _connect_builtin(c: Checker, node, args, arg_types):
-    if len(args) != 2:
-        return c.error(
-            node, "connect wants (host, port)", hint='connect("127.0.0.1", 8080, timeout: 5s)'
-        )
-    c.expect(args[0], arg_types[0], STR, "connect's host")
-    c.expect(args[1], arg_types[1], NUM, "connect's port")
-    for name, value in node.named:
-        if name == "timeout":
-            c.expect(value, c.expr(value), DUR, "connect's timeout")
-        elif name == "tls":
-            c.expect(value, c.expr(value), BOOL, "connect's tls")
-        else:
-            return c.error(
-                node, f"connect has no argument {name!r}", hint="timeout: 5s, tls: true"
-            )
-    return T.SOCKET
-
-
-BUILTINS["connect"] = _connect_builtin
-_connect_builtin.ret = T.SOCKET
-
-
-#: Names a doc comment may reference beyond the scopes and declared types.
-DOC_TARGETS = (
-    set(BUILTINS)
-    | {name for _, name in SIGNATURES}
-    | set(TYPE_NAMES)
-    | set(WRAPPERS)
-    | KEYWORDS
-    | {"list", "where", "to", "near", "within", "@", "~", "??", "&", "|>"}
-)

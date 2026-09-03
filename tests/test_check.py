@@ -1,21 +1,10 @@
 import pytest
+from conftest import errors, ok
 
 from monty.check import Checker
 from monty.errors import MontyCheckError, MontyError
 from monty.parser import parse
 from monty.types import pretty_type
-
-
-def diags(src: str):
-    return Checker().check_program(parse(src)).diags
-
-
-def errors(src: str) -> list[str]:
-    return [d.message for d in diags(src)]
-
-
-def ok(src: str):
-    assert errors(src) == []
 
 
 def top_type(src: str, name: str) -> str:
