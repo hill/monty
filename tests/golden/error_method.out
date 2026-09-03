@@ -1,30 +1,30 @@
 error (line 10, col 14): num[] has no method 'shuffle'
 error (line 11, col 14): cannot sort Order[], Order has no order
   try: xs.sort(by: fn(o) => o.total)
-error (line 12, col 14): cannot flatten num[], its elements are not lists
+error (line 12, col 14): flatten wants U[][], got num[]
 error (line 13, col 13): sum wants num[], got str[]
-error (line 14, col 14): sort takes no positional arguments
-  try: xs.sort(by: fn(o) => o.total)
+error (line 14, col 14): sort takes by: and desc:
+  try: xs.sort(by: fn(o) => o.total, desc: true)
 error (line 15, col 14): first takes no arguments
 error (line 16, col 22): contains wants str, got num
-error (line 17, col 14): cannot compact num[], none of it can be missing
+error (line 17, col 14): compact wants T?[], got num[]
 error (line 18, col 14): chunk wants a size or a by, and not both
   try: xs.chunk(3) or xs.chunk(by: fn(o) => o.grade)
 error (line 19, col 14): chunk wants a size or a by, and not both
   try: xs.chunk(3) or xs.chunk(by: fn(o) => o.grade)
-error (line 20, col 14): unique takes no positional arguments
+error (line 20, col 14): unique takes by:
   try: xs.unique(by: fn(o) => o.id)
-error (line 21, col 14): windows wants one whole number
+error (line 21, col 14): windows wants (size: num)
 error (line 22, col 12): range wants one to three numbers
 error (line 24, col 14): sort's by returns {id: num}, which has no order
 error (line 25, col 25): sort's desc wants bool, got num
-error (line 26, col 14): sort takes by: and desc:
+error (line 26, col 14): sort has no argument 'reverse'
   try: xs.sort(by: fn(o) => o.total, desc: true)
-error (line 27, col 21): sum_by's key wants fn(Order) -> num, got fn(o: Order) -> str
-error (line 28, col 14): sum_by wants one key function
+error (line 27, col 21): sum_by wants fn(Order) -> num, got fn(o: Order) -> str
+error (line 28, col 14): sum_by wants (key: fn(T) -> num)
   try: xs.sum_by(fn(o) => o.total)
-error (line 29, col 13): count_matches wants one string
-error (line 31, col 14): max_by wants one key function
+error (line 29, col 13): count_matches wants (pattern: str)
+error (line 31, col 14): max_by wants (key: fn(T) -> K)
   try: xs.max_by(fn(o) => o.total)
 error (line 32, col 14): max_by's key returns Order, which has no order
 error (line 33, col 13): a set element must have an order, and Order has none

@@ -9,8 +9,9 @@ from . import exhaustive as X
 from . import ffi
 from . import types as T
 from .errors import MontyError
+from .methods import check_method, keyable
 from .parser import TYPE_NAMES
-from .signatures import by_name
+from .signatures import SIGNATURES, by_name
 from .types import (
     AUDIO,
     BOOL,
@@ -30,12 +31,12 @@ from .types import (
     DistT,
     FnT,
     ListT,
-    Media,
     OptT,
     RecordT,
     StreamT,
     Var,
     assignable,
+    orderable,
     pretty_type,
     resolve,
 )
@@ -98,16 +99,8 @@ class CheckResult:
     test_names: set = field(default_factory=set)
 
 
-class CheckAbort(Exception):
-    pass
-
-
 MEDIA_SIM = (IMAGE, REGION, AUDIO, TRANSCRIPT, VIDEO, CLIP)
 EVIDENCE_HINT = "if p(d) > 0.9 { } or if (d) @ 0.9 { }"
-
-
-def _base_media(t: T.Type) -> T.Type:
-    return T.SUPERTYPE.get(t, t)
 
 
 _NO_LITERAL = object()
@@ -158,10 +151,7 @@ class Checker:
         self.register(stmts)
         self._reset()
         for stmt in stmts:
-            try:
-                self.stmt(stmt)
-            except CheckAbort:
-                pass
+            self.stmt(stmt)
         if self.result.diags:
             self.module.clear()
             self.module.update(saved)
@@ -210,7 +200,7 @@ class Checker:
                 if isinstance(stmt, self.DECLARATIONS):
                     try:
                         self.stmt(stmt)
-                    except (CheckAbort, MontyError):
+                    except MontyError:
                         pass
             self.subst = {}
 
@@ -220,10 +210,6 @@ class Checker:
         end = node.col + (len(node.ident) if isinstance(node, A.Name) else 1)
         self.result.diags.append(Diag(node.line, node.col, end, message, hint, cycle))
         return Var()
-
-    def fatal(self, node, message: str, hint: str | None = None):
-        self.error(node, message, hint)
-        raise CheckAbort()
 
     @property
     def loader(self):
@@ -1684,11 +1670,11 @@ class Checker:
         if num_dist(lt) and num_dist(rt):
             return DistT(BOOL) if DistT(NUM) in (lt, rt) else BOOL
         if lt == rt and isinstance(lt, T.TupleT):
-            return BOOL if _orderable(lt) else self.error(
+            return BOOL if orderable(lt) else self.error(
                 node, f"{self.pretty(lt)} has no order, so it cannot be compared"
             )
         if lt == rt and (lt in (STR, DUR) or isinstance(lt, T.TVar)):
-            return BOOL if _orderable(lt) else self.error(
+            return BOOL if orderable(lt) else self.error(
                 node, f"{self.pretty(lt)} has no order, so it cannot be compared",
                 hint=f"declare it [{self.pretty(lt)}: ord]",
             )
@@ -1727,7 +1713,7 @@ class Checker:
         if isinstance(rt, (T.MapT, T.SetT)):
             key = rt.key if isinstance(rt, T.MapT) else rt.elem
             self.expect(node, lt, key, "'in'")
-            _keyable(self, node, key, "map key" if isinstance(rt, T.MapT) else "set element")
+            keyable(self, node, key, "map key" if isinstance(rt, T.MapT) else "set element")
             return BOOL
         if rt == STR or isinstance(rt, RecordT):
             self.expect(node, lt, STR, "'in'")
@@ -1743,17 +1729,17 @@ class Checker:
 
     def ann_map(self, t, node) -> T.Type:
         key = self.resolve_ann(t.key, node)
-        _keyable(self, node, key, "map key")
+        keyable(self, node, key, "map key")
         return T.MapT(key, self.resolve_ann(t.value, node))
 
     def ann_set(self, t, node) -> T.Type:
         elem = self.resolve_ann(t.elem, node)
-        _keyable(self, node, elem, "set element")
+        keyable(self, node, elem, "set element")
         return T.SetT(elem)
 
     def map_key(self, node, ot, index) -> None:
         self.expect(index, self.expr(index), ot.key, "map key")
-        _keyable(self, node, ot.key, "map key")
+        keyable(self, node, ot.key, "map key")
 
     def index(self, node, obj, index) -> T.Type:
         ot = T.widen(resolve(self.expr(obj), self.subst))
@@ -1922,7 +1908,7 @@ class Checker:
             T.bounded_vars(p, found)
         for v in found.values():
             got = resolve(v, self.subst)
-            if not _orderable(got):
+            if not orderable(got):
                 self.error(
                     node,
                     f"{v.tyvar} must have an order, and {self.pretty(got)} has none",
@@ -1949,21 +1935,12 @@ class Checker:
             if ft is not None:
                 self.field_occ(node, name, ft)
                 return self.apply(node, T.instantiate(resolve(ft, self.subst)), args, named)
-        handler = None
-        if isinstance(ot, ListT):
-            handler = LIST_METHODS.get(name)
-        elif ot == STR:
-            handler = STR_METHODS.get(name)
-        elif isinstance(ot, Media):
-            handler = MEDIA_METHODS.get((ot, name)) or MEDIA_METHODS.get((_base_media(ot), name))
-        else:
-            table = METHOD_TABLES.get(type(ot))
-            handler = table.get(name) if table else None
-        if handler is None:
+        found = check_method(self, node, ot, name, args, named)
+        if found is None:
             for a in args:
                 self.expr(a)
             return self.error(node, f"{self.pretty(ot)} has no method {name!r}")
-        return handler(self, node, ot, args, named)
+        return found
 
 
 Checker.ISSUE = T.record({"path": STR, "message": STR})
@@ -2184,7 +2161,7 @@ def _set_of(c: Checker, node, args, arg_types):
         return T.SetT(Var())
     if len(arg_types) != 1 or not isinstance(arg_types[0], ListT):
         return c.error(node, "Set wants nothing, or one list to start from")
-    _keyable(c, node, arg_types[0].elem, "set element")
+    keyable(c, node, arg_types[0].elem, "set element")
     return T.SetT(arg_types[0].elem)
 
 
@@ -2259,91 +2236,6 @@ NAMED_BUILTINS = {"slider", "observe", "connect"}
 BUILTIN_DOCS = set(BUILTINS)
 
 
-# media methods. Keyed by (receiver, name); Region and Clip fall back to
-# their supertypes.
-
-def _no_args(ret):
-    def handler(c: Checker, node, ot, args, named):
-        if args or named:
-            c.error(node, f"{node.name} takes no arguments")
-        return ret
-
-    handler.params = []
-    handler.ret = ret
-    return handler
-
-
-def _one_str(ret_for):
-    def handler(c: Checker, node, ot, args, named):
-        if named:
-            c.error(node, f"{node.name} does not take named arguments")
-        if len(args) != 1:
-            return c.error(node, f"{node.name} wants one text query")
-        c.expect(args[0], c.expr(args[0]), STR, node.name)
-        return ret_for
-
-    handler.params = [STR]
-    handler.ret = ret_for
-    return handler
-
-
-def _every_named(c: Checker, node, named):
-    for name, value in named:
-        if name != "every":
-            c.error(node, f"{node.name} only takes the named argument 'every'")
-            continue
-        vt = resolve(c.expr(value), c.subst)
-        if vt not in (NUM, DUR) and not isinstance(vt, Var):
-            c.error(node, f"every wants num or dur, got {c.pretty(vt)}")
-
-
-def _video_find(c: Checker, node, ot, args, named):
-    if len(args) != 1:
-        return c.error(node, "find wants one text query")
-    c.expect(args[0], c.expr(args[0]), STR, "find")
-    _every_named(c, node, named)
-    return ListT(CLIP)
-
-
-def _frames(c: Checker, node, ot, args, named):
-    if args:
-        c.error(node, "frames takes only the named argument 'every'")
-    _every_named(c, node, named)
-    return ListT(IMAGE)
-
-
-def _ask(c: Checker, node, ot, args, named):
-    if named or len(args) != 1:
-        return c.error(node, "ask wants one question or one schema record")
-    arg = args[0]
-    t = c.type_argument(arg) if isinstance(arg, A.Name) else None
-    if t is not None:
-        if ot not in (IMAGE, REGION):
-            return c.error(node, "schema extraction works on images only")
-        if not isinstance(t, RecordT):
-            return c.error(arg, f"ask wants a record type, {arg.ident} is {c.pretty(t)}")
-        return t
-    if isinstance(arg, A.RecordLit):
-        if ot not in (IMAGE, REGION):
-            return c.error(node, "schema extraction works on images only")
-        fields = {}
-        mapping = {"num": NUM, "str": STR, "bool": BOOL}
-        for fname, value in arg.fields:
-            if fname is None or not isinstance(value, A.Str) or value.value not in mapping:
-                return c.error(
-                    arg,
-                    f'ask schema field {fname!r} must be "num", "str" or "bool"',
-                    hint='img.ask({total: "num", vendor: "str"})',
-                )
-            fields[fname] = OptT(mapping[value.value])
-        return T.record(fields)
-    at = resolve(c.expr(arg), c.subst)
-    if isinstance(at, RecordT):
-        return c.error(arg, "ask schemas must be record literals")
-    c.expect(arg, at, STR, "ask")
-    return STR
-
-
 # Members a nominal type answers directly. These are the exact layer: an
 # extent read from a header, a pixel's channels. None of them costs a model,
 # which is why they are attributes and every model-backed operation is a
@@ -2360,447 +2252,6 @@ OPAQUE_ATTRS = {
     (COLOUR, "a"): NUM,
     (COLOUR, "luma"): NUM,
     (COLOUR, "hex"): STR,
-}
-
-MEDIA_METHODS = {
-    (IMAGE, "text"): _no_args(STR),
-    (IMAGE, "find"): _one_str(ListT(REGION)),
-    (IMAGE, "count"): _one_str(DistT(NUM)),
-    (IMAGE, "describe"): _no_args(STR),
-    (IMAGE, "ask"): _ask,
-    (IMAGE, "pixels"): _no_args(ListT(COLOUR)),
-    (AUDIO, "text"): _no_args(TRANSCRIPT),
-    (AUDIO, "find"): _one_str(ListT(DUR)),
-    (AUDIO, "describe"): _no_args(STR),
-    (AUDIO, "ask"): _ask,
-    (TRANSCRIPT, "find"): _one_str(ListT(DUR)),
-    (VIDEO, "text"): _no_args(TRANSCRIPT),
-    (VIDEO, "find"): _video_find,
-    (VIDEO, "frames"): _frames,
-    (VIDEO, "describe"): _no_args(STR),
-    (VIDEO, "ask"): _ask,
-}
-
-
-def _list_map(c: Checker, node, ot, args, named):
-    if named or len(args) != 1:
-        return c.error(node, "map wants one function")
-    u = Var()
-    c.expect(args[0], c.expr(args[0]), FnT((ot.elem,), u), "map")
-    return ListT(resolve(u, c.subst))
-
-
-def _list_filter(c: Checker, node, ot, args, named):
-    if named or len(args) != 1:
-        return c.error(node, "filter wants one function")
-    c.expect(args[0], c.expr(args[0]), FnT((ot.elem,), BOOL), "filter")
-    return ot
-
-
-def _list_join(c: Checker, node, ot, args, named):
-    if named or len(args) != 1:
-        return c.error(node, "join wants one separator string")
-    c.expect(node, ot.elem, STR, "join")
-    c.expect(args[0], c.expr(args[0]), STR, "join")
-    return STR
-
-
-def _list_reduce(c: Checker, node, ot, args, named):
-    if named or len(args) != 2:
-        return c.error(node, "reduce wants a function and an initial value")
-    acc = resolve(c.expr(args[1]), c.subst)
-    c.expect(args[0], c.expr(args[0]), FnT((acc, ot.elem), acc), "reduce")
-    return resolve(acc, c.subst)
-
-
-# The types a tally can key on: value equality, and a presentation a
-# reader recognises. Records are the interesting exclusion, and grouping
-# records by a key is a different feature.
-TALLIABLE = (NUM, STR, BOOL, DUR, COLOUR)
-
-
-def _list_tally(c: Checker, node, ot, args, named):
-    if args or named:
-        return c.error(node, "tally takes no arguments")
-    elem = ot.elem
-    if not isinstance(elem, Var) and elem not in TALLIABLE:
-        return c.error(
-            node,
-            f"tally wants values that compare by value, got {c.pretty(elem)}",
-            hint="num, str, bool, dur and Colour do",
-        )
-    return ListT(T.record({"value": elem, "count": NUM}))
-
-# The types `<` accepts, which is what sorting and min/max need. A type
-# variable is still open, so it passes and the unifier decides later.
-ORDERABLE = (NUM, STR, DUR)
-
-
-def _orderable(t) -> bool:
-    if isinstance(t, T.TVar):
-        return t.bound == "ord"
-    # A tuple compares position by position, so it has an order exactly
-    # when every position does. That is what makes it a map key.
-    if isinstance(t, T.TupleT):
-        return all(_orderable(part) for part in t.parts)
-    return isinstance(t, Var) or t in ORDERABLE
-
-
-def _keyable(c: Checker, node, t, what: str) -> None:
-    """monty hashes exactly the types it can order, so one rule serves
-    both. An unresolved key is judged wherever it is pinned down."""
-    got = resolve(t, c.subst)
-    if not isinstance(got, Var) and not _orderable(got):
-        c.error(node, f"a {what} must have an order, and {c.pretty(got)} has none")
-
-
-def _order_hint(t, fallback: str) -> str:
-    """A type parameter with no bound is one word away from working, so
-    point at the word rather than at the by: escape hatch."""
-    if isinstance(t, T.TVar):
-        return f"declare it [{t.name}: ord]"
-    return fallback
-
-
-def _list_sort(c: Checker, node, ot, args, named):
-    if args:
-        return c.error(
-            node, "sort takes no positional arguments", hint="xs.sort(by: fn(o) => o.total)"
-        )
-    if any(name not in ("by", "desc") for name, _ in named):
-        return c.error(node, "sort takes by: and desc:", hint="xs.sort(by: fn(o) => o.total, desc: true)")
-    by = None
-    for name, value in named:
-        if name == "by":
-            by = value
-        else:
-            c.expect(value, c.expr(value), BOOL, "sort's desc")
-    if by is None:
-        if not _orderable(ot.elem):
-            return c.error(
-                node,
-                f"cannot sort {c.pretty(ot)}, {c.pretty(ot.elem)} has no order",
-                hint=_order_hint(ot.elem, "xs.sort(by: fn(o) => o.total)"),
-            )
-        return ot
-    key = Var()
-    c.expect(by, c.expr(by), FnT((ot.elem,), key), "sort's by")
-    found = resolve(key, c.subst)
-    if not _orderable(found):
-        return c.error(node, f"sort's by returns {c.pretty(found)}, which has no order")
-    return ot
-
-
-def _list_extreme(c: Checker, node, ot, args, named):
-    if named or args:
-        return c.error(node, f"{node.name} takes no arguments")
-    if not _orderable(ot.elem):
-        return c.error(
-            node, f"cannot take the {node.name} of {c.pretty(ot)}",
-            hint=_order_hint(ot.elem, f"xs.{node.name}_by(fn(o) => o.total)"),
-        )
-    return OptT(ot.elem)
-
-
-def _list_extreme_by(c: Checker, node, ot, args, named):
-    if named or len(args) != 1:
-        return c.error(node, f"{node.name} wants one key function", hint="xs.max_by(fn(o) => o.total)")
-    key = Var()
-    c.expect(args[0], c.expr(args[0]), FnT((ot.elem,), key), f"{node.name}'s key")
-    found = resolve(key, c.subst)
-    if not _orderable(found):
-        return c.error(node, f"{node.name}'s key returns {c.pretty(found)}, which has no order")
-    return OptT(ot.elem)
-
-
-def _list_no_args(ret):
-    def handler(c: Checker, node, ot, args, named):
-        if named or args:
-            return c.error(node, f"{node.name} takes no arguments")
-        return ret(ot)
-
-    return handler
-
-
-def _list_predicate(ret):
-    def handler(c: Checker, node, ot, args, named):
-        if named or len(args) != 1:
-            return c.error(node, f"{node.name} wants one function")
-        c.expect(args[0], c.expr(args[0]), FnT((ot.elem,), BOOL), node.name)
-        return ret(ot)
-
-    return handler
-
-
-def _list_element(ret):
-    def handler(c: Checker, node, ot, args, named):
-        if named or len(args) != 1:
-            return c.error(node, f"{node.name} wants one value to look for")
-        c.expect(args[0], c.expr(args[0]), ot.elem, node.name)
-        return ret(ot)
-
-    return handler
-
-
-def _list_count_arg(ret):
-    def handler(c: Checker, node, ot, args, named):
-        if named or len(args) != 1:
-            return c.error(node, f"{node.name} wants one whole number")
-        c.expect(args[0], c.expr(args[0]), NUM, node.name)
-        return ret(ot)
-
-    return handler
-
-
-def _list_unique(c: Checker, node, ot, args, named):
-    # The key only has to be comparable for equality, and every monty value
-    # is, so `by` puts no constraint on what it returns.
-    if args or any(name != "by" for name, _ in named):
-        return c.error(
-            node, "unique takes no positional arguments", hint="xs.unique(by: fn(o) => o.id)"
-        )
-    if named:
-        c.expect(named[0][1], c.expr(named[0][1]), FnT((ot.elem,), Var()), "unique's by")
-    return ot
-
-
-def _list_compact(c: Checker, node, ot, args, named):
-    if named or args:
-        return c.error(node, "compact takes no arguments")
-    inner = resolve(ot.elem, c.subst)
-    if isinstance(inner, Var):
-        return ListT(Var())
-    if not isinstance(inner, OptT):
-        return c.error(node, f"cannot compact {c.pretty(ot)}, none of it can be missing")
-    return ListT(inner.inner)
-
-
-def _list_chunk(c: Checker, node, ot, args, named):
-    by = [value for name, value in named if name == "by"]
-    if len(by) != len(named) or len(args) + len(by) != 1:
-        return c.error(
-            node,
-            "chunk wants a size or a by, and not both",
-            hint="xs.chunk(3) or xs.chunk(by: fn(o) => o.grade)",
-        )
-    if args:
-        c.expect(args[0], c.expr(args[0]), NUM, "chunk")
-    else:
-        c.expect(by[0], c.expr(by[0]), FnT((ot.elem,), Var()), "chunk's by")
-    return ListT(ot)
-
-
-def _list_flatten(c: Checker, node, ot, args, named):
-    if named or args:
-        return c.error(node, "flatten takes no arguments")
-    if not isinstance(ot.elem, (ListT, Var)):
-        return c.error(node, f"cannot flatten {c.pretty(ot)}, its elements are not lists")
-    return ot.elem if isinstance(ot.elem, ListT) else ListT(Var())
-
-
-def _list_flat_map(c: Checker, node, ot, args, named):
-    if named or len(args) != 1:
-        return c.error(node, "flat_map wants one function returning a list")
-    u = Var()
-    c.expect(args[0], c.expr(args[0]), FnT((ot.elem,), ListT(u)), "flat_map")
-    return ListT(resolve(u, c.subst))
-
-
-def _list_sum(c: Checker, node, ot, args, named):
-    if named or args:
-        return c.error(node, "sum takes no arguments")
-    c.expect(node, ot, ListT(NUM), "sum")
-    return NUM
-
-
-def _list_sum_by(c: Checker, node, ot, args, named):
-    if named or len(args) != 1:
-        return c.error(node, "sum_by wants one key function", hint="xs.sum_by(fn(o) => o.total)")
-    c.expect(args[0], c.expr(args[0]), FnT((ot.elem,), NUM), "sum_by's key")
-    return NUM
-
-
-LIST_METHODS = {
-    "tally": _list_tally,
-    "map": _list_map,
-    "filter": _list_filter,
-    "reduce": _list_reduce,
-    "join": _list_join,
-    "sort": _list_sort,
-    "reverse": _list_no_args(lambda ot: ot),
-    "unique": _list_unique,
-    "compact": _list_compact,
-    "pairs": _list_no_args(lambda ot: ListT(ot)),
-    "first": _list_no_args(lambda ot: OptT(ot.elem)),
-    "last": _list_no_args(lambda ot: OptT(ot.elem)),
-    "flatten": _list_flatten,
-    "flat_map": _list_flat_map,
-    "sum": _list_sum,
-    "sum_by": _list_sum_by,
-    "min": _list_extreme,
-    "max": _list_extreme,
-    "min_by": _list_extreme_by,
-    "max_by": _list_extreme_by,
-    "find": _list_predicate(lambda ot: OptT(ot.elem)),
-    "any": _list_predicate(lambda _: BOOL),
-    "all": _list_predicate(lambda _: BOOL),
-    "count": _list_predicate(lambda _: NUM),
-    "contains": _list_element(lambda _: BOOL),
-    "index_of": _list_element(lambda _: OptT(NUM)),
-    "chunk": _list_chunk,
-    "windows": _list_count_arg(lambda ot: ListT(ot)),
-    "stride": _list_count_arg(lambda ot: ot),
-    "take": _list_count_arg(lambda ot: ot),
-    "drop": _list_count_arg(lambda ot: ot),
-}
-
-
-def _str_lines(c: Checker, node, ot, args, named):
-    if args or named:
-        return c.error(node, "lines takes no arguments")
-    return ListT(STR)
-
-
-def _str_split(c: Checker, node, ot, args, named):
-    if named or len(args) != 1:
-        return c.error(node, "split wants one separator string")
-    c.expect(args[0], c.expr(args[0]), STR, "split")
-    return ListT(STR)
-
-
-def _stream_take(c: Checker, node, ot, args, named):
-    if named or len(args) != 1:
-        return c.error(node, "take wants a count")
-    c.expect(args[0], c.expr(args[0]), NUM, "take")
-    return ot
-
-
-def _str_fold(c: Checker, node, ot, args, named):
-    if args or named:
-        return c.error(node, f"{node.name} takes no arguments")
-    return STR
-
-
-def _str_matches(c: Checker, node, ot, args, named):
-    if named or len(args) != 1:
-        return c.error(node, f"{node.name} wants one pattern string")
-    c.expect(args[0], c.expr(args[0]), STR, node.name)
-    return BOOL if node.name == "matches" else OptT(STR)
-
-
-def _str_replace(c: Checker, node, ot, args, named):
-    if named or len(args) != 2:
-        return c.error(node, "replace wants (from, to)")
-    for arg in args:
-        c.expect(arg, c.expr(arg), STR, "replace")
-    return STR
-
-
-def _str_affix(c: Checker, node, ot, args, named):
-    if named or len(args) != 1:
-        what = "prefix" if node.name == "starts_with" else "suffix"
-        return c.error(node, f"{node.name} wants one {what} string")
-    c.expect(args[0], c.expr(args[0]), STR, node.name)
-    return BOOL
-
-
-def _str_index_of(c: Checker, node, ot, args, named):
-    if named or len(args) != 1:
-        return c.error(node, "index_of wants one string to look for")
-    c.expect(args[0], c.expr(args[0]), STR, "index_of")
-    return OptT(NUM)
-
-
-def _str_repeat(c: Checker, node, ot, args, named):
-    if named or len(args) != 1:
-        return c.error(node, "repeat wants a count")
-    c.expect(args[0], c.expr(args[0]), NUM, "repeat")
-    return STR
-
-
-def _str_pad(c: Checker, node, ot, args, named):
-    if named or len(args) not in (1, 2):
-        return c.error(node, f"{node.name} wants (width) or (width, fill)")
-    c.expect(args[0], c.expr(args[0]), NUM, f"{node.name}'s width")
-    if len(args) == 2:
-        c.expect(args[1], c.expr(args[1]), STR, f"{node.name}'s fill")
-    return STR
-
-
-def _str_one_str(ret):
-    def handler(c: Checker, node, ot, args, named):
-        if named or len(args) != 1:
-            return c.error(node, f"{node.name} wants one string")
-        c.expect(args[0], c.expr(args[0]), STR, node.name)
-        return ret
-
-    return handler
-
-
-STR_METHODS = {
-    "lines": _str_lines,
-    "split": _str_split,
-    "lower": _str_fold,
-    "upper": _str_fold,
-    "trim": _str_fold,
-    "trim_start": _str_fold,
-    "trim_end": _str_fold,
-    "reverse": _str_fold,
-    "title": _str_fold,
-    "chars": _str_lines,
-    "words": _str_lines,
-    "matches": _str_matches,
-    "search": _str_matches,
-    "replace": _str_replace,
-    "starts_with": _str_affix,
-    "ends_with": _str_affix,
-    "index_of": _str_index_of,
-    "repeat": _str_repeat,
-    "pad_start": _str_pad,
-    "pad_end": _str_pad,
-    "contains": _str_one_str(BOOL),
-    "count": _str_one_str(NUM),
-    "find_all": _str_one_str(ListT(STR)),
-    "count_matches": _str_one_str(NUM),
-}
-STREAM_METHODS = {"take": _stream_take}
-
-
-def _keyed_method(want, ret, what: str):
-    """A method taking exactly the map's key or the set's element."""
-
-    def handler(c: Checker, node, ot, args, named):
-        if named or len(args) != 1:
-            return c.error(node, f"{node.name} wants one {what}")
-        c.expect(args[0], c.expr(args[0]), want(ot), node.name)
-        _keyable(c, node, want(ot), what)
-        return ret(ot)
-
-    return handler
-
-
-_MAP_KEY = (lambda ot: ot.key, "map key")
-_SET_ELEM = (lambda ot: ot.elem, "set element")
-
-MAP_METHODS = {
-    "get": _keyed_method(_MAP_KEY[0], lambda ot: OptT(ot.value), _MAP_KEY[1]),
-    "has": _keyed_method(_MAP_KEY[0], lambda _: BOOL, _MAP_KEY[1]),
-    "remove": _keyed_method(_MAP_KEY[0], lambda _: BOOL, _MAP_KEY[1]),
-    "keys": _list_no_args(lambda ot: ListT(ot.key)),
-    "values": _list_no_args(lambda ot: ListT(ot.value)),
-}
-
-SET_METHODS = {
-    "add": _keyed_method(_SET_ELEM[0], lambda _: BOOL, _SET_ELEM[1]),
-    "has": _keyed_method(_SET_ELEM[0], lambda _: BOOL, _SET_ELEM[1]),
-    "remove": _keyed_method(_SET_ELEM[0], lambda _: BOOL, _SET_ELEM[1]),
-    "items": _list_no_args(lambda ot: ListT(ot.elem)),
-}
-
-METHOD_TABLES = {
-    StreamT: STREAM_METHODS,
-    T.MapT: MAP_METHODS,
-    T.SetT: SET_METHODS,
 }
 
 def _connect_builtin(c: Checker, node, args, arg_types):
@@ -2825,74 +2276,10 @@ def _connect_builtin(c: Checker, node, args, arg_types):
 BUILTINS["connect"] = _connect_builtin
 
 
-def _socket_send(c: Checker, node, ot, args, named):
-    if named or len(args) != 1:
-        return c.error(node, "send wants one string")
-    c.expect(args[0], c.expr(args[0]), STR, "send")
-    return NIL
-
-
-def _socket_lines(c: Checker, node, ot, args, named):
-    if args:
-        return c.error(node, "lines takes no positional arguments", hint="lines(idle: 5s)")
-    for name, value in named:
-        if name != "idle":
-            return c.error(node, f"lines has no argument {name!r}", hint="lines(idle: 5s)")
-        c.expect(value, c.expr(value), DUR, "lines' idle")
-    return StreamT(STR)
-
-
-def _socket_close(c: Checker, node, ot, args, named):
-    if named or args:
-        return c.error(node, "close takes no arguments")
-    return NIL
-
-
-def _socket_read_line(c: Checker, node, ot, args, named):
-    if named or args:
-        return c.error(node, "read_line takes no arguments")
-    return OptT(STR)
-
-
-def _socket_read(c: Checker, node, ot, args, named):
-    if named or len(args) != 1:
-        return c.error(node, f"{node.name} wants a byte count")
-    c.expect(args[0], c.expr(args[0]), NUM, node.name)
-    return STR if node.name == "read" else ListT(NUM)
-
-
-def _socket_read_all(c: Checker, node, ot, args, named):
-    if named or args:
-        return c.error(node, "read_all takes no arguments")
-    return STR
-
-
-def _socket_send_raw(c: Checker, node, ot, args, named):
-    if named or len(args) != 1:
-        return c.error(node, "send_raw wants a list of bytes")
-    c.expect(args[0], c.expr(args[0]), ListT(NUM), "send_raw")
-    return NIL
-
-
-MEDIA_METHODS[(T.SOCKET, "send")] = _socket_send
-MEDIA_METHODS[(T.SOCKET, "lines")] = _socket_lines
-MEDIA_METHODS[(T.SOCKET, "close")] = _socket_close
-MEDIA_METHODS[(T.SOCKET, "read_line")] = _socket_read_line
-MEDIA_METHODS[(T.SOCKET, "read")] = _socket_read
-MEDIA_METHODS[(T.SOCKET, "read_raw")] = _socket_read
-MEDIA_METHODS[(T.SOCKET, "read_all")] = _socket_read_all
-MEDIA_METHODS[(T.SOCKET, "send_raw")] = _socket_send_raw
-
-
 #: Names a doc comment may reference beyond the scopes and declared types.
 DOC_TARGETS = (
     set(BUILTINS)
-    | {name for _, name in MEDIA_METHODS}
-    | set(LIST_METHODS)
-    | set(STR_METHODS)
-    | set(STREAM_METHODS)
-    | set(MAP_METHODS)
-    | set(SET_METHODS)
+    | {name for _, name in SIGNATURES}
     | {"num", "str", "bool", "dur", "Json", "Image", "Region", "Colour", "Audio", "Video",
        "Clip", "Transcript", "Stream", "Dist", "list"}
     | {"match", "missing", "if", "for", "while", "fn", "let", "type", "use",

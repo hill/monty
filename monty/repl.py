@@ -5,19 +5,12 @@ import sys
 from pathlib import Path
 
 from . import lineedit
-from .check import (
-    BUILTINS,
-    LIST_METHODS,
-    MAP_METHODS,
-    MEDIA_METHODS,
-    SET_METHODS,
-    STR_METHODS,
-    STREAM_METHODS,
-)
+from .check import BUILTINS
 from .display import render
 from .errors import MontyError
 from .interp import Interpreter
 from .lexer import KEYWORDS
+from .signatures import SIGNATURES, for_receiver
 from .values import MontyMap, MontySet
 
 VERSION = "0.1"
@@ -127,22 +120,15 @@ def completion_candidates(text: str, buffer: str, interpreter: Interpreter) -> l
         elif owner is not None and isinstance(getattr(owner, "fields", None), dict):
             members = {name for name in owner.fields if not name.startswith("_")}
         elif isinstance(owner, str):
-            members = set(STR_METHODS)
+            members = set(for_receiver("str"))
         elif isinstance(owner, list):
-            members = set(LIST_METHODS)
+            members = set(for_receiver("T[]"))
         elif isinstance(owner, MontyMap):
-            members = set(MAP_METHODS)
+            members = set(for_receiver("Map[K, V]"))
         elif isinstance(owner, MontySet):
-            members = set(SET_METHODS)
+            members = set(for_receiver("Set[T]"))
         else:
-            members = (
-                {name for _, name in MEDIA_METHODS}
-                | set(LIST_METHODS)
-                | set(STR_METHODS)
-                | set(STREAM_METHODS)
-                | set(MAP_METHODS)
-                | set(SET_METHODS)
-            )
+            members = {name for _, name in SIGNATURES}
         return sorted(name for name in members if name.startswith(text))
     names = set(KEYWORDS) | set(BUILTINS) | set(interpreter.globals.vars)
     return sorted(name for name in names if name.startswith(text) and not name.startswith("_"))

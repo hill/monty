@@ -7,15 +7,7 @@ drift away from the line that documents it.
 
 import pytest
 
-from monty.check import (
-    LIST_METHODS,
-    MAP_METHODS,
-    MEDIA_METHODS,
-    SET_METHODS,
-    STR_METHODS,
-    STREAM_METHODS,
-    Checker,
-)
+from monty.check import Checker
 from monty.interp import LIST_METHODS as RUNTIME_LIST
 from monty.interp import STRING_METHODS as RUNTIME_STR
 from monty.parser import parse
@@ -138,33 +130,14 @@ def infer(src: str, name: str = "_out") -> str:
     return pretty_type(checker.module[name].type)
 
 
-def checker_tables() -> set:
-    """Every (receiver, name) the checker dispatches on."""
-    pairs = {("T[]", name) for name in LIST_METHODS}
-    pairs |= {("str", name) for name in STR_METHODS}
-    pairs |= {("Stream[T]", name) for name in STREAM_METHODS}
-    pairs |= {("Map[K, V]", name) for name in MAP_METHODS}
-    pairs |= {("Set[T]", name) for name in SET_METHODS}
-    pairs |= {(t.name, name) for t, name in MEDIA_METHODS}
-    return pairs
-
-
-def test_every_checker_method_is_declared():
-    assert checker_tables() - set(SIGNATURES) == set()
-
-
-def test_every_declaration_has_a_checker_handler():
-    assert set(SIGNATURES) - checker_tables() == set()
-
-
 def test_every_runtime_method_is_declared():
     assert {("str", name) for name in RUNTIME_STR} <= set(SIGNATURES)
     assert {("T[]", name) for name in RUNTIME_LIST} <= set(SIGNATURES)
 
 
-def test_the_runtime_and_the_checker_offer_the_same_list_methods():
-    assert set(RUNTIME_LIST) == set(LIST_METHODS)
-    assert set(RUNTIME_STR) == set(STR_METHODS)
+def test_every_declared_list_and_string_method_runs():
+    assert {name for recv, name in SIGNATURES if recv == "T[]"} == set(RUNTIME_LIST)
+    assert {name for recv, name in SIGNATURES if recv == "str"} == set(RUNTIME_STR)
 
 
 @pytest.mark.parametrize("key", sorted(SIGNATURES), ids=lambda k: f"{k[0]}.{k[1]}")

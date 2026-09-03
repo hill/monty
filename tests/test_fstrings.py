@@ -207,12 +207,12 @@ def test_one_sided_trims(run):
 
 
 def test_string_methods_check_their_arguments():
-    assert errors('"x".starts_with()')[0] == "starts_with wants one prefix string"
+    assert errors('"x".starts_with()')[0] == "starts_with wants (prefix: str)"
     assert errors('"x".ends_with(1)')[0].startswith("ends_with wants str")
-    assert errors('"x".index_of()')[0] == "index_of wants one string to look for"
+    assert errors('"x".index_of()')[0] == "index_of wants (part: str)"
     assert errors('"x".index_of(2)')[0].startswith("index_of wants str")
     assert errors('"x".repeat("3")')[0].startswith("repeat wants num")
-    assert errors('"x".pad_start()')[0] == "pad_start wants (width) or (width, fill)"
+    assert errors('"x".pad_start()')[0] == "pad_start wants (width: num, fill?: str)"
     assert errors('"x".pad_start("wide")')[0].startswith("pad_start's width wants num")
     assert errors('"x".pad_end(3, 0)')[0].startswith("pad_end's fill wants str")
     assert errors('"x".trim_start(1)')[0] == "trim_start takes no arguments"

@@ -388,7 +388,7 @@ def test_compact_drops_the_optional_from_the_element_type():
 
 
 def test_compact_on_a_list_that_holds_nothing_optional():
-    assert errors("[1, 2].compact()") == ["cannot compact num[], none of it can be missing"]
+    assert errors("[1, 2].compact()") == ["compact wants T?[], got num[]"]
 
 
 def test_windows_and_pairs_nest_the_element_type_one_deeper():
@@ -439,8 +439,8 @@ def test_sort_desc_keeps_the_element_type():
 
 
 def test_sort_refuses_a_positional_argument_and_an_unknown_name():
-    assert errors("[1].sort(1)") == ["sort takes no positional arguments"]
-    assert errors("[1].sort(reverse: true)") == ["sort takes by: and desc:"]
+    assert errors("[1].sort(1)") == ["sort takes by: and desc:"]
+    assert errors("[1].sort(reverse: true)") == ["sort has no argument 'reverse'"]
     assert errors("[1].sort(desc: 1)") == ["sort's desc wants bool, got num"]
 
 
@@ -451,7 +451,7 @@ let orders: Order[] = [{id: "a", total: 1}]
 let out = orders.sum_by(fn(o: Order) => o.total)
 """
     assert top_type(src, "out") == "num"
-    assert errors("[1].sum_by()") == ["sum_by wants one key function"]
+    assert errors("[1].sum_by()") == ["sum_by wants (key: fn(T) -> num)"]
 
 
 def test_count_matches_counts_rather_than_collecting():

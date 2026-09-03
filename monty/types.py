@@ -442,6 +442,22 @@ class Var(Type):
     tyvar: str = field(default="", compare=False)
 
 
+# The types `<` accepts, which is what sorting, min and max and a map key
+# need. A type variable is still open, so it passes and the unifier
+# decides later.
+ORDERABLE = (NUM, STR, DUR)
+
+
+def orderable(t: Type) -> bool:
+    if isinstance(t, TVar):
+        return t.bound == "ord"
+    # A tuple compares position by position, so it has an order exactly
+    # when every position does. That is what makes it a map key.
+    if isinstance(t, TupleT):
+        return all(orderable(part) for part in t.parts)
+    return isinstance(t, Var) or t in ORDERABLE
+
+
 def resolve(t: Type, subst: dict) -> Type:
     while isinstance(t, Var) and t.id in subst:
         t = subst[t.id]

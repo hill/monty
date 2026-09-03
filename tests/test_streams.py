@@ -39,7 +39,7 @@ def test_string_method_types():
         'let n = "a,b".split(",").map(size)'
     )
     assert errors(src) == []
-    assert "split wants one separator" in errors('"a".split()')[0]
+    assert "split wants (separator: str)" in errors('"a".split()')[0]
     assert "lines takes no arguments" in errors('"a".lines(1)')[0]
 
 
