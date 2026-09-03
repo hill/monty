@@ -22,37 +22,44 @@ syn match montyDuration "\<\%(\d\+\%(\.\d\+\)\?\|\.\d\+\)s\>"
 syn match montyNumber "\<\d\+\%(\.\d\+\)\?\>"
 syn match montyNumber "\.\d\+\>"
 
+" The three regions below come from scripts/build_editor_words.py. Edit that,
+" not these lines.
+" >>> generated: keywords
 syn keyword montyConditional if else match
-syn keyword montyRepeat for while break
-syn keyword montyStatement return yield assert
-syn keyword montyKeyword let test
-syn keyword montyStorage fn type use native foreign
-syn keyword montyOperator and or not in as where to fails
+syn keyword montyRepeat for while break continue
+syn keyword montyStatement return yield
+syn keyword montyKeyword let test assert
+syn keyword montyStorage fn type use native foreign struct
+syn keyword montyOperator and or not in as fails near to where within
 syn keyword montyBoolean true false
 syn keyword montyConstant missing
+" <<< generated
 
 " before and after open a block; anywhere else they are ordinary names.
 syn match montyHook "^\s*\%(before\|after\)\ze\s*{"
 
-syn keyword montyType num str bool dur nil ptr cell i32 i64 f64 cstr
-syn keyword montyType View Json Socket Image Region Audio Transcript Video Clip
-syn keyword montyType list Dist Stream
+" >>> generated: types
+syn keyword montyType Audio Clip Colour Dist Image Json Region Set Socket Stream
+syn keyword montyType Transcript Video View bool cell cstr dur f64 i32 i64 list nil num
+syn keyword montyType ptr str
+" <<< generated
 
 syn match montyUserType "\<\u\w*\>"
 
-syn keyword montyBuiltin abs audio bernoulli boxplot cell cell_ptr cell_str
-syn keyword montyBuiltin choice chr connect density ess fail fields files floor
-syn keyword montyBuiltin gauss given hist image is_null json json_at json_names
-syn keyword montyBuiltin json_object json_of json_str json_text len max mean min
-syn keyword montyBuiltin near null observe ord p print prob ptr_of range read
-syn keyword montyBuiltin round sample sd seed serve slider stdin sum tail
-syn keyword montyBuiltin uniform video watch
+" >>> generated: builtins
+syn keyword montyBuiltin Map Set abs audio bernoulli boxplot cell cell_ptr cell_str
+syn keyword montyBuiltin choice chr colour connect density ess fail fields files floor
+syn keyword montyBuiltin gauss given hist image is_null json json_object json_of
+syn keyword montyBuiltin json_text len max mean min null num observe ord p print prob
+syn keyword montyBuiltin ptr_of range read rgb round sample sd seed serve slider stdin
+syn keyword montyBuiltin str tail uniform video watch
+" <<< generated
 
 syn match montyFunction "\<fn\s\+\zs\w\+"
 syn match montyFunction "\<\h\w*\ze\s*("
 syn match montyMember "\.\zs\h\w*"
 
-syn match montyOperator "[+\-*/%=<>&?]\|==\|!=\|<=\|>="
+syn match montyOperator "[+\-*/%=<>&^?]\|==\|!=\|<=\|>=\|<<\|>>"
 " The operators monty adds, plus the two arrows. Defined last so the arrows
 " beat the bare minus and equals above, and |> beats the bare bar.
 syn match montyEvidence "|>\|??\|[~@|]\|->\|=>"

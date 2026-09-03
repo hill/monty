@@ -140,18 +140,16 @@ let a = rows[1:].join("/").split(":")[0].name
     (identifier)
     (attr
       (index
-        (call
-          (attr
-            (call
-              (attr
-                (slice
-                  (identifier)
-                  (number))
-                (identifier))
-              (argument_list
-                (string
-                  (string_content))))
-            (identifier))
+        (method_call
+          (method_call
+            (slice
+              (identifier)
+              (number))
+            (identifier)
+            (argument_list
+              (string
+                (string_content))))
+          (identifier)
           (argument_list
             (string
               (string_content))))
@@ -480,3 +478,109 @@ let c = a + b |> f()
           (identifier)
           (identifier))
         (argument_list)))))
+
+================================================================================
+two keys pick, and each axis takes a span
+================================================================================
+
+let a = img[x, y]
+let b = img[0:8, 0:6]
+let c = img[:, 2]
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (pick
+      (identifier)
+      (identifier)
+      (identifier)))
+  (let_stmt
+    (identifier)
+    (pick
+      (identifier)
+      (span
+        (number)
+        (number))
+      (span
+        (number)
+        (number))))
+  (let_stmt
+    (identifier)
+    (pick
+      (identifier)
+      (span)
+      (number))))
+
+================================================================================
+if as a value
+================================================================================
+
+let fee = if heavy { 20 } else { 5 }
+let sign = if x > 0 { 1 } else if x < 0 { -1 } else { 0 }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (if_expr
+      (identifier)
+      (braced_value
+        (number))
+      (braced_value
+        (number))))
+  (let_stmt
+    (identifier)
+    (if_expr
+      (binary
+        (identifier)
+        (number))
+      (braced_value
+        (number))
+      (if_expr
+        (binary
+          (identifier)
+          (number))
+        (braced_value
+          (unary
+            (number)))
+        (braced_value
+          (number))))))
+
+================================================================================
+bitwise operators
+================================================================================
+
+let a = flags & mask | bit
+let b = hi << 8 >> 2
+let c = a ^ b
+let d = ~mask
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (binary
+      (binary
+        (identifier)
+        (identifier))
+      (identifier)))
+  (let_stmt
+    (identifier)
+    (binary
+      (binary
+        (identifier)
+        (number))
+      (number)))
+  (let_stmt
+    (identifier)
+    (binary
+      (identifier)
+      (identifier)))
+  (let_stmt
+    (identifier)
+    (unary
+      (identifier))))

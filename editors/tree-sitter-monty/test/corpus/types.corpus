@@ -178,7 +178,8 @@ type Box[T] = {value: T}
   (type_decl
     (type_identifier)
     (type_parameters
-      (type_identifier))
+      (type_parameter
+        (type_identifier)))
     (record_type
       (record_type_field
         (identifier)
@@ -253,3 +254,85 @@ fn go(p: (str, num)) -> (num, num) { return p }
     (block
       (return_stmt
         (identifier)))))
+
+================================================================================
+map and set
+================================================================================
+
+let m: Map[str, num] = {}
+fn f(s: Set[str]) -> Map[str, list[num]] => g(s)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (generic_type
+      (type_identifier)
+      (type_identifier)
+      (type_identifier))
+    (record_lit))
+  (fn_def
+    (identifier)
+    (parameter_list
+      (parameter
+        (identifier)
+        (generic_type
+          (type_identifier)
+          (type_identifier))))
+    (generic_type
+      (type_identifier)
+      (type_identifier)
+      (list_type
+        (type_identifier)
+        (type_identifier)))
+    (arrow_body
+      (call
+        (identifier)
+        (argument_list
+          (identifier))))))
+
+================================================================================
+type parameter with a bound
+================================================================================
+
+fn largest[T: ord](xs: T[]) -> T? => xs.sort().last()
+native fn Map[K: ord, V]() -> Map[K, V]
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (fn_def
+    (identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)
+        (type_identifier)))
+    (parameter_list
+      (parameter
+        (identifier)
+        (list_type
+          (type_identifier))))
+    (optional_type
+      (type_identifier))
+    (arrow_body
+      (method_call
+        (method_call
+          (identifier)
+          (identifier)
+          (argument_list))
+        (identifier)
+        (argument_list))))
+  (native_fn
+    (identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)
+        (type_identifier))
+      (type_parameter
+        (type_identifier)))
+    (parameter_list)
+    (generic_type
+      (type_identifier)
+      (type_identifier)
+      (type_identifier))))

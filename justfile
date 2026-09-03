@@ -52,7 +52,11 @@ grammar-test: grammar
     bunx tree-sitter-cli@0.25 test
     fail=0
     for f in $(git -C "$root" ls-files '*.mt'); do
-      if bunx tree-sitter-cli@0.25 parse -q "$root/$f" 2>&1 | grep -qE 'ERROR|MISSING'; then
+      # The output is held rather than piped into grep, because grep -q
+      # closes the pipe early and pipefail then reads the parser's SIGPIPE
+      # as the failure of the test itself.
+      out=$(bunx tree-sitter-cli@0.25 parse -q "$root/$f" 2>&1 || true)
+      if [[ $out == *ERROR* || $out == *MISSING* ]]; then
         echo "parse failed: $f"
         fail=1
       fi
@@ -83,7 +87,7 @@ build:
     cd packaging && uv run --group build pyinstaller --distpath ../dist --workpath ../build -y monty.spec
 
 sync:
-    uv sync --extra media --extra lsp
+    uv sync --extra media --extra lsp --extra mcp
 
 # Put monty and monty-lsp on PATH, tracking this checkout. Editable, so the
 # editor's language server follows the source instead of a stale snapshot.

@@ -50,6 +50,8 @@ const STYLE = `
 .monty-input { display: grid; grid-template-columns: auto minmax(160px, 320px) auto; align-items: center; gap: 10px; }
 .monty-input input[type=range] { width: 100%; accent-color: ${ACCENT}; margin: 0; }
 .monty-input small { grid-column: 2; }
+.monty-colour { display: flex; align-items: center; gap: 10px; }
+.monty-colour .swatch { width: 22px; height: 22px; border-radius: 4px; border: 1px solid var(--vscode-notebook-cellBorderColor, var(--vscode-editorWidget-border)); }
 .monty-provenance { display: flex; flex-wrap: wrap; gap: 4px; }
 .monty-provenance span { padding: 1px 7px; border: 1px solid var(--vscode-notebook-cellBorderColor, var(--vscode-editorWidget-border)); border-radius: 99px; font-size: 10px; color: var(--vscode-descriptionForeground); }
 .monty-provenance span.computed { border-color: ${ACCENT}; }
@@ -263,6 +265,14 @@ function inputView(view, context) {
   ]);
 }
 
+function colourView(view) {
+  return el("div", { class: "monty monty-colour" }, [
+    el("span", { class: "swatch", style: `background:${view.hex}` }),
+    el("code", { class: "mono" }, view.hex),
+    el("small", { class: "muted" }, `luma ${view.luma}`),
+  ]);
+}
+
 function provenanceView(view) {
   return el("div", { class: "monty monty-provenance" }, view.operations.map((operation) => el("span", {
     class: operation.status,
@@ -278,6 +288,7 @@ function render(mime, view, context) {
     case "application/vnd.monty.audio+json": return audioView(view);
     case "application/vnd.monty.transcript+json": return transcriptView(view);
     case "application/vnd.monty.gallery+json": return el("div", { class: "monty monty-gallery" }, view.images.map(imageView));
+    case "application/vnd.monty.colour+json": return colourView(view);
     case "application/vnd.monty.input+json": return inputView(view, context);
     case "application/vnd.monty.provenance+json": return provenanceView(view);
     default: return el("pre", { class: "monty mono" }, JSON.stringify(view, null, 2));

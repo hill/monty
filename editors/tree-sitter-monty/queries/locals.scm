@@ -23,6 +23,6 @@
 (native_fn name: (identifier) @local.definition.function)
 
 (type_decl name: (type_identifier) @local.definition.type)
-(type_parameters (type_identifier) @local.definition.type)
+(type_parameter name: (type_identifier) @local.definition.type)
 
 (identifier) @local.reference

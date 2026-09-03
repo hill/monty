@@ -76,7 +76,8 @@ native fn open[T](path: str) -> T
   (native_fn
     (identifier)
     (type_parameters
-      (type_identifier))
+      (type_parameter
+        (type_identifier)))
     (parameter_list
       (parameter
         (identifier)

@@ -9,7 +9,7 @@
 
 (parameter name: (identifier) @variable.parameter)
 (foreign_parameter name: (identifier) @variable.parameter)
-(type_parameters (type_identifier) @type.parameter)
+(type_parameter name: (type_identifier) @type.parameter)
 
 (let_stmt name: (identifier) @variable)
 (let_pair name: (identifier) @variable)
@@ -20,18 +20,39 @@
 
 ; ---- calls ----------------------------------------------------------
 
+; The three regions below come from scripts/build_editor_words.py. Edit that,
+; not these patterns.
+; >>> generated: builtins
 (call
   function: (identifier) @function.builtin
   (#any-of? @function.builtin
-    "abs" "audio" "bernoulli" "boxplot" "cell" "cell_ptr" "cell_str" "choice"
-    "chr" "connect" "density" "ess" "fail" "fields" "files" "floor" "gauss"
-    "given" "hist" "image" "is_null" "json" "json_at" "json_names"
-    "json_object" "json_of" "json_str" "json_text" "len" "max" "mean" "min"
-    "null" "num" "observe" "ord" "p" "print" "prob" "ptr_of" "range"
-    "read" "round" "sample" "sd" "seed" "serve" "slider" "stdin" "str" "sum"
-    "tail" "uniform" "video" "watch"))
+    "Map" "Set" "abs" "audio" "bernoulli" "boxplot" "cell" "cell_ptr"
+    "cell_str" "choice" "chr" "colour" "connect" "density" "ess" "fail"
+    "fields" "files" "floor" "gauss" "given" "hist" "image" "is_null" "json"
+    "json_object" "json_of" "json_text" "len" "max" "mean" "min" "null"
+    "num" "observe" "ord" "p" "print" "prob" "ptr_of" "range" "read" "rgb"
+    "round" "sample" "sd" "seed" "serve" "slider" "stdin" "str" "tail"
+    "uniform" "video" "watch"))
+; <<< generated
 
 (call function: (identifier) @function)
+
+; >>> generated: methods
+(method_call
+  method: (identifier) @function.builtin
+  (#any-of? @function.builtin
+    "add" "all" "any" "ask" "at" "chars" "chunk" "close" "collect" "compact"
+    "contains" "count" "count_matches" "describe" "drop" "drop_while"
+    "ends_with" "enumerate" "filter" "find" "find_all" "first" "flat_map"
+    "flatten" "frames" "get" "has" "index_of" "items" "join" "keys" "kind"
+    "last" "lines" "lower" "map" "matches" "max" "max_by" "min" "min_by"
+    "names" "pad_end" "pad_start" "pairs" "pixels" "push" "read" "read_all"
+    "read_line" "read_raw" "reduce" "remove" "repeat" "replace" "reverse"
+    "search" "send" "send_raw" "sort" "split" "starts_with" "stride" "sum"
+    "sum_by" "take" "take_while" "tally" "text" "title" "trim" "trim_end"
+    "trim_start" "unique" "upper" "values" "windows" "words"))
+; <<< generated
+
 (method_call method: (identifier) @function.method)
 
 ; ---- members --------------------------------------------------------
@@ -45,11 +66,13 @@
 
 ; ---- types ----------------------------------------------------------
 
+; >>> generated: types
 ((type_identifier) @type.builtin
   (#any-of? @type.builtin
-    "num" "str" "bool" "dur" "nil" "ptr" "cell"
-    "View" "Json" "Socket" "Image" "Region" "Audio" "Transcript" "Video"
-    "Clip" "list" "Dist" "Stream"))
+    "Audio" "Clip" "Colour" "Dist" "Image" "Json" "Region" "Set" "Socket"
+    "Stream" "Transcript" "Video" "View" "bool" "cell" "cstr" "dur" "f64"
+    "i32" "i64" "list" "nil" "num" "ptr" "str"))
+; <<< generated
 
 (type_identifier) @type
 
@@ -63,8 +86,7 @@
 
 (escape_sequence) @constant.character.escape
 (string) @string
-(fstring) @string
-(interpolation ["{" "}"] @punctuation.special)
+(interpolation ["${" "}"] @punctuation.special)
 
 (comment) @comment.line
 (doc_comment) @comment.block.documentation
@@ -72,7 +94,7 @@
 ; ---- keywords -------------------------------------------------------
 
 ["if" "else" "match"] @keyword.control.conditional
-["for" "while" "break"] @keyword.control.repeat
+["for" "while" "break" "continue"] @keyword.control.repeat
 ["return" "yield"] @keyword.control.return
 "use" @keyword.control.import
 ["and" "or" "not" "in" "as" "to" "where" "near" "within"] @keyword.operator
@@ -89,7 +111,8 @@
 ; meaning, so they take the keyword colour rather than the arithmetic one.
 ["@" "|" "|>" "~" "??"] @keyword.operator
 
-["=" "->" "=>" "+" "-" "*" "/" "%" "==" "!=" "<" "<=" ">" ">=" "&" "?"] @operator
+["=" "->" "=>" "+" "-" "*" "/" "%" "==" "!=" "<" "<=" ">" ">="
+ "&" "^" "<<" ">>" "?"] @operator
 
 "..." @punctuation.special
 ["," ":" "."] @punctuation.delimiter

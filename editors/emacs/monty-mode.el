@@ -21,8 +21,11 @@
     table)
   "Syntax table for `monty-mode'.")
 
+;; The three regions below come from scripts/build_editor_words.py. Edit that,
+;; not these forms.
+;; >>> generated: keywords
 (defconst monty--keywords
-  '("let" "test" "assert" "break" "return" "yield")
+  '("return" "yield" "let" "test" "assert")
   "Words that introduce a statement.")
 
 (defconst monty--storage
@@ -30,32 +33,37 @@
   "Words that declare a name.")
 
 (defconst monty--control
-  '("if" "else" "for" "while" "match")
+  '("if" "else" "match" "for" "while" "break" "continue")
   "Words that branch or loop.")
 
 (defconst monty--operators
-  '("and" "or" "not" "in" "as" "to" "where" "fails")
+  '("and" "or" "not" "in" "as" "fails" "near" "to" "where" "within")
   "Words that operate on values.")
 
 (defconst monty--constants
   '("true" "false" "missing")
   "Literal values written as words.")
+;; <<< generated
 
+;; >>> generated: types
 (defconst monty--types
-  '("num" "str" "bool" "dur" "nil" "ptr" "cell" "i32" "i64" "f64" "cstr"
-    "View" "Json" "Socket" "Image" "Region" "Audio" "Transcript" "Video"
-    "Clip" "list" "Dist" "Stream")
+  '("Audio" "Clip" "Colour" "Dist" "Image" "Json" "Region" "Set" "Socket"
+    "Stream" "Transcript" "Video" "View" "bool" "cell" "cstr" "dur" "f64"
+    "i32" "i64" "list" "nil" "num" "ptr" "str")
   "Types the language supplies.")
+;; <<< generated
 
+;; >>> generated: builtins
 (defconst monty--builtins
-  '("abs" "audio" "bernoulli" "boxplot" "cell" "cell_ptr" "cell_str" "choice"
-    "chr" "connect" "density" "ess" "fail" "fields" "files" "floor" "gauss"
-    "given" "hist" "image" "is_null" "json" "json_at" "json_names"
-    "json_object" "json_of" "json_str" "json_text" "len" "max" "mean" "min"
-    "near" "null" "num" "observe" "ord" "p" "print" "prob" "ptr_of" "range"
-    "read" "round" "sample" "sd" "seed" "serve" "slider" "stdin" "str" "sum"
-    "tail" "uniform" "video" "watch")
+  '("Map" "Set" "abs" "audio" "bernoulli" "boxplot" "cell" "cell_ptr"
+    "cell_str" "choice" "chr" "colour" "connect" "density" "ess" "fail"
+    "fields" "files" "floor" "gauss" "given" "hist" "image" "is_null" "json"
+    "json_object" "json_of" "json_text" "len" "max" "mean" "min" "null"
+    "num" "observe" "ord" "p" "print" "prob" "ptr_of" "range" "read" "rgb"
+    "round" "sample" "sd" "seed" "serve" "slider" "stdin" "str" "tail"
+    "uniform" "video" "watch")
   "Functions available without an import.")
+;; <<< generated
 
 (defconst monty-font-lock-keywords
   `((,(concat "\\_<" (regexp-opt monty--control t) "\\_>") . font-lock-keyword-face)

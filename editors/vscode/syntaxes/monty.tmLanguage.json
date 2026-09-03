@@ -7,7 +7,13 @@
   ],
   "patterns": [
     {
+      "include": "#doc-comment"
+    },
+    {
       "include": "#comment"
+    },
+    {
+      "include": "#hook"
     },
     {
       "include": "#string"
@@ -47,9 +53,21 @@
     }
   ],
   "repository": {
+    "doc-comment": {
+      "name": "comment.block.documentation.monty",
+      "match": "^\\s*##.*$"
+    },
     "comment": {
       "name": "comment.line.number-sign.monty",
       "match": "#.*$"
+    },
+    "hook": {
+      "match": "^\\s*(before|after)(?=\\s*\\{)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.monty"
+        }
+      }
     },
     "interpolated-call": {
       "name": "entity.name.function.monty",
@@ -150,15 +168,15 @@
       "patterns": [
         {
           "name": "keyword.control.monty",
-          "match": "\\b(if|else|for|while|break|in|return|yield|assert|match)\\b"
+          "match": "\\b(if|else|match|for|while|break|continue|return|yield|in|assert)\\b"
         },
         {
           "name": "storage.type.monty",
-          "match": "\\b(let|fn|type|test|use|native|foreign)\\b"
+          "match": "\\b(fn|type|use|native|foreign|struct|let|test)\\b"
         },
         {
           "name": "keyword.operator.logical.monty",
-          "match": "\\b(and|or|not|as|where|to|near|within|each|fails|before|after)\\b"
+          "match": "\\b(and|or|not|as|fails|near|to|where|within)\\b"
         }
       ]
     },
@@ -194,7 +212,7 @@
     },
     "builtin": {
       "name": "support.function.builtin.monty",
-      "match": "\\b(print|len|range|files|read|stdin|tail|watch|connect|serve|json|json_text|image|audio|video|rgb|colour|gauss|uniform|bernoulli|choice|sample|mean|sd|p|prob|given|observe|ess|hist|seed|sum|min|max|abs|round|floor|str|num)(?=\\s*\\()"
+      "match": "\\b(Map|Set|abs|audio|bernoulli|boxplot|cell|cell_ptr|cell_str|choice|chr|colour|connect|density|ess|fail|fields|files|floor|gauss|given|hist|image|is_null|json|json_object|json_of|json_text|len|max|mean|min|null|num|observe|ord|p|print|prob|ptr_of|range|read|rgb|round|sample|sd|seed|serve|slider|stdin|str|tail|uniform|video|watch)(?=\\s*\\()"
     },
     "method": {
       "match": "\\.([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
@@ -219,8 +237,12 @@
           "match": "[~@|]"
         },
         {
+          "name": "keyword.operator.bitwise.monty",
+          "match": "<<|>>|\\^|&"
+        },
+        {
           "name": "keyword.operator.comparison.monty",
-          "match": "\\?\\?|==|!=|<=|>=|<|>|&"
+          "match": "\\?\\?|==|!=|<=|>=|<|>"
         },
         {
           "name": "keyword.operator.arithmetic.monty",
@@ -230,7 +252,7 @@
     },
     "type": {
       "name": "support.type.monty",
-      "match": "\\b(num|str|bool|dur|nil|Json|Image|Region|Colour|Audio|Transcript|Video|Clip|list|Dist|Stream|ptr|cell|i32|i64|f64|cstr)\\b"
+      "match": "\\b(Audio|Clip|Colour|Dist|Image|Json|Region|Set|Socket|Stream|Transcript|Video|View|bool|cell|cstr|dur|f64|i32|i64|list|nil|num|ptr|str)\\b"
     }
   }
 }

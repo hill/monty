@@ -13,13 +13,16 @@ const PREC = {
   conf: 4,
   not: 5,
   compare: 6,
-  coalesce: 7,
-  similar: 8,
-  estimate: 9,
-  additive: 10,
-  multiplicative: 11,
-  unary: 12,
-  postfix: 13,
+  xor: 7,
+  bitand: 8,
+  coalesce: 9,
+  similar: 10,
+  estimate: 11,
+  shift: 12,
+  additive: 13,
+  multiplicative: 14,
+  unary: 15,
+  postfix: 16,
 };
 
 // Types have their own ladder, from Parser.type_expr down to type_postfix.
@@ -50,7 +53,6 @@ module.exports = grammar({
   externals: $ => [
     $._no_newline,
     $.string_content,
-    $._fstring_content,
     $._error_sentinel,
   ],
 
@@ -67,6 +69,7 @@ module.exports = grammar({
     [$.pattern_literal, $.literal_type],
     [$.pattern_record, $.record_type],
     [$._expression, $._sift_base],
+    [$.expr_stmt, $.braced_value],
   ],
 
   rules: {
@@ -152,8 +155,13 @@ module.exports = grammar({
 
     type_parameters: $ => seq(
       '[',
-      commaSep1(alias($.identifier, $.type_identifier)),
+      commaSep1($.type_parameter),
       ']',
+    ),
+
+    type_parameter: $ => seq(
+      field('name', alias($.identifier, $.type_identifier)),
+      optional(seq(':', field('bound', alias($.identifier, $.type_identifier)))),
     ),
 
     parameter_list: $ => seq('(', commaSep($.parameter), ')'),
@@ -309,7 +317,6 @@ module.exports = grammar({
       $.number,
       $.duration,
       $.string,
-      $.fstring,
       $.boolean,
       $.missing,
       $.hole,
@@ -323,12 +330,14 @@ module.exports = grammar({
       $.attr,
       $.index,
       $.slice,
+      $.pick,
       $.cast,
       $.list_lit,
       $.tuple_lit,
       $.record_lit,
       $.parenthesized,
       $.match_expr,
+      $.if_expr,
       $.fn_expr,
     ),
 
@@ -347,8 +356,12 @@ module.exports = grammar({
         ['or', PREC.or],
         ['and', PREC.and],
         ['@', PREC.conf],
+        ['^', PREC.xor],
+        ['&', PREC.bitand],
         ['~', PREC.similar],
         ['to', PREC.estimate],
+        ['<<', PREC.shift],
+        ['>>', PREC.shift],
         ['+', PREC.additive],
         ['-', PREC.additive],
         ['*', PREC.multiplicative],
@@ -375,7 +388,7 @@ module.exports = grammar({
 
     unary: $ => choice(
       prec.right(PREC.not, seq(field('operator', 'not'), field('operand', $._expression))),
-      prec.right(PREC.unary, seq(field('operator', '-'), field('operand', $._expression))),
+      prec.right(PREC.unary, seq(field('operator', choice('-', '~')), field('operand', $._expression))),
     ),
 
     // A list type after @ sifts rows out of a collection; any other operand
@@ -408,11 +421,14 @@ module.exports = grammar({
     )),
 
     // A name after `.` with a paren behind it is always a method, never a
-    // call on the attribute it would otherwise read.
+    // call on the attribute it would otherwise read. The paren has to open
+    // on the same line for the same reason a plain call does, so without
+    // the marker this loses every method to `call` over `attr`.
     method_call: $ => prec(PREC.postfix + 1, seq(
       field('object', $._expression),
       '.',
       field('method', $._field_name),
+      $._no_newline,
       field('arguments', $.argument_list),
     )),
 
@@ -453,6 +469,26 @@ module.exports = grammar({
       optional(field('stop', $._expression)),
       ']',
     )),
+
+    // Two keys read a grid, one axis each, and either axis takes a span.
+    // The span is a node here because a field pair per axis would not say
+    // which end belongs to which.
+    pick: $ => prec(PREC.postfix, seq(
+      field('object', $._expression),
+      $._no_newline,
+      '[',
+      field('x', $._subscript_key),
+      ',',
+      field('y', $._subscript_key),
+      ']',
+    )),
+
+    _subscript_key: $ => choice($._expression, $.span),
+
+    span: $ => choice(
+      seq(field('start', $._expression), ':', optional(field('stop', $._expression))),
+      seq(':', optional(field('stop', $._expression))),
+    ),
 
     cast: $ => prec(PREC.postfix, seq(
       field('value', $._expression),
@@ -516,6 +552,19 @@ module.exports = grammar({
       // A brace after => opens a block, so a record result needs parens.
       field('body', choice(prec(1, $.block), $._expression)),
     ),
+
+    // The value form of `if`. Each brace holds one expression rather than a
+    // block, and the else is not optional, because the whole thing has to
+    // produce something. Where both readings fit, the statement wins.
+    if_expr: $ => prec.dynamic(-1, seq(
+      'if',
+      field('condition', $._expression),
+      field('consequence', $.braced_value),
+      'else',
+      field('alternative', choice($.if_expr, $.braced_value)),
+    )),
+
+    braced_value: $ => seq('{', $._expression, '}'),
 
     fn_expr: $ => seq(
       'fn',
@@ -698,31 +747,20 @@ module.exports = grammar({
 
     hole: _ => '?',
 
+    // Every string is a template. Only `${` opens an interpolation, so a
+    // lone `$` is text and the scanner hands it back as content.
     string: $ => seq(
       '"',
-      repeat(choice($.escape_sequence, $.string_content)),
+      repeat(choice($.escape_sequence, $.interpolation, $.string_content)),
       '"',
     ),
 
-    fstring: $ => seq(
-      'f"',
-      repeat(choice(
-        $.escape_sequence,
-        $.interpolation,
-        alias($._fstring_brace, $.escape_sequence),
-        alias($._fstring_content, $.string_content),
-      )),
-      '"',
-    ),
-
-    _fstring_brace: _ => token.immediate(choice('{{', '}}')),
-
-    interpolation: $ => seq('{', $._expression, '}'),
+    interpolation: $ => seq('${', $._expression, '}'),
 
     escape_sequence: _ => token.immediate(seq(
       '\\',
       choice(
-        /[ntr0"\\]/,
+        /[ntr0"\\$]/,
         /u[0-9a-fA-F]{4}/,
         /x[0-9a-fA-F]{2}/,
       ),

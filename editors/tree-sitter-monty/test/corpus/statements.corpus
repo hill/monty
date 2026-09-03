@@ -92,7 +92,8 @@ fn first_of[T](items: T[]) -> T {
   (fn_def
     (identifier)
     (type_parameters
-      (type_identifier))
+      (type_parameter
+        (type_identifier)))
     (parameter_list
       (parameter
         (identifier)

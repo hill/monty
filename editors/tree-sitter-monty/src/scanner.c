@@ -3,7 +3,6 @@
 enum TokenType {
   NO_NEWLINE,
   STRING_CONTENT,
-  FSTRING_CONTENT,
   ERROR_SENTINEL,
 };
 
@@ -29,20 +28,32 @@ bool tree_sitter_monty_external_scanner_scan(void *payload, TSLexer *lexer,
 
   // The run between the quotes is scanned here rather than by a rule, because
   // a rule would let the extras in and a `#` in a string would open a comment.
-  if (valid_symbols[STRING_CONTENT] || valid_symbols[FSTRING_CONTENT]) {
-    bool fstring = valid_symbols[FSTRING_CONTENT];
+  if (valid_symbols[STRING_CONTENT]) {
     bool any = false;
     // A string runs to its closing quote whatever lies between, newlines
     // included.
     while (!lexer->eof(lexer)) {
       int32_t c = lexer->lookahead;
       if (c == '"' || c == '\\') break;
-      if (fstring && (c == '{' || c == '}')) break;
+      if (c == '$') {
+        // Only `${` opens an interpolation. The end is marked before the
+        // dollar so that a dollar standing alone stays inside the run,
+        // and the mark below moves it back out again.
+        lexer->mark_end(lexer);
+        lexer->advance(lexer, false);
+        if (lexer->lookahead == '{') {
+          if (!any) return false;
+          lexer->result_symbol = STRING_CONTENT;
+          return true;
+        }
+        any = true;
+        continue;
+      }
       lexer->advance(lexer, false);
       any = true;
     }
     if (!any) return false;
-    lexer->result_symbol = fstring ? FSTRING_CONTENT : STRING_CONTENT;
+    lexer->result_symbol = STRING_CONTENT;
     lexer->mark_end(lexer);
     return true;
   }

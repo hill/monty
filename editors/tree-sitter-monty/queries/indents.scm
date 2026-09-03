@@ -1,5 +1,6 @@
 [
   (block)
+  (braced_value)
   (record_lit)
   (record_type)
   (list_lit)

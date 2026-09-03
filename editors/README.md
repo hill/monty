@@ -92,4 +92,20 @@ installing the grammar needs a C compiler and nothing else.
 zero-width token that says no newline separates an expression from the `(` or
 `[` behind it, which is how `monty/parser.py` refuses a call that opens on a
 later line. It also reads the run between quotes, because a rule would let the
-comment extra in and a `#` inside a string would open a comment.
+comment extra in and a `#` inside a string would open a comment. That run stops
+at `${` and nowhere else, so a lone `$` stays text.
+
+## The word lists
+
+Vim, Emacs and TextMate cannot read the lexer, and the tree-sitter queries name
+the builtins one by one. Four files therefore carry a copy of monty's
+vocabulary, between `>>> generated` and `<<< generated` markers.
+
+```
+uv run python scripts/build_editor_words.py
+```
+
+That rewrites every marked region from `monty/lexer.py`, `monty/parser.py`,
+`monty/check.py`, `monty/ffi.py` and `monty/signatures.py`.
+`tests/test_editors.py` fails when a file and the script disagree, so a new
+builtin cannot reach the language without reaching the editors.

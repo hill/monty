@@ -10,10 +10,9 @@ let a = url.split("#")[0]
   (let_stmt
     (identifier)
     (index
-      (call
-        (attr
-          (identifier)
-          (identifier))
+      (method_call
+        (identifier)
+        (identifier)
         (argument_list
           (string
             (string_content))))
@@ -40,17 +39,25 @@ let a = "tab\there\né\x41\\"
       (escape_sequence))))
 
 ================================================================================
-f-string with an expression
+interpolation
 ================================================================================
 
-let a = f"{len(xs)} of {rows.map(double)} at {n}s"
+let a = "a ${x} b"
+let b = "${len(xs)} of ${rows.map(double)} at ${n}s"
 
 --------------------------------------------------------------------------------
 
 (source_file
   (let_stmt
     (identifier)
-    (fstring
+    (string
+      (string_content)
+      (interpolation
+        (identifier))
+      (string_content)))
+  (let_stmt
+    (identifier)
+    (string
       (interpolation
         (call
           (identifier)
@@ -58,10 +65,9 @@ let a = f"{len(xs)} of {rows.map(double)} at {n}s"
             (identifier))))
       (string_content)
       (interpolation
-        (call
-          (attr
-            (identifier)
-            (identifier))
+        (method_call
+          (identifier)
+          (identifier)
           (argument_list
             (identifier))))
       (string_content)
@@ -70,23 +76,45 @@ let a = f"{len(xs)} of {rows.map(double)} at {n}s"
       (string_content))))
 
 ================================================================================
-f-string with doubled braces
+a string inside an interpolation
 ================================================================================
 
-let a = f"{{literal}} and {value}"
+let a = "hello ${names.get("first") ?? "friend"}!"
 
 --------------------------------------------------------------------------------
 
 (source_file
   (let_stmt
     (identifier)
-    (fstring
-      (escape_sequence)
-      (string_content)
-      (escape_sequence)
+    (string
       (string_content)
       (interpolation
-        (identifier)))))
+        (binary
+          (method_call
+            (identifier)
+            (identifier)
+            (argument_list
+              (string
+                (string_content))))
+          (string
+            (string_content))))
+      (string_content))))
+
+================================================================================
+a dollar alone, and one escaped
+================================================================================
+
+let a = "100% of $ and \$5"
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (string
+      (string_content)
+      (escape_sequence)
+      (string_content))))
 
 ================================================================================
 string spanning lines
