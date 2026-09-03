@@ -11,12 +11,17 @@ the line printed in a terminal is the line rendered on a page.
 
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import NamedTuple
 
 from . import ast as A
 from . import modules
 from .format import Formatter
 from .parser import parse
 from .types import pretty_type, tyvar_source
+
+# The one node set for "a file's top-level definitions". Everything that
+# lists what a file declares reads this and narrows it by kind.
+DEFINITION_NODES = (A.FnDef, A.NativeFn, A.TypeDecl, A.NativeType, A.Let, A.TestDef)
 
 
 @dataclass
@@ -83,7 +88,29 @@ def kind_of(stmt) -> str:
         return "native type"
     if isinstance(stmt, A.TypeDecl):
         return "type"
+    if isinstance(stmt, A.TestDef):
+        return "test"
     return "let"
+
+
+class Definition(NamedTuple):
+    node: object
+    name: str
+    kind: str
+    line: int
+    end_line: int
+
+
+def definitions(stmts) -> list[Definition]:
+    """Every top-level definition in one program, in source order.
+
+    Callers narrow by kind: the Mentat has no use for a test, an outline
+    wants them all, and `monty doc` drops the private names."""
+    return [
+        Definition(stmt, stmt.name, kind_of(stmt), stmt.line, A.last_line(stmt))
+        for stmt in stmts
+        if isinstance(stmt, DEFINITION_NODES) and getattr(stmt, "name", None)
+    ]
 
 
 def doctests_of(stmt) -> list:
@@ -107,26 +134,19 @@ def entries(source: str, *, file: str = "", inferred: dict | None = None) -> lis
     """Every public declaration in one file. Names beginning with `_` are
     private and never appear."""
     formatter = Formatter("")
-    found = []
-    for stmt in parse(source):
-        name = getattr(stmt, "name", None)
-        if name is None or name.startswith("_"):
-            continue
-        rendered = signature(stmt, formatter, inferred)
-        if rendered is None:
-            continue
-        found.append(
-            Entry(
-                name=name,
-                kind=kind_of(stmt),
-                signature=rendered,
-                doc=getattr(stmt, "doc", None),
-                doctests=doctests_of(stmt),
-                file=file,
-                line=stmt.line,
-            )
+    return [
+        Entry(
+            name=definition.name,
+            kind=definition.kind,
+            signature=signature(definition.node, formatter, inferred),
+            doc=getattr(definition.node, "doc", None),
+            doctests=doctests_of(definition.node),
+            file=file,
+            line=definition.line,
         )
-    return found
+        for definition in definitions(parse(source))
+        if definition.kind != "test" and not definition.name.startswith("_")
+    ]
 
 
 def banner(source: str) -> tuple:

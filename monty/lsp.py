@@ -9,13 +9,17 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from lsprotocol import types as lsp
-from pygls.server import LanguageServer
+try:
+    from lsprotocol import types as lsp
+    from pygls.server import LanguageServer
+except ModuleNotFoundError as error:  # the server is an optional install
+    raise SystemExit(
+        "error: the python packages 'pygls' and 'lsprotocol' are not installed"
+        "\n  try: uv sync --extra lsp"
+    ) from error
 
-from . import ast as A
-from . import docs, lexer
+from . import analysis, docs, lexer
 from . import types as T
-from .check import Checker
 from .errors import MontyError
 from .parser import parse
 from .signatures import SIGNATURES, by_name, render
@@ -165,37 +169,35 @@ class Program:
         return next((span.start for span in self.spans if span.uri == uri), 0)
 
 
+# How far a finding with no span reaches. A parse error is about the line,
+# not about one token on it.
+WHOLE_LINE = 200
+SEVERITIES = {
+    "error": lsp.DiagnosticSeverity.Error,
+    # A hole is deliberate while the code is being written, so it informs
+    # rather than shouting. `monty lint` still refuses the file.
+    "hint": lsp.DiagnosticSeverity.Information,
+}
+
+
+def _diagnostic(found: analysis.Diag) -> lsp.Diagnostic:
+    line = max(0, found.line - 1)
+    end = WHOLE_LINE if found.end is None else max(1, found.end - 1)
+    return lsp.Diagnostic(
+        range=lsp.Range(
+            start=lsp.Position(line=line, character=max(0, found.col - 1)),
+            end=lsp.Position(line=line, character=end),
+        ),
+        message=found.message + (f" (try: {found.hint})" if found.hint else ""),
+        severity=SEVERITIES[found.severity],
+        source="monty",
+    )
+
+
 def _analyze(text: str):
     """Returns (lsp diagnostics, CheckResult or None)."""
-    try:
-        stmts = parse(text)
-    except MontyError as e:
-        line = max(0, (e.line or 1) - 1)
-        msg = e.message + (f" (try: {e.hint})" if e.hint else "")
-        diag = lsp.Diagnostic(
-            range=lsp.Range(
-                start=lsp.Position(line=line, character=0),
-                end=lsp.Position(line=line, character=200),
-            ),
-            message=msg,
-            severity=lsp.DiagnosticSeverity.Error,
-            source="monty",
-        )
-        return [diag], None
-    result = Checker().check_program(stmts)
-    diags = [
-        lsp.Diagnostic(
-            range=lsp.Range(
-                start=lsp.Position(line=d.line - 1, character=max(0, d.col - 1)),
-                end=lsp.Position(line=d.line - 1, character=max(1, d.end - 1)),
-            ),
-            message=d.message + (f" (try: {d.hint})" if d.hint else ""),
-            severity=lsp.DiagnosticSeverity.Error,
-            source="monty",
-        )
-        for d in result.diags
-    ]
-    return diags, result
+    found, result = analysis.check(text)
+    return [_diagnostic(item) for item in found], result
 
 
 def _analyze_program(program: Program):
@@ -320,18 +322,17 @@ def _occ_at(result, position: lsp.Position, offset: int = 0):
 
 
 def _doc_comment(source: str, def_line: int) -> str:
-    """The ## block immediately above a definition, as its documentation.
-    Plain # comments are not docs."""
-    lines = source.splitlines()
-    collected = []
-    i = def_line - 2  # the line above the definition, zero-based
-    while i >= 0:
-        stripped = lines[i].strip()
-        if not stripped.startswith("##"):
-            break
-        collected.append(stripped[2:].strip())
-        i -= 1
-    return "\n".join(reversed(collected))
+    """The documentation on the definition declared at that line. The parser
+    already knows which `##` block belongs to which declaration, so nothing
+    here re-reads the comments."""
+    try:
+        found = docs.definitions(parse(source))
+    except MontyError:
+        return ""
+    for definition in found:
+        if definition.line == def_line:
+            return getattr(definition.node, "doc", None) or ""
+    return ""
 
 
 def _type_decl_source(name: str, t) -> str:
@@ -449,18 +450,36 @@ def definition(ls: LanguageServer, params: lsp.DefinitionParams):
     return _definition_location(params.text_document.uri, program, occ)
 
 
+# A definition's kind, as an outline and a completion list each spell it.
+# A test names itself with a quoted string, so it belongs in an outline but
+# never in a completion.
+SYMBOL_KINDS = {
+    "fn": lsp.SymbolKind.Function,
+    "native fn": lsp.SymbolKind.Function,
+    "type": lsp.SymbolKind.Struct,
+    "native type": lsp.SymbolKind.Struct,
+    "test": lsp.SymbolKind.Method,
+    "let": lsp.SymbolKind.Variable,
+}
+COMPLETION_KINDS = {
+    "fn": lsp.CompletionItemKind.Function,
+    "native fn": lsp.CompletionItemKind.Function,
+    "type": lsp.CompletionItemKind.Struct,
+    "native type": lsp.CompletionItemKind.Struct,
+    "let": lsp.CompletionItemKind.Variable,
+}
+
+
 def _declared_names(text: str):
-    out = []
     try:
-        stmts = parse(text)
+        found = docs.definitions(parse(text))
     except MontyError:
-        return out
-    for stmt in stmts:
-        if isinstance(stmt, A.Let):
-            out.append((stmt.name, lsp.CompletionItemKind.Variable))
-        elif isinstance(stmt, A.FnDef):
-            out.append((stmt.name, lsp.CompletionItemKind.Function))
-    return out
+        return []
+    return [
+        (definition.name, COMPLETION_KINDS[definition.kind])
+        for definition in found
+        if definition.kind in COMPLETION_KINDS
+    ]
 
 
 # Named arguments the builtins accept. Methods say theirs in signatures.py.
@@ -597,8 +616,8 @@ def completion(ls: LanguageServer, params: lsp.CompletionParams):
     lines = doc.source.splitlines()
     line = lines[params.position.line] if params.position.line < len(lines) else ""
     before = line[: params.position.character]
+    result, program, _ = _context(ls, params.text_document.uri)
     if re.search(r"[\w)\]]\.\w*$", before):
-        result, _, _ = _context(ls, params.text_document.uri)
         recv = _receiver_label(result, before)
         offered = [s for (r, _), s in SIGNATURES.items() if not recv or r == recv]
         items = [
@@ -611,18 +630,17 @@ def completion(ls: LanguageServer, params: lsp.CompletionParams):
             for sig in offered
         ]
         return items
-    plain = _plain_completions(ls, doc)
+    plain = _plain_completions(doc, result, program)
     call = _enclosing_call(before)
     if call is not None:
         callee, arg_text = call
-        result, _, _ = _context(ls, params.text_document.uri)
         param_items = _param_items(result, callee, arg_text)
         if param_items and re.search(r"[,(]\s*[A-Za-z_]*$", "(" + arg_text):
             return param_items + plain
     return plain
 
 
-def _plain_completions(ls: LanguageServer, doc) -> list:
+def _plain_completions(doc, result, program: Program | None) -> list:
     items = [
         lsp.CompletionItem(label=k, kind=lsp.CompletionItemKind.Keyword)
         for k in KEYWORDS
@@ -633,7 +651,6 @@ def _plain_completions(ls: LanguageServer, doc) -> list:
         )
         for name, doc_ in BUILTINS.items()
     ]
-    result, program, _ = _context(ls, doc.uri)
     types_by_name = {}
     if result is not None:
         names = getattr(result, "type_names", None)
@@ -713,30 +730,25 @@ def signature_help(ls: LanguageServer, params: lsp.SignatureHelpParams):
 @server.feature(lsp.TEXT_DOCUMENT_DOCUMENT_SYMBOL)
 def document_symbols(ls: LanguageServer, params: lsp.DocumentSymbolParams):
     doc = ls.workspace.get_text_document(params.text_document.uri)
-    out = []
     try:
-        stmts = parse(doc.source)
+        found = docs.definitions(parse(doc.source))
     except MontyError:
-        return out
-    for stmt in stmts:
-        if isinstance(stmt, (A.Let, A.FnDef, A.TypeDecl, A.TestDef)):
-            rng = lsp.Range(
-                start=lsp.Position(line=stmt.line - 1, character=max(0, stmt.col - 1)),
-                end=lsp.Position(line=stmt.line - 1, character=stmt.col - 1 + len(stmt.name)),
+        return []
+    out = []
+    for definition in found:
+        node = definition.node
+        rng = lsp.Range(
+            start=lsp.Position(line=node.line - 1, character=max(0, node.col - 1)),
+            end=lsp.Position(line=node.line - 1, character=node.col - 1 + len(definition.name)),
+        )
+        out.append(
+            lsp.DocumentSymbol(
+                name=definition.name,
+                kind=SYMBOL_KINDS[definition.kind],
+                range=rng,
+                selection_range=rng,
             )
-            kinds = {
-                A.FnDef: lsp.SymbolKind.Function,
-                A.TypeDecl: lsp.SymbolKind.Struct,
-                A.TestDef: lsp.SymbolKind.Method,
-            }
-            out.append(
-                lsp.DocumentSymbol(
-                    name=stmt.name,
-                    kind=kinds.get(type(stmt), lsp.SymbolKind.Variable),
-                    range=rng,
-                    selection_range=rng,
-                )
-            )
+        )
     return out
 
 

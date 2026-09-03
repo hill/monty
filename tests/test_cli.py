@@ -1,6 +1,6 @@
 import pytest
 
-from monty import cli
+from monty import cli, mttest
 from monty.repl import repl
 
 
@@ -144,11 +144,14 @@ def test_notebook_command_opens_file(monkeypatch):
 
 
 def test_export_command_writes_html(monkeypatch, capsys):
-    monkeypatch.setattr("monty.notebook.export_notebook", lambda path: path + ".html")
+    monkeypatch.setattr(
+        "monty.notebook.export_notebook", lambda path, output=None: output or path + ".html"
+    )
 
     cli.main(["export", "analysis.mt"])
+    cli.main(["export", "analysis.mt", "-o", "chosen.html"])
 
-    assert capsys.readouterr().out == "analysis.mt.html\n"
+    assert capsys.readouterr().out == "analysis.mt.html\nchosen.html\n"
 
 
 # inline evaluation
@@ -287,7 +290,7 @@ def test_test_filter_isolates_files(tmp_path, monkeypatch, capsys):
         'use "sys"\nlet done = sys.write("effect.txt", "ran")\ntest "b" { assert true }\n'
     )
     monkeypatch.chdir(tmp_path)
-    assert cli._test_project("alpha") == 0
+    assert mttest.test_project("alpha") == 0
     assert not (tmp_path / "effect.txt").exists()
     assert "1 passed" in capsys.readouterr().out
 
@@ -297,7 +300,7 @@ def test_failing_case_table_keeps_other_passes(tmp_path, monkeypatch, capsys):
         'test "fine" { assert true }\ntest "cases" for n in [1 / 0] { assert n > 0 }\n'
     )
     monkeypatch.chdir(tmp_path)
-    assert cli._test_project(None) == 1
+    assert mttest.test_project(None) == 1
     captured = capsys.readouterr()
     assert "1 passed, 1 failed" in captured.out
     assert "division by zero" in captured.err
@@ -329,7 +332,7 @@ def test_more_invalid_command_arguments_exit_with_usage(args, capsys):
 
 def test_test_command_passes_its_filter(monkeypatch):
     seen = []
-    monkeypatch.setattr(cli, "_test_project", lambda pattern: seen.append(pattern) or 0)
+    monkeypatch.setattr(mttest, "test_project", lambda pattern: seen.append(pattern) or 0)
 
     with pytest.raises(SystemExit) as exc:
         cli.main(["test", "alpha"])
@@ -354,6 +357,16 @@ def test_mcp_command_serves_agents(monkeypatch):
         cli.main(["mcp"])
 
     assert exc.value.code == 0
+
+
+def test_lsp_command_serves_an_editor(monkeypatch):
+    pytest.importorskip("pygls")
+    called = []
+    monkeypatch.setattr("monty.lsp.main", lambda: called.append(True))
+
+    cli.main(["lsp"])
+
+    assert called == [True]
 
 
 def test_kernel_command_serves_an_editor(monkeypatch):
@@ -498,17 +511,19 @@ def test_a_host_error_is_one_line_unless_debugging(monkeypatch, capsys):
 # the interactive REPL's completion, highlighting and exits
 
 
-def test_highlight_colours_keywords_literals_and_comments():
-    from monty.repl import RESET, highlight
+def test_spans_mark_keywords_literals_and_comments():
+    from monty.repl import TOKEN_COLORS, spans
 
-    painted = highlight('let d = gauss(10, 2)  # note "quoted"')
-    assert "\x1b[35mlet\x1b[0m" in painted
-    assert "\x1b[36m10\x1b[0m" in painted
-    assert '\x1b[2m# note "quoted"\x1b[0m' in painted
-    assert highlight("plain + words") == "plain + words"
-    inside = highlight('let s = "has # inside"')
-    assert '\x1b[32m"has # inside"\x1b[0m' in inside
-    assert RESET in inside
+    def painted(line):
+        return {line[start:end]: colour for start, end, colour in spans(line)}
+
+    marked = painted('let d = gauss(10, 2)  # note "quoted"')
+    assert marked["let"] == TOKEN_COLORS["keyword"]
+    assert marked["10"] == TOKEN_COLORS["number"]
+    assert marked['# note "quoted"'] == TOKEN_COLORS["comment"]
+    assert spans("plain + words") == []
+    # The # inside the string stays part of the string, not a comment.
+    assert painted('let s = "has # inside"')['"has # inside"'] == TOKEN_COLORS["string"]
 
 
 def test_completion_offers_scope_keywords_and_members():

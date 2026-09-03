@@ -5,13 +5,18 @@ the language's own suite and the interpreter's suite could drift apart
 without either going red.
 """
 
+import re
 from pathlib import Path
 
 import pytest
 
-from monty.cli import _project_files, _run_tests
+from monty.analysis import project_files as _project_files
+from monty.mttest import run_tests as _run_tests
 
-FILES = [p for p in _project_files() if "test" in p.read_text()]
+# The word "test" appears in the prose of files that declare none, so the
+# opening of a block is what selects a file.
+DECLARES_A_TEST = re.compile(r'^[ \t]*test "', re.MULTILINE)
+FILES = [p for p in _project_files() if DECLARES_A_TEST.search(p.read_text())]
 # Its foreign block points at a shared library that `just rust-demo` builds.
 NEEDS_BUILD = {"ffi_rust.mt": Path("examples/rust/target/release")}
 

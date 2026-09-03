@@ -6,10 +6,9 @@ from pathlib import Path
 
 from . import lineedit
 from .check import BUILTINS
-from .display import render
-from .errors import MontyError
 from .interp import Interpreter
 from .lexer import KEYWORDS
+from .session import ENTRY_PATH, run_once
 from .signatures import SIGNATURES, for_receiver
 from .values import MontyMap, MontySet
 
@@ -80,18 +79,6 @@ def spans(line: str) -> list[tuple[int, int, str]]:
             continue
         found.append((match.start(), match.end(), TOKEN_COLORS[kind]))
     return found
-
-
-def highlight(line: str) -> str:
-    """The line with colour on keywords, literals and comments."""
-    out = []
-    at = 0
-    for start, end, colour in spans(line):
-        out.append(line[at:start])
-        out.append(f"{colour}{line[start:end]}{RESET}")
-        at = end
-    out.append(line[at:])
-    return "".join(out)
 
 
 def banner(colour: bool) -> str:
@@ -170,7 +157,7 @@ def _unescape(line: str) -> str:
 
 
 def repl():
-    interp = Interpreter()
+    interp = Interpreter(path=Path.cwd() / ENTRY_PATH)
     colours = _color_on()
     print(banner(colours))
     if lineedit.usable():
@@ -251,18 +238,19 @@ def _plain(interp: Interpreter, colours: bool):
 
 def _evaluate(interp: Interpreter, src: str, colours: bool) -> None:
     try:
-        result = interp.run(src, autouse=True)
-        if result is not None:
-            print(render(result).text)
-    except MontyError as e:
-        message = e.render()
-        if colours:
-            message = re.sub(r"^error", f"{RED}error{RESET}", message)
-            message = re.sub(r"^(  try:.*)$", f"{DIM}\\1{RESET}", message, flags=re.MULTILINE)
-        print(message)
+        value, _printed, error = run_once(interp, src, capture=False)
     except KeyboardInterrupt:
         # The entry dies; the session and its bindings live on.
         print("interrupted")
+        return
+    if error is None:
+        if value is not None:
+            print(value)
+        return
+    if colours:
+        error = re.sub(r"^error", f"{RED}error{RESET}", error)
+        error = re.sub(r"^(  try:.*)$", f"{DIM}\\1{RESET}", error, flags=re.MULTILINE)
+    print(error)
 
 
 def _unclosed(src: str) -> bool:

@@ -5,40 +5,65 @@ JSON lines over standard streams. `monty mcp` serves evaluation beside the
 static Mentat without mixing their safety boundaries.
 """
 
-import json
 import os
 import sys
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from threading import Lock
 
+from . import jsonlines
 from .display import render
 from .errors import MontyError
 from .interp import Interpreter
 
+# Inline code, a REPL entry and a session probe all belong to no file, and
+# they resolve a relative `use` against the working directory.
+ENTRY_PATH = Path("-")
+
+
+def run_once(
+    interpreter: Interpreter, code: str, *, capture: bool = True
+) -> tuple[str | None, str, str | None]:
+    """Run one entry. Returns (the trailing value as text, what it printed,
+    the error), where the value is None for an entry that ends in a statement
+    and the error is None for one that ran to the end.
+
+    With capture off the program's output goes straight to stdout as it runs
+    and the printed text comes back empty, which is what a one-shot command
+    wants. KeyboardInterrupt is left to the caller, because a REPL keeps its
+    bindings where a one-shot command dies.
+    """
+    output = StringIO()
+    try:
+        with redirect_stdout(output) if capture else nullcontext():
+            result = interpreter.run(code, autouse=True)
+    except MontyError as error:
+        return None, output.getvalue(), error.render()
+    except BrokenPipeError:
+        # The reader of our output has gone. That belongs to whoever owns
+        # the process, not to one entry.
+        raise
+    except Exception as error:
+        if os.environ.get("MONTY_DEBUG"):
+            raise
+        return None, output.getvalue(), f"error: {error}"
+    return (None if result is None else render(result).text), output.getvalue(), None
+
 
 class Session:
     def __init__(self):
-            self.interpreter = Interpreter(path=Path.cwd() / "-")
+        self.interpreter = Interpreter(path=Path.cwd() / ENTRY_PATH)
 
     def eval(self, code: str) -> dict:
-        output = StringIO()
         try:
-            with redirect_stdout(output):
-                result = self.interpreter.run(code, autouse=True)
-        except MontyError as error:
-            return {"ok": False, "error": error.render(), "printed": output.getvalue()}
+            value, printed, error = run_once(self.interpreter, code)
         except KeyboardInterrupt:
             # One interrupted probe must not cost every session its state.
-            return {"ok": False, "error": "interrupted", "printed": output.getvalue()}
-        except Exception as error:  # noqa: BLE001 - a session survives its inputs
-            return {"ok": False, "error": f"error: {error}", "printed": output.getvalue()}
-        return {
-            "ok": True,
-            "value": None if result is None else render(result).text,
-            "printed": output.getvalue(),
-        }
+            return {"ok": False, "error": "interrupted", "printed": ""}
+        if error is not None:
+            return {"ok": False, "error": error, "printed": printed}
+        return {"ok": True, "value": value, "printed": printed}
 
     def answer(self, code: str) -> str:
         """The eval result as one compact block of text for an agent."""
@@ -67,33 +92,25 @@ class SessionStore:
 def serve_session() -> None:
     """JSON lines on stdio: {"code": ..., "session": ..., "reset": ...} in,
     {"ok": ..., "value": ..., "printed": ...} out, one line each way."""
-    # Stray writes to stdout would corrupt the protocol, so it keeps a
-    # private copy of fd 1 and everything else lands on stderr.
-    protocol = os.fdopen(os.dup(sys.stdout.fileno()), "w", encoding="utf-8")
-    os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
-
-    def send(message: dict) -> None:
-        protocol.write(json.dumps(message) + "\n")
-        protocol.flush()
-
     store = SessionStore()
-    for line in sys.stdin:
-        if not line.strip():
-            continue
-        try:
-            request = json.loads(line)
-        except json.JSONDecodeError as error:
-            send({"ok": False, "error": f"malformed request: {error}", "printed": ""})
-            continue
+
+    def handle(request) -> dict:
         if not isinstance(request, dict):
-            send({"ok": False, "error": "a request is a JSON object", "printed": ""})
-            continue
+            return {"ok": False, "error": "a request is a JSON object", "printed": ""}
         name = str(request.get("session", "default"))
         if request.get("reset"):
             store.reset(name)
-            send({"ok": True, "value": None, "printed": ""})
-            continue
-        send(store.get(name).eval(str(request.get("code", ""))))
+            return {"ok": True, "value": None, "printed": ""}
+        return store.get(name).eval(str(request.get("code", "")))
+
+    jsonlines.serve(
+        handle,
+        on_malformed=lambda error: {
+            "ok": False,
+            "error": f"malformed request: {error}",
+            "printed": "",
+        },
+    )
 
 
 def serve_mcp() -> int:

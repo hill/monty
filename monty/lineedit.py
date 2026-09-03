@@ -473,11 +473,11 @@ def read_entry(editor: Editor, decoder: Decoder, header: str = "") -> str | None
                 # owed here. Draw it, or the entry never appears above its result.
                 frame, above = editor.render(_width(), above)
                 out.write(frame)
-                _park(out, editor, above)
+                _park(out, editor)
                 editor.interrupted = action == "interrupt"
                 return editor.text if action == "submit" else None
             if editor.listing is not None:
-                _park(out, editor, above)
+                _park(out, editor)
                 out.write(_columns(editor.listing, _width()).replace("\n", "\r\n"))
                 above = 0
             if decoder.keys:
@@ -489,7 +489,7 @@ def read_entry(editor: Editor, decoder: Decoder, header: str = "") -> str | None
         termios.tcsetattr(fd, termios.TCSADRAIN, saved)
 
 
-def _park(out, editor: Editor, above: int) -> None:
+def _park(out, editor: Editor) -> None:
     """Move the cursor from wherever it sits to a fresh line below the entry."""
     rows = editor.wrap(_width())
     crow, _ = editor.cursor(rows)

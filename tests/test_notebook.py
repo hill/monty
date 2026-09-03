@@ -30,7 +30,7 @@ def test_session_runs_dependencies_and_renders_inputs(tmp_path):
     path.write_text(NOTEBOOK)
     session = NotebookSession(path)
 
-    session.run(2)
+    session.run({2})
     payload = session.payload(lambda _artifact: "/artifact")
 
     assert payload["cells"][0]["status"] == "ready"
@@ -58,7 +58,7 @@ def test_input_updates_pure_descendants_but_not_effectful_ones(tmp_path):
     path = tmp_path / "analysis.mt"
     path.write_text(NOTEBOOK)
     session = NotebookSession(path)
-    session.run(2)
+    session.run({2})
 
     session.set_input("cutoff", 0.9)
     payload = session.payload(lambda _artifact: "/artifact")
@@ -118,7 +118,7 @@ gauss(0, 1)
 """
     )
     session = NotebookSession(path)
-    session.run(1)
+    session.run({1})
     alone = session.payload(lambda _artifact: "")["cells"][1]["outputs"][0]
 
     session.run()
@@ -136,14 +136,14 @@ def test_save_is_minimal_and_rejects_external_changes(tmp_path):
     session = NotebookSession(path)
     revision = session.document.revision
 
-    session.save_cell(1, "let cutoff = slider(0, 1, value: 0.7)\ncutoff", revision)
+    session.save_cells({1: "let cutoff = slider(0, 1, value: 0.7)\ncutoff"}, revision)
 
     updated = path.read_text()
     assert "value: 0.7" in updated
     assert session.document.cells[0].display_source == "# Interactive distribution"
 
     with pytest.raises(RuntimeError, match="changed on disk"):
-        session.save_cell(1, "cutoff", revision)
+        session.save_cells({1: "cutoff"}, revision)
 
 
 def test_save_multiple_code_and_markdown_cells(tmp_path):
@@ -163,6 +163,62 @@ def test_save_multiple_code_and_markdown_cells(tmp_path):
     assert "# # Updated title" in source
     assert "value: 0.3" in source
     assert "# %% result" in source
+
+
+def test_running_unsaved_text_does_not_write_the_file(tmp_path):
+    path = tmp_path / "analysis.mt"
+    path.write_text("# %% one\nlet x = 1\nx\n")
+    session = NotebookSession(path)
+    revision = session.saved_revision
+
+    session.adopt({0: "let x = 2\nx"}, revision)
+    session.run()
+
+    assert path.read_text() == "# %% one\nlet x = 1\nx\n"
+    assert session.states[0].outputs[0].data["text/plain"] == "2"
+
+    session.save_cells({}, revision)
+
+    assert "let x = 2" in path.read_text()
+
+
+def test_the_browser_runs_unsaved_text_and_saves_only_on_request(tmp_path):
+    path = tmp_path / "analysis.mt"
+    original = "# %% one\nlet x = 1\nx\n"
+    path.write_text(original)
+    session = NotebookSession(path)
+    server = NotebookServer(("127.0.0.1", 0), session)
+    thread = threading.Thread(target=server.serve_forever)
+    thread.start()
+
+    def post(endpoint, body):
+        request = Request(
+            f"http://127.0.0.1:{server.server_port}{endpoint}",
+            data=json.dumps(body).encode(),
+            headers={
+                "Content-Type": "application/json",
+                "X-Monty-Token": server.access_token,
+            },
+            method="POST",
+        )
+        with urlopen(request) as response:
+            return json.load(response)
+
+    try:
+        ran = post(
+            "/api/run",
+            {"cell": 0, "sources": {"0": "let x = 2\nx"}, "revision": session.saved_revision},
+        )
+        assert path.read_text() == original
+        assert ran["cells"][0]["outputs"][0]["data"]["text/plain"] == "2"
+
+        post("/api/save", {"sources": {}, "revision": ran["revision"]})
+
+        assert "let x = 2" in path.read_text()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
 
 
 def test_export_is_plain_html_and_does_not_modify_source(tmp_path):
@@ -197,9 +253,9 @@ def test_running_a_cell_that_does_not_exist(tmp_path):
     session = NotebookSession(path)
 
     with pytest.raises(ValueError, match="unknown cell"):
-        session.run(9)
+        session.run({9})
     with pytest.raises(ValueError, match="unknown cell"):
-        session.run("controls")
+        session.run({"controls"})
 
 
 def test_a_structure_error_stops_every_cell(tmp_path):

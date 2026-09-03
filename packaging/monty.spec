@@ -12,7 +12,7 @@ a = Analysis(
     ],
     excludes=[
         "torch", "torchvision", "ultralytics", "open_clip", "open_clip_torch",
-        "PIL", "ocrmac", "mlx", "mlx_whisper", "pygls", "lsprotocol",
+        "PIL", "ocrmac", "mlx", "mlx_whisper", "pygls", "lsprotocol", "mcp",
         "numpy", "cv2", "pytest",
     ],
 )

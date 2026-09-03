@@ -17,6 +17,18 @@ def test_the_binary_includes_monty_packages():
     assert '("../web", "web")' in spec
 
 
+def test_the_worker_venv_installs_the_media_extra():
+    # A frozen binary ships without pyproject.toml, so `monty setup` carries
+    # its own copy of the list. This is what keeps the copy honest.
+    from monty.setup import RUNTIME_PYPROJECT
+
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    runtime = tomllib.loads(RUNTIME_PYPROJECT)
+    assert runtime["project"]["dependencies"] == (
+        config["project"]["optional-dependencies"]["media"]
+    )
+
+
 def test_each_pytest_test_has_a_one_minute_limit():
     config = tomllib.loads((ROOT / "pyproject.toml").read_text())
     assert "pytest-timeout>=2.4" in config["dependency-groups"]["dev"]

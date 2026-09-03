@@ -62,6 +62,10 @@ class NotebookSession:
 
     def reload(self) -> None:
         self.load_source(_read_source(self.path))
+        # What the file held when it was last read or written. Unsaved edits
+        # move the document on and leave this where it is, so a save can
+        # still tell an outside change from its own.
+        self.saved_revision = self.document.revision
 
     def load_source(self, source: str) -> None:
         """Adopt a new notebook source, such as an editor's unsaved text."""
@@ -101,7 +105,7 @@ class NotebookSession:
     def refresh_if_changed(self) -> bool:
         with self.lock:
             source = _read_source(self.path)
-            if sha256(source.encode()).hexdigest() == self.document.revision:
+            if sha256(source.encode()).hexdigest() == self.saved_revision:
                 return False
             self.reload()
             return True
@@ -159,13 +163,9 @@ class NotebookSession:
             on_cell(0)
         return [0]
 
-    def _plan(self, cell_index: int | None, requested: set[int] | None) -> list[int]:
+    def _plan(self, requested: set[int] | None) -> list[int]:
         if requested is None:
-            requested = (
-                {cell.index for cell in self.document.cells if cell.kind == "code"}
-                if cell_index is None
-                else {cell_index}
-            )
+            requested = {cell.index for cell in self.document.cells if cell.kind == "code"}
         required = self._closure(requested)
         return [
             cell.index
@@ -215,28 +215,23 @@ class NotebookSession:
         )
         return True
 
-    def run(
-        self,
-        cell_index: int | None = None,
-        requested: set[int] | None = None,
-        on_plan=None,
-        on_cell=None,
-    ) -> list[int]:
-        """Execute cells and return the indexes that ran, in source order.
+    def run(self, requested: set[int] | None = None, on_plan=None, on_cell=None) -> list[int]:
+        """Execute the requested cells and whatever they depend on, and
+        return the indexes that ran in source order. None runs the notebook.
 
         on_plan receives the ordered indexes before execution starts, and
         on_cell receives each index as its state settles, so a frontend can
         show progress while the rest of the closure is still running.
         """
         with self.lock:
-            if cell_index is not None and (
-                not isinstance(cell_index, int)
-                or not 0 <= cell_index < len(self.document.cells)
+            if requested is not None and any(
+                not isinstance(index, int) or not 0 <= index < len(self.document.cells)
+                for index in requested
             ):
                 raise ValueError("unknown cell")
             if self.structure_errors:
                 return self._refuse("\n".join(self.structure_errors), on_plan, on_cell)
-            planned = self._plan(cell_index, requested)
+            planned = self._plan(requested)
             if on_plan:
                 on_plan(planned)
             self.interpreter = Interpreter()
@@ -282,24 +277,34 @@ class NotebookSession:
                     self.states[index].status = "stale"
             return self.run(requested=safe, on_plan=on_plan, on_cell=on_cell)
 
-    def save_cell(self, index: int, source: str, revision: str) -> None:
-        self.save_cells({index: source}, revision)
+    def _with_sources(self, sources: dict[int, str]) -> str:
+        if any(not 0 <= index < len(self.document.cells) for index in sources):
+            raise ValueError("unknown cell")
+        if any(not isinstance(source, str) for source in sources.values()):
+            raise ValueError("cell source must be text")
+        return self.document.replace_cells(sources) if sources else self.document.source
+
+    def adopt(self, sources: dict[int, str], revision: str) -> None:
+        """Take an editor's unsaved text for the cells it changed. Running
+        is not saving, so nothing here touches the file."""
+        with self.lock:
+            if revision != self.saved_revision:
+                raise RuntimeError("the notebook changed on disk; reload before running")
+            updated = self._with_sources(sources)
+            if updated != self.document.source:
+                self.load_source(updated)
 
     def save_cells(self, sources: dict[int, str], revision: str) -> None:
+        """Write the notebook, with any unsaved cell text applied first."""
         with self.lock:
             current_source = _read_source(self.path)
-            current = parse_notebook(current_source)
-            if current.revision != revision:
+            if parse_notebook(current_source).revision != revision:
                 raise RuntimeError("the notebook changed on disk; reload before saving")
             if any(line.startswith("<<<<<<<") for line in current_source.splitlines()):
                 raise RuntimeError("resolve Git conflict markers before saving")
-            if any(not 0 <= index < len(current.cells) for index in sources):
-                raise ValueError("unknown cell")
-            if any(not isinstance(source, str) for source in sources.values()):
-                raise ValueError("cell source must be text")
-            if not sources:
+            updated = self._with_sources(sources)
+            if updated == current_source:
                 return
-            updated = current.replace_cells(sources)
             mode = self.path.stat().st_mode
             with tempfile.NamedTemporaryFile(
                 "wb",
@@ -341,7 +346,9 @@ class NotebookSession:
             return {
                 "path": str(self.path),
                 "name": self.path.name,
-                "revision": self.document.revision,
+                # What a later save is measured against: the file as it was
+                # read, not the unsaved text the cells may be showing.
+                "revision": self.saved_revision,
                 "structure_errors": self.structure_errors,
                 "cells": cells,
             }
@@ -814,12 +821,14 @@ class NotebookHandler(BaseHTTPRequestHandler):
             request = json.loads(self.rfile.read(length) or b"{}")
             path = urlparse(self.path).path
             if path == "/api/run":
-                if "sources" in request:
-                    self.server.session.save_cells(
-                        {int(index): source for index, source in request["sources"].items()},
-                        request["revision"],
-                    )
-                self.server.session.run(request.get("cell"))
+                # Running adopts the editor's text in memory. The file
+                # changes when the reader asks for it, and not before.
+                self.server.session.adopt(
+                    {int(index): source for index, source in request.get("sources", {}).items()},
+                    request["revision"],
+                )
+                cell = request.get("cell")
+                self.server.session.run(None if cell is None else {int(cell)})
             elif path == "/api/input":
                 self.server.session.set_input(request["binding"], request["value"])
             elif path == "/api/save":

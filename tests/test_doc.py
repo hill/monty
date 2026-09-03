@@ -1,23 +1,13 @@
 """## doc comments: attachment, references, doctests and monty doc."""
 
 import pytest
+from conftest import diags, write
 
 from monty import cli
-from monty.check import Checker
 from monty.errors import MontyError
 from monty.format import format_source
+from monty.mttest import test_project
 from monty.parser import parse
-
-
-def errors(src: str) -> list:
-    return Checker().check_program(parse(src)).diags
-
-
-def write(tmp_path, name, source):
-    path = tmp_path / name
-    path.write_text(source)
-    return path
-
 
 # attachment
 
@@ -46,7 +36,7 @@ def test_a_trailing_double_hash_is_a_plain_comment():
 
 
 def test_doc_references_resolve_against_scope_builtins_and_params():
-    assert errors(
+    assert diags(
         "## Doubles [n] with [mean], [take], [Image], [match] and [@],\n"
         "## then calls [helper].\n"
         "fn double(n: num) -> num { return helper(n) }\n"
@@ -55,13 +45,13 @@ def test_doc_references_resolve_against_scope_builtins_and_params():
 
 
 def test_an_unknown_doc_reference_fails_with_the_closest_name():
-    diags = errors("## Uses [mena].\nfn f(n: num) -> num { return n }")
-    assert "doc reference [mena] is unknown" in diags[0].message
-    assert diags[0].hint == "[mean]"
+    found = diags("## Uses [mena].\nfn f(n: num) -> num { return n }")
+    assert "doc reference [mena] is unknown" in found[0].message
+    assert found[0].hint == "[mean]"
 
 
 def test_markdown_links_are_not_references():
-    assert errors("## See [the notes](https://example.org).\nlet n = 1") == []
+    assert diags("## See [the notes](https://example.org).\nlet n = 1") == []
 
 
 # doctests
@@ -75,7 +65,7 @@ def test_doctests_run_and_fail_loudly(tmp_path, monkeypatch, capsys):
         "fn inc(n: num) -> num {\n  return n + 1\n}\n",
     )
     monkeypatch.chdir(tmp_path)
-    assert cli._test_project(None) == 1
+    assert test_project(None) == 1
     captured = capsys.readouterr()
     assert "1 passed, 1 failed" in captured.out
     assert "doc inc(41)" in captured.err
@@ -86,7 +76,7 @@ def test_doctests_run_and_fail_loudly(tmp_path, monkeypatch, capsys):
 def test_a_file_with_only_docs_and_no_examples_is_not_executed(tmp_path, monkeypatch, capsys):
     write(tmp_path, "quiet.mt", '## A note on [greet].\nfn greet() -> str { return "hi" }\nprint(greet())\n')
     monkeypatch.chdir(tmp_path)
-    assert cli._test_project(None) == 0
+    assert test_project(None) == 0
     assert "no tests found" in capsys.readouterr().out
 
 
@@ -94,11 +84,11 @@ def test_doctests_are_seeded_stably(tmp_path, monkeypatch, capsys):
     src = "## A sample.\n##\n##   mean(gauss(10, 2))  #=> {answer}\nlet g = 1\n"
     write(tmp_path, "a.mt", src.replace("{answer}", "10"))
     monkeypatch.chdir(tmp_path)
-    cli._test_project(None)
+    test_project(None)
     got = [line for line in capsys.readouterr().err.splitlines() if "got" in line]
     answer = got[0].split()[-1] if got else "10"
     write(tmp_path, "a.mt", src.replace("{answer}", answer))
-    assert cli._test_project(None) == 0
+    assert test_project(None) == 0
 
 
 # formatting and monty doc

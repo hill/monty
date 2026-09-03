@@ -78,9 +78,6 @@ class NotebookDocument:
     def revision(self) -> str:
         return hashlib.sha256(self.source.encode()).hexdigest()
 
-    def replace_cell(self, index: int, display_source: str) -> str:
-        return self.replace_cells({index: display_source})
-
     def replace_cells(self, replacements: dict[int, str]) -> str:
         newline = "\r\n" if "\r\n" in self.source else "\n"
         updated = self.source

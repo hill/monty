@@ -6,12 +6,10 @@ The artifact server runs on a loopback port so editor webviews can stream
 media without the kernel embedding files into every response.
 """
 
-import json
-import os
-import sys
 import threading
 from collections.abc import Callable
 
+from . import jsonlines
 from .notebook import NotebookServer, NotebookSession
 
 
@@ -83,40 +81,30 @@ class Kernel:
 
 
 def serve_kernel(path: str) -> None:
-    # Stray writes to stdout (model loaders are chatty) would corrupt the
-    # protocol stream, so the protocol keeps a private copy of fd 1 and
-    # everything else that targets stdout lands on stderr.
-    protocol = os.fdopen(os.dup(sys.stdout.fileno()), "w", encoding="utf-8")
-    os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
-    lock = threading.Lock()
+    kernel = None
+    server = None
 
-    def send(message: dict) -> None:
-        with lock:
-            protocol.write(json.dumps(message) + "\n")
-            protocol.flush()
+    def start(send) -> None:
+        # The notebook and its artifact server are built here rather than
+        # before serving, because loading a model is chatty and stdout is
+        # only safe to write to once the protocol has moved off it.
+        nonlocal kernel, server
+        session = NotebookSession(path)
+        server = NotebookServer(("127.0.0.1", 0), session)
+        host, port = server.server_address
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = f"http://{host}:{port}"
+        kernel = Kernel(session, lambda artifact: base + server.artifact_url(artifact), send)
+        send({"event": "ready", "path": str(session.path), "artifacts": base})
 
-    session = NotebookSession(path)
-    server = NotebookServer(("127.0.0.1", 0), session)
-    host, port = server.server_address
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    base = f"http://{host}:{port}"
-
-    def artifact_url(artifact):
-        return base + server.artifact_url(artifact)
-
-    kernel = Kernel(session, artifact_url, send)
-    send({"event": "ready", "path": str(session.path), "artifacts": base})
-    for line in sys.stdin:
-        if not line.strip():
-            continue
-        try:
-            request = json.loads(line)
-        except json.JSONDecodeError as error:
-            send({"error": f"malformed request: {error}"})
-            continue
+    def handle(request: dict) -> dict:
         if request.get("method") == "shutdown":
-            send({"id": request.get("id"), "result": {}})
-            break
-        send(kernel.handle(request))
-    server.shutdown()
-    server.server_close()
+            raise jsonlines.Stop({"id": request.get("id"), "result": {}})
+        return kernel.handle(request)
+
+    try:
+        jsonlines.serve(handle, on_ready=start)
+    finally:
+        if server is not None:
+            server.shutdown()
+            server.server_close()

@@ -9,7 +9,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import sys
 from collections import OrderedDict
 from dataclasses import dataclass, fields, is_dataclass
 from pathlib import Path
@@ -17,6 +16,7 @@ from threading import RLock
 from typing import Any
 
 from . import ast as A
+from . import docs, jsonlines
 from . import types as T
 from .check import Checker
 from .errors import MontyError
@@ -25,8 +25,7 @@ from .parser import parse
 from .types import FnT, RecordT, Var, assignable, pretty_type, resolve
 
 PROTOCOL = "monty-mentat/1"
-IGNORED_NODE_FIELDS = {"line", "col", "doc", "doc_line"}
-DEFINITION_NODES = (A.FnDef, A.NativeFn, A.TypeDecl, A.NativeType, A.Let)
+IGNORED_NODE_FIELDS = {"line", "col", "end", "doc", "doc_line"}
 QUERY_DOCS = {
     "describe": "Describe this protocol and its query families.",
     "holes": "List typed holes and their stable addresses.",
@@ -39,6 +38,14 @@ QUERY_DOCS = {
     "changed-since": "Compare two source snapshots by checked definition.",
     "impact": "Check an unsaved source replacement and report new failures.",
 }
+
+
+def error_reply(code: str, message: str, details: dict | None = None) -> dict:
+    """A failed response, in the shape every caller of the protocol expects."""
+    error = {"code": code, "message": message}
+    if details:
+        error["details"] = details
+    return {"protocol": PROTOCOL, "ok": False, "complete": True, "error": error}
 
 
 def _digest(value: Any) -> str:
@@ -122,21 +129,6 @@ def _type_data(type_: T.Type, names: dict | None = None) -> dict:  # noqa: C901
     return {"display": display, "kind": type(type_).__name__}
 
 
-def _last_line(node) -> int:
-    if not is_dataclass(node):
-        return 0
-    last = getattr(node, "line", 0)
-    for field in fields(node):
-        value = getattr(node, field.name)
-        parts = value if isinstance(value, (list, tuple)) else (value,)
-        for part in parts:
-            if isinstance(part, tuple):
-                last = max(last, *(_last_line(item) for item in part))
-            elif is_dataclass(part):
-                last = max(last, _last_line(part))
-    return last
-
-
 def _walk_paths(value, path: str):
     if is_dataclass(value):
         yield value, path
@@ -185,7 +177,7 @@ def _definition_starts(source: str, nodes: list) -> list[int]:
         ):
             start -= 1
         starts.append(start)
-        floor = max(floor, _last_line(node))
+        floor = max(floor, A.last_line(node))
     return starts
 
 
@@ -470,7 +462,9 @@ def _interface_type(type_object: T.Type, names: dict) -> str:
 
 
 def _build_definitions(source: str, program: list, checker: Checker, result) -> list[Definition]:
-    nodes = [node for node in program if isinstance(node, DEFINITION_NODES)]
+    # A test declares nothing the protocol can be asked about, so it is not
+    # a definition here, and the definitions after it still reach up to it.
+    nodes = [item.node for item in docs.definitions(program) if item.kind != "test"]
     source_lines = source.splitlines(keepends=True)
     starts = _definition_starts(source, nodes)
     global_types = {
@@ -942,7 +936,7 @@ class Mentat:
 
     def ask(self, request: dict) -> dict:  # noqa: C901
         if not isinstance(request, dict):
-            return self._error("bad-request", "a request is a JSON object")
+            return error_reply("bad-request", "a request is a JSON object")
         query = request.get("ask")
         try:
             if query == "describe":
@@ -1099,16 +1093,16 @@ class Mentat:
                     {"queries": list(QUERY_DOCS)},
                 )
         except KeyError as error:
-            return self._error("unknown-definition", f"unknown definition {error.args[0]!r}")
+            return error_reply("unknown-definition", f"unknown definition {error.args[0]!r}")
         except MentatRequestError as error:
-            return self._error(error.code, error.message, error.details)
+            return error_reply(error.code, error.message, error.details)
         except (MontyError, OSError) as error:
             message = error.message if isinstance(error, MontyError) else str(error)
-            return self._error("analysis-error", message)
+            return error_reply("analysis-error", message)
         except Exception as error:
             if os.environ.get("MONTY_DEBUG"):
                 raise
-            return self._error("internal-error", str(error))
+            return error_reply("internal-error", str(error))
         response = {
             "protocol": PROTOCOL,
             "ok": True,
@@ -1219,7 +1213,7 @@ class Mentat:
         if budget is None:
             return response
         if not isinstance(budget, int) or budget < 64:
-            return self._error("bad-budget", "budget must be a whole number of at least 64 bytes")
+            return error_reply("bad-budget", "budget must be a whole number of at least 64 bytes")
         collection = next(
             (key for key in ("candidates", "paths", "definitions", "dependents", "diagnostics", "diff") if key in response),
             None,
@@ -1237,33 +1231,9 @@ class Mentat:
             response["complete"] = False
         return response
 
-    @staticmethod
-    def _error(code: str, message: str, details: dict | None = None) -> dict:
-        error = {"code": code, "message": message}
-        if details:
-            error["details"] = details
-        return {
-            "protocol": PROTOCOL,
-            "ok": False,
-            "complete": True,
-            "error": error,
-        }
-
-
 def serve_mentat(root: str | Path = ".") -> int:
     """Serve one JSON request and response per line on standard streams."""
-    protocol = os.fdopen(os.dup(sys.stdout.fileno()), "w", encoding="utf-8")
-    os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
-    mentat = Mentat(root)
-    for line in sys.stdin:
-        if not line.strip():
-            continue
-        try:
-            request = json.loads(line)
-        except json.JSONDecodeError as error:
-            reply = mentat._error("malformed-json", str(error))
-        else:
-            reply = mentat.ask(request)
-        protocol.write(json.dumps(reply, separators=(",", ":"), ensure_ascii=False) + "\n")
-        protocol.flush()
-    return 0
+    return jsonlines.serve(
+        Mentat(root).ask,
+        on_malformed=lambda error: error_reply("malformed-json", str(error)),
+    )
