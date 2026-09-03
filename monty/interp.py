@@ -746,9 +746,6 @@ class Interpreter:
                 return self.eval_unary(node, env)
             case A.As():
                 return self.eval_as(node, env)
-            case A.Sift(expr=inner, type=ann):
-                good, _ = self.eval_sift(inner, ann, env, node.line)
-                return good
             case A.Near():
                 return self.eval_near(node, env)
             case A.Binary():
@@ -1163,8 +1160,7 @@ class Interpreter:
             entry = LIST_METHODS.get(name)
             if entry is not None and len(args) in entry[0]:
                 return entry[1](self, target, name, args, kwargs, line)
-        return self.free(target, name, args, kwargs, line, env,
-                         f"{pretty(target)} has no method {name!r}")
+        raise MontyError(f"{pretty(target)} has no method {name!r}", line)
 
     def field_method(self, target, name: str, args: list, kwargs: dict, line: int,
                      env: Env, piped: str = ""):
@@ -1172,19 +1168,7 @@ class Interpreter:
         if name in fields:
             return self.call(fields[name], args, kwargs, line, piped)
         what = f"module {target.name!r}" if isinstance(target, Module) else "record"
-        return self.free(target, name, args, kwargs, line, env,
-                         f"{what} has no {name!r}")
-
-    def free(self, target, name: str, args: list, kwargs: dict, line: int,
-             env: Env, missing: str):
-        """A dot onto a function in scope, which is how a program reaches
-        its own helpers without reading inside out. Builtins live in the
-        global scope, so this one walk finds them too. A binding that is
-        not callable keeps the message the author asked about."""
-        fn = env.find(name)
-        if not isinstance(fn, (Closure, Builtin)):
-            raise MontyError(missing, line)
-        return self.call(fn, [target, *args], kwargs, line)
+        raise MontyError(f"{what} has no {name!r}", line)
 
 
 def str_title(target: str) -> str:

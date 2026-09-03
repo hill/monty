@@ -43,11 +43,9 @@ for issue in err {
   print("rejected:", issue)
 }
 
-# When the rejects do not matter, @ keeps what fits, like evidence @ 0.9.
-print(len(json("examples/orders.json") @ Order[]), "clean rows")
-
-let items = json("examples/orders.json") @ Order[]
-# print(items)
+# When the rejects do not matter, bind them and leave them alone.
+let items, _rejects = json("examples/orders.json") as Order[]
+print(len(items), "clean rows")
 
 # Tests live beside the code they check. `monty run` skips them, `monty lint`
 # still checks them, and `monty test` runs them.

@@ -172,10 +172,6 @@ def test_a_conversion_names_its_type():
     assert analysis("let r = v as Widget").references == {"v", "Widget"}
 
 
-def test_a_sift_names_its_type():
-    assert analysis("let r = rows @ Row[]").references == {"rows", "Row"}
-
-
 def test_a_record_field_name_is_not_a_reference():
     assert analysis("let r = {a: b}").references == {"b"}
 

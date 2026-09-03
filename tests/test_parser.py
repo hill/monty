@@ -288,8 +288,9 @@ def test_a_confidence_whose_type_does_not_parse_stays_an_operator():
     assert isinstance(node, A.Binary) and node.op == "@"
 
 
-def test_a_list_type_after_at_sifts():
-    assert isinstance(one("rows @ Order[]").expr, A.Sift)
+def test_at_takes_a_confidence_and_never_a_type():
+    with pytest.raises(MontyError):
+        one("rows @ Order[]")
 
 
 def test_a_positional_argument_cannot_follow_a_named_one():

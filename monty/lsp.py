@@ -658,13 +658,6 @@ def completion(ls: LanguageServer, params: lsp.CompletionParams):
             )
             for sig in offered
         ]
-        # A dot falls back to a function in scope, so the file's own
-        # functions belong here beside the methods.
-        items += [
-            lsp.CompletionItem(label=name, kind=kind)
-            for name, kind in _declared_names(doc.source)
-            if kind == lsp.CompletionItemKind.Function
-        ]
         return items
     plain = _plain_completions(ls, doc)
     call = _enclosing_call(before)

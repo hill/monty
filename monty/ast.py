@@ -135,12 +135,6 @@ class As(Node):
     optional: bool = False
 
 @dataclass
-class Sift(Node):
-    """expr @ T[]: the rows that fit T, converted, the rest dropped."""
-    expr: Node
-    type: object
-
-@dataclass
 class IfExpr(Node):
     """if c { a } else { b }, one expression a side. The statement form
     holds blocks; this holds values, so it stays on one line and both

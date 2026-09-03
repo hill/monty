@@ -1,5 +1,0 @@
-error (line 9, col 14): num[] has no method 'nope'
-error (line 10, col 14): num[] has no method 'total'
-error (line 11, col 7): argument wants num, got str
-error (line 12, col 11): this function wants at most 1 arguments, got 3, counting the value before the dot
-error (line 13, col 11): this function has no parameter 'prefix'

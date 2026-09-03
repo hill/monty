@@ -339,30 +339,7 @@ def test_two_name_let_refuses_optional_as():
         parse("let a, b = raw as? R")
 
 
-def test_at_type_sifts(run):
-    src = (
-        "type R = {id: str, n: num where it >= 0}\n"
-        f"let good = {ROWS} @ R[]\n"
-        "good[0].id"
-    )
-    assert run(src) == "A"
-
-
-def test_at_type_static_type():
-    src = (
-        "type R = {n: num}\n"
-        'fn f(rows: Json) -> R[] { return rows @ R[] }'
-    )
-    assert errors(src) == []
-
-
-def test_at_type_wants_rows():
-    src = "type R = {n: num}\nlet x = 1 @ R[]"
-    assert "sifts Json or a list" in errors(src)[0]
-
-
-def test_at_number_still_filters(run):
-    # the numeric form of @ is untouched
+def test_at_takes_a_confidence(run):
     assert run("(gauss(10, 1) > 0) @ 0.5") is True
 
 
@@ -370,7 +347,6 @@ def test_partition_formats():
     src = (
         "type R = {\n  n: num,\n}\n"
         '\nlet good, bad = json("x.json") as R[]\n'
-        'let quick = json("x.json") @ R[]\n'
     )
     assert format_source(src) == src
 

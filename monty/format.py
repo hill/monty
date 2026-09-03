@@ -384,10 +384,6 @@ class Formatter:
         text = f"{self.expression(node.expr, 10)} {marker} {self.type_source(node.type)}"
         return f"({text})" if parent_precedence > 9 else text
 
-    def sift_source(self, node, parent_precedence, right) -> str:
-        text = f"{self.expression(node.expr, 10)} @ {self.type_source(node.type)}"
-        return f"({text})" if parent_precedence > 9 else text
-
     def fstring_source(self, node) -> str:
         out = ['"']
         for kind, part in node.parts:
@@ -609,7 +605,6 @@ GRADED = {
     A.Near: Formatter.near_source,
     A.Binary: Formatter.binary_source,
     A.As: Formatter.as_source,
-    A.Sift: Formatter.sift_source,
 }
 
 # Everything else. These carry their own brackets or need none.

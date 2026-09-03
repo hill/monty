@@ -519,14 +519,8 @@ def test_a_tuple_match_covers_by_position():
     ]
 
 
-# a dot that falls back to a function in scope
+# a dot finds a method or nothing
 
-
-def test_a_dot_reaches_a_function_in_scope():
-    assert top_type(
-        "fn twice(n: num) -> num {\n  return n * 2\n}\nlet a = (3).twice()", "a"
-    ) == "num"
-    assert top_type("let a = [1, 2].len()", "a") == "num"
 
 
 def test_a_method_beats_a_function_of_the_same_name():
@@ -549,39 +543,7 @@ def test_a_dot_onto_nothing_says_what_it_always_said():
     assert errors("print([1, 2].nope())") == ["num[] has no method 'nope'"]
 
 
-def test_the_receiver_counts_in_the_arity_message():
-    assert errors(
-        "fn twice(n: num) -> num {\n  return n * 2\n}\nprint((3).twice(1, 2))"
-    ) == [
-        (
-            "this function wants at most 1 arguments, got 3,"
-            " counting the value before the dot"
-        )
-    ]
 
-
-def test_a_generic_function_reached_by_a_dot_instantiates():
-    src = (
-        "fn only[T](xs: T[]) -> T? {\n  return xs.first()\n}\n"
-        'let a = ["x"].only()'
-    )
-    assert top_type(src, "a") == "str?"
-
-
-def test_a_receiver_keeps_its_literal_type():
-    """Widening the receiver before the parameter check would refuse a
-    call that the literal union accepts."""
-    src = (
-        'type Side = "left" or "right"\n'
-        'fn describe(s: Side) -> str {\n  return "a side"\n}\n'
-        'let a = "left".describe()'
-    )
-    assert top_type(src, "a") == "str"
-    assert errors('type Side = "left" or "right"\n'
-                  'fn describe(s: Side) -> str {\n  return "a side"\n}\n'
-                  'let a = "up".describe()') == [
-        'argument wants Side: "up" is not "left" or "right"'
-    ]
 
 
 def test_a_record_field_beats_a_function_in_scope():

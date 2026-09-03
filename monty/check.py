@@ -1361,8 +1361,6 @@ class Checker:
                 return self.call(node, fn, args, named)
             case A.Method(obj=obj, name=name, args=args, named=named):
                 return self.method(node, obj, name, args, named)
-            case A.Sift(expr=inner, type=ann):
-                return self.sift_expr(node, inner, ann)
             case A.Match():
                 return self.match_expr(node, expected)
             case A.IfExpr():
@@ -1431,16 +1429,6 @@ class Checker:
                     hint="{...receipt, seen: 3s}",
                 )
         return T.record(out)
-
-    def sift_expr(self, node, inner, ann) -> T.Type:
-        st = resolve(self.expr(inner), self.subst)
-        t = self.resolve_ann(ann, node)
-        wt = T.widen(st)
-        if wt != JSONT and not isinstance(wt, (ListT, Var)):
-            return self.error(
-                node, f"@ with a type sifts Json or a list, got {self.pretty(st)}"
-            )
-        return t
 
     def as_expr(self, node, inner, ann, optional: bool) -> T.Type:
         self.expr(inner)
@@ -1885,13 +1873,8 @@ class Checker:
             )
         return self.apply(node, ft, args, named)
 
-    def apply(self, node, ft: T.Type, args, named, receiver=None) -> T.Type:
-        """Check a call against an already-known callable type.
-
-        A receiver is the value written before the dot, given as its node
-        and the type the caller already worked out. It fills the first
-        slot without being visited a second time, which would record its
-        name twice and report any fault in it twice."""
+    def apply(self, node, ft: T.Type, args, named) -> T.Type:
+        """Check a call against an already-known callable type."""
         if isinstance(ft, Var):
             for a in args:
                 self.expr(a)
@@ -1900,26 +1883,18 @@ class Checker:
             return self.error(node, f"{self.pretty(ft)} is not callable")
         if named and not ft.names:
             self.error(node, "this function's parameters have no names here")
-        assigned, known = {}, {}
-        if receiver is not None:
-            assigned[0], known[0] = receiver
-        first = len(known)
+        assigned: dict = {}
         total = len(ft.params)
-        if len(args) + first > total:
-            # A dot or a pipe puts one argument there that the author did
-            # not write, so the count they see is one short of this one.
-            if receiver is not None:
-                counting = ", counting the value before the dot"
-            elif getattr(node, "piped", ""):
-                counting = ", counting the piped value"
-            else:
-                counting = ""
+        if len(args) > total:
+            # A pipe puts one argument there that the author did not
+            # write, so the count they see is one short of this one.
+            counting = ", counting the piped value" if getattr(node, "piped", "") else ""
             return self.error(
                 node,
                 f"this function wants at most {total} arguments,"
-                f" got {len(args) + first}{counting}",
+                f" got {len(args)}{counting}",
             )
-        assigned.update({i + first: a for i, a in enumerate(args)})
+        assigned.update(enumerate(args))
         for name, value in named:
             if name not in ft.names:
                 self.error(node, f"this function has no parameter {name!r}")
@@ -1935,8 +1910,7 @@ class Checker:
                 missing = ft.names[i] if i < len(ft.names) and ft.names[i] else str(i + 1)
                 self.error(node, f"missing argument {missing!r}")
         for i, a in sorted(assigned.items()):
-            at = known[i] if i in known else self.expr(a, ft.params[i])
-            self.expect(a, at, ft.params[i], "argument")
+            self.expect(a, self.expr(a, ft.params[i]), ft.params[i], "argument")
         self.check_bounds(node, ft)
         return ft.ret
 
@@ -1986,33 +1960,10 @@ class Checker:
             table = METHOD_TABLES.get(type(ot))
             handler = table.get(name) if table else None
         if handler is None:
-            return self.free(node, obj, raw, name, args, named, ot)
+            for a in args:
+                self.expr(a)
+            return self.error(node, f"{self.pretty(ot)} has no method {name!r}")
         return handler(self, node, ot, args, named)
-
-    def free(self, node, obj, raw, name, args, named, ot) -> T.Type:
-        """A dot onto a function in scope, reached only where no method
-        answered. The tables above win, so declaring a function can never
-        change what a method already means, and where nothing answers at
-        all the message is the one a reader got before."""
-        b = self.lookup(name)
-        ft = T.instantiate(resolve(b.type, self.subst)) if b is not None else None
-        # A binding that is not callable is not what the author asked
-        # about, so it keeps the message about the method it is not.
-        if isinstance(ft, (FnT, Var)):
-            self.result.occs.append(
-                Occ(node.line, node.col, node.col + len(name), name,
-                    b.type, b.line, b.col, b.end)
-            )
-            return self.apply(node, ft, args, named, receiver=(obj, raw))
-        if b is None and name in BUILTINS:
-            if named and name not in NAMED_BUILTINS:
-                self.error(node, f"{name} does not take named arguments")
-            # A builtin handler reads its argument nodes for positions and
-            # literals and never types them, so the receiver's node can go
-            # in beside the type already worked out for it.
-            types = [raw, *(resolve(self.expr(a), self.subst) for a in args)]
-            return BUILTINS[name](self, node, [obj, *args], types)
-        return self.error(node, f"{self.pretty(ot)} has no method {name!r}")
 
 
 Checker.ISSUE = T.record({"path": STR, "message": STR})

@@ -484,12 +484,8 @@ def test_a_slice_clamps_where_a_single_index_refuses():
     refuses('"hello"[:1.5]', "a slice bound must be a whole number")
 
 
-# a dot that falls back to a function in scope
+# a dot finds a method or nothing
 
-
-def test_a_dot_reaches_a_function_in_scope():
-    assert bare("fn twice(n: num) -> num {\n  return n * 2\n}\n(3).twice()") == 6.0
-    assert bare("[3, 1, 2].len()") == 3.0
 
 
 def test_a_method_beats_a_function_of_the_same_name():
@@ -497,11 +493,6 @@ def test_a_method_beats_a_function_of_the_same_name():
     assert bare(src + "[2, 1].sort()") == [1.0, 2.0]
     assert bare(src + "[2, 1] |> sort()") == "free"
 
-
-def test_a_module_reaches_a_function_in_scope():
-    assert bare(
-        'use "std"\nfn twice(m: any) -> num {\n  return 2\n}\nstd.twice()'
-    ) == 2.0
 
 
 def test_a_binding_that_is_not_callable_keeps_the_method_message():

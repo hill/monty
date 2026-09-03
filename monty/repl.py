@@ -18,7 +18,7 @@ from .display import render
 from .errors import MontyError
 from .interp import Interpreter
 from .lexer import KEYWORDS
-from .values import Builtin, Closure, MontyMap, MontySet
+from .values import MontyMap, MontySet
 
 VERSION = "0.1"
 HISTORY = Path("~/.monty/history").expanduser()
@@ -143,12 +143,6 @@ def completion_candidates(text: str, buffer: str, interpreter: Interpreter) -> l
                 | set(MAP_METHODS)
                 | set(SET_METHODS)
             )
-        # A dot falls back to a function in scope, so every callable is a
-        # candidate after one, whatever the owner turned out to be.
-        members |= {
-            name for name, value in interpreter.globals.vars.items()
-            if isinstance(value, (Closure, Builtin)) and not name.startswith("_")
-        }
         return sorted(name for name in members if name.startswith(text))
     names = set(KEYWORDS) | set(BUILTINS) | set(interpreter.globals.vars)
     return sorted(name for name in names if name.startswith(text) and not name.startswith("_"))

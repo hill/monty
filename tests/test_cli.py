@@ -525,9 +525,6 @@ def test_completion_offers_scope_keywords_and_members():
     assert "collect" in completion_candidates("", "std.", interpreter)
     members = completion_candidates("", "receipt.", interpreter)
     assert {"total", "vendor"} <= set(members)
-    # A dot falls back to a function in scope, so a callable is a
-    # candidate after one whatever the owner turned out to be.
-    assert "len" in members
     assert "crowd" not in members
     assert "_hidden" not in completion_candidates("", "", interpreter)
 

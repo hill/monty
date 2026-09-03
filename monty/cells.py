@@ -270,7 +270,7 @@ def _walk_expression(node, bound: set[str], references: set[str]) -> bool:
         if node.ident not in bound and node.ident not in BUILTINS:
             references.add(node.ident)
         return False
-    if isinstance(node, (A.As, A.Sift)):
+    if isinstance(node, A.As):
         _annotation_refs(node.type, bound, references)
     if isinstance(node, A.FnExpr):
         return _fn_expr_refs(node, bound, references)

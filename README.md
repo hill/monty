@@ -294,9 +294,10 @@ only one that is not a binary operator. `x |> f(a)` calls `f(x, a)`. It
 is a suffix at the same precedence as `.`, so it chains left to right and
 `a + b |> f()` is `a + f(b)`, exactly as `a + b.f()` is. Brackets are
 optional, so `x |> trim` and `x |> trim()` are the same call, and the
-formatter leaves whichever you wrote. A dot prefers a method and a pipe
-never looks at one, so `xs.sort()` is the list method and `xs |> sort()`
-is the free function of that name.
+formatter leaves whichever you wrote. A dot finds a method and a pipe
+finds a function, so `xs.sort()` is the list method and `xs |> sort()`
+is the free function of that name, and a program's own helpers chain
+left to right through the pipe.
 
 ### Schemas
 
@@ -327,9 +328,8 @@ Binding the issues is what stops a conversion from raising:
 list instead of ending the cell. The same binding over a list type
 partitions a mixed export in one line,
 `let orders, bad = raw as Order[]`, into the rows that fit, converted,
-and the issues of the rows that do not, with `[row]` paths, and
-`raw @ Order[]` keeps just the rows that fit, the same gesture as
-`regions @ 0.9`. When the shape is not known at all, `json_kind` says
+and the issues of the rows that do not, with `[row]` paths. When the
+shape is not known at all, `json_kind` says
 which of `object`, `array`, `string`, `number`, `bool` or `null` a value
 turned out to be, `json_names` and `json_at` walk an object, `json_items`
 walks an array, and `as? num` or `as? str` takes the leaf. Records copy
@@ -436,15 +436,9 @@ Every method's signature
 lives in `monty/signatures.py`, which is what the editor reads for hover
 and completion, so the two cannot disagree.
 
-That table is closed, and a `.mt` file cannot add to it. Where a dot
-finds no method, monty looks for a function of that name in scope, so
-`input.parse_machine()` is `parse_machine(input)` and `xs.len()` is
-`len(xs)`. Where neither answers, the error is the one it always was, so
-the fallback only runs where the code would have failed anyway. The
-method wins whenever there is one, which is the job `|>` keeps. Packages
-are namespaced, so this reaches the file's own functions and the builtins
-and never `std.collect`. A number literal eats its own dot, so
-`(42).str()` wants the brackets.
+That table is closed, and a `.mt` file cannot add to it. A program's
+own helpers chain with `|>` instead, so `input |> parse_machine()` is
+`parse_machine(input)`.
 
 Parameters may take
 defaults, as in `fn total(base: num, rate: num = 0)`, and callers may

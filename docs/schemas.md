@@ -311,11 +311,8 @@ The note is implemented with these deviations.
    into the rows that fit, converted and in order, and the issues of
    the rows that do not, with `[row]` paths, while
    `let orders = raw as Order[]` raises on the first bad row. A
-   two-name `let` is only legal on an `as`, which keeps tuples out of
-   the language. `raw @ Order[]` is the sugar for the good half alone,
-   the same collapse-to-a-decision gesture as `regions @ 0.9`. `Json[]`
-   also remains a conversion target for splitting without trusting any
-   row.
+   two-name `let` is only legal on an `as`. `Json[]` also remains a
+   conversion target for splitting without trusting any row.
 10. `validate(value, T)` is gone. A two-name `let` on any type does the
     same work with one operator instead of a builtin, and the binding
     makes the strict-or-lenient choice visible at the call site. The

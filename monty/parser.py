@@ -923,28 +923,8 @@ class Parser:
         left = self.not_expr()
         while self.at_op("@"):
             t = self.next()
-            sifted = self.sift_type()
-            if sifted is not None:
-                left = A.Sift(left, sifted, line=t.line, col=t.col)
-                continue
             left = A.Binary("@", left, self.not_expr(), line=t.line, col=t.col)
         return left
-
-    def sift_type(self):
-        """A list type after @ sifts rows; anything else is a confidence
-        level. Speculative, because `x @ cutoff` is an ordinary name."""
-        if self.peek().kind != "NAME" and not self.at_op("{"):
-            return None
-        save = self.pos
-        try:
-            t = self.type_expr()
-        except MontyError:
-            self.pos = save
-            return None
-        if isinstance(t, T.ListT):
-            return t
-        self.pos = save
-        return None
 
     def not_expr(self) -> A.Node:
         if self.at_kw("not"):

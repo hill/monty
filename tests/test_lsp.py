@@ -111,7 +111,7 @@ def test_type_hover_expands_the_declaration():
 def test_record_field_access_hovers_with_its_type():
     src = (
         "type Order = {id: str, total: num where it >= 0, tax: num?}\n"
-        'let orders = json_text("[]") @ Order[]\n'
+        'let orders, _bad = json_text("[]") as Order[]\n'
         "for o in orders {\n"
         "  print(o.id, o.tax)\n"
         "}"
@@ -135,7 +135,7 @@ def test_value_hovers_use_alias_names():
         "fn owed(o: Order) -> num {\n"
         "  return o.total\n"
         "}\n"
-        'let orders = json_text("[]") @ Order[]'
+        'let orders, _bad = json_text("[]") as Order[]'
     )
     _, result = _analyze(src)
     names = result.type_names
@@ -165,7 +165,7 @@ def test_doc_comments_attach_to_definitions():
         "}\n"
         "\n"
         "# a plain comment, not a doc\n"
-        'let orders = json_text("[]") @ Order[]\n'
+        'let orders, _bad = json_text("[]") as Order[]\n'
         "let x = owed({id: \"a\", total: 1})\n"
     )
     _, result = _analyze(src)
@@ -242,20 +242,6 @@ def test_an_unknown_receiver_narrows_to_nothing():
     assert _receiver_label(result, "nope.fo") == ""
 
 
-def test_a_dot_onto_a_function_points_at_its_declaration():
-    src = "fn twice(n: num) -> num {\n  return n * 2\n}\nprint((3).twice())"
-    _, result = _analyze(src)
-    use = next(o for o in result.occs if o.name == "twice" and o.line == 4)
-    assert use.def_line == 1
-    assert result.diags == []
-
-
-def test_a_receiver_is_recorded_once():
-    """The fallback is given the receiver's type rather than the node, so
-    a name before the dot is not counted a second time."""
-    src = "fn twice(n: num) -> num {\n  return n * 2\n}\nlet x = 3\nprint(x.twice())"
-    _, result = _analyze(src)
-    assert len([o for o in result.occs if o.name == "x" and o.line == 5]) == 1
 
 
 def test_dot_completion_offers_a_declared_function():
