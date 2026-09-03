@@ -348,11 +348,11 @@ change the language's character:
 | `fail(message)` | a library has to be able to say why it stopped |
 | `json_of(value)` | monty could read untyped data but not produce it |
 | `json_object(names, values)` | a row's column names are known only at run time, and a record's fields are part of its type |
-| `json_names`, `json_at` | a driver must read data whose shape it discovers, which the one-door rule deliberately withheld |
+| `Json.names`, `Json.at` | a driver must read data whose shape it discovers, which the one-door rule deliberately withheld |
 | `fields(record)`, `list.join`, `str.lower/upper/trim` | building SQL from a record |
 | `missing` as a polymorphic optional | `let found = missing` then assigning to it, which `docs/errors.md` had already specified |
 
-Two of those weaken a stated principle. `json_names` and `json_at` open
+Two of those weaken a stated principle. `names` and `at` open
 the `Json` black box that `docs/schemas.md` closed on purpose: `as` is
 the door for data whose shape a program knows, and these are for data
 whose shape it must discover. A driver is explicitly in the second
@@ -365,14 +365,13 @@ unknown one, so `日` became the letter `u` — now `\u`, `\x`, `\r` and
 characters while C counts bytes, which truncated every non-ASCII string
 until the driver passed `-1` for "NUL-terminated" instead.
 
-## The standard library
+## The packages that ship
 
-`std` ships beside the interpreter and is an ordinary monty package, so
-`use "std"` resolves with nothing installed and the source reads as an
-example of the language rather than a black box. It holds the lazy stream
-combinators and the list helpers that are not primitive enough to be
-builtins.
+`sys` and `web` ship beside the interpreter and are ordinary monty
+packages, so `use "sys"` resolves with nothing installed and the source
+reads as an example of the language rather than a black box.
 
-Putting it in a package rather than in the interpreter is the point: if
-the standard library needs a language feature that packages do not have,
-that is a bug in the package system, not a reason for a private door.
+Putting them in packages rather than in the interpreter is the point: if
+a shipped package needs a language feature that other packages do not
+have, that is a bug in the package system, not a reason for a private
+door.

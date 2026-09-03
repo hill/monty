@@ -15,7 +15,7 @@ one-liners.
 
 ```sh
 monty -e 'mean(20 to 40)'
-monty -e 'std.collect(std.counting(1).take(3))'
+monty -e 'sys.md5("abc")'
 echo 'let d = gauss(10, 2)
 p(d > 12)' | monty -
 ```
@@ -44,7 +44,7 @@ Monty has no registry and no network. Packages are directories on a
 search path, so bun's trick collapses to resolution.
 
 1. In `monty -e`, `monty -` and the REPL, a bare unknown name that
-   resolves as a package on the search path imports itself. `std.first`
+   resolves as a package on the search path imports itself. `sys.cwd()`
    just works. This is `modules.autouse`, a scan of the program's free
    names against `modules.resolve`.
 2. A file keeps its imports explicit, `use "spec" as alias`, the cargo

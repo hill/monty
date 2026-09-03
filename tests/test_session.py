@@ -31,7 +31,7 @@ def test_printed_output_is_captured():
 
 
 def test_packages_import_themselves():
-    assert Session().eval("std.collect(std.counting(7).take(2))")["value"] == "[7, 8]"
+    assert Session().eval('sys.sha1("monty")')["value"].startswith('"')
 
 
 def test_answer_is_one_compact_block():

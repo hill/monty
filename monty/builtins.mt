@@ -82,14 +82,11 @@ native fn floor(x: num) -> num
 ## keeps a long column of rounded numbers from drifting upward.
 native fn round(x: num) -> num
 
-## The smallest element of a list of numbers.
-native fn min(values: num[]) -> num
+## The smallest of two or more numbers. A list has its own [min].
+native fn min(a: num, b: num) -> num
 
-## The largest element of a list of numbers.
-native fn max(values: num[]) -> num
-
-## The total of a list of numbers.
-native fn sum(values: num[]) -> num
+## The largest of two or more numbers. A list has its own [max].
+native fn max(a: num, b: num) -> num
 
 # ---- distributions ------------------------------------------------------
 
@@ -235,44 +232,13 @@ native fn json_text(text: str) -> Json
 
 ## Turn any monty value into [Json], for a program that has to send data
 ## rather than read it.
-native fn json_of(value: num) -> Json
-
-## Serialise [Json] to text, ready to write or POST.
-native fn json_str(value: Json) -> str
-
-## The names in a JSON object, sorted. This opens the [Json] box on purpose,
-## for a driver that must read data whose shape it discovers at run time.
-## Prefer [as] wherever the shape is known.
-native fn json_names(value: Json) -> str[]
-
-## One member of a JSON object, or [missing] when it is absent.
-native fn json_at(value: Json, name: str) -> Json?
+native fn json_of(value: any) -> Json
 
 ## Build a JSON object from a list of names and a matching list of values.
 ## For a driver assembling a row whose columns are known only at run time.
 native fn json_object(names: str[], values: Json[]) -> Json
 
-## The kind of a [Json] value, one of "null", "bool", "number", "string",
-## "array" or "object". For a driver that must branch on a shape it discovers
-## at run time. Prefer [as] wherever the shape is known.
-native fn json_kind(value: Json) -> str
-
-## The elements of a JSON array, each still [Json]. Anything that is not an
-## array stops the program.
-native fn json_items(value: Json) -> Json[]
-
 # ---- digests ------------------------------------------------------------
-
-## The MD5 digest of a string's UTF-8 bytes, as lowercase hex. monty has no
-## bytes type, so the encoding is fixed here. For change detection, not for
-## security.
-native fn md5_hex(text: str) -> str
-
-## The SHA-1 digest of a string's UTF-8 bytes, as lowercase hex.
-native fn sha1_hex(text: str) -> str
-
-## The SHA-256 digest of a string's UTF-8 bytes, as lowercase hex.
-native fn sha256_hex(text: str) -> str
 
 # ---- network ------------------------------------------------------------
 

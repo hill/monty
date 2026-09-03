@@ -20,7 +20,7 @@ from monty import docs
 ROOT = Path(__file__).resolve().parent.parent
 
 # The packages that ship in this repo. A community index would extend this.
-BUNDLED = ["std", "sys", "web"]
+BUNDLED = ["sys", "web"]
 
 
 

@@ -20,7 +20,7 @@ One numeric type, `num`. No separate integer.
 
 ```monty
 print(7 / 2, floor(7 / 2), round(2.5), abs(-3))   # a half rounds to even
-print(min([3, 1, 2]), max([3, 1, 2]), sum([1, 2, 3]))
+print(min(3, 1, 2), max(3, 1, 2), [1, 2, 3].sum())
 ```
 
 ```text

@@ -7,7 +7,6 @@ a = Analysis(
     pathex=[".."],
     datas=[
         ("../monty/providers/worker.py", "."),
-        ("../std", "std"),
         ("../sys", "sys"),
         ("../web", "web"),
     ],

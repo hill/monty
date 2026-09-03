@@ -1,11 +1,6 @@
 # Lazy sequences: generators, cursors and the things that never end.
 # Run: just run examples/streams.mt
 
-# The combinators live in the standard library, which is an ordinary
-# monty package: std/std.mt, found on the search path with nothing
-# installed.
-use "std"
-
 # A function that yields returns a Stream. Nothing in it runs until
 # something pulls, and it stops the moment the puller stops asking.
 fn counting(from: num) -> Stream[num] {
@@ -21,9 +16,10 @@ for n in counting(1).take(5) {
   print(n)
 }
 
-# Generators compose, and the whole pipeline stays lazy: the source is
+# Stream methods compose, and the whole chain stays lazy: the source is
 # infinite, and only six values are ever produced.
-let squares_of_evens = std.map_stream(std.keep(counting(1), fn(n: num) -> bool { return n % 2 == 0 }), fn(n: num) -> num { return n * n })
+let evens = counting(1).filter(fn(n: num) -> bool { return n % 2 == 0 })
+let squares_of_evens = evens.map(fn(n: num) -> num { return n * n })
 for n in squares_of_evens.take(6) {
   print("square of an even:", n)
 }
@@ -41,10 +37,10 @@ fn until[T](source: Stream[T], stop: fn(T) -> bool) -> Stream[T] {
 }
 
 let small = until(counting(10), fn(n: num) => n > 13)
-print("counted while small:", std.collect(small))
+print("counted while small:", small.collect())
 
 test "a stream is lazy: an infinite source is fine if you stop pulling" {
-  assert std.collect(counting(1).take(3)) == [1, 2, 3]
+  assert counting(1).take(3).collect() == [1, 2, 3]
 }
 
 test "take bounds a stream" for {n, want} in [
@@ -52,19 +48,19 @@ test "take bounds a stream" for {n, want} in [
   {n: 1, want: 1},
   {n: 4, want: 4},
 ] {
-  assert len(std.collect(counting(1).take(n))) == want
+  assert len(counting(1).take(n).collect()) == want
 }
 
 test "generators compose without materialising anything" {
-  let evens = std.keep(counting(1), fn(n: num) -> bool { return n % 2 == 0 })
-  assert std.collect(evens.take(4)) == [2, 4, 6, 8]
+  let evens = counting(1).filter(fn(n: num) -> bool { return n % 2 == 0 })
+  assert evens.take(4).collect() == [2, 4, 6, 8]
 }
 
 test "a stream is single use" {
   let once = counting(1).take(2)
-  assert std.collect(once) == [1, 2]
+  assert once.collect() == [1, 2]
   # It is drained now, so a second pull sees nothing.
-  assert std.collect(once) == []
+  assert once.collect() == []
 }
 
 test "a generator over a finite list ends on its own" {
@@ -75,7 +71,19 @@ test "a generator over a finite list ends on its own" {
       }
     }
   }
-  assert std.collect(firsts(["alpha", "", "beta"])) == ["a", "b"]
+  assert firsts(["alpha", "", "beta"]).collect() == ["a", "b"]
+}
+
+test "take_while and drop_while split an endless source" {
+  assert counting(1).take_while(fn(n: num) => n < 4).collect() == [1, 2, 3]
+  assert counting(1).drop_while(fn(n: num) => n < 4).take(2).collect() == [4, 5]
+}
+
+test "enumerate counts from zero" {
+  let pairs = counting(10).enumerate().take(2).collect()
+  assert pairs[0].at == 0
+  assert pairs[0].value == 10
+  assert pairs[1].at == 1
 }
 
 test "while loops until the condition goes false" {
@@ -90,7 +98,7 @@ test "while loops until the condition goes false" {
 }
 
 test "break leaves a loop over an endless source" {
-  assert std.collect(until(counting(1), fn(n: num) -> bool { return n > 3 })) == [1, 2, 3]
+  assert until(counting(1), fn(n: num) -> bool { return n > 3 }).collect() == [1, 2, 3]
 }
 
 test "break leaves the nearest loop only" {

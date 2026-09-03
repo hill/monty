@@ -235,6 +235,7 @@ T[].min() -> T?                                     | the smallest, missing when
 T[].max() -> T?                                     | the largest, missing when empty
 T[].min_by(key: fn(T) -> K) -> T?                   | the element with the smallest key, missing when empty
 T[].max_by(key: fn(T) -> K) -> T?                   | the element with the largest key, missing when empty
+T[].push(value: T) -> nil                           | adds to the end, in place
 str.lines() -> str[]                                | split on line breaks
 str.split(separator: str) -> str[]                  | split on a separator
 str.chars() -> str[]                                | one string per character
@@ -269,6 +270,17 @@ Set[T].has(item: T) -> bool                         | whether an element is pres
 Set[T].remove(item: T) -> bool                      | drops an element, true when there was one
 Set[T].items() -> T[]                               | every element, in the order they were added
 Stream[T].take(count: num) -> Stream[T]             | bound an endless stream to n elements
+Stream[T].map(f: fn(T) -> U) -> Stream[U]           | each element through a function, lazily
+Stream[T].filter(keep: fn(T) -> bool) -> Stream[T]  | the elements a test keeps, lazily
+Stream[T].take_while(keep: fn(T) -> bool) -> Stream[T] | everything up to the first element a test rejects
+Stream[T].drop_while(skip: fn(T) -> bool) -> Stream[T] | everything after the first element a test rejects
+Stream[T].enumerate() -> Stream[{at: num, value: T}] | each element with its position, counting from zero
+Stream[T].collect() -> T[]                          | pull the whole stream into a list, which is where laziness ends
+Json.kind() -> str                                  | one of "null", "bool", "number", "string", "array" or "object", for a shape discovered at run time
+Json.names() -> str[]                               | the names in a JSON object, in the order written
+Json.at(name: str) -> Json?                         | one member of a JSON object, missing when absent
+Json.items() -> Json[]                              | the elements of a JSON array, each still Json
+Json.text() -> str                                  | serialised to text, ready to write or POST
 Image.text() -> str                                 | the text in the picture, by OCR
 Image.find(query: str) -> Region[]                  | regions matching a description, each with evidence
 Image.count(query: str) -> Dist[num]                | how many, as a distribution over detector confidence

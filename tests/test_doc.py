@@ -133,9 +133,9 @@ def test_json_and_text_signatures_never_drift(capsys):
     from monty import docs
     from monty.cli import _doc_file
 
-    _doc_file(Path("std/std.mt"))
+    _doc_file(Path("sys/sys.mt"))
     printed = capsys.readouterr().out
-    for entry in docs.entries(Path("std/std.mt").read_text()):
+    for entry in docs.entries(Path("sys/sys.mt").read_text()):
         assert entry.signature in printed
 
 
@@ -146,8 +146,8 @@ def test_package_docs_cover_every_public_name():
     from monty import docs
     from monty.modules import Loader
 
-    pkg = docs.package("std")
-    checked = {n for n in Loader().check("std", Path.cwd() / "-").values}
+    pkg = docs.package("sys")
+    checked = {n for n in Loader().check("sys", Path.cwd() / "-").values}
     assert {e.name for e in pkg.entries} == checked
 
 

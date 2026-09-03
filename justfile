@@ -98,7 +98,7 @@ site-data:
     uv run python scripts/build_site_data.py www/src/data
 
 # The interpreter the browser playground unpacks, laid out like the checkout
-# so `use "std"` resolves by the ordinary search path.
+# so `use "sys"` resolves by the ordinary search path.
 site-runtime:
     uv run python scripts/build_runtime.py www/public/monty-runtime.tar.gz
 

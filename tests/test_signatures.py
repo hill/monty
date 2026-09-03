@@ -43,6 +43,7 @@ RECEIVERS = {
     "Video": ('video("a")', {}),
     "Transcript": ('audio("a").text()', {}),
     "Socket": ('connect("h", 1)', {}),
+    "Json": ('json_text("{}")', {}),
 }
 
 PRELUDE = (

@@ -137,9 +137,9 @@ def test_ord_and_chr_are_inverses(run):
 
 
 def test_json_str_serialises(run):
-    assert run('json_str(json_of({a: 1, b: "x"}))') == '{"a": 1, "b": "x"}'
-    assert run('json_str(json_text("[1.5, null]"))') == "[1.5, null]"
-    assert run('json_str(json_text("{\\"deep\\": [1, 2]}"))') == '{"deep": [1, 2]}'
+    assert run('json_of({a: 1, b: "x"}).text()') == '{"a": 1, "b": "x"}'
+    assert run('json_text("[1.5, null]").text()') == "[1.5, null]"
+    assert run('json_text("{\\"deep\\": [1, 2]}").text()') == '{"deep": [1, 2]}'
 
 
 def test_near_is_approximate_equality(run):

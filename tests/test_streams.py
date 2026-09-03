@@ -188,9 +188,15 @@ def test_generators_compose_and_take(run):
 
 
 def test_standard_map_stream_may_change_the_element_type(run):
-    src = """use "std"
-let words = std.map_stream(std.counting(1), fn(n: num) -> str { return str(n) })
-std.collect(words.take(2))
+    src = """fn counting(from: num) -> Stream[num] {
+  let n = from
+  while true {
+    yield n
+    n = n + 1
+  }
+}
+let words = counting(1).map(fn(n: num) -> str { return str(n) })
+words.take(2).collect()
 """
     assert run(src) == ["1", "2"]
 

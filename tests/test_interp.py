@@ -260,7 +260,7 @@ def test_a_record_that_has_no_such_method():
 
 
 def test_a_method_called_with_the_wrong_arguments():
-    refuses("fn g() {\n  yield 1\n}\ng().take()", "take:")
+    refuses("fn g() {\n  yield 1\n}\ng().take()", "has no method 'take'")
 
 
 def test_a_string_method_nobody_defines():
@@ -428,20 +428,20 @@ def test_find_all_answers_with_whole_matches_even_when_the_pattern_captures():
 
 
 def test_json_kind_tells_a_bool_from_the_number_python_calls_it():
-    assert bare('json_kind(json_text("true"))') == "bool"
-    assert bare('json_kind(json_text("1"))') == "number"
-    assert bare('json_kind(json_text("null"))') == "null"
-    assert bare('json_kind(json_text("[]"))') == "array"
-    assert bare('json_kind(json_text("{}"))') == "object"
-    assert bare('json_kind(json_text("\\"s\\""))') == "string"
+    assert bare('json_text("true").kind()') == "bool"
+    assert bare('json_text("1").kind()') == "number"
+    assert bare('json_text("null").kind()') == "null"
+    assert bare('json_text("[]").kind()') == "array"
+    assert bare('json_text("{}").kind()') == "object"
+    assert bare('json_text("\\"s\\"").kind()') == "string"
 
 
 def test_json_items_wants_an_array():
-    assert bare('json_items(json_text("[1, 2]")).map(fn(j) => json_kind(j))') == [
+    assert bare('json_text("[1, 2]").items().map(fn(j: Json) => j.kind())') == [
         "number",
         "number",
     ]
-    refuses('json_items(json_text("{}"))', "json_items wants a Json array")
+    refuses('json_text("{}").items()', "items wants a JSON array")
 
 
 def test_a_tuple_compares_position_by_position():

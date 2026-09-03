@@ -153,7 +153,7 @@ def test_an_escaped_quote_does_not_end_a_string():
 
 
 def test_a_builtin_is_not_a_reference():
-    assert analysis("print(sum([1]))").references == set()
+    assert analysis("print(len([1]))").references == set()
 
 
 def test_an_annotation_names_a_type_the_cell_does_not_define():

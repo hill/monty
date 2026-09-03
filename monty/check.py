@@ -122,7 +122,7 @@ def _literal_value(node):
     return _NO_LITERAL
 
 
-PURE_PRED_BUILTINS = {"len", "abs", "round", "floor", "min", "max", "sum", "num", "str", "range"}
+PURE_PRED_BUILTINS = {"len", "abs", "round", "floor", "min", "max", "num", "str", "range"}
 
 
 def _tyvar_scope(tyvars, bounds) -> dict:
@@ -1919,11 +1919,6 @@ class Checker:
         # literal would refuse a call that a literal union accepts.
         raw = resolve(self.expr(obj), self.subst)
         ot = T.widen(raw)
-        if ot == JSONT:
-            return self.error(
-                node, "Json has no methods until it is converted",
-                hint="raw as Receipt, or let value, issues = raw as Receipt",
-            )
         if isinstance(ot, Var):
             for a in args:
                 self.expr(a)
@@ -1939,7 +1934,8 @@ class Checker:
         if found is None:
             for a in args:
                 self.expr(a)
-            return self.error(node, f"{self.pretty(ot)} has no method {name!r}")
+            hint = "raw as Receipt, or let value, issues = raw as Receipt" if ot == JSONT else None
+            return self.error(node, f"{self.pretty(ot)} has no method {name!r}", hint=hint)
         return found
 
 
@@ -2128,12 +2124,11 @@ def _rgb(c: Checker, node, args, arg_types):
 
 def _minmax(name):
     def handler(c: Checker, node, args, arg_types):
-        if len(arg_types) == 1 and isinstance(arg_types[0], ListT):
-            c.expect(args[0], arg_types[0], ListT(NUM), name)
-            return NUM
-        if arg_types and all(t == NUM for t in arg_types):
-            return NUM
-        return c.error(node, f"{name} wants a list of numbers or several numbers")
+        if len(arg_types) < 2:
+            return c.error(node, f"{name} wants two or more numbers", hint=f"xs.{name}() for a list")
+        for a, at in zip(args, arg_types):
+            c.expect(a, at, NUM, name)
+        return NUM
 
     return handler
 
@@ -2174,10 +2169,6 @@ BUILTINS = {
     "fail": _fail_builtin,
     "json_of": _json_of_builtin,
     "json_object": _simple([ListT(STR), ListT(JSONT)], JSONT),
-    "json_names": _simple([JSONT], ListT(STR)),
-    "json_at": _simple([JSONT, STR], OptT(JSONT)),
-    "json_kind": _simple([JSONT], STR),
-    "json_items": _simple([JSONT], ListT(JSONT)),
     "cell": _simple([], T.CELL),
     "cell_ptr": _simple([T.CELL], T.PTR),
     "cell_str": _simple([T.CELL], OptT(STR)),
@@ -2216,7 +2207,6 @@ BUILTINS = {
     "density": _distribution_view("density", numeric=True),
     "slider": _slider,
     "seed": _simple([NUM], NIL),
-    "sum": _simple([ListT(NUM)], NUM),
     "min": _minmax("min"),
     "max": _minmax("max"),
     "abs": _numeric_lift,
@@ -2226,10 +2216,6 @@ BUILTINS = {
     "num": _num_of,
     "ord": _simple([STR], NUM),
     "chr": _simple([NUM], STR),
-    "json_str": _simple([JSONT], STR),
-    "md5_hex": _simple([STR], STR),
-    "sha1_hex": _simple([STR], STR),
-    "sha256_hex": _simple([STR], STR),
 }
 
 NAMED_BUILTINS = {"slider", "observe", "connect"}

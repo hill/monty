@@ -40,6 +40,16 @@ native fn sh(command: str) -> {code: num, err: str, out: str}
 ## nonce or key must come from here.
 native fn random(n: num where it >= 1) -> num[]
 
+## The MD5 digest of a string's UTF-8 bytes, as lowercase hex. For change
+## detection, not for security.
+native fn md5(text: str) -> str
+
+## The SHA-1 digest of a string's UTF-8 bytes, as lowercase hex.
+native fn sha1(text: str) -> str
+
+## The SHA-256 digest of a string's UTF-8 bytes, as lowercase hex.
+native fn sha256(text: str) -> str
+
 # The box is a literal, never a variable, because these tests hand it to
 # `rm -rf` and a variable that came out empty would take the root with it.
 
@@ -74,6 +84,13 @@ test "moving onto something that is already there is refused" {
     move("/tmp/monty-sys-test/ghost.txt", "/tmp/monty-sys-test/c.txt")
   }
   sh("rm -rf /tmp/monty-sys-test")
+}
+
+test "a digest is the hex of the UTF-8 bytes" {
+  assert md5("") == "d41d8cd98f00b204e9800998ecf8427e"
+  assert md5("abc") == "900150983cd24fb0d6963f7d28e17f72"
+  assert sha1("abc") == "a9993e364706816aba3e25717850c26c9cd0d89d"
+  assert sha256("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 }
 
 test "making a directory twice is success both times" {

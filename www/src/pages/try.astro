@@ -38,9 +38,15 @@ print(match order {
   {vendor: "ACME"} => "acme"
   _ => "auto"
 })` },
-  { id: "std", label: "standard library", code: `print(std.collect(std.counting(1).take(5)))
-print(std.unique([3, 1, 3, 2, 1]))
-print(std.reverse(["a", "b", "c"]))` },
+  { id: "streams", label: "streams", code: `fn counting(from: num) -> Stream[num] {
+  let n = from
+  while true {
+    yield n
+    n = n + 1
+  }
+}
+print(counting(1).filter(fn(n: num) => n % 2 == 0).take(5).collect())
+print([3, 1, 3, 2, 1].unique())` },
   { id: "estimates", label: "estimates", code: `# A 90% interval, written down.
 let cost = 20 to 40
 let units = 900 to 1100
@@ -120,7 +126,7 @@ hist(total)` },
           <div class="links">
             <a href="/docs">docs</a>
             <a href="/docs/builtins">builtins</a>
-            <a href="/packages/std">std</a>
+            <a href="/packages/sys">sys</a>
             <a href="/packages">packages</a>
             <a href="https://github.com/hill/monty">source</a>
           </div>

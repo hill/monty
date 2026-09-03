@@ -163,9 +163,9 @@ def test_eval_prints_the_trailing_value(capsys):
 
 def test_eval_auto_imports_packages_on_the_search_path(capsys):
     with pytest.raises(SystemExit) as exc:
-        cli.main(["-e", "std.collect(std.counting(1).take(2))"])
+        cli.main(["-e", 'sys.md5("abc")'])
     assert exc.value.code == 0
-    assert capsys.readouterr().out == "[1, 2]\n"
+    assert capsys.readouterr().out == '"900150983cd24fb0d6963f7d28e17f72"\n'
 
 
 def test_eval_reports_errors_on_stderr(capsys):
@@ -190,7 +190,7 @@ def test_files_keep_their_imports_explicit(tmp_path):
     from monty.interp import Interpreter
 
     path = tmp_path / "a.mt"
-    path.write_text("std.first([1])\n")
+    path.write_text("sys.cwd()\n")
     with pytest.raises(MontyError, match="unknown name"):
         Interpreter(path=path).run(path.read_text())
 
@@ -517,12 +517,12 @@ def test_completion_offers_scope_keywords_and_members():
 
     interpreter = Interpreter()
     interpreter.run("let crowd = 1", autouse=True)
-    interpreter.run("std.collect(std.counting(1).take(1))", autouse=True)
+    interpreter.run("sys.cwd()", autouse=True)
     interpreter.run('let receipt = {vendor: "a", total: 2}')
     assert "crowd" in completion_candidates("cr", "cr", interpreter)
     assert "match" in completion_candidates("mat", "mat", interpreter)
     assert completion_candidates("sp", '"a,b".sp', interpreter) == ["split"]
-    assert "collect" in completion_candidates("", "std.", interpreter)
+    assert "cwd" in completion_candidates("", "sys.", interpreter)
     members = completion_candidates("", "receipt.", interpreter)
     assert {"total", "vendor"} <= set(members)
     assert "crowd" not in members

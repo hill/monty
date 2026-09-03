@@ -1,5 +1,4 @@
 import glob as globlib
-import hashlib
 import itertools
 import json as jsonlib
 import math
@@ -1160,6 +1159,10 @@ class Interpreter:
             entry = LIST_METHODS.get(name)
             if entry is not None and len(args) in entry[0]:
                 return entry[1](self, target, name, args, kwargs, line)
+        if isinstance(target, Stream):
+            entry = STREAM_METHODS.get(name)
+            if entry is not None and len(args) in entry[0]:
+                return entry[1](self, target, name, args, kwargs, line)
         raise MontyError(f"{pretty(target)} has no method {name!r}", line)
 
     def field_method(self, target, name: str, args: list, kwargs: dict, line: int,
@@ -1481,6 +1484,10 @@ def list_take(interp, target, name, args, kwargs, line):
     return target[:count] if name == "take" else target[count:]
 
 
+def list_push(interp, target, name, args, kwargs, line):
+    target.append(args[0])
+
+
 def list_sum(interp, target, name, args, kwargs, line):
     return float(sum(target))
 
@@ -1541,6 +1548,61 @@ LIST_METHODS = dispatch(
         "max": list_extreme,
         "min_by": list_extreme_by,
         "max_by": list_extreme_by,
+        "push": list_push,
+    },
+)
+
+
+# A stream method returns another stream and pulls nothing until that one
+# is pulled, so a chain over an endless source stays lazy to the end.
+
+
+def stream_take(interp, target, name, args, kwargs, line):
+    count = whole(args[0], "take wants a whole count", line)
+    return Stream(f"{target.label} take {count}", itertools.islice(target.gen, count))
+
+
+def stream_map(interp, target, name, args, kwargs, line):
+    f = args[0]
+    return Stream(f"{target.label} map", (interp.call(f, [x], {}, line) for x in target.gen))
+
+
+def stream_filter(interp, target, name, args, kwargs, line):
+    f = args[0]
+    return Stream(f"{target.label} filter", (x for x in target.gen if interp.call(f, [x], {}, line)))
+
+
+def stream_take_while(interp, target, name, args, kwargs, line):
+    f = args[0]
+    kept = itertools.takewhile(lambda x: interp.call(f, [x], {}, line), target.gen)
+    return Stream(f"{target.label} take_while", kept)
+
+
+def stream_drop_while(interp, target, name, args, kwargs, line):
+    f = args[0]
+    rest = itertools.dropwhile(lambda x: interp.call(f, [x], {}, line), target.gen)
+    return Stream(f"{target.label} drop_while", rest)
+
+
+def stream_enumerate(interp, target, name, args, kwargs, line):
+    numbered = ({"at": float(i), "value": x} for i, x in enumerate(target.gen))
+    return Stream(f"{target.label} enumerate", numbered)
+
+
+def stream_collect(interp, target, name, args, kwargs, line):
+    return list(target.gen)
+
+
+STREAM_METHODS = dispatch(
+    "Stream[T]",
+    {
+        "take": stream_take,
+        "map": stream_map,
+        "filter": stream_filter,
+        "take_while": stream_take_while,
+        "drop_while": stream_drop_while,
+        "enumerate": stream_enumerate,
+        "collect": stream_collect,
     },
 )
 
@@ -1556,15 +1618,6 @@ def _range(start, stop=None, step=1.0):
     if step == 0 or not float(step).is_integer():
         raise MontyError(f"range wants a whole step other than 0, got {pretty(step)}")
     return [float(i) for i in range(int(start), int(stop), int(step))]
-
-
-def _hash_hex(algorithm: str):
-    """A digest of the text's UTF-8 bytes. monty has no bytes type, so the
-    encoding is fixed here rather than left to the caller."""
-    def hash_hex(text):
-        return hashlib.new(algorithm, str(text).encode()).hexdigest()
-
-    return hash_hex
 
 
 def _fail(message):
@@ -1607,54 +1660,6 @@ def _json_object(names, values):
             f"json_object wants as many values as names, got {len(names)} and {len(values)}"
         )
     return _json_of(dict(zip(names, values)))
-
-
-def _json_names(value):
-    """The field names of a Json object. `as` is the door for data whose
-    shape a program knows; this is for data whose shape it must discover,
-    which is what a driver does."""
-    data = value.data if isinstance(value, JsonValue) else value
-    if not isinstance(data, dict):
-        raise MontyError(f"json_names wants a Json object, got {pretty(value)}")
-    return list(data)
-
-
-# bool sits before number because a bool is an int in Python, and the
-# wider answer would swallow the narrower one.
-JSON_KINDS = (
-    (type(None), "null"),
-    (bool, "bool"),
-    ((int, float), "number"),
-    (str, "string"),
-    (list, "array"),
-    (dict, "object"),
-)
-
-
-def _json_kind(value):
-    """What a Json value turned out to be. Data whose shape a program must
-    discover has to be asked before it can be taken apart."""
-    data = value.data if isinstance(value, JsonValue) else value
-    for wanted, name in JSON_KINDS:
-        if isinstance(data, wanted):
-            return name
-    raise MontyError(f"cannot say what {pretty(value)} is")
-
-
-def _json_items(value):
-    data = value.data if isinstance(value, JsonValue) else value
-    if not isinstance(data, list):
-        raise MontyError(f"json_items wants a Json array, got {pretty(value)}")
-    return [JsonValue(item) for item in data]
-
-
-def _json_at(value, name):
-    data = value.data if isinstance(value, JsonValue) else value
-    if not isinstance(data, dict):
-        raise MontyError(f"json_at wants a Json object, got {pretty(value)}")
-    if name not in data:
-        return MISSING
-    return JsonValue(data[name])
 
 
 def _read_text(path) -> str:
@@ -1759,22 +1764,6 @@ def _near(a, b, within=None):
     return abs(x - y) <= tolerance
 
 
-def _json_str(value):
-    def plain(v):
-        # A whole number leaves as an integer, matching how monty
-        # presents it everywhere else.
-        if isinstance(v, float) and v.is_integer():
-            return int(v)
-        if isinstance(v, dict):
-            return {k: plain(x) for k, x in v.items()}
-        if isinstance(v, list):
-            return [plain(x) for x in v]
-        return v
-
-    data = value.data if isinstance(value, JsonValue) else value
-    return jsonlib.dumps(plain(data), ensure_ascii=False)
-
-
 def _stdin_stream():
     def gen():
         for line in sys.stdin:
@@ -1842,10 +1831,6 @@ def install_builtins(env: Env):
     reg("fail", _fail)
     reg("json_of", _json_of)
     reg("json_object", _json_object)
-    reg("json_names", _json_names)
-    reg("json_at", _json_at)
-    reg("json_kind", _json_kind)
-    reg("json_items", _json_items)
     reg("cell", ffi.cell)
     reg("cell_ptr", ffi.cell_ptr)
     reg("cell_str", ffi.cell_str)
@@ -1884,9 +1869,8 @@ def install_builtins(env: Env):
     reg("density", lambda d: View("density", d))
     reg("slider", Slider)
     reg("seed", lambda n: D.set_seed(int(n)))
-    reg("sum", lambda xs: float(sum(xs)))
-    reg("min", lambda *a: min(a[0]) if len(a) == 1 and isinstance(a[0], list) else min(a))
-    reg("max", lambda *a: max(a[0]) if len(a) == 1 and isinstance(a[0], list) else max(a))
+    reg("min", lambda *a: min(a))
+    reg("max", lambda *a: max(a))
     reg("abs", lambda v: D.lift1(abs, v) if isinstance(v, D.Dist) else abs(v))
     reg("round", _round)
     reg("floor", lambda v: D.lift1(math.floor, v) if isinstance(v, D.Dist) else float(math.floor(v)))
@@ -1894,10 +1878,6 @@ def install_builtins(env: Env):
     reg("num", lambda v: float(v))
     reg("ord", _ord)
     reg("chr", _chr)
-    reg("json_str", _json_str)
-    reg("md5_hex", _hash_hex("md5"))
-    reg("sha1_hex", _hash_hex("sha1"))
-    reg("sha256_hex", _hash_hex("sha256"))
 
 
 def run_file(path: str):

@@ -82,7 +82,7 @@ def search_path(importer: Path | None) -> list[Path]:
 # nothing installed. Named one by one because the directory they sit in
 # also holds the interpreter, the tests and the docs, and none of those is
 # a package a program should be able to reach.
-STDLIB = ("std", "sys", "web")
+STDLIB = ("sys", "web")
 STDLIB_ROOT = Path(__file__).resolve().parent.parent
 
 

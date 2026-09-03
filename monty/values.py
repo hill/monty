@@ -30,10 +30,23 @@ class Duration:
         return f"{s:g}s"
 
 
+# bool sits before number because a bool is an int in Python, and the
+# wider answer would swallow the narrower one.
+JSON_KINDS = (
+    (type(None), "null"),
+    (bool, "bool"),
+    ((int, float), "number"),
+    (str, "string"),
+    (list, "array"),
+    (dict, "object"),
+)
+
+
 @dataclass
 class JsonValue:
-    """Untyped data. It has no fields and no methods; the only door out
-    is as, as? or validate."""
+    """Untyped data. It has no fields, and `as` is the door for data whose
+    shape a program knows. The methods are for data whose shape it must
+    discover, which is what a driver does."""
 
     data: object
 
@@ -43,8 +56,44 @@ class JsonValue:
             return f"<json object, {len(d)} fields>"
         if isinstance(d, list):
             return f"<json list, {len(d)} items>"
-        kind = {str: "string", bool: "bool", int: "number", float: "number"}.get(type(d), "null")
-        return f"<json {kind}>"
+        return f"<json {self.m_kind()}>"
+
+    def m_kind(self) -> str:
+        for wanted, name in JSON_KINDS:
+            if isinstance(self.data, wanted):
+                return name
+        raise MontyError(f"cannot say what {pretty(self)} is")
+
+    def m_names(self) -> list:
+        if not isinstance(self.data, dict):
+            raise MontyError(f"names wants a JSON object, got {pretty(self)}")
+        return list(self.data)
+
+    def m_at(self, name):
+        if not isinstance(self.data, dict):
+            raise MontyError(f"at wants a JSON object, got {pretty(self)}")
+        if name not in self.data:
+            return MISSING
+        return JsonValue(self.data[name])
+
+    def m_items(self) -> list:
+        if not isinstance(self.data, list):
+            raise MontyError(f"items wants a JSON array, got {pretty(self)}")
+        return [JsonValue(item) for item in self.data]
+
+    def m_text(self) -> str:
+        def plain(v):
+            # A whole number leaves as an integer, matching how monty
+            # presents it everywhere else.
+            if isinstance(v, float) and v.is_integer():
+                return int(v)
+            if isinstance(v, dict):
+                return {k: plain(x) for k, x in v.items()}
+            if isinstance(v, list):
+                return [plain(x) for x in v]
+            return v
+
+        return json.dumps(plain(self.data), ensure_ascii=False)
 
 
 @dataclass
@@ -289,12 +338,6 @@ class Stream:
 
     def __iter__(self):
         return iter(self.gen)
-
-    def m_take(self, n):
-        from itertools import islice
-
-        count = int(n)
-        return Stream(f"{self.label} take {count}", islice(self.gen, count))
 
     def monty_repr(self) -> str:
         return f"<stream {self.label}>"

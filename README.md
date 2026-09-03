@@ -123,7 +123,7 @@ One-liners skip the file.
 
 ```sh
 monty -e 'mean(20 to 40)'                       # 29.6
-monty -e 'std.collect(std.counting(1).take(3))' # [1, 2, 3]
+monty -e 'sys.md5("abc")'                       # "900150..."
 echo 'p(gauss(10, 2) > 12)' | monty -           # 0.17
 ```
 
@@ -131,7 +131,7 @@ echo 'p(gauss(10, 2) > 12)' | monty -           # 0.17
 canonical presentation, `monty -` reads a program from stdin, and a
 `#!/usr/bin/env monty` first line makes a file its own command. In eval
 and the REPL a bare package name imports itself when it resolves on the
-search path, so `std` needs no `use` line there. A file keeps its imports
+search path, so `sys` needs no `use` line there. A file keeps its imports
 written down. State that should survive between calls gets
 `monty session` (JSON lines over stdio) or `monty mcp`, one interpreter
 per named session. The `sys` package covers the machine outside the
@@ -329,10 +329,11 @@ list instead of ending the cell. The same binding over a list type
 partitions a mixed export in one line,
 `let orders, bad = raw as Order[]`, into the rows that fit, converted,
 and the issues of the rows that do not, with `[row]` paths. When the
-shape is not known at all, `json_kind` says
+shape is not known at all, `j.kind()` says
 which of `object`, `array`, `string`, `number`, `bool` or `null` a value
-turned out to be, `json_names` and `json_at` walk an object, `json_items`
-walks an array, and `as? num` or `as? str` takes the leaf. Records copy
+turned out to be, `j.names()` and `j.at(name)` walk an object,
+`j.items()` walks an array, `j.text()` renders it back to text, and
+`as? num` or `as? str` takes the leaf. Records copy
 with `{...receipt, seen: 3s}`, types compose with `Receipt & {seen: dur}`,
 and `img.ask(Receipt)` sends the same type to the vision model as a JSON
 schema, with enums, bounds and required fields intact. See
@@ -398,7 +399,7 @@ of their own and `desc: true` to run the other way,
 `any`, `all`, `count`, `unique`, `flatten`, `flat_map`, `chunk`,
 `windows`, `pairs`, `stride`, `take`, `drop`, `sum`, `sum_by`, `min`,
 `max`, `min_by` and `max_by`, with `join` turning a `str[]` back into one
-string. `first`, `last`, `find`, `min`, `max`, `min_by` and `max_by`
+string and `push` adding to the end in place. `first`, `last`, `find`, `min`, `max`, `min_by` and `max_by`
 give a `T?`, because an empty list has an answer and it is `missing`,
 and `compact` takes a `T?[]` back to a `T[]` so the emptiness stops
 travelling.
@@ -479,23 +480,14 @@ let seen = Set()
 xs.filter(fn(n: num) => seen.add(n))            # unique, in one pass
 ```
 
-### The standard library
+### The packages that ship
 
-`std` ships beside the interpreter and is an ordinary monty package, so
-`use "std"` works with nothing installed and the source in `std/std.mt`
-reads as an example of the language:
-
-```
-use "std"
-
-let evens = std.keep(std.counting(1), fn(n: num) -> bool { return n % 2 == 0 })
-print(std.collect(evens.take(4)))       # [2, 4, 6, 8]
-```
-
-It holds the lazy stream combinators (`collect`, `keep`, `map_stream`,
-`take_while`, `drop_while`, `enumerate`, `counting`). A stream is
-single-use and endless, so none of them can be a method the way a
-list's can.
+`sys` and `web` sit beside the interpreter and are ordinary monty
+packages, so `use "sys"` works with nothing installed. `sys` covers the
+machine outside the program, `sys.env`, `sys.cwd`, `sys.write`,
+`sys.sh`, `sys.random` and the digests `sys.md5`, `sys.sha1` and
+`sys.sha256`. `web` is HTTP, server-sent events and websockets, written
+in monty on nothing but sockets.
 
 ### Packages
 
@@ -568,32 +560,30 @@ the old-school spelling), `repeat`, `pad_start`/`pad_end`, `lower`,
 `reverse`, `title`, `chars`, `words`, `contains`, `count`, `find_all` and
 `count_matches`
 handle the rest of what you reach for daily, `ord` and `chr` reach
-character codes, `md5_hex`, `sha1_hex` and `sha256_hex` hash a string to
-its hex digest, `json_str` renders a `Json` value back to text, and
-`round(x, 2)` finally says how many decimals you meant. `s.count("an")`
+character codes, and `round(x, 2)` finally says how many decimals you
+meant. `s.count("an")`
 counts a substring where `xs.count(f)` counts what a predicate matches,
 because a string's elements are the substrings inside it. Data that arrives, rather than rests, is a
 `Stream[T]`, a lazy single-use sequence that `for` pulls one element at
 a time: `stdin()` yields piped lines until EOF, `tail("server.log")`
 follows a file forever, and `watch("inbox/*.jpg")` yields each matching
-path once, existing files first. `take(n)` bounds an unbounded stream.
-Everything else, `len`, indexing, `map`, belongs to lists, which a `for`
-body collects into. A function containing `yield` is a generator and
-returns a `Stream`, lazily, so filters and transforms over streams are
-three-line functions. A stream is single-use and endless, so a package
-cannot hang those functions off it as methods, and `|>` is how they read
-in order anyway.
+path once, existing files first. `take(n)` bounds an unbounded stream, and `map`,
+`filter`, `take_while`, `drop_while` and `enumerate` are the same lazy
+shape, each handing back another stream that pulls nothing until it is
+pulled. `collect()` is where laziness ends and a list begins. `len` and
+indexing belong to lists. A function containing `yield` is a generator
+and returns a `Stream`, lazily, so a transform the methods do not cover
+is a three-line function.
 
 ```
 let words = counting(1)
-  |> std.map_stream(fn(n: num) => n * 2)
+  .map(fn(n: num) => n * 2)
   .take(4)
-  |> std.collect()
+  .collect()
 ```
 
 A list method chain builds a whole list at every step. This builds
-nothing until `collect` pulls it, which makes a pipe the one long chain
-in monty that stays lazy. Model calls inside a stream loop hit the ordinary
+nothing until `collect` pulls it. Model calls inside a stream loop hit the ordinary
 cache, so a monitor that crashes and restarts repeats no work.
 A socket is a conversation, not a stream. `connect(host, port, timeout: 5s)`
 returns a `Socket` whose `send` writes exactly its text, `lines(idle: 10s)`

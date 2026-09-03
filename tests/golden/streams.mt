@@ -1,6 +1,4 @@
-# Generators, laziness, and the combinators in std.
-
-use "std"
+# Generators, laziness, and the stream methods.
 
 fn counting(from: num) -> Stream[num] {
   let n = from
@@ -13,8 +11,8 @@ fn counting(from: num) -> Stream[num] {
 for n in counting(1).take(4) {
   print(n)
 }
-print(std.collect(counting(10).take(3)))
-print(std.collect(counting(1).take(0)))
+print(counting(10).take(3).collect())
+print(counting(1).take(0).collect())
 
 fn firsts(words: str[]) -> Stream[str] {
   for w in words {
@@ -23,14 +21,14 @@ fn firsts(words: str[]) -> Stream[str] {
     }
   }
 }
-print(std.collect(firsts(["alpha", "", "beta", "c"])))
-print(std.collect(firsts([])))
+print(firsts(["alpha", "", "beta", "c"]).collect())
+print(firsts([]).collect())
 
-let evens = std.keep(counting(1), fn(n: num) -> bool { return n % 2 == 0 })
-print(std.collect(evens.take(5)))
+let evens = counting(1).filter(fn(n: num) -> bool { return n % 2 == 0 })
+print(evens.take(5).collect())
 
-let squares = std.map_stream(counting(1), fn(n: num) => n * n)
-print(std.collect(squares.take(5)))
+let squares = counting(1).map(fn(n: num) => n * n)
+print(squares.take(5).collect())
 
 fn until[T](source: Stream[T], stop: fn(T) -> bool) -> Stream[T] {
   for value in source {
@@ -40,17 +38,17 @@ fn until[T](source: Stream[T], stop: fn(T) -> bool) -> Stream[T] {
     yield value
   }
 }
-print(std.collect(until(counting(10), fn(n: num) => n > 13)))
+print(until(counting(10), fn(n: num) => n > 13).collect())
 
 let once = counting(1).take(2)
-print(std.collect(once))
-print(std.collect(once))
+print(once.collect())
+print(once.collect())
 
 fn pull_two(source: Stream[num]) -> num[] {
   let out = []
   let taken = 0
   for v in source {
-    out = out + [v]
+    out.push(v)
     taken = taken + 1
     if taken == 2 {
       break
@@ -67,13 +65,12 @@ fn empty() -> Stream[num] {
     yield x
   }
 }
-print(std.collect(empty()))
+print(empty().collect())
 
-print(std.collect(std.take_while(counting(1), fn(n: num) => n < 4)))
-print(std.collect(std.drop_while(counting(1), fn(n: num) => n < 4).take(3)))
-print(std.collect(std.counting(5).take(3)))
-print(std.collect(std.enumerate(counting(7)).take(3)))
+print(counting(1).take_while(fn(n: num) => n < 4).collect())
+print(counting(1).drop_while(fn(n: num) => n < 4).take(3).collect())
+print(counting(7).enumerate().take(3).collect())
 
-let words = std.collect(std.map_stream(counting(1), fn(n: num) => n * 2).take(4))
+let words = counting(1).map(fn(n: num) => n * 2).take(4).collect()
 print(words)
-print(std.collect(std.keep(counting(1), fn(n: num) => n % 3 == 0).take(2)))
+print(counting(1).filter(fn(n: num) => n % 3 == 0).take(2).collect())

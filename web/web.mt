@@ -556,7 +556,7 @@ fn json(url: str, headers: str[] = [], timeout: dur = 10s) -> Json {
 
 ## A response header by [name], case-insensitively, or missing.
 fn header(r: Response, name: str) -> str? {
-  let found = json_at(r.headers, name.lower().trim())
+  let found = r.headers.at(name.lower().trim())
   if found == missing {
     return missing
   } else {
@@ -682,7 +682,7 @@ fn ws(url: str, timeout: dur = 10s) -> Socket {
   if status != 101 {
     fail("${url} refused the websocket upgrade with ${status}")
   }
-  let accept = json_at(meta.headers, "sec-websocket-accept")
+  let accept = meta.headers.at("sec-websocket-accept")
   if accept == missing {
     fail("${url} sent no sec-websocket-accept")
   } else if accept as str != _accept_key(key) {

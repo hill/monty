@@ -2,7 +2,7 @@
 
 Not a wheel. `modules.search_path` ends at the directory above the monty
 package, so laying the tarball out the way the checkout is laid out means
-`use "std"` resolves in the browser by exactly the same mechanism it resolves
+`use "sys"` resolves in the browser by exactly the same mechanism it resolves
 on disk — no special case, nothing to keep in sync.
 
     uv run python scripts/build_runtime.py www/public/monty-runtime.tar.gz
@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # Laid out at /opt/monty in the browser, which becomes the last entry on the
 # search path — so these resolve as bundled packages.
-PACKAGES = ["std", "sys", "web"]
+PACKAGES = ["sys", "web"]
 FIXTURES = ["bus.jpg", "note.png", "orders.json"]
 
 SKIP = {"__pycache__", ".pytest_cache", ".ruff_cache"}

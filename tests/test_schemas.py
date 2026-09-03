@@ -173,7 +173,7 @@ def test_json_has_no_fields():
 
 
 def test_json_has_no_methods():
-    assert "Json has no methods" in errors('json("x.json").map(1)')[0]
+    assert "Json has no method 'map'" in errors('json("x.json").map(1)')[0]
 
 
 def test_coalesce_needs_an_optional():

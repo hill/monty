@@ -287,9 +287,9 @@ def test_a_literal_pattern_matching_its_literal_type():
 
 
 def test_destructuring_a_value_of_unknown_type_says_nothing():
-    ok("let {a} = sum")
-    ok("let [a] = sum")
-    ok("let {a, ...rest} = sum")
+    ok("let {a} = len")
+    ok("let [a] = len")
+    ok("let {a, ...rest} = len")
 
 
 def test_the_rest_of_a_failed_record_destructure_still_binds():
@@ -303,11 +303,11 @@ def test_a_list_holds_one_type():
 
 
 def test_spreading_a_value_of_unknown_type_says_nothing():
-    ok("let r = {...sum}")
+    ok("let r = {...len}")
 
 
 def test_a_field_of_a_value_of_unknown_type_says_nothing():
-    ok("sum.a")
+    ok("len.a")
 
 
 def test_converting_to_a_type_that_does_not_resolve_says_so_once():
@@ -459,9 +459,9 @@ def test_count_matches_counts_rather_than_collecting():
     assert top_type('let xs = "a1".find_all("[0-9]")', "xs") == "str[]"
 
 
-def test_json_kind_and_json_items_open_data_of_unknown_shape():
-    assert top_type('let k = json_kind(json_text("1"))', "k") == "str"
-    assert top_type('let xs = json_items(json_text("[]"))', "xs") == "Json[]"
+def test_json_kind_and_items_open_data_of_unknown_shape():
+    assert top_type('let k = json_text("1").kind()', "k") == "str"
+    assert top_type('let xs = json_text("[]").items()', "xs") == "Json[]"
 
 
 def test_a_departing_branch_leaves_its_narrowing_behind():

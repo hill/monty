@@ -1,7 +1,7 @@
 # A package is an ordinary .mt file. Names beginning with _ stay inside it.
 
 use "./lib/shapes"
-use "std"
+use "sys"
 use "./lib/shapes" as sh
 
 let box = {w: 3, h: 4}
@@ -14,4 +14,4 @@ print(sh.area(sh.unit))
 let r: shapes.Rect = {w: 2, h: 5}
 print(shapes.area(r))
 
-print(std.collect(std.counting(1).take(2)))
+print(sys.sha1("monty"))

@@ -1,3 +1,4 @@
+import hashlib
 import os
 import shutil
 import subprocess
@@ -69,3 +70,17 @@ def sh(command):
     except subprocess.TimeoutExpired:
         raise MontyError(f"sh timed out after 120s: {command}") from None
     return {"out": done.stdout, "err": done.stderr, "code": float(done.returncode)}
+
+
+def _digest(algorithm: str):
+    """A digest of the text's UTF-8 bytes. monty has no bytes type, so the
+    encoding is fixed here rather than left to the caller."""
+    def digest(text):
+        return hashlib.new(algorithm, str(text).encode()).hexdigest()
+
+    return digest
+
+
+md5 = _digest("md5")
+sha1 = _digest("sha1")
+sha256 = _digest("sha256")

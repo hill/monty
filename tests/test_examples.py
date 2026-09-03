@@ -11,7 +11,6 @@ from monty.parser import parse
 
 EXAMPLES = (
     sorted(Path("examples").glob("*.mt"))
-    + sorted(Path("std").glob("*.mt"))
     + sorted(Path("web").glob("*.mt"))
 )
 OUTPUT = Path(__file__).parent / "golden" / "examples"

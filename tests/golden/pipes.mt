@@ -1,6 +1,6 @@
 # The pipe, |>. A suffix at dot precedence, so x |> f(a) is f(x, a).
 
-use "std"
+use "sys"
 
 fn counting(from: num) -> Stream[num] {
   let n = from
@@ -42,12 +42,17 @@ print([] |> smallest() ?? 0)
 
 # A dotted target reaches a module function, and a pipe and a dot mix
 # freely because they are the same kind of suffix.
-let words = counting(1)
-  |> std.map_stream(fn(n: num) => n * 2).take(4)
-  |> std.collect
-print(words)
+print("monty" |> sys.sha1)
+print("monty" |> sys.sha1() |> len())
 
-print(counting(1) |> std.keep(fn(n: num) => n % 3 == 0).take(2) |> std.collect())
+fn evens(source: Stream[num]) -> Stream[num] {
+  return source.filter(fn(n: num) => n % 2 == 0)
+}
+let words = counting(1)
+  |> evens()
+  .take(3)
+  .collect()
+print(words)
 
 # A named argument still names a parameter, because splicing only fills
 # the first positional slot.

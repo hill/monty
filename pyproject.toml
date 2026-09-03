@@ -45,7 +45,6 @@ build-backend = "hatchling.build"
 packages = ["monty"]
 
 [tool.hatch.build.targets.wheel.force-include]
-std = "std"
 sys = "sys"
 web = "web"
 

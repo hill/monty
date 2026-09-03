@@ -22,7 +22,6 @@ PROGRAMS = (
     sorted((ROOT / "tests" / "golden").glob("*.mt"))
     + sorted((ROOT / "tests" / "golden" / "lib").glob("*.mt"))
     + sorted((ROOT / "examples").glob("*.mt"))
-    + sorted((ROOT / "std").glob("*.mt"))
     + sorted((ROOT / "web").glob("*.mt"))
 )
 # These are corpus entries precisely because they do not parse.
