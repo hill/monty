@@ -81,13 +81,19 @@ fn _utf8_bytes(text: str) -> num[] {
   for c in text {
     let code = ord(c)
     if code < 128 {
-      out = out + [code]
+      out.push(code)
     } else if code < 2048 {
-      out = out + [192 + floor(code / 64), 128 + code % 64]
+      out.push(192 + floor(code / 64))
+      out.push(128 + code % 64)
     } else if code < 65536 {
-      out = out + [224 + floor(code / 4096), 128 + floor(code / 64) % 64, 128 + code % 64]
+      out.push(224 + floor(code / 4096))
+      out.push(128 + floor(code / 64) % 64)
+      out.push(128 + code % 64)
     } else {
-      out = out + [240 + floor(code / 262144), 128 + floor(code / 4096) % 64, 128 + floor(code / 64) % 64, 128 + code % 64]
+      out.push(240 + floor(code / 262144))
+      out.push(128 + floor(code / 4096) % 64)
+      out.push(128 + floor(code / 64) % 64)
+      out.push(128 + code % 64)
     }
   }
   return out
@@ -127,10 +133,10 @@ fn encode(text: str) -> str {
   let out = []
   for c in text {
     if c in keep {
-      out = out + [c]
+      out.push(c)
     } else {
       for b in _utf8_bytes(c) {
-        out = out + ["%" + _hex_byte(b)]
+        out.push("%" + _hex_byte(b))
       }
     }
   }
@@ -152,15 +158,18 @@ fn _b64(data: num[]) -> str {
     if i + 2 < len(data) {
       b2 = data[i + 2]
     }
-    out = out + [table[floor(b0 / 4)]]
+    out.push(table[floor(b0 / 4)])
     if b1 < 0 {
-      out = out + [table[b0 % 4 * 16], "=="]
+      out.push(table[b0 % 4 * 16])
+      out.push("==")
     } else {
-      out = out + [table[b0 % 4 * 16 + floor(b1 / 16)]]
+      out.push(table[b0 % 4 * 16 + floor(b1 / 16)])
       if b2 < 0 {
-        out = out + [table[b1 % 16 * 4], "="]
+        out.push(table[b1 % 16 * 4])
+        out.push("=")
       } else {
-        out = out + [table[b1 % 16 * 4 + floor(b2 / 64)], table[b2 % 64]]
+        out.push(table[b1 % 16 * 4 + floor(b2 / 64)])
+        out.push(table[b2 % 64])
       }
     }
     i = i + 3
@@ -202,10 +211,10 @@ fn _bit_table(kind: str) -> num[][] {
         y = floor(y / 2)
         bit = bit * 2
       }
-      row = row + [out]
+      row.push(out)
       b = b + 1
     }
-    rows = rows + [row]
+    rows.push(row)
     a = a + 1
   }
   return rows
@@ -295,11 +304,11 @@ fn _sha1(data: num[]) -> num[] {
     let t = 0
     while t < 16 {
       let base = block + t * 4
-      w = w + [padded[base] * 16777216 + padded[base + 1] * 65536 + padded[base + 2] * 256 + padded[base + 3]]
+      w.push(padded[base] * 16777216 + padded[base + 1] * 65536 + padded[base + 2] * 256 + padded[base + 3])
       t = t + 1
     }
     while t < 80 {
-      w = w + [_rotl(_xor32(_xor32(w[t - 3], w[t - 8]), _xor32(w[t - 14], w[t - 16])), 1)]
+      w.push(_rotl(_xor32(_xor32(w[t - 3], w[t - 8]), _xor32(w[t - 14], w[t - 16])), 1))
       t = t + 1
     }
     let a = h0
@@ -341,7 +350,10 @@ fn _sha1(data: num[]) -> num[] {
   }
   let out = []
   for word in [h0, h1, h2, h3, h4] {
-    out = out + [floor(word / 16777216), floor(word / 65536) % 256, floor(word / 256) % 256, word % 256]
+    out.push(floor(word / 16777216))
+    out.push(floor(word / 65536) % 256)
+    out.push(floor(word / 256) % 256)
+    out.push(word % 256)
   }
   return out
 }
@@ -425,8 +437,8 @@ fn _read_headers(s: Socket) -> {chunked: bool, headers: Json, length: num, locat
       value = line[len(name) + 1:].trim()
     }
     let lower = name.lower().trim()
-    names = names + [lower]
-    values = values + [json_of(value)]
+    names.push(lower)
+    values.push(json_of(value))
     if lower == "transfer-encoding" and "chunked" in value.lower() {
       chunked = true
     } else if lower == "content-length" {
@@ -468,7 +480,7 @@ fn _read_chunked(s: Socket, url: str) -> str {
     if size == 0 {
       break
     }
-    parts = parts + [s.read(size)]
+    parts.push(s.read(size))
     let after = s.read_line()
   }
   while true {
@@ -851,12 +863,14 @@ fn _entities(text: str) -> str {
         }
       }
       if ch != "" {
-        out = out + [ch, rest]
+        out.push(ch)
+        out.push(rest)
         done = true
       }
     }
     if not done {
-      out = out + ["&", piece]
+      out.push("&")
+      out.push(piece)
     }
     i = i + 1
   }
@@ -937,7 +951,7 @@ fn to_markdown(html: str) -> str {
   for part in parts {
     index = index + 1
     if index == 1 {
-      out = out + [_text(part, false)]
+      out.push(_text(part, false))
     } else {
       let gt = part.split(">")
       let tag = gt[0]
@@ -967,28 +981,28 @@ fn to_markdown(html: str) -> str {
       } else if skip == 0 {
         if name == "h1" or name == "h2" or name == "h3" or name == "h4" or name == "h5" or name == "h6" {
           if closing {
-            out = out + ["\n\n"]
+            out.push("\n\n")
           } else {
             let level = name[1:] as? num ?? 1
-            out = out + ["\n\n" + "#".repeat(level) + " "]
+            out.push("\n\n" + "#".repeat(level) + " ")
           }
         } else if name == "p" or name == "div" or name == "section" or name == "article" or name == "main" or name == "body" or name == "figure" {
-          out = out + ["\n\n"]
+          out.push("\n\n")
         } else if name == "br" {
-          out = out + ["\n"]
+          out.push("\n")
         } else if name == "hr" {
-          out = out + ["\n\n---\n\n"]
+          out.push("\n\n---\n\n")
         } else if name == "b" or name == "strong" {
           if pre == 0 {
-            out = out + ["**"]
+            out.push("**")
           }
         } else if name == "i" or name == "em" {
           if pre == 0 {
-            out = out + ["*"]
+            out.push("*")
           }
         } else if name == "code" {
           if pre == 0 {
-            out = out + ["`"]
+            out.push("`")
           }
         } else if name == "pre" {
           if closing {
@@ -996,13 +1010,13 @@ fn to_markdown(html: str) -> str {
               pre = pre - 1
             }
             if _ends_line(out) {
-              out = out + ["```\n\n"]
+              out.push("```\n\n")
             } else {
-              out = out + ["\n```\n\n"]
+              out.push("\n```\n\n")
             }
           } else {
             pre = pre + 1
-            out = out + ["\n\n```\n"]
+            out.push("\n\n```\n")
           }
         } else if name == "ul" or name == "ol" {
           if closing {
@@ -1010,10 +1024,10 @@ fn to_markdown(html: str) -> str {
               lists = lists[:len(lists) - 1]
               counts = counts[:len(counts) - 1]
             }
-            out = out + ["\n"]
+            out.push("\n")
           } else {
-            lists = lists + [name]
-            counts = counts + [0]
+            lists.push(name)
+            counts.push(0)
           }
         } else if name == "li" {
           if not closing {
@@ -1021,16 +1035,16 @@ fn to_markdown(html: str) -> str {
             let pad = "  ".repeat(max(depth - 1, 0))
             if depth > 0 and lists[depth - 1] == "ol" {
               counts[depth - 1] = counts[depth - 1] + 1
-              out = out + ["\n" + pad + str(counts[depth - 1]) + ". "]
+              out.push("\n" + pad + str(counts[depth - 1]) + ". ")
             } else {
-              out = out + ["\n" + pad + "- "]
+              out.push("\n" + pad + "- ")
             }
           }
         } else if name == "blockquote" {
           if closing {
-            out = out + ["\n\n"]
+            out.push("\n\n")
           } else {
-            out = out + ["\n\n> "]
+            out.push("\n\n> ")
           }
         } else if name == "a" {
           if closing {
@@ -1045,32 +1059,32 @@ fn to_markdown(html: str) -> str {
               out = out + ["](${href})"]
             }
           } else {
-            links = links + [_attr(tag, "href")]
+            links.push(_attr(tag, "href"))
             out = out + ["["]
           }
         } else if name == "img" {
           if not closing {
             let src = _attr(tag, "src")
             if src != "" {
-              out = out + ["![${_attr(tag, "alt")}](${src})"]
+              out.push("![${_attr(tag, "alt")}](${src})")
             }
           }
         } else if name == "td" or name == "th" {
           if closing {
-            out = out + [" "]
+            out.push(" ")
           } else {
-            out = out + ["| "]
+            out.push("| ")
           }
         } else if name == "tr" {
           if closing {
-            out = out + ["|\n"]
+            out.push("|\n")
           }
         } else if name == "table" {
-          out = out + ["\n\n"]
+          out.push("\n\n")
         }
       }
       if skip == 0 {
-        out = out + [_text(text, pre > 0)]
+        out.push(_text(text, pre > 0))
       }
     }
   }

@@ -81,7 +81,7 @@ fn file_one(path: str, root: str, labels: str[]) -> Filed {
 fn sweep(inbox: str, root: str, labels: str[]) -> Filed[] {
   let filed = []
   for path in files("${inbox}/*.jpg") {
-    filed = filed + [file_one(path, root, labels)]
+    filed.push(file_one(path, root, labels))
   }
   return filed
 }
