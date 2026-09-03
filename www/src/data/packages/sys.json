@@ -36,13 +36,49 @@
       "line": 17
     },
     {
+      "name": "exists",
+      "kind": "native fn",
+      "signature": "fn exists(path: str) -> bool",
+      "doc": "Whether [path] is there at all, as a file or as a directory.",
+      "doctests": [],
+      "file": "sys.mt",
+      "line": 20
+    },
+    {
+      "name": "mkdir",
+      "kind": "native fn",
+      "signature": "fn mkdir(path: str) -> nil",
+      "doc": "Make [path] a directory, and its parents with it. A directory that is\nalready there is success, so this needs no guard in front of it.",
+      "doctests": [],
+      "file": "sys.mt",
+      "line": 24
+    },
+    {
+      "name": "move",
+      "kind": "native fn",
+      "signature": "fn move(source: str, dest: str) -> nil",
+      "doc": "Move [source] onto [dest], making the parent of [dest] on the way.\nAn existing [dest] is refused, because the file that would go under\nthe wheels is not the one the caller named. Ask [exists] first and\npick another name.",
+      "doctests": [],
+      "file": "sys.mt",
+      "line": 30
+    },
+    {
+      "name": "copy",
+      "kind": "native fn",
+      "signature": "fn copy(source: str, dest: str) -> nil",
+      "doc": "Copy [source] to [dest], under the same rules as [move].",
+      "doctests": [],
+      "file": "sys.mt",
+      "line": 33
+    },
+    {
       "name": "sh",
       "kind": "native fn",
       "signature": "fn sh(command: str) -> {code: num, err: str, out: str}",
       "doc": "Run [command] through the shell and capture what it did.",
       "doctests": [],
       "file": "sys.mt",
-      "line": 20
+      "line": 36
     },
     {
       "name": "random",
@@ -51,7 +87,34 @@
       "doc": "[n] bytes of entropy from the operating system, each 0 to 255. The\nin-language distributions are seeded and repeatable on purpose, so a\nnonce or key must come from here.",
       "doctests": [],
       "file": "sys.mt",
-      "line": 25
+      "line": 41
+    },
+    {
+      "name": "md5",
+      "kind": "native fn",
+      "signature": "fn md5(text: str) -> str",
+      "doc": "The MD5 digest of a string's UTF-8 bytes, as lowercase hex. For change\ndetection, not for security.",
+      "doctests": [],
+      "file": "sys.mt",
+      "line": 45
+    },
+    {
+      "name": "sha1",
+      "kind": "native fn",
+      "signature": "fn sha1(text: str) -> str",
+      "doc": "The SHA-1 digest of a string's UTF-8 bytes, as lowercase hex.",
+      "doctests": [],
+      "file": "sys.mt",
+      "line": 48
+    },
+    {
+      "name": "sha256",
+      "kind": "native fn",
+      "signature": "fn sha256(text: str) -> str",
+      "doc": "The SHA-256 digest of a string's UTF-8 bytes, as lowercase hex.",
+      "doctests": [],
+      "file": "sys.mt",
+      "line": 51
     }
   ],
   "uses": [],

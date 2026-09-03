@@ -13,14 +13,20 @@
       ]
     },
     {
+      "title": "collections",
+      "names": [
+        "Map",
+        "Set"
+      ]
+    },
+    {
       "title": "numbers",
       "names": [
         "abs",
         "floor",
         "round",
         "min",
-        "max",
-        "sum"
+        "max"
       ]
     },
     {
@@ -76,9 +82,6 @@
         "json",
         "json_text",
         "json_of",
-        "json_str",
-        "json_names",
-        "json_at",
         "json_object"
       ]
     },
@@ -107,7 +110,7 @@
     {
       "name": "print",
       "kind": "native fn",
-      "signature": "fn print(value: str) -> nil",
+      "signature": "fn print(value: any) -> nil",
       "doc": "Write values to standard output, separated by spaces, with a trailing\nnewline. Every value prints in its canonical presentation, the same one the\nrepl uses, so a distribution prints as a distribution.",
       "doctests": [],
       "file": "builtins.mt",
@@ -116,7 +119,7 @@
     {
       "name": "len",
       "kind": "native fn",
-      "signature": "fn len(value: str) -> num",
+      "signature": "fn len(value: any) -> num",
       "doc": "How many elements a list holds, characters a string holds, or samples a\ndistribution carries.\n\n    len([1, 2, 3])\n    len(\"h\u00e9llo\")\n\nCharacters, not bytes. A non-ASCII string is shorter than its encoding.",
       "doctests": [],
       "file": "builtins.mt",
@@ -125,7 +128,7 @@
     {
       "name": "fields",
       "kind": "native fn",
-      "signature": "fn fields(record: str) -> str[]",
+      "signature": "fn fields(record: any) -> str[]",
       "doc": "The field names of a record, in the order they were written. A record's\nfields are part of its type, so this is for code that must work over a\nshape it discovers at run time, such as a database driver building a query.",
       "doctests": [],
       "file": "builtins.mt",
@@ -152,7 +155,7 @@
     {
       "name": "str",
       "kind": "native fn",
-      "signature": "fn str(value: num) -> str",
+      "signature": "fn str(value: any) -> str",
       "doc": "The text of a value in its canonical presentation.",
       "doctests": [],
       "file": "builtins.mt",
@@ -168,13 +171,31 @@
       "line": 53
     },
     {
+      "name": "Map",
+      "kind": "native fn",
+      "signature": "fn Map[K: ord, V]() -> Map[K, V]",
+      "doc": "An empty, mutable map. A key must have an order, so records cannot key a\nmap. `m[k]` fails on an absent key and `m.get(k)` hands back [missing], so\na program says which absence it can live with.\n\n    let counts = Map()\n    counts[\"the\"] = 2",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 63
+    },
+    {
+      "name": "Set",
+      "kind": "native fn",
+      "signature": "fn Set[T: ord](items: T[]) -> Set[T]",
+      "doc": "A mutable set. With no argument it starts empty. A list seeds it, and\nduplicates fall away.\n\n    let seen = Set([1, 1, 2])",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 69
+    },
+    {
       "name": "abs",
       "kind": "native fn",
       "signature": "fn abs(x: num) -> num",
       "doc": "Distance from zero. Lifts over a distribution, so `abs` of a `Dist[num]`\nis a `Dist[num]`.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 59
+      "line": 75
     },
     {
       "name": "floor",
@@ -183,7 +204,7 @@
       "doc": "The largest whole number that is not greater than x.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 62
+      "line": 78
     },
     {
       "name": "round",
@@ -192,43 +213,34 @@
       "doc": "The nearest whole number. A half rounds to the even neighbour, so\n`round(2.5)` is 2 and `round(3.5)` is 4. This is Python's rule, and it\nkeeps a long column of rounded numbers from drifting upward.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 67
+      "line": 83
     },
     {
       "name": "min",
       "kind": "native fn",
-      "signature": "fn min(values: num[]) -> num",
-      "doc": "The smallest element of a list of numbers.",
+      "signature": "fn min(a: num, b: num) -> num",
+      "doc": "The smallest of two or more numbers. A list has its own [min].",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 70
+      "line": 86
     },
     {
       "name": "max",
       "kind": "native fn",
-      "signature": "fn max(values: num[]) -> num",
-      "doc": "The largest element of a list of numbers.",
+      "signature": "fn max(a: num, b: num) -> num",
+      "doc": "The largest of two or more numbers. A list has its own [max].",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 73
-    },
-    {
-      "name": "sum",
-      "kind": "native fn",
-      "signature": "fn sum(values: num[]) -> num",
-      "doc": "The total of a list of numbers.",
-      "doctests": [],
-      "file": "builtins.mt",
-      "line": 76
+      "line": 89
     },
     {
       "name": "choice",
       "kind": "native fn",
-      "signature": "fn choice(options: num[]) -> Dist[num]",
+      "signature": "fn choice[T](options: T[]) -> Dist[T]",
       "doc": "A distribution over the elements of a list, each equally likely.\n\n    let die = choice([1, 2, 3, 4, 5, 6])",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 83
+      "line": 96
     },
     {
       "name": "gauss",
@@ -237,7 +249,7 @@
       "doc": "A normal distribution with the given mean and standard deviation.\n\n    gauss(100, 15)",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 88
+      "line": 101
     },
     {
       "name": "uniform",
@@ -246,7 +258,7 @@
       "doc": "A uniform distribution over a range, lower bound included.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 91
+      "line": 104
     },
     {
       "name": "bernoulli",
@@ -255,7 +267,7 @@
       "doc": "A coin that comes up true with the given probability.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 94
+      "line": 107
     },
     {
       "name": "given",
@@ -264,7 +276,7 @@
       "doc": "Condition a distribution on evidence, keeping only the samples where the\nevidence held. The result is the posterior. Use [ess] to see how many\nsamples survived, because a narrow condition leaves few.\n\n    given(gauss(100, 15), gauss(100, 15) > 110)",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 101
+      "line": 114
     },
     {
       "name": "p",
@@ -273,7 +285,7 @@
       "doc": "The probability that evidence holds, as a number between zero and one.\n\n    p(gauss(0, 1) > 0)",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 106
+      "line": 119
     },
     {
       "name": "prob",
@@ -282,7 +294,7 @@
       "doc": "The probability that evidence holds. The same as [p], kept because it reads\nbetter beside a slider in a notebook.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 110
+      "line": 123
     },
     {
       "name": "mean",
@@ -291,7 +303,7 @@
       "doc": "The average of a distribution's samples.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 113
+      "line": 126
     },
     {
       "name": "sd",
@@ -300,16 +312,16 @@
       "doc": "The standard deviation of a distribution's samples. Samples pair by index,\nso `sd(d - d)` is exactly zero for any d.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 117
+      "line": 130
     },
     {
       "name": "sample",
       "kind": "native fn",
-      "signature": "fn sample(d: Dist[num]) -> num",
+      "signature": "fn sample[T](d: Dist[T]) -> T",
       "doc": "One draw from a distribution.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 120
+      "line": 133
     },
     {
       "name": "ess",
@@ -318,7 +330,7 @@
       "doc": "The effective sample size, which is how many samples still carry weight\nafter conditioning. A low number means the answer rests on few samples and\nshould not be trusted.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 125
+      "line": 138
     },
     {
       "name": "seed",
@@ -327,16 +339,16 @@
       "doc": "Fix the seed for every distribution in the process, so a run repeats.\nTests seed themselves, so this is for a script that wants the same answer\ntwice.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 130
+      "line": 143
     },
     {
       "name": "observe",
       "kind": "native fn",
-      "signature": "fn observe(d: Dist[num]) -> nil",
-      "doc": "Record an observation against a distribution in a notebook, so a cell can\nshow how evidence moved a belief. Takes named arguments.",
+      "signature": "fn observe(d: Dist[num], value: num) -> Dist[bool]",
+      "doc": "Soft evidence that [d] was measured as [value] with Gaussian noise, for\nconditioning on a continuous reading. Takes the noise as `sd:`.\n\n    let d = gauss(10, 2) | observe(gauss(10, 2), 12, sd: 1)",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 134
+      "line": 149
     },
     {
       "name": "hist",
@@ -345,7 +357,7 @@
       "doc": "A histogram of a distribution. A `View` renders in the repl, a notebook and\nthe website, and carries no further operations.\n\n    hist(gauss(0, 1))",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 142
+      "line": 157
     },
     {
       "name": "boxplot",
@@ -354,7 +366,7 @@
       "doc": "A box plot of a distribution, showing the quartiles and the whiskers.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 145
+      "line": 160
     },
     {
       "name": "density",
@@ -363,7 +375,7 @@
       "doc": "A smoothed density curve for a distribution.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 148
+      "line": 163
     },
     {
       "name": "slider",
@@ -372,7 +384,7 @@
       "doc": "A number a reader can move in a notebook. Every cell that depends on it\nrecomputes. Takes named arguments for `value`, `step` and `label`.\n\n    slider(0, 1, value: 0.5, step: 0.05, label: \"Cutoff\")",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 154
+      "line": 169
     },
     {
       "name": "image",
@@ -381,7 +393,7 @@
       "doc": "An image on disk. The path resolves against the working directory, because\ndata is an input to a program. Nothing loads until an operation needs it.\n\n    let photo = image(\"desk.jpg\")",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 162
+      "line": 177
     },
     {
       "name": "audio",
@@ -390,7 +402,7 @@
       "doc": "An audio file on disk. Slicing gives a clip that keeps its offset, so\n`call[10s:45s]` knows where it came from.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 166
+      "line": 181
     },
     {
       "name": "video",
@@ -399,7 +411,7 @@
       "doc": "A video file on disk. Needs ffmpeg for frames and for slicing.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 169
+      "line": 184
     },
     {
       "name": "rgb",
@@ -408,7 +420,7 @@
       "doc": "A colour from its channels, each a whole number from 0 to 255. A fourth\nargument is the alpha, which defaults to opaque. A channel outside the\nrange fails rather than clamping, because a clamp is information thrown\naway in silence.\n\n    rgb(30, 30, 46)\n    rgb(30, 30, 46, 128)",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 178
+      "line": 193
     },
     {
       "name": "colour",
@@ -417,7 +429,7 @@
       "doc": "A colour from CSS hex notation, in the `#rgb`, `#rgba`, `#rrggbb` and\n`#rrggbbaa` forms. There is no colour literal in monty because `#` opens a\ncomment, so this is how a colour is written down.\n\n    colour(\"#1e1e2e\")",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 185
+      "line": 200
     },
     {
       "name": "files",
@@ -426,7 +438,7 @@
       "doc": "Every path matching a glob, sorted.\n\n    files(\"receipts/*.jpg\")",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 192
+      "line": 207
     },
     {
       "name": "read",
@@ -435,7 +447,7 @@
       "doc": "The whole contents of a text file.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 195
+      "line": 210
     },
     {
       "name": "stdin",
@@ -444,7 +456,7 @@
       "doc": "Standard input as a lazy stream of lines, so a program can start work\nbefore the input ends.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 199
+      "line": 214
     },
     {
       "name": "tail",
@@ -453,7 +465,7 @@
       "doc": "A file as a stream of lines that does not end, the way `tail -f` follows a\nlog. The stream yields each new line as it is written.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 203
+      "line": 218
     },
     {
       "name": "watch",
@@ -462,7 +474,7 @@
       "doc": "A path as a stream that yields once per change, for a program that should\nrerun when a file is edited.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 207
+      "line": 222
     },
     {
       "name": "json",
@@ -471,7 +483,7 @@
       "doc": "Read a JSON file. The result is [Json], which has no fields and no methods\nuntil it passes through [as], the one door into typed code.\n\n    let orders = json(\"orders.json\") as Order[]",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 215
+      "line": 230
     },
     {
       "name": "json_text",
@@ -480,43 +492,16 @@
       "doc": "Read JSON out of a string, rather than off disk.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 218
+      "line": 233
     },
     {
       "name": "json_of",
       "kind": "native fn",
-      "signature": "fn json_of(value: num) -> Json",
+      "signature": "fn json_of(value: any) -> Json",
       "doc": "Turn any monty value into [Json], for a program that has to send data\nrather than read it.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 222
-    },
-    {
-      "name": "json_str",
-      "kind": "native fn",
-      "signature": "fn json_str(value: Json) -> str",
-      "doc": "Serialise [Json] to text, ready to write or POST.",
-      "doctests": [],
-      "file": "builtins.mt",
-      "line": 225
-    },
-    {
-      "name": "json_names",
-      "kind": "native fn",
-      "signature": "fn json_names(value: Json) -> str[]",
-      "doc": "The names in a JSON object, sorted. This opens the [Json] box on purpose,\nfor a driver that must read data whose shape it discovers at run time.\nPrefer [as] wherever the shape is known.",
-      "doctests": [],
-      "file": "builtins.mt",
-      "line": 230
-    },
-    {
-      "name": "json_at",
-      "kind": "native fn",
-      "signature": "fn json_at(value: Json, name: str) -> Json?",
-      "doc": "One member of a JSON object, or [missing] when it is absent.",
-      "doctests": [],
-      "file": "builtins.mt",
-      "line": 233
+      "line": 237
     },
     {
       "name": "json_object",
@@ -525,16 +510,16 @@
       "doc": "Build a JSON object from a list of names and a matching list of values.\nFor a driver assembling a row whose columns are known only at run time.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 237
+      "line": 241
     },
     {
       "name": "connect",
       "kind": "native fn",
-      "signature": "fn connect(host: str) -> Socket",
-      "doc": "Open a TCP connection, wrapped in TLS against the platform trust store when\nasked. Takes named arguments for `port` and `tls`. A refused connection, a\ntimeout or a TLS failure stops the program.\n\n    connect(\"example.org\", port: 443, tls: true)",
+      "signature": "fn connect(host: str, port: num) -> Socket",
+      "doc": "Open a TCP connection, wrapped in TLS against the platform trust store when\nasked. Takes named arguments for `timeout` and `tls`. A refused\nconnection, a timeout or a TLS failure stops the program.\n\n    connect(\"example.org\", 443, tls: true)",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 246
+      "line": 252
     },
     {
       "name": "serve",
@@ -543,7 +528,7 @@
       "doc": "Listen on a port and yield each connection as it arrives. Loopback only.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 249
+      "line": 255
     },
     {
       "name": "cell",
@@ -552,7 +537,7 @@
       "doc": "A one-word box that a foreign function can write into, for a C API that\nreturns a value through an out parameter.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 255
+      "line": 261
     },
     {
       "name": "cell_ptr",
@@ -561,7 +546,7 @@
       "doc": "The address of a cell, to pass where C wants a pointer.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 258
+      "line": 264
     },
     {
       "name": "cell_str",
@@ -570,7 +555,7 @@
       "doc": "Read a cell back as text, or [missing] when it holds no string.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 261
+      "line": 267
     },
     {
       "name": "ptr_of",
@@ -579,7 +564,7 @@
       "doc": "A pointer built from an address.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 264
+      "line": 270
     },
     {
       "name": "null",
@@ -588,7 +573,7 @@
       "doc": "The null pointer.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 267
+      "line": 273
     },
     {
       "name": "is_null",
@@ -597,7 +582,7 @@
       "doc": "Whether a pointer is null. C reports failure by handing back nothing, so\nthis is the check after a foreign call that allocates.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 271
+      "line": 277
     },
     {
       "name": "ord",
@@ -606,7 +591,7 @@
       "doc": "The code point of the first character of a string, so monty can do its own\nbyte arithmetic.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 275
+      "line": 281
     },
     {
       "name": "chr",
@@ -615,7 +600,7 @@
       "doc": "The one-character string for a code point.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 278
+      "line": 284
     }
   ]
 }

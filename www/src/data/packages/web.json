@@ -44,11 +44,11 @@
         {
           "expression": "encode(\"a b/\u00e9\")",
           "expected": "\"a%20b%2F%C3%A9\"",
-          "line": 124
+          "line": 130
         }
       ],
       "file": "web.mt",
-      "line": 125
+      "line": 131
     },
     {
       "name": "request",
@@ -57,7 +57,7 @@
       "doc": "One HTTP exchange with everything explicit. [headers] are extra\n\"Name: value\" lines, exactly as they go on the wire.",
       "doctests": [],
       "file": "web.mt",
-      "line": 533
+      "line": 375
     },
     {
       "name": "get",
@@ -66,7 +66,7 @@
       "doc": "GET [url].",
       "doctests": [],
       "file": "web.mt",
-      "line": 538
+      "line": 380
     },
     {
       "name": "post",
@@ -75,7 +75,7 @@
       "doc": "POST [body] to [url].",
       "doctests": [],
       "file": "web.mt",
-      "line": 543
+      "line": 385
     },
     {
       "name": "json",
@@ -84,7 +84,7 @@
       "doc": "GET [url] and parse the body as JSON. The one call here that treats\na non-2xx status as a failure, because its contract is the data.",
       "doctests": [],
       "file": "web.mt",
-      "line": 549
+      "line": 391
     },
     {
       "name": "header",
@@ -93,7 +93,7 @@
       "doc": "A response header by [name], case-insensitively, or missing.",
       "doctests": [],
       "file": "web.mt",
-      "line": 558
+      "line": 400
     },
     {
       "name": "markdown",
@@ -102,7 +102,7 @@
       "doc": "GET [url] and hand back the page as markdown, for reading rather\nthan rendering. HTML is converted with [to_markdown]; anything\nalready plain passes through.",
       "doctests": [],
       "file": "web.mt",
-      "line": 570
+      "line": 412
     },
     {
       "name": "events",
@@ -111,7 +111,7 @@
       "doc": "The events behind [url], lazily. The connection opens on the first\npull and stays open, so give [timeout] room for quiet spells.",
       "doctests": [],
       "file": "web.mt",
-      "line": 623
+      "line": 465
     },
     {
       "name": "ws",
@@ -120,7 +120,7 @@
       "doc": "Open a websocket at a ws:// or wss:// [url]. The handshake is HTTP\nand the accept key is verified with [_accept_key]. What comes back\nis the plain socket; talk through [ws_send] and [ws_messages].",
       "doctests": [],
       "file": "web.mt",
-      "line": 675
+      "line": 517
     },
     {
       "name": "ws_send",
@@ -129,7 +129,7 @@
       "doc": "Send one text message on a websocket from [ws].",
       "doctests": [],
       "file": "web.mt",
-      "line": 715
+      "line": 557
     },
     {
       "name": "ws_messages",
@@ -138,7 +138,7 @@
       "doc": "The text messages arriving on a websocket, lazily. Pings are\nanswered, a close frame ends the stream and closes the socket.",
       "doctests": [],
       "file": "web.mt",
-      "line": 721
+      "line": 563
     },
     {
       "name": "listen",
@@ -147,7 +147,7 @@
       "doc": "Requests arriving on a loopback [port], one connection each. Answer\nevery one with [reply].",
       "doctests": [],
       "file": "web.mt",
-      "line": 758
+      "line": 600
     },
     {
       "name": "reply",
@@ -156,7 +156,7 @@
       "doc": "Answer a request from [listen] and end its connection.",
       "doctests": [],
       "file": "web.mt",
-      "line": 798
+      "line": 640
     },
     {
       "name": "to_markdown",
@@ -165,7 +165,7 @@
       "doc": "HTML as markdown, for reading. Boilerplate containers are dropped,\nstructure becomes markdown structure, everything else becomes plain\ntext. It is a reader, not a browser: scripts never run and layout\nis gone.",
       "doctests": [],
       "file": "web.mt",
-      "line": 928
+      "line": 772
     }
   ],
   "uses": [
