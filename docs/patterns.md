@@ -87,7 +87,7 @@ the part they match, so in `{total: t}` on a `{total: num?}` record `t` is
 `num?`, and in `{total: missing}` the arm only fires when the field is
 absent. Matching `missing` in one arm and a name in a later arm narrows the
 name to `num`, which is what `if x == missing` does for a bare name today
-(`monty/check.py:257-278`) and what it cannot do for a field.
+(`monty/check.py:1214-1235`) and what it cannot do for a field.
 
 Every `match` must be exhaustive. The checker walks the arms and reports
 the first shape no arm covers, in the notation of the patterns.

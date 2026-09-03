@@ -127,7 +127,7 @@ you what is in scope.
    else. `sha256(path + "\0" + display name)` is set before each body,
    so a distribution drawn in a test keeps its values when an unrelated
    test is edited. The notebook seeds from the whole-file revision
-   (`notebook.py:211-215`); tests deliberately do not, because a test
+   (`monty/notebook.py:176-181`); tests deliberately do not, because a test
    that changes its answer when a neighbour changes is not a test.
 5. One failure SHOULD NOT block the rest. Unlike a notebook, where a
    failed cell blocks its dependents, tests are independent by

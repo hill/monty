@@ -5,7 +5,9 @@ import pytest
 
 from monty import dist as D
 from monty.cache import Cache
+from monty.check import Checker
 from monty.interp import Interpreter
+from monty.parser import parse
 from monty.runtime import Runtime, set_runtime
 
 
@@ -62,6 +64,39 @@ def golden(path: pathlib.Path, got: str, expected: pathlib.Path):
     assert got == expected.read_text(), f"{path} no longer prints what it did"
 
 
+def diags(src: str):
+    """Everything the checker says about a program."""
+    return Checker().check_program(parse(src)).diags
+
+
+def errors(src: str) -> list[str]:
+    return [d.message for d in diags(src)]
+
+
+def ok(src: str):
+    assert errors(src) == []
+
+
+def write(tmp_path, name: str, source: str):
+    path = tmp_path / name
+    path.write_text(source)
+    return path
+
+
+def run_main(project, source: str):
+    """Run `source` as the main file of a project, so `use` resolves
+    against that project's packages/ directory."""
+    main = project / "main.mt"
+    main.write_text(source)
+    return Interpreter(path=main).run(source)
+
+
+def errors_in(project, source: str) -> list[str]:
+    main = project / "main.mt"
+    main.write_text(source)
+    return [d.message for d in Checker(path=main).check_program(parse(source)).diags]
+
+
 # Every test file is one area of the language. The name is the marker,
 # so `pytest -m schemas` runs that area, and the summary at the end of a
 # run says which areas are working.
@@ -69,17 +104,25 @@ def golden(path: pathlib.Path, got: str, expected: pathlib.Path):
 AREAS = [
     ("golden", "test_golden", "golden output"),
     ("lexer", "test_lexer", "lexer"),
+    ("parser", "test_parser", "parser refusals"),
     ("roundtrip", "test_roundtrip", "parser and formatter"),
     ("mtsuite", "test_mtsuite", "test blocks in .mt files"),
     ("lang", "test_lang", "language core"),
     ("interp", "test_interp", "interpreter"),
     ("check", "test_check", "checker"),
+    ("types", "test_types", "type algebra"),
+    ("validate", "test_validate", "marshalling engine"),
+    ("signatures", "test_signatures", "builtin signatures"),
     ("dist", "test_dist", "distributions"),
     ("match", "test_match", "pattern matching"),
     ("doc", "test_doc", "doc comments"),
+    ("guide", "test_guide", "the guide"),
     ("sys", "test_sys", "the sys package"),
     ("web", "test_web", "the web package"),
     ("session", "test_session", "agent sessions"),
+    ("cache", "test_cache", "the model cache"),
+    ("openai_compat", "test_openai_compat", "openai-compatible provider"),
+    ("remote_provider", "test_remote_provider", "remote provider"),
     ("media", "test_media", "media"),
     ("pixels", "test_pixels", "pixels and colours"),
     ("schemas", "test_schemas", "schemas and marshalling"),
@@ -99,6 +142,8 @@ AREAS = [
     ("cli", "test_cli", "cli"),
     ("repl", "test_repl", "the repl"),
     ("lsp", "test_lsp", "language server"),
+    ("mentat", "test_mentat", "mentat"),
+    ("packaging", "test_packaging", "packaging"),
 ]
 
 _MARKER_FOR_MODULE = {module: marker for marker, module, _ in AREAS}
@@ -146,9 +191,6 @@ def pytest_runtest_logreport(report):
         tally["failed"] += 1
     elif report.skipped:
         tally["skipped"] += 1
-
-
-_TALLIES: dict = {}
 
 
 def pytest_terminal_summary(terminalreporter):

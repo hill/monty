@@ -7,7 +7,7 @@
 > examples. Everything else it could say belongs in a contract or a commit
 > message.
 
-Monty has `#` line comments, which the lexer discards (`monty/lexer.py:39`),
+Monty has `#` line comments, which the lexer discards (`monty/lexer.py:120-130`),
 and nothing else. There are no block comments, no doc comments and no
 imports. One file is one program. This note adds a doc comment that the
 checker reads and a minimal module form, and keeps block comments out on

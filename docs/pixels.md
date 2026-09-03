@@ -7,7 +7,7 @@
 > media-native, it is model-native.
 
 The essay this language comes from argues by analogy with text. Strings
-became first class when languages gave them both halves: `s.contains("cat")`
+became first class when languages gave them both halves, `s.contains("cat")`
 and `s[3]`. monty had the first half for images and nothing of the second.
 `find`, `count`, `text`, `ask` and `~` all reach for a model, all cost money
 and time, and all answer in judgements. An `Image` could not say how wide it
@@ -166,7 +166,7 @@ would be matching a field shape rather than a type, which is precisely the
 "temporary schema language inside the real type system" DESIGN.md warns
 about.
 
-Four channels, 0 to 255, alpha included and never dropped: an image with
+Four channels, 0 to 255, alpha included and never dropped. An image with
 transparency that arrived as opaque has been silently changed, and DESIGN.md
 forbids operations that silently discard information. A colour prints as
 `#1e1e2e` when it is opaque and `#1e1e2ecc` when it is not.
@@ -243,15 +243,16 @@ The result is a record, so its type prints with its fields sorted,
 reader writes them in. The element type must have value equality, so `num`,
 `str`, `bool`, `dur` and `Colour` qualify and records, media and functions do
 not. That refusal is a
-static error with a hint, and it is the honest boundary: grouping records by a
+static error with a hint, and it is the honest boundary. Grouping records by a
 key is `group_by`, a different feature, and it belongs in a note of its own.
 
 ## Rules
 
 1. The exact layer MUST NOT return evidence. A pixel is a fact, `width` is a
    fact, and neither is a `Dist`. DESIGN.md already forbids forcing
-   uncertainty onto deterministic transforms; this is the same rule applied to
-   measurement. Where the layers meet, the uncertainty stays in the selection:
+   uncertainty onto deterministic transforms, and this is the same rule applied
+   to measurement. Where the layers meet, the uncertainty stays in the
+   selection.
    `shot.find("bar")[0]` is uncertain about what it found, and the pixels
    inside it are exact.
 2. Attributes SHOULD be cheap and methods SHOULD do work. `width` reads a
@@ -303,7 +304,7 @@ DESIGN.md asks eight questions before anything joins the language.
    path, loses the view relationship, and cannot stop a program from reading
    detector coordinates as pixel coordinates or from comparing images of
    different sizes.
-6. **Is cost visible?** Yes, by the rule above: attributes are cheap, methods
+6. **Is cost visible?** Yes, by the rule above. Attributes are cheap, methods
    materialise, and no operation in the layer calls a model or the network.
 7. **Does it compose beyond one domain?** Yes. A video frame is an `Image`, so
    `film.frames(every: 1s)[0][10, 10]` worked the day this landed, and the same
@@ -319,11 +320,11 @@ Eight for eight.
 row, so the cheap spelling is honest.
 
 `pixels()` decodes once per `(path, box)` and keeps the buffer in the
-process. The key is the file's path, modification time and size rather than a
+process. It keys on the file's path, modification time and size rather than a
 content hash, because hashing reads the whole file and this cache exists to
-avoid reading it; a file rewritten under a watching program decodes again.
+avoid reading it. A file rewritten under a watching program decodes again.
 The cache is bounded by bytes and not by entries, because one 4K frame is
-33MB, and it evicts the oldest. Nothing goes in the disk cache: that cache
+33MB, and it evicts the oldest. Nothing goes in the disk cache, because that
 exists so a program does not pay a model twice, and a decode is not a model
 call.
 
@@ -350,10 +351,9 @@ identical 800x400 renders settle in 14ms, and 320,000 differing pixels take
   nothing, being images already.
 - **`deltae(a, b)`**, perceptual colour distance, as a number with its
   assumptions documented rather than as a tolerance with them hidden.
-- **A terminal presentation.** `hist` renders a distribution; a `View` that
-  renders a small crop as characters would make the second loop in the
-  workload disappear, which is a presentation question rather than an access
-  one.
+- **A terminal presentation.** `hist` renders a distribution. A `View` that
+  renders a small crop as characters would remove the second loop from the
+  workload, which is a presentation question rather than an access one.
 - **Colours in patterns.** `match c { colour("#1e1e2e") => ... }` needs
   literal patterns for a nominal type, which the pattern checker does not do
   yet.
@@ -364,40 +364,38 @@ identical 800x400 renders settle in 14ms, and 320,000 differing pixels take
 
 ## How it is built
 
-- `monty/ast.py`. `Span(start, stop)` (line 104) and `Pick(obj, x, y)`
-  (line 110), where each axis is an expression or a `Span`.
-- `monty/parser.py`. `subscript` (line 965) reads one key, and a comma makes
-  it two. One key still builds `Index` or `Slice`, so nothing about existing
-  subscripts changed. No lexer change: no new token and no new keyword.
-- `monty/types.py`. `COLOUR = Opaque("Colour")` (line 48), in the parser's
-  type name table (`monty/parser.py:10`) so a signature can say `Colour`.
-- `monty/check.py`. `pick` (line 1554) is the shape rule; `OPAQUE_ATTRS`
-  (line 2041) is the member table, consulted by `attr_expr` before its "has no
-  field" error and giving a `Region` asking for `label` a hint that names
-  `spatial.md`; `tolerance` (line 1374) is the shared refusal behind `near` on
-  colours and images; `equality` refuses two images; `_rgb` (line 1858) and
-  `_list_tally` (line 2112) are the new builtin and list method.
-- `monty/interp.py`. `eval_pick` (line 796) dispatches the four shapes;
-  `_tally` (line 1150) counts; `pixel_detail` (line 549) is what a failed
-  image assertion prints; `_near` grew a `Colour` and an `MImage` case.
-- `monty/media.py`. `Colour` (line 78) is a frozen dataclass with `luma`,
-  `distance` and a `monty_repr` that returns the hex; `colour_of_hex`
-  (line 129) parses the CSS forms; `MImage` gained `bounds`, `extent`, `attr`,
-  `at` (line 334), `row`, `column`, `view` (line 362), `m_pixels` (line 374)
-  and `compare` (line 383).
-- `monty/runtime.py`. `size` (line 103) reads a header and `pixels`
-  (line 119) is the one decode door, Pillow in process or the worker out of
-  it, with the byte-bounded buffer cache described above.
-- `monty/providers/worker.py`. `op_size` and `op_pixels` (line 136) beside
-  `op_crop`, writing a raw RGBA buffer to the scratch directory and returning
-  its path with the extent, so only the requested view crosses the pipe.
-- `monty/display.py`. `render` (line 281) carries a
+- `monty/ast.py`. `Span(start, stop)` and `Pick(obj, x, y)`, where each axis
+  is an expression or a `Span`.
+- `monty/parser.py`. `subscript` reads one key, and a comma makes it two. One
+  key still builds `Index` or `Slice`, so nothing about existing subscripts
+  changed. No lexer change, no new token and no new keyword.
+- `monty/types.py`. `COLOUR = Opaque("Colour")`, in the parser's type name
+  table (`monty/parser.py:8-15`) so a signature can say `Colour`.
+- `monty/check.py`. `pick` is the shape rule. `OPAQUE_ATTRS` is the member
+  table, consulted by `attr_expr` before its "has no field" error and giving a
+  `Region` asking for `label` a hint that names `spatial.md`. `tolerance` is
+  the shared refusal behind `near` on colours and images, and `equality`
+  refuses two images. `rgb` and the `tally` list method are the new builtin
+  and method.
+- `monty/interp.py`. `eval_pick` dispatches the four shapes, `_tally` counts,
+  and `pixel_detail` is what a failed image assertion prints. `_near` grew a
+  `Colour` and an `MImage` case.
+- `monty/media.py`. `Colour` is a frozen dataclass with `luma`, `distance`
+  and a `monty_repr` that returns the hex. `colour_of_hex` parses the CSS
+  forms. `MImage` gained `bounds`, `extent`, `attr`, `at`, `row`, `column`,
+  `view`, `m_pixels` and `compare`.
+- `monty/runtime.py`. `size` reads a header and `pixels` is the one decode
+  door, Pillow in process or the worker out of it, with the byte-bounded
+  buffer cache described above.
+- `monty/providers/worker.py`. `op_size` and `op_pixels` beside `op_crop`,
+  writing a raw RGBA buffer to the scratch directory and returning its path
+  with the extent, so only the requested view crosses the pipe.
+- `monty/display.py`. `render` carries a
   `application/vnd.monty.colour+json` payload, and `_list_data` was lifted out
-  of `render` to keep it under the complexity lint. `monty/notebook.py`
-  (line 530) draws it as a swatch beside the hex and the luma.
-- `monty/format.py`. `pick_source` (line 419), so `monty fmt` round-trips a
-  two-key subscript and `tests/test_roundtrip.py` covers it over the whole
-  corpus.
+  of `render` to keep it under the complexity lint. `monty/notebook.py` draws
+  it as a swatch beside the hex and the luma.
+- `monty/format.py`. `pick_source`, so `monty fmt` round-trips a two-key
+  subscript and `tests/test_roundtrip.py` covers it over the whole corpus.
 - `monty/lsp.py` and `editors/vscode/syntaxes/monty.tmLanguage.json`. Hovers
   and completions for `rgb`, `colour`, `pixels` and `tally`, and `Colour` in
   the type pattern the website highlights with.
@@ -409,7 +407,7 @@ identical 800x400 renders settle in 14ms, and 320,000 differing pixels take
   be the one part of the language its own test suite cannot run.
 - `examples/chart.ppm`. An eight by six fixture in P3, which is ASCII, so the
   picture a test asserts on is legible in the diff.
-- Tests. `tests/test_pixels.py` is 44 of them: the shape rule as types and as
+- Tests. `tests/test_pixels.py` is 44 of them, covering the shape rule as types and as
   values, the coordinate order, relative slicing, clamping, both coordinate
   failures, colour parsing and presentation, the tolerance refusals, the
   failed-assertion report, `tally` ordering and ties, and the join with
@@ -425,7 +423,7 @@ identical 800x400 renders settle in 14ms, and 320,000 differing pixels take
   text escaped that by getting both layers rather than by replacing the low
   one.
 - Pike, [Strings, bytes, runes and characters in Go](https://go.dev/blog/strings)
-  (2013). A first-class text type keeps exact indexing underneath its
+  (2013). A dedicated text type keeps exact indexing underneath its
   semantic operations, and says which is which.
 - [NumPy basic indexing](https://numpy.org/doc/stable/user/basics.indexing.html).
   The rule that an integer index drops a dimension and a slice keeps it.

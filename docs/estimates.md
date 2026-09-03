@@ -80,7 +80,7 @@ distribution works on it.
    computed from data. It is a statement of belief, and the doc string of
    the operator says so.
 3. `dur to dur` SHOULD wait. `Dist[dur]` has no `mean`, `sd` or `hist`
-   support today (`monty/dist.py:94-98` rejects non-numeric samples), so
+   support today (`monty/dist.py:193-196` rejects non-numeric samples), so
    `20s to 40s` is a type error until that lands.
 4. `to` SHOULD NOT chain or take a third argument for the median. A skewed
    interval is a different constructor, if it is ever needed.

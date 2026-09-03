@@ -10,8 +10,8 @@ from monty.check import Checker
 from monty.parser import parse
 
 EXAMPLES = (
-    sorted(Path("examples").glob("*.mt"))
-    + sorted(Path("web").glob("*.mt"))
+    sorted(Path("examples").rglob("*.mt"))
+    + sorted(Path("web").rglob("*.mt"))
 )
 OUTPUT = Path(__file__).parent / "golden" / "examples"
 # These need something built, downloaded or reachable first, so they are

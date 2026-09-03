@@ -2,11 +2,11 @@
 the guarantee that checking never imports it."""
 
 import pytest
+from conftest import errors_in, run_main
 
 from monty.check import Checker
 from monty.errors import MontyError
 from monty.format import format_source
-from monty.interp import Interpreter
 from monty.parser import parse
 
 DECL = """\
@@ -52,18 +52,6 @@ def package(tmp_path):
     (directory / "handles.mt").write_text(DECL)
     (directory / "native.py").write_text(IMPL)
     return tmp_path
-
-
-def run_main(project, source: str):
-    main = project / "main.mt"
-    main.write_text(source)
-    return Interpreter(path=main).run(source)
-
-
-def errors_in(project, source: str) -> list[str]:
-    main = project / "main.mt"
-    main.write_text(source)
-    return [d.message for d in Checker(path=main).check_program(parse(source)).diags]
 
 
 # declarations

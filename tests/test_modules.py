@@ -2,8 +2,8 @@
 check/load split that keeps linting free of side effects."""
 
 import pytest
+from conftest import errors_in, run_main
 
-from monty.check import Checker
 from monty.errors import MontyError
 from monty.format import format_source
 from monty.interp import Interpreter
@@ -35,18 +35,6 @@ def project(tmp_path):
     package.mkdir(parents=True)
     (package / "mathx.mt").write_text(PACKAGE)
     return tmp_path
-
-
-def run_main(project, source: str):
-    main = project / "main.mt"
-    main.write_text(source)
-    return Interpreter(path=main).run(source)
-
-
-def errors_in(project, source: str) -> list[str]:
-    main = project / "main.mt"
-    main.write_text(source)
-    return [d.message for d in Checker(path=main).check_program(parse(source)).diags]
 
 
 # namespaces

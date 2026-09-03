@@ -1,8 +1,8 @@
 """Schema types, Json marshalling, as/as?, two-name as, ??, spread, T[]."""
 
 import pytest
+from conftest import errors
 
-from monty.check import Checker
 from monty.errors import MontyError
 from monty.format import format_source
 from monty.interp import Interpreter
@@ -22,10 +22,6 @@ type Receipt = {
 """
 
 GOOD = '{"vendor": "ACME", "total": 42.5, "items": [{"label": "widget", "qty": 2}]}'
-
-
-def errors(src: str) -> list[str]:
-    return [d.message for d in Checker().check_program(parse(src)).diags]
 
 
 # marshalling

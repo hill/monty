@@ -1,16 +1,11 @@
 """String interpolation, anonymous fn expressions and reduce."""
 
 import pytest
+from conftest import errors
 
-from monty.check import Checker
 from monty.errors import MontyError
 from monty.format import format_source
 from monty.parser import parse
-
-
-def errors(src: str) -> list[str]:
-    return [d.message for d in Checker().check_program(parse(src)).diags]
-
 
 # string interpolation
 

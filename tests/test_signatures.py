@@ -143,12 +143,11 @@ def test_every_declared_list_and_string_method_runs():
 
 @pytest.mark.parametrize("key", sorted(SIGNATURES), ids=lambda k: f"{k[0]}.{k[1]}")
 def test_a_call_matches_its_declared_return_type(key):
-    sig = SIGNATURES[key]
-    src, binding = call_source(sig)
-    found = infer(src)
     if key in LOOSE_RETURN:
         pytest.skip(LOOSE_RETURN[key])
-    assert found == render(bind(sig.ret, binding))
+    sig = SIGNATURES[key]
+    src, binding = call_source(sig)
+    assert infer(src) == render(bind(sig.ret, binding))
 
 
 @pytest.mark.parametrize("key", sorted(SIGNATURES), ids=lambda k: f"{k[0]}.{k[1]}")

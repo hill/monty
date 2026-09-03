@@ -1,0 +1,19 @@
+8 photos in the inbox
+
+  photo_01.jpg  ->  document/  (0.289)
+  photo_02.jpg  ->  unsorted/  (-0.133)
+  photo_03.jpg  ->  portrait/  (0.531)
+  photo_04.jpg  ->  document/  (0.264)
+  photo_05.jpg  ->  screenshot/  (0.374)
+  photo_06.jpg  ->  landscape/  (0.612)
+  photo_07.jpg  ->  document/  (0.132)
+  photo_08.jpg  ->  landscape/  (0.523)
+
+  3  document
+  2  landscape
+  1  unsorted
+  1  portrait
+  1  screenshot
+
+inbox now holds 0, /tmp/monty-inbox/sorted holds 8
+what moved where: /tmp/monty-inbox/manifest.tsv

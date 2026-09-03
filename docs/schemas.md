@@ -66,8 +66,8 @@ Four additions turn a type into a schema.
 4. Required and optional. `tax: num?` may be absent and becomes `missing`.
    Every other field is required. A required field that is absent or fails
    its constraint is a validation failure, which closes the gap
-   `docs/errors.md` names, where `ask` today marks every field optional
-   (`monty/check.py:836`).
+   `docs/errors.md` names, where the inline `ask` schema marks every field
+   optional (`monty/methods.py:341-354`).
 
 A constraint is part of the type, so `fn pay(total: num where it >= 0)`
 is a precondition and the checker enforces it at every call with a literal
@@ -175,7 +175,7 @@ type lie about what the data looked like.
 3. A validation failure SHOULD report every issue with its path, not the
    first one.
 4. Conversion SHOULD NOT coerce silently. A string in a number field fails.
-   `_coerce_record` (`monty/media.py:49-64`) goes away with the string
+   `_coerce_record` (`monty/media.py:62-74`) goes away with the string
    schema language.
 5. Constraints SHOULD be pure. No model calls, no file reads, no effects in
    a `where`.
@@ -322,9 +322,9 @@ The note is implemented with these deviations.
 11. A conversion failure reads `raw does not fit Receipt`, not "is not
     a Receipt", because an article in front of a type name is wrong as
     often as it is right (`a R[]`).
-8. A field with both `?` and a default is a parse error; a default
+8. A field with both `?` and a default is a parse error. A default
    already means the field is never missing.
 9. `str in ["USD", "AUD", ...]` is sugar for a literal union, for the
    long lists where an `or` chain stops reading. Both spellings build
-   the same type; the canonical presentation uses `or` up to three
+   the same type. The canonical presentation uses `or` up to three
    members and `in [...]` beyond.

@@ -29,12 +29,12 @@ if tax == missing {
 `num?` says a value may be absent. A `num` flows into a `num?` slot without
 ceremony. A `num?` does not flow into a `num` slot, and that refusal is the
 whole discipline. The checker narrows `tax` from `num?` to `num` in the
-`else` branch and to `missing` in the `then` branch (`monty/check.py:257-278`).
+`else` branch and to `missing` in the `then` branch (`monty/check.py:1214-1235`).
 
 Narrowing is deliberately small. It works on a bare name compared to
 `missing` with `==` or `!=`, inside an `if`, and nowhere else. `r.tax ==
-missing` does not narrow, which is why `examples/receipts.monty` binds the
-field first.
+missing` does not narrow, so a program reading a field out of a record binds
+it to a name first.
 
 Why a value and not an exception. Absence is common, expected and local. A
 program that reads a thousand receipts does not want control flow to jump
@@ -47,18 +47,17 @@ absent makes every use a guess. Hoare called null references his billion
 dollar mistake, and the fix in every language since has been to put absence
 in the type.
 
-Two changes would make absence easier to use.
+Two things make absence easier to use, and the language has both.
 
-The literal `missing` SHOULD type as a polymorphic optional. Today
-`case A.Missing()` returns the type `missing` (`monty/check.py:338-339`), so
-`let x = missing` gives `x` a type nothing else can be assigned to. Returning
-`OptT(Var())` instead, with an `OptT` to `OptT` rule in `assignable`
-(`monty/types.py:94-126`), lets `let x = missing` then `x = 3` infer `num?`,
-and lets `[missing, 1]` infer `list[num?]`. The equality rule that rejects
-`1 == missing` as "can never be missing" (`monty/check.py:468-475`) must then
-treat an unbound optional the same as `missing`, or the guard stops firing.
+The literal `missing` types as a polymorphic optional. `case A.Missing()`
+returns `OptT(Var())` (`monty/check.py:1310-1313`), so `let x = missing`
+followed by `x = 3` infers `num?`, and `[missing, 1]` infers `num?[]`. The
+`OptT` to `OptT` rule in `assignable` (`monty/types.py:483-486`) is what lets
+the two meet. The equality rule that rejects `1 == missing` as "can never be
+missing" (`monty/check.py:1648-1655`) treats an unbound optional the same as
+`missing`, so the guard still fires.
 
-A default operator SHOULD exist.
+A default operator.
 
 ```monty
 let tax = receipt.tax ?? 0
@@ -67,7 +66,7 @@ fn total(t: num?, shipping: num?) -> num {
 }
 ```
 
-`T? ?? T -> T`. This is now implemented. The right side is evaluated only when the left is missing, so
+`T? ?? T -> T`. The right side is evaluated only when the left is missing, so
 a default that calls a model does not run when the value is present. It is
 right-associative so `a ?? b ?? 0` reads as a chain of fallbacks. It binds
 tighter than the comparisons and looser than `~`, so `r.total ?? 0 > 5` is
@@ -98,7 +97,7 @@ A failure is a `MontyError` with a message, a line and an optional hint
 (`monty/errors.py`). There is no `try` and no `catch`. In a script, the
 process exits with the message. In a notebook, the cell is the recovery
 boundary. The failing cell shows the error, every later cell in the run is
-`blocked` (`monty/notebook.py:200-207`), and cells that did not depend on
+`blocked` (`monty/notebook.py:240-243`), and cells that did not depend on
 the failure keep their outputs.
 
 This is Erlang's let-it-crash with the notebook graph as the supervisor.
@@ -156,56 +155,20 @@ cost and provenance rather than failure. It waits.
 
 ## Known gaps
 
-`ask` with a schema types every field optional (`monty/check.py:836`), so a
-receipt with no total is a valid record with `total == missing`. DESIGN.md,
-"Optionality must be meaningful", says a missing required field is a failed
-extraction. There is no required field today, so there is no failed
-extraction.
+A named schema is strict. `img.ask(Receipt) as Receipt` validates against the
+declared type, so a required field that is absent or malformed is a failed
+extraction with an issue naming the field.
 
-`_coerce_record` (`monty/media.py:49-64`) turns a bad number into `missing`
-but turns any value into a `bool` or a `str` without complaint. DESIGN.md,
-"It should not silently discard information", forbids coercing malformed
-fields into plausible values.
+The inline schema form is not. `img.ask({total: "num"})` types every field
+optional (`monty/methods.py:341-354`), so a receipt with no total is a valid
+record with `total == missing`. `_coerce_record` (`monty/media.py:62-74`)
+turns a bad number into `missing` but turns any value into a `bool` or a
+`str` without complaint. DESIGN.md, "It should not silently discard
+information", forbids coercing malformed fields into plausible values.
 
-The intended fix follows this note's split. A required field that is absent
-or malformed is a failed extraction, so the cell fails with a message naming
-the field. An optional field that is absent is `missing`. Coercion, if the
-schema asks for it, is recorded in the extraction's provenance. That needs
-schema syntax for required fields and an extraction provenance record, and
-both belong to the schema work DESIGN.md describes under "Schema-directed
-model output".
-
-## Proposed implementation
-
-The two absence changes are small.
-
-- `monty/check.py`. `case A.Missing()` returns `OptT(Var())`. `equality`
-  treats an `OptT` whose inner type is an unbound `Var` as `MISSING`.
-  `Checker.binary` dispatches `??` to a rule that requires an `OptT` on the
-  left, accepts a `T` or a `T?` on the right, and returns `T` or `T?`.
-- `monty/types.py`. An `OptT` to `OptT` case in `assignable`, and
-  `pretty_type` prints an unbound optional as `missing`.
-- `monty/lexer.py`. `??` joins `TWO_CHAR`. The type `num??` stops parsing as
-  a double optional, which nothing uses.
-- `monty/parser.py`. A right-associative `coalesce` level between comparison
-  and `similarity`. `monty/format.py` needs the precedence entry and a
-  right-associative case in its parenthesising rule.
-- `monty/interp.py`. `??` joins `and` and `or` in the short-circuit branch.
-- `monty/lsp.py`. `_word_at` matches two-character operators. A hover entry.
-- Tests. `tests/test_lang.py` covers `missing ?? 3`, a record field, and
-  laziness of the right side. `tests/test_check.py` covers the polymorphic
-  literal, `list[num?]`, the `??` types, the `1 ?? 2` error and the `1 ==
-  missing` error. `tests/test_format.py` covers `x ?? 0 > 5` and
-  `(a ?? b) ?? c`.
-- `examples/tour.monty`. One line, `print(nothing ?? 0)`.
-- `editors/`. Four files the list above misses, and every operator since
-  has needed all four. `tree-sitter-monty/grammar.js` for the rule and its
-  `PREC` entry, `tree-sitter-monty/queries/highlights.scm` for the colour,
-  `vscode/syntaxes/monty.tmLanguage.json` for a pattern ordered before any
-  rule that would match a prefix of the new spelling, and
-  `vim/syntax/monty.vim` for `montyEvidence`. A corpus case in
-  `tree-sitter-monty/test/corpus/expressions.corpus` records the grouping,
-  and `just grammar-test` proves the grammar and the parser agree.
+The fix is to give the inline form the same provenance the named form has,
+so a coercion is recorded rather than silent. That belongs to the schema
+work DESIGN.md describes under "Schema-directed model output".
 
 ## Sources
 
