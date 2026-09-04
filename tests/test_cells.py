@@ -369,3 +369,12 @@ def test_delete_removes_a_cell_and_its_marker():
 
     document = parse_notebook("# %% one\nlet a = 1\n# %% two\na\n")
     assert document.delete_cell(0) == "# %% two\na\n"
+
+
+def test_convert_turns_code_into_a_comment_block_and_back():
+    from monty.cells import parse_notebook
+
+    document = parse_notebook("# %% one\nlet a = 1\n\n# %% two\na\n")
+    as_text = document.convert_cell(0, "markdown")
+    assert as_text == "# %% [markdown] one\n# let a = 1\n\n# %% two\na\n"
+    assert parse_notebook(as_text).convert_cell(0, "code") == "# %% one\nlet a = 1\n\n# %% two\na\n"

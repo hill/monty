@@ -255,6 +255,32 @@ def visible(point):
     return inside
 
 
+_OFFSETS = ((-0.25, -0.25), (0.25, -0.25), (-0.25, 0.25), (0.25, 0.25))
+
+
+def coverage(point, size):
+    """How much of a box of this width around a chromaticity lies inside
+    the locus, from four sub-samples. Blending a pixel's colour by this at
+    the edge is what keeps a painted diagram from looking stepped."""
+    x, y, s = float(point["x"]), float(point["y"]), float(size)
+    inside = sum(visible({"x": x + dx * s, "y": y + dy * s}) for dx, dy in _OFFSETS)
+    return inside / 4
+
+
+def gamut_coverage(point, luminance, size):
+    """How much of a box around a chromaticity the display can show at
+    this luminance, from four sub-samples, for the same reason."""
+    x, y, s = float(point["x"]), float(point["y"]), float(size)
+    inside = 0
+    for dx, dy in _OFFSETS:
+        sample = {"x": x + dx * s, "y": y + dy * s}
+        if sample["y"] <= 0:
+            continue
+        if in_gamut(linear_of_xyz(xyz_of_xy(sample, luminance))):
+            inside += 1
+    return inside / 4
+
+
 def wavelength(nm):
     """The hue of one wavelength as the display shows it: the matching
     functions give a point outside the gamut for every spectral colour,

@@ -202,6 +202,10 @@ def test_the_browser_runs_unsaved_text_and_saves_only_on_request(tmp_path):
             method="POST",
         )
         with urlopen(request) as response:
+            if response.headers.get("Content-Type", "").startswith("application/x-ndjson"):
+                # A run streams a line per cell and ends with the notebook.
+                lines = [line for line in response.read().decode().splitlines() if line.strip()]
+                return json.loads(lines[-1])["notebook"]
             return json.load(response)
 
     try:
@@ -424,3 +428,56 @@ def test_restructure_writes_the_file_and_keeps_unsaved_edits(tmp_path):
     assert "# %% [markdown] note\n" in path.read_text()
     session.restructure({}, session.document.revision, {"op": "delete", "index": 1})
     assert path.read_text() == "# %% one\nlet a = 2\n# %% two\na\n"
+
+
+def test_the_terminal_reads_the_notebook_and_leaves_it_alone(tmp_path):
+    from monty.notebook import NotebookSession
+
+    path = tmp_path / "n.mt"
+    path.write_text("# %% one\nlet a = 40\n")
+    session = NotebookSession(path)
+    session.run()
+    found = session.scratch("let b = a + 2\nprint(b)\nb * 2")
+    assert found["error"] is None
+    assert [bundle.data["text/plain"] for bundle in found["outputs"]] == ["42", "84"]
+    assert "b" not in session.interpreter.globals.vars
+    assert "b" not in session.interpreter.checker.module
+    assert session.scratch("nope")["error"].startswith("error")
+
+
+def test_a_text_cell_carries_its_typst_maths(tmp_path):
+    import shutil
+
+    import pytest
+
+    from monty.notebook import NotebookSession
+
+    if shutil.which("typst") is None:
+        pytest.skip("typst is not installed")
+    path = tmp_path / "n.mt"
+    path.write_text("# %% [markdown] note\n# Energy is $E = m c^2$ and\n#\n# $$ integral_0^1 x dif x $$\n")
+    session = NotebookSession(path)
+    payload = session.cell_payload(0, lambda artifact: "")
+    assert set(payload["math"]) == {"$E = m c^2", "$$integral_0^1 x dif x"}
+    assert all(image.startswith("<svg") for image in payload["math"].values())
+
+
+def test_the_terminal_runs_the_notebook_when_nothing_has(tmp_path):
+    from monty.notebook import NotebookSession
+
+    path = tmp_path / "n.mt"
+    path.write_text("# %% one\nlet a = 40\n")
+    session = NotebookSession(path)
+    found = session.scratch("a + 2")
+    assert found["error"] is None
+    assert [bundle.data["text/plain"] for bundle in found["outputs"]] == ["42"]
+
+
+def test_the_terminal_completes_names_from_the_notebook(tmp_path):
+    from monty.notebook import NotebookSession
+
+    path = tmp_path / "n.mt"
+    path.write_text("# %% one\nlet crowd = 40\nlet receipt = {vendor: \"a\", total: 2}\n")
+    session = NotebookSession(path)
+    assert "crowd" in session.complete("cr", "cr")
+    assert set(session.complete("", "receipt.")) >= {"total", "vendor"}

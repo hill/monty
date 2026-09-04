@@ -18,6 +18,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import dist as D
+from . import typst
 from .builtins import BUILTINS
 from .cells import CellAnalysis, analyze_cell, notebook_errors, parse_notebook
 from .display import Artifact, RenderBundle, Slider, render
@@ -323,10 +324,50 @@ class NotebookSession:
                 inserted = after + 1
             elif kind == "delete":
                 updated = document.delete_cell(int(operation["index"]))
+            elif kind == "kind":
+                updated = document.convert_cell(int(operation["index"]), operation.get("kind", "code"))
             else:
                 raise ValueError(f"unknown structure operation {kind!r}")
             self._write(updated, current_source)
             return inserted
+
+    def scratch(self, source: str) -> dict:
+        """Evaluate a line in the notebook's interpreter and put its
+        bindings back afterwards, so the terminal reads every cell's
+        values and writes nothing into the notebook or its state."""
+        with self.lock:
+            if self.interpreter is None:
+                self.run()
+            interpreter = self.interpreter
+            checker = interpreter.checker
+            saved = (dict(interpreter.globals.vars), dict(checker.module), dict(checker.type_defs))
+            output = StringIO()
+            try:
+                with redirect_stdout(output):
+                    result = interpreter.run(source, autouse=True)
+                outputs = []
+                if output.getvalue():
+                    outputs.append(RenderBundle({"text/plain": output.getvalue().rstrip("\n")}, {"stream": "stdout"}))
+                if result is not None:
+                    outputs.append(render(result))
+                return {"outputs": outputs, "error": None}
+            except MontyError as error:
+                return {"outputs": [], "error": error.render()}
+            except Exception as error:  # noqa: BLE001 - the terminal is an execution boundary
+                return {"outputs": [], "error": f"error: {error}"}
+            finally:
+                for store, kept in zip((interpreter.globals.vars, checker.module, checker.type_defs), saved):
+                    store.clear()
+                    store.update(kept)
+
+    def complete(self, text: str, line: str) -> list[str]:
+        """Names that could finish the word being typed in the terminal."""
+        from .repl import completion_candidates
+
+        with self.lock:
+            if self.interpreter is None:
+                self.run()
+            return completion_candidates(text, line, self.interpreter)
 
     def _saved_source(self, revision: str) -> str:
         current_source = _read_source(self.path)
@@ -364,6 +405,7 @@ class NotebookSession:
                 "name": cell.name,
                 "marked": cell.marker is not None,
                 "source": cell.display_source,
+                "math": typst.render_all(cell.display_source) if cell.kind == "markdown" else {},
                 "start_line": cell.start_line,
                 "definitions": sorted(analysis.definitions),
                 "references": sorted(analysis.references),
@@ -382,6 +424,8 @@ class NotebookSession:
             return {
                 "path": str(self.path),
                 "name": self.path.name,
+                "version": _version(),
+                "vscode": f"vscode://file/{self.path.resolve()}",
                 # What a later save is measured against: the file as it was
                 # read, not the unsaved text the cells may be showing.
                 "revision": self.saved_revision,
@@ -460,8 +504,18 @@ function renderContents(cells) {
   document.querySelectorAll("section.cell").forEach(section => observer.observe(section));
 }
 
+let MATH = {};
+
 function inline(text) {
   return esc(text)
+    .replace(/\^\[([^\]]+)\]/g, '<span class=sidenote-ref></span><span class=sidenote>$1</span>')
+    .replace(/\$\$([^$]+)\$\$|\$([^$\n]+)\$/g, (whole, block, span) => {
+      const raw = (block != null ? block : span).trim().replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+      const key = (block != null ? "$$" : "$") + raw;
+      const image = MATH[key];
+      if (!image) return `<code class=math-source>${whole}</code>`;
+      return `<span class="math${block != null ? " display" : ""}">${image}</span>`;
+    })
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\[([^\]]+)\]\(([^\s)]+)\)/g, '<a href="$2">$1</a>')
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
@@ -673,32 +727,279 @@ function renderBundle(bundle) {
 
 function renderNotebook(data, drafts = {}) {
   notebook = data;
-  document.title = `${data.name} — monty`;
+  document.title = data.name;
   document.querySelector("#title").textContent = data.name;
   const root = document.querySelector("#notebook");
   notice("");
   const top = data.cells.length && data.cells[0].marked ? between(-1) : "";
-  root.innerHTML = top + data.cells.map(cell => {
+  root.innerHTML = top + data.cells.map(cell => cellHtml(cell, drafts)).join("") + `<footer class=book><i>${esc(data.name)}</i><span>a monty notebook</span></footer>`;
+  renderContents(data.cells);
+  renderStatus();
+}
+
+function cellHtml(cell, drafts = {}) {
+  {
     const editable = !window.__MONTY_STATIC__ && cell.marked;
     const name = editable
       ? `<code class="name${cell.name ? "" : " unnamed"}" title="Rename" onclick="renameCell(${cell.index})">${esc(cell.name || "unnamed")}</code>`
       : (cell.name ? `<code class=name>${esc(cell.name)}</code>` : "");
-    const remove = editable ? `<button onclick="deleteCell(${cell.index})">Delete</button>` : "";
+    const remove = editable ? icon("delete", "Delete cell", `deleteCell(${cell.index})`) : "";
     const source = Object.hasOwn(drafts, cell.index) ? drafts[cell.index] : cell.source;
     if (cell.kind === "markdown") {
-      const editor = window.__MONTY_STATIC__ ? "" : `<details><summary>Edit</summary>${editorHtml(source, true)}<button onclick="saveChanges()">Save</button>${remove}</details>`;
-      return `<section class="cell markdown" id="cell-${cell.index}" data-cell=${cell.index}><aside>${name}</aside><div>${markdown(source)}${editor}</div></section>${between(cell.index)}`;
+      MATH = cell.math || {};
+      const switchKind = editable ? icon("code", "Make this a code cell", `convertCell(${cell.index}, 'code')`) : "";
+      const tools = window.__MONTY_STATIC__ ? "" : `<div class=tools>${icon("save", "Save", "saveChanges()")}${switchKind}${remove}</div>`;
+      const editor = window.__MONTY_STATIC__ ? "" : `<div class=draft hidden>${editorHtml(source, true)}</div>`;
+      return `<section class="cell markdown" id="cell-${cell.index}" data-cell=${cell.index}><aside>${name}${tools}</aside><div><div class=preview ondblclick="editText(${cell.index})">${markdown(source)}</div>${editor}</div></section>${between(cell.index)}`;
     }
     const outputs = cell.outputs.map(renderBundle).join("");
     const operations = cell.operations.length
       ? `<div class=provenance>${cell.operations.map(operation => `<span class="${operation.status}">${esc(operation.operation)}, ${esc(operation.status)}, ${esc(operation.provider)}, input ${esc(operation.input)}</span>`).join("")}</div>`
       : "";
-    const controls = window.__MONTY_STATIC__ ? "" : `<button onclick="runCell(${cell.index})">Run</button><button onclick="saveChanges()">Save</button>${remove}`;
+    const switchKind = editable ? icon("text", "Make this a text cell", `convertCell(${cell.index}, 'markdown')`) : "";
+    const controls = window.__MONTY_STATIC__ ? "" : `<div class=tools>${icon("run", "Run cell", `runCell(${cell.index})`)}${icon("save", "Save", "saveChanges()")}${switchKind}${remove}</div>`;
     const state = [cell.status, cell.effectful ? "waits for a run" : ""].filter(Boolean).join(", ");
     return `<section class="cell code ${cell.status}" id="cell-${cell.index}" data-cell=${cell.index}><aside>${name}<em>${esc(state)}</em>${controls}</aside><div>${editorHtml(source, false)}${cell.error ? `<pre class=error>${esc(cell.error)}</pre>` : ""}<div class=output>${outputs}${operations}</div></div></section>${between(cell.index)}`;
-  }).join("");
-  renderContents(data.cells);
+  }
 }
+
+// A run streams one line per cell as it settles. The page marks the
+// planned cells as running, swaps each one in as its line arrives, and
+// keeps a clock in the status bar, since a cell may be a long job.
+let running = null;
+
+function markRunning(indexes) {
+  running = {planned: indexes, done: 0, started: performance.now()};
+  for (const index of indexes) {
+    const section = document.querySelector(`#cell-${index}`);
+    if (!section) continue;
+    section.classList.add("running");
+    const state = section.querySelector("aside em");
+    if (state) state.textContent = "running";
+  }
+  clearInterval(running.clock);
+  running.clock = setInterval(renderStatus, 250);
+  renderStatus();
+}
+
+function settle(cell, drafts) {
+  notebook.cells[cell.index] = cell;
+  const section = document.querySelector(`#cell-${cell.index}`);
+  if (section) {
+    const next = section.nextElementSibling;
+    section.outerHTML = cellHtml(cell, drafts);
+    if (next && next.classList.contains("between")) next.remove();
+  }
+  if (running) running.done += 1;
+  renderStatus();
+}
+
+async function streamRun(request) {
+  const drafts = request.sources;
+  const response = await fetch("/api/run", {method:"POST", headers:{"X-Monty-Token": token, "Content-Type": "application/json"}, body:JSON.stringify(request)}).catch(() => {
+    throw new Error("The notebook server is not running. Start it again with monty notebook and open the address it prints.");
+  });
+  if (!response.ok) throw new Error((await response.json()).error || response.statusText);
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffered = "";
+  for (;;) {
+    const {value, done} = await reader.read();
+    if (done) break;
+    buffered += decoder.decode(value, {stream:true});
+    const lines = buffered.split("\n");
+    buffered = lines.pop();
+    for (const text of lines) {
+      if (!text.trim()) continue;
+      const event = JSON.parse(text);
+      if (event.plan) markRunning(event.plan);
+      else if (event.cell) settle(event.cell, drafts);
+      else if (event.error) throw new Error(event.error);
+      else if (event.notebook) {
+        const finished = running ? {count: running.planned.length, seconds: (performance.now() - running.started) / 1000} : null;
+        clearInterval(running && running.clock);
+        running = null;
+        renderNotebook(event.notebook, drafts);
+        if (finished) lastRun = finished;
+        renderStatus();
+      }
+    }
+  }
+}
+
+let lastRun = null;
+
+
+function renderStatus() {
+  if (!notebook) return;
+  const cells = notebook.cells.filter(cell => cell.kind === "code");
+  const stale = cells.filter(cell => cell.status === "stale").length;
+  const errors = cells.filter(cell => cell.status === "error" || cell.status === "blocked").length;
+  const unsaved = Object.keys(changedSources()).length;
+  const parts = [`${cells.length} code cells`];
+  if (running) {
+    const seconds = ((performance.now() - running.started) / 1000).toFixed(1);
+    parts.push(`<span class=pulse></span>running ${Math.min(running.done + 1, running.planned.length)} of ${running.planned.length}, ${seconds}s`);
+  } else if (lastRun) {
+    parts.push(`ran ${lastRun.count} in ${lastRun.seconds.toFixed(1)}s`);
+  }
+  if (stale) parts.push(`${stale} stale`);
+  if (errors) parts.push(`${errors} failed`);
+  parts.push(unsaved ? `${unsaved} unsaved` : "saved");
+  const left = document.querySelector("#status .left");
+  left.textContent = notebook.path || notebook.name;
+  left.onclick = window.__MONTY_STATIC__ ? null : () => api("/api/reveal", {method:"POST", body:"{}"}).catch(error => notice(error.message));
+  left.classList.toggle("reveal", !window.__MONTY_STATIC__);
+  document.querySelector("#status .middle").innerHTML = parts.join(", ");
+  document.querySelector("#status .right").innerHTML = window.__MONTY_STATIC__ ? `monty ${esc(notebook.version || "")}` : [
+    `<a href="${esc(notebook.vscode || "#")}">VS Code</a>`,
+    icon("terminal", "Terminal", "toggleTerminal()"),
+    `<span>monty ${esc(notebook.version || "")}</span>`,
+  ].join("");
+}
+
+document.addEventListener("input", () => renderStatus());
+
+// A text cell shows its rendering until a double click, then its editor
+// until the editor is left, when the rendering catches up with the draft.
+function editText(index) {
+  const section = document.querySelector(`#cell-${index}`);
+  const draft = section.querySelector(".draft");
+  if (!draft) return;
+  section.querySelector(".preview").hidden = true;
+  draft.hidden = false;
+  draft.querySelector("textarea").focus();
+}
+
+function leaveText(section) {
+  const draft = section.querySelector(".draft");
+  const preview = section.querySelector(".preview");
+  MATH = notebook.cells[Number(section.dataset.cell)].math || {};
+  preview.innerHTML = markdown(draft.querySelector("textarea").value);
+  preview.hidden = false;
+  draft.hidden = true;
+}
+
+document.addEventListener("focusout", event => {
+  const section = event.target.closest ? event.target.closest("section.markdown") : null;
+  if (section && event.target.matches("textarea")) leaveText(section);
+});
+
+function convertCell(index, kind) {
+  structure({op:"kind", index, kind});
+}
+
+// The terminal: a line evaluated in the notebook's interpreter, with its
+// bindings put back afterwards, so nothing typed here lands in the file
+// or in the cells.
+const history = [];
+let historyAt = 0;
+
+function toggleTerminal(open) {
+  const panel = document.querySelector("#terminal");
+  const show = open == null ? panel.hidden : open;
+  panel.hidden = !show;
+  document.body.classList.toggle("terminal-open", show);
+  if (show) panel.querySelector("textarea").focus();
+}
+
+function terminalInput() {
+  return document.querySelector("#terminal textarea");
+}
+
+function setTerminal(text) {
+  const input = terminalInput();
+  input.value = text;
+  input.previousElementSibling.innerHTML = highlight(text);
+  input.setSelectionRange(text.length, text.length);
+}
+
+let candidates = [];
+let candidateAt = 0;
+
+function showCandidates(found) {
+  const list = document.querySelector("#terminal .candidates");
+  candidates = found;
+  candidateAt = 0;
+  list.innerHTML = found.map((name, i) => `<li class="${i === 0 ? "selected" : ""}">${esc(name)}</li>`).join("");
+  list.hidden = found.length < 2;
+}
+
+function acceptCandidate(name) {
+  const input = terminalInput();
+  const head = input.value.slice(0, input.selectionStart);
+  const word = head.match(/[A-Za-z_][A-Za-z0-9_]*$/);
+  const start = word ? head.length - word[0].length : head.length;
+  setTerminal(input.value.slice(0, start) + name + input.value.slice(input.selectionStart));
+  showCandidates([]);
+}
+
+async function completeTerminal() {
+  const input = terminalInput();
+  const head = input.value.slice(0, input.selectionStart);
+  const word = head.match(/[A-Za-z_][A-Za-z0-9_]*$/);
+  const text = word ? word[0] : "";
+  try {
+    const found = (await api("/api/complete", {method:"POST", body:JSON.stringify({text, line: head})})).candidates;
+    if (found.length === 1) acceptCandidate(found[0]);
+    else showCandidates(found);
+  } catch (error) { notice(error.message); }
+}
+
+async function evaluate(source) {
+  const log = document.querySelector("#terminal .log");
+  const entry = document.createElement("div");
+  entry.className = "entry";
+  entry.innerHTML = `<pre class=prompt>${highlight(source)}</pre>`;
+  log.append(entry);
+  try {
+    const found = await api("/api/eval", {method:"POST", body:JSON.stringify({source})});
+    entry.insertAdjacentHTML("beforeend", found.outputs.map(renderBundle).join("") + (found.error ? `<pre class=error>${esc(found.error)}</pre>` : ""));
+  } catch (error) {
+    entry.insertAdjacentHTML("beforeend", `<pre class=error>${esc(error.message)}</pre>`);
+  }
+  log.scrollTop = log.scrollHeight;
+}
+
+document.addEventListener("keydown", event => {
+  if ((event.metaKey || event.ctrlKey) && event.key === "j" && !window.__MONTY_STATIC__) {
+    event.preventDefault();
+    toggleTerminal();
+    return;
+  }
+  const input = event.target.matches && event.target.matches("#terminal textarea") ? event.target : null;
+  if (!input) return;
+  const open = candidates.length > 1;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    if (open) showCandidates([]); else toggleTerminal(false);
+  } else if (event.key === "Tab") {
+    event.preventDefault();
+    if (open) {
+      candidateAt = (candidateAt + (event.shiftKey ? -1 : 1) + candidates.length) % candidates.length;
+      document.querySelectorAll("#terminal .candidates li").forEach((item, i) => item.classList.toggle("selected", i === candidateAt));
+    } else completeTerminal();
+  } else if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    if (open) { acceptCandidate(candidates[candidateAt]); return; }
+    const source = input.value;
+    if (!source.trim()) return;
+    history.push(source);
+    historyAt = history.length;
+    setTerminal("");
+    evaluate(source);
+  } else if (event.key === "ArrowUp" && !open && historyAt > 0) {
+    event.preventDefault();
+    historyAt -= 1;
+    setTerminal(history[historyAt]);
+  } else if (event.key === "ArrowDown" && !open) {
+    event.preventDefault();
+    historyAt = Math.min(historyAt + 1, history.length);
+    setTerminal(history[historyAt] || "");
+  } else if (open && event.key.length === 1) {
+    showCandidates([]);
+  }
+});
 
 // Shift+enter runs the cell the cursor is in, cmd+s or ctrl+s saves every
 // edit, and tab indents by two spaces the way the formatter does.
@@ -711,6 +1012,11 @@ document.addEventListener("keydown", event => {
   }
   if (!editor) return;
   const section = editor.closest("[data-cell]");
+  if (event.key === "Escape" && section.classList.contains("markdown")) {
+    event.preventDefault();
+    editor.blur();
+    return;
+  }
   if (event.key === "Enter" && event.shiftKey && section.classList.contains("code") && !window.__MONTY_STATIC__) {
     event.preventDefault();
     runCell(Number(section.dataset.cell));
@@ -730,7 +1036,21 @@ document.addEventListener("keydown", event => {
 });
 
 function toggleContents() {
-  document.querySelector("#contents").classList.toggle("open");
+  const open = document.querySelector("#contents").classList.toggle("open");
+  document.body.classList.toggle("contents-open", open);
+}
+
+const ICONS = {
+  run: '<svg viewBox="0 0 16 16"><path d="M4 2.5v11l9-5.5z"/></svg>',
+  save: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 2.5h8l2 2v9H3z"/><path d="M5 2.5v4h5v-4M5 13.5v-4h6v4"/></svg>',
+  delete: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 4.5h10M6.5 4.5v-2h3v2M4.5 4.5l.7 9h5.6l.7-9"/></svg>',
+  text: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 3.5h10M8 3.5v10M6 13.5h4"/></svg>',
+  code: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5"/></svg>',
+  terminal: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="12" height="10" rx="1"/><path d="m5 6.5 2 1.5-2 1.5M8.5 10h3"/></svg>',
+};
+
+function icon(name, label, onclick) {
+  return `<button class=icon title="${label}" aria-label="${label}" onclick="${onclick}">${ICONS[name]}</button>`;
 }
 
 const TOKEN = /(#[^\n]*)|("(?:\\.|\$\{[^}]*\}|[^"\\])*"?)|(\b\d+(?:\.\d+)?s?\b)|([A-Za-z_][A-Za-z0-9_]*)|([^\s\w"#]+)|(\s+)/g;
@@ -808,7 +1128,7 @@ function renameCell(index) {
 
 function between(after) {
   if (window.__MONTY_STATIC__) return "";
-  return `<div class=between><button onclick="insertCell(${after},'code')">Add code</button><button onclick="insertCell(${after},'markdown')">Add text</button></div>`;
+  return `<div class=between><button title="Add a block" aria-label="Add a block" onclick="insertCell(${after},'code')">+</button></div>`;
 }
 
 function changedSources() {
@@ -822,14 +1142,14 @@ function changedSources() {
 
 async function runCell(index) {
   const request = {cell:index, sources:changedSources(), revision:notebook.revision};
-  try { renderNotebook(await api("/api/run", {method:"POST", body:JSON.stringify(request)})); }
-  catch (error) { notice(error.message); }
+  try { await streamRun(request); }
+  catch (error) { clearInterval(running && running.clock); running = null; notice(error.message); }
 }
 
 async function runAll() {
   const request = {cell:null, sources:changedSources(), revision:notebook.revision};
-  try { renderNotebook(await api("/api/run", {method:"POST", body:JSON.stringify(request)})); }
-  catch (error) { notice(error.message); }
+  try { await streamRun(request); }
+  catch (error) { clearInterval(running && running.clock); running = null; notice(error.message); }
 }
 
 async function reloadNotebook() {
@@ -858,6 +1178,7 @@ STYLE = r"""
 :root { color-scheme: light dark; --bg:#ffffff; --tint:#f4f4f2; --text:#1b1b1b; --muted:#6b6b6b; --line:#dcdcdc; --accent:#2a6db5; --danger:#b3261e; }
 @media (prefers-color-scheme:dark) { :root { --bg:#121212; --tint:#1c1c1c; --text:#e6e6e6; --muted:#9a9a9a; --line:#333; --accent:#8ab8ef; --danger:#ff8a80; } }
 * { box-sizing:border-box; }
+[hidden] { display:none !important; }
 html { background:var(--bg); }
 body { margin:0; background:var(--bg); color:var(--text); font:17px/1.55 "Libertinus Serif","Linux Libertine O","Iowan Old Style","Palatino Linotype",Palatino,Charter,Georgia,serif; }
 a { color:var(--accent); text-decoration-thickness:1px; text-underline-offset:2px; }
@@ -866,28 +1187,60 @@ code { font-size:0.85em; }
 nav { position:sticky; top:0; z-index:4; display:flex; gap:12px; align-items:baseline; padding:12px 32px; background:color-mix(in srgb,var(--bg) 94%,transparent); backdrop-filter:blur(8px); }
 nav strong { flex:1; font-weight:400; font-style:italic; color:var(--muted); }
 #notice { position:sticky; top:48px; z-index:3; margin:0 auto; width:min(1040px,calc(100% - 48px)); padding:10px 16px; background:var(--tint); color:var(--danger); font-size:15px; }
-#contents { position:fixed; top:64px; left:24px; width:220px; max-height:calc(100vh - 88px); overflow:auto; display:flex; flex-direction:column; gap:2px; font-size:13px; line-height:1.4; }
+#contents { position:fixed; top:49px; bottom:29px; left:0; width:260px; overflow:auto; display:flex; flex-direction:column; gap:2px; padding:16px 12px; font-size:13px; line-height:1.4; background:var(--bg); border-right:1px solid var(--line); transform:translateX(-100%); transition:transform 160ms ease-out; }
+#contents.open { transform:none; }
+@media (prefers-reduced-motion:reduce) { #contents { transition:none; } }
 #contents a { color:var(--muted); text-decoration:none; padding:2px 8px; border-radius:3px; }
 #contents a.level-2 { padding-left:20px; }
 #contents a.current { color:var(--accent); background:var(--tint); }
 #contents a:hover { color:var(--text); }
 section.cell { scroll-margin-top:64px; }
-@media (min-width:1500px) { main { margin-left:calc(50% - 400px); } #contents-button { display:none; } }
-@media (max-width:1499px) { #contents { display:none; top:52px; left:auto; right:24px; background:var(--bg); padding:8px; box-shadow:0 8px 24px color-mix(in srgb,var(--text) 12%,transparent); } #contents.open { display:flex; } }
+body.contents-open main { margin-left:calc(max(0px, (100% - 1320px) / 2) + 280px); }
 button { border:1px solid var(--line); border-radius:4px; padding:3px 10px; background:transparent; color:var(--text); font:inherit; font-size:14px; cursor:pointer; }
 button:hover { border-color:var(--text); }
-main { width:min(1040px,calc(100% - 48px)); margin:40px auto 140px; }
-.cell { display:grid; grid-template-columns:200px minmax(0,1fr); column-gap:40px; margin:0 0 28px; }
+main { width:min(1320px,calc(100% - 128px)); margin:40px auto 140px; counter-reset:sidenote; }
+.cell { display:grid; grid-template-columns:180px minmax(0,2fr) minmax(0,1fr); column-gap:40px; margin:0 0 28px; }
 .cell aside { text-align:right; font-size:14px; line-height:1.5; color:var(--muted); padding-top:2px; }
 .cell aside code { display:block; color:var(--accent); font-size:13px; }
 .cell aside em { display:block; }
-.cell aside button { margin:6px 0 0 6px; }
-.markdown div { max-width:68ch; }
+.cell aside .tools { display:flex; justify-content:flex-end; gap:2px; margin-top:6px; }
+button.icon { width:26px; height:26px; padding:5px; border:0; color:var(--muted); }
+button.icon:hover { color:var(--text); background:var(--tint); }
+button.icon svg { width:100%; height:100%; fill:currentColor; }
+button.icon svg[fill=none] { fill:none; }
+.markdown > div { position:relative; }
+.sidenote-ref::after { counter-increment:sidenote; content:counter(sidenote); font-size:.7em; vertical-align:super; color:var(--accent); margin-left:1px; }
+.sidenote { float:right; clear:right; width:50%; margin:0 calc(-50% - 40px) 10px 0; font-size:13.5px; line-height:1.45; color:var(--muted); }
+.sidenote::before { content:counter(sidenote) " "; color:var(--accent); }
+.math svg { height:1.15em; vertical-align:-0.25em; } .math.display { display:block; text-align:center; margin:12px 0; } .math.display svg { height:auto; max-width:100%; }
+.math-source { color:var(--muted); }
+footer.book { grid-column:1 / 4; margin-top:48px; padding-top:14px; border-top:1px solid var(--line); display:flex; justify-content:space-between; font-size:14px; color:var(--muted); }
+#status { position:fixed; left:0; right:0; bottom:0; z-index:7; display:flex; gap:24px; align-items:center; padding:3px 32px; font-size:13px; color:color-mix(in srgb,var(--accent) 70%,var(--text)); background:color-mix(in srgb,var(--accent) 9%,var(--bg)); }
+#status .middle { flex:1; }
+#status .right { display:flex; align-items:center; gap:4px; }
+#status .icon { display:inline-flex; width:24px; height:24px; padding:4px; color:inherit; border-radius:4px; }
+#status .icon svg { width:100%; height:100%; } #status a.icon:hover,#status button.icon:hover { background:color-mix(in srgb,var(--accent) 16%,var(--bg)); }
+#status span { margin-left:8px; } #status a { color:inherit; text-decoration:none; margin-right:6px; } #status a:hover { text-decoration:underline; }
+#status .reveal { cursor:pointer; } #status .reveal:hover { text-decoration:underline; }
+#terminal { position:fixed; left:0; right:0; bottom:29px; z-index:6; height:280px; display:flex; flex-direction:column; background:var(--bg); border-top:1px solid var(--line); }
+#terminal .log { flex:1; overflow:auto; padding:10px 32px; }
+#terminal .entry { margin:0 0 10px; } #terminal .prompt { color:var(--muted); }
+#terminal .line { position:relative; display:flex; gap:10px; align-items:flex-start; padding:6px 32px; border-top:1px solid var(--line); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:14px; }
+#terminal .line > span { color:var(--accent); padding-top:6px; }
+#terminal .line .editor { flex:1; background:transparent; } #terminal .line .editor pre,#terminal .line .editor textarea { padding:6px 0; min-height:0; }
+#terminal .line .editor:focus-within { box-shadow:none; }
+#terminal .candidates { position:absolute; left:52px; bottom:100%; margin:0 0 4px; padding:4px 0; list-style:none; min-width:180px; background:var(--bg); border:1px solid var(--line); border-radius:4px; box-shadow:0 8px 24px color-mix(in srgb,var(--text) 12%,transparent); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:13px; }
+#terminal .candidates li { padding:2px 12px; } #terminal .candidates li.selected { background:var(--tint); color:var(--accent); }
+.pulse { display:inline-block; width:8px; height:8px; margin-right:6px; border-radius:50%; background:var(--accent); animation:pulse 1s ease-in-out infinite; vertical-align:middle; }
+@keyframes pulse { 50% { opacity:.25; } }
+@media (prefers-reduced-motion:reduce) { .pulse { animation:none; } }
+.cell.running aside em { color:var(--accent); }
+body.terminal-open main { margin-bottom:340px; }
+#contents { z-index:5; }
 .markdown h1 { font-size:30px; font-weight:600; line-height:1.2; margin:0 0 14px; letter-spacing:-0.01em; }
 .markdown h2 { font-size:21px; font-weight:400; font-style:italic; color:var(--accent); margin:26px 0 8px; }
 .markdown h3 { font-size:18px; font-weight:400; font-style:italic; margin:18px 0 6px; }
 .markdown p { margin:0 0 12px; } .markdown ul { margin:0 0 12px; padding-left:22px; }
-.markdown details { font-size:14px; color:var(--muted); } .markdown details textarea { margin-top:8px; }
 .editor { position:relative; border-radius:4px; background:var(--tint); }
 .editor pre,.editor textarea { margin:0; padding:14px 18px; font-size:14px; line-height:1.55; white-space:pre-wrap; overflow-wrap:break-word; tab-size:2; }
 .editor pre { min-height:48px; color:var(--text); pointer-events:none; }
@@ -895,13 +1248,15 @@ main { width:min(1040px,calc(100% - 48px)); margin:40px auto 140px; }
 .editor:focus-within { box-shadow:0 0 0 1px var(--line); }
 .tk-keyword { color:var(--accent); } .tk-string { color:#3a7d44; } .tk-comment { color:var(--muted); font-style:italic; } .tk-builtin { font-weight:600; } .tk-number { color:#8a4b08; }
 @media (prefers-color-scheme:dark) { .tk-string { color:#8fd19e; } .tk-number { color:#e0a96d; } }
-.between { display:flex; justify-content:center; gap:6px; height:22px; margin:-8px 0 6px 240px; opacity:.4; transition:opacity 120ms; }
+.between { display:flex; justify-content:center; height:22px; margin:-8px 0 6px 220px; width:calc((100% - 220px) * 2 / 3 - 27px); opacity:.35; transition:opacity 120ms; }
 .between:hover,.between:focus-within { opacity:1; }
-.between button { font-size:13px; padding:1px 8px; color:var(--muted); }
+.between button { width:22px; height:22px; padding:0; border-radius:50%; line-height:1; font-size:15px; color:var(--muted); }
 @media (prefers-reduced-motion:reduce) { .between { transition:none; } }
 .cell aside .name { cursor:text; } .cell aside .unnamed { color:var(--muted); font-style:italic; }
 .cell aside input.rename { width:100%; text-align:right; font:13px ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--accent); border:0; border-bottom:1px solid var(--line); background:transparent; outline:none; }
-.markdown details .editor { margin-top:8px; }
+.markdown .preview { cursor:text; }
+.markdown .preview > :first-child { margin-top:0; }
+.markdown h1:first-child { line-height:1.1; margin-top:-4px; }
 .output { padding:14px 2px 0; }
 .output:empty { display:none; } pre { margin:0; white-space:pre-wrap; font-size:14px; line-height:1.5; }
 .colour { display:flex; align-items:center; gap:10px; font-size:14px; }
@@ -939,8 +1294,18 @@ main { width:min(1040px,calc(100% - 48px)); margin:40px auto 140px; }
 .input { display:grid; grid-template-columns:140px 1fr 60px; align-items:center; gap:10px; font-size:15px; }
 .input input[type=range] { accent-color:var(--accent); }
 .input small { grid-column:2; color:var(--muted); }
-@media (max-width:760px) { .cell { grid-template-columns:1fr; row-gap:6px; } .cell aside { text-align:left; } .cell aside code,.cell aside em { display:inline; margin-right:8px; } }
+@media (max-width:1100px) { main { width:calc(100% - 64px); } .cell { grid-template-columns:180px minmax(0,1fr); } .sidenote { float:none; display:block; width:auto; margin:6px 0; } }
+@media (max-width:760px) { .cell { grid-template-columns:1fr; row-gap:6px; } .cell aside { text-align:left; } .cell aside code,.cell aside em { display:inline; margin-right:8px; } #status .right { display:none; } }
 """
+
+
+# A gaussian in the accent blue, the one shape every monty value shares.
+FAVICON = "data:image/svg+xml," + (
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'>"
+    "<path d='M0 29 C 9 29 11 11 16 11 S 23 29 32 29 Z' fill='%23cfe1f7'/>"
+    "<path d='M0 29 C 9 29 11 11 16 11 S 23 29 32 29' fill='none' stroke='%232a6db5' stroke-width='2.5' stroke-linecap='round'/>"
+    "</svg>"
+).replace("#", "%23").replace("'", "%27").replace("<", "%3C").replace(">", "%3E").replace(" ", "%20")
 
 
 def notebook_page(static_data: dict | None = None) -> bytes:
@@ -956,8 +1321,10 @@ def notebook_page(static_data: dict | None = None) -> bytes:
     )
     html = f"""<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>monty notebook</title><style>{STYLE}</style></head>
+<title>monty notebook</title><link rel="icon" href="{FAVICON}"><style>{STYLE}</style></head>
 <body><nav><strong id="title">monty</strong><button id="contents-button" hidden onclick="toggleContents()">Contents</button>{controls}</nav><div id="notice" hidden></div><aside id="contents" hidden></aside><main id="notebook"></main>
+<section id="terminal" hidden><div class="log"></div><div class="line"><span>&gt;</span><div class="editor"><pre class="highlight"> </pre><textarea rows="1" spellcheck="false" aria-label="Terminal"></textarea></div><ul class="candidates" hidden></ul></div></section>
+<footer id="status"><span class="left"></span><span class="middle"></span><span class="right"></span></footer>
 {initial}<script>{_frontend_script(static)}</script></body></html>"""
     return html.encode()
 
@@ -1003,6 +1370,33 @@ class NotebookHandler(BaseHTTPRequestHandler):
         query = parse_qs(urlparse(self.path).query)
         supplied = self.headers.get("X-Monty-Token") or (query.get("token") or [None])[0]
         return secrets.compare_digest(supplied or "", self.server.access_token)
+
+    def _stream_run(self, requested: set[int] | None) -> None:
+        """One JSON line per event while the cells run, then the whole
+        notebook, so the page can show each cell settle rather than wait
+        for the last one."""
+        session = self.server.session
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+
+        def line(event: dict) -> None:
+            self.wfile.write((json.dumps(event) + "\n").encode())
+            self.wfile.flush()
+
+        def on_plan(indexes):
+            line({"plan": list(indexes)})
+
+        def on_cell(index):
+            line({"cell": session.cell_payload(index, self.server.artifact_url)})
+
+        try:
+            session.run(requested, on_plan=on_plan, on_cell=on_cell)
+        except (KeyError, ValueError, RuntimeError) as error:
+            line({"error": str(error)})
+            return
+        line({"notebook": self._payload()})
 
     def _json(self, value, status=HTTPStatus.OK):
         body = json.dumps(value).encode()
@@ -1094,7 +1488,11 @@ class NotebookHandler(BaseHTTPRequestHandler):
                     request["revision"],
                 )
                 cell = request.get("cell")
-                self.server.session.run(None if cell is None else {int(cell)})
+                self._stream_run(None if cell is None else {int(cell)})
+                return
+            elif path == "/api/complete":
+                self._json({"candidates": self.server.session.complete(str(request.get("text", "")), str(request.get("line", "")))})
+                return
             elif path == "/api/input":
                 self.server.session.set_input(request["binding"], request["value"])
             elif path == "/api/save":
@@ -1104,6 +1502,17 @@ class NotebookHandler(BaseHTTPRequestHandler):
                 )
             elif path == "/api/reload":
                 self.server.session.refresh()
+            elif path == "/api/reveal":
+                _reveal(self.server.session.path)
+                self._json({"ok": True})
+                return
+            elif path == "/api/eval":
+                found = self.server.session.scratch(str(request.get("source", "")))
+                self._json({
+                    "outputs": [bundle.serializable(self.server.artifact_url) for bundle in found["outputs"]],
+                    "error": found["error"],
+                })
+                return
             elif path == "/api/structure":
                 inserted = self.server.session.restructure(
                     {int(index): source for index, source in request.get("sources", {}).items()},
@@ -1120,6 +1529,29 @@ class NotebookHandler(BaseHTTPRequestHandler):
             self._json(self._payload())
         except (KeyError, ValueError, RuntimeError) as error:
             self._json({"error": str(error)}, HTTPStatus.CONFLICT)
+
+
+def _reveal(path: Path) -> None:
+    """Show the file in the file manager, selected where the platform can."""
+    import subprocess
+    import sys
+
+    target = str(path.resolve())
+    if sys.platform == "darwin":
+        subprocess.Popen(["open", "-R", target])
+    elif sys.platform.startswith("win"):
+        subprocess.Popen(["explorer", "/select,", target])
+    else:
+        subprocess.Popen(["xdg-open", str(path.resolve().parent)])
+
+
+def _version() -> str:
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        return version("monty-lang")
+    except PackageNotFoundError:
+        return "dev"
 
 
 def serve_notebook(path: str | Path, *, open_browser: bool = True) -> None:

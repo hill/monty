@@ -33,9 +33,12 @@ purple
 #
 # A display's bytes are gamma encoded, so that the 256 codes sit at
 # perceptually even steps rather than at even steps of energy. Undoing it
-# is the sRGB transfer function: below 0.04045 divide by 12.92, and above
-# it `((v + 0.055) / 1.055) ^ 2.4`. The first line is the formula by hand,
-# the second is the package.
+# is the sRGB transfer function^[The join at 0.04045 is where the linear
+# toe meets the curve, chosen so the two pieces meet without a step.]:
+#
+# $$ C_"linear" = cases(C / 12.92 "if" C <= 0.04045, ((C + 0.055) / 1.055)^2.4 "otherwise") $$
+#
+# The first line below is the formula by hand, the second is the package.
 
 # %% decode
 let v = purple.r / 255
@@ -66,14 +69,14 @@ range(0, 15).map(fn(i: num) => chroma.clip({r: i / 255, g: i / 255, b: i / 255})
 # eight steps look nearly even.
 
 # %% linear-quantised
-paint(512, 32, fn(x: num, y: num) -> Colour {
-  let level = floor(x / 64) / 8
+paint(768, 40, fn(x: num, y: num) -> Colour {
+  let level = floor(x / 96) / 8
   return chroma.clip({r: level, g: level, b: level})
 })
 
 # %% gamma-quantised
-paint(512, 32, fn(x: num, y: num) -> Colour {
-  let level = floor(x / 64) / 8
+paint(768, 40, fn(x: num, y: num) -> Colour {
+  let level = floor(x / 96) / 8
   let energy = level * level
   return chroma.clip({r: energy, g: energy, b: energy})
 })
@@ -95,13 +98,13 @@ let t = slider(0, 1, value: 0.5, step: 0.01, label: "Blend")
 ]
 
 # %% gradient-bytes
-paint(512, 32, fn(x: num, y: num) => chroma.mix(colour("#f00"), colour("#0f0"), x / 511, "srgb"))
+paint(768, 40, fn(x: num, y: num) => chroma.mix(colour("#f00"), colour("#0f0"), x / 767, "srgb"))
 
 # %% gradient-light
-paint(512, 32, fn(x: num, y: num) => chroma.mix(colour("#f00"), colour("#0f0"), x / 511, "linear"))
+paint(768, 40, fn(x: num, y: num) => chroma.mix(colour("#f00"), colour("#0f0"), x / 767, "linear"))
 
 # %% gradient-oklab
-paint(512, 32, fn(x: num, y: num) => chroma.mix(colour("#f00"), colour("#0f0"), x / 511, "oklab"))
+paint(768, 40, fn(x: num, y: num) => chroma.mix(colour("#f00"), colour("#0f0"), x / 767, "oklab"))
 
 # %% [markdown] xyz
 # ## What the eye measures
@@ -140,16 +143,19 @@ let luminance = slider(0.05, 1, value: 0.3, step: 0.05, label: "Luminance")
 luminance
 
 # %% chromaticity-diagram
-paint(200, 225, fn(px: num, py: num) -> Colour {
-  let point = {x: px / 250, y: 0.9 - py / 250}
-  if not chroma.visible(point) {
+paint(320, 360, fn(px: num, py: num) -> Colour {
+  let point = {x: px / 400, y: 0.9 - py / 400}
+  let inside = chroma.coverage(point, 1 / 400)
+  if inside == 0 {
     return colour("#fff")
   }
   let light = chroma.linear_of_xyz(chroma.xyz_of_xy(point, luminance))
-  if chroma.in_gamut(light) {
-    return chroma.clip(light)
-  }
-  return chroma.clip({r: light.r * 0.3, g: light.g * 0.3, b: light.b * 0.3})
+  # The edge of the gamut and the edge of the locus each blend over the
+  # pixel they cross, so neither reads as a staircase.
+  let shown = 0.3 + 0.7 * chroma.gamut_coverage(point, luminance, 1 / 400)
+  let mixed = {r: light.r * shown, g: light.g * shown, b: light.b * shown}
+  let clipped = chroma.clip(mixed)
+  return chroma.mix(colour("#fff"), clipped, inside, "linear")
 })
 
 # %% [markdown] oklab
@@ -182,13 +188,13 @@ range(0, 36).map(fn(i: num) => chroma.grey(chroma.from_hsl({h: i * 10, s: 1, l: 
 # purple on the way, and OKLab holds the hue.
 
 # %% white-to-blue-lab
-paint(512, 32, fn(x: num, y: num) => chroma.mix(colour("#fff"), colour("#00f"), x / 511, "lab"))
+paint(768, 40, fn(x: num, y: num) => chroma.mix(colour("#fff"), colour("#00f"), x / 767, "lab"))
 
 # %% white-to-blue-hsl
-paint(512, 32, fn(x: num, y: num) => chroma.mix(colour("#fff"), colour("#00f"), x / 511, "hsl"))
+paint(768, 40, fn(x: num, y: num) => chroma.mix(colour("#fff"), colour("#00f"), x / 767, "hsl"))
 
 # %% white-to-blue-oklab
-paint(512, 32, fn(x: num, y: num) => chroma.mix(colour("#fff"), colour("#00f"), x / 511, "oklab"))
+paint(768, 40, fn(x: num, y: num) => chroma.mix(colour("#fff"), colour("#00f"), x / 767, "oklab"))
 
 # %% [markdown] picker
 # ## A perceptual picker

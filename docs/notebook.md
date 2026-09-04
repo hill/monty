@@ -100,6 +100,21 @@ anchor for the UI and for export messages, and duplicate names are a lint
 error. Local editor state may use generated IDs in an ignored sidecar
 directory.
 
+## Text cells
+
+A text cell is Markdown in comment lines. Beyond headings, paragraphs,
+links, inline code, emphasis and lists, two things the plain file carries
+that a Jupyter cell does not:
+
+- `^[a note]` anywhere in a paragraph sets a numbered side note in the
+  right margin beside the sentence, the way Tufte sets them, and inline on
+  a narrow screen. In the file it is exactly that text, so it reads in an
+  editor too.
+- `$x^2$` inline and `$$ ... $$` on a line of its own are Typst maths. The
+  notebook server compiles each to an SVG with the installed `typst` and
+  the page and the export embed it. Without `typst` the source shows as
+  written.
+
 ## What is committed
 
 The source file contains only:
@@ -436,8 +451,11 @@ The first implementation includes:
 12. editing in the browser: highlighted code editors with the language's
     own word lists, shift+enter to run a cell and cmd+s to save, cells
     renamed from the margin, cells of either kind added between any two
-    or deleted, markdown with links, inline code, emphasis and lists, and
-    a contents panel built from the headings.
+    or deleted, markdown with links, inline code, emphasis and lists, a
+    contents panel built from the headings, side notes and Typst maths in
+    text cells, a run that streams each cell as it settles with a clock in
+    the status bar, and a terminal (cmd+j) that evaluates against the
+    notebook's values with completion and leaves them untouched.
 
 Typed plot/media selections, additional input types and forms, streaming task
 cancellation, and a Jupyter kernel remain protocol-level extensions. They should build on the same source and render-bundle rules rather

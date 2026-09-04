@@ -135,6 +135,29 @@ class NotebookDocument:
         parts.insert(after + 1, (kind, None, source, True))
         return self._rebuild(parts)
 
+    def convert_cell(self, index: int, kind: str) -> str:
+        """The same text as a cell of the other kind. Code becomes a comment
+        block and a comment block becomes code, so nothing is lost either
+        way."""
+        cell = self.cells[index]
+        if cell.marker is None:
+            raise ValueError("the text before the first cell marker keeps its kind")
+        if kind not in ("code", "markdown") or kind == cell.kind:
+            return self.source
+        newline = self._newline()
+        body = cell.display_source.rstrip("\r\n")
+        # The blank lines after a cell are its spacing, not its text, so
+        # they cross over untouched.
+        tail = cell.source[len(cell.source.rstrip("\r\n")) :] or newline
+        if kind == "markdown":
+            source = newline.join(f"# {line}" if line else "#" for line in body.splitlines())
+        else:
+            source = body
+        source = source + tail if source else tail
+        parts = self._parts()
+        parts[index] = (kind, cell.name, source, True)
+        return self._rebuild(parts)
+
     def delete_cell(self, index: int) -> str:
         parts = self._parts()
         del parts[index]

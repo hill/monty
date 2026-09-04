@@ -99,6 +99,14 @@ native fn cmf(wavelength: num) -> Xyz
 ## does.
 native fn visible(point: Xy) -> bool
 
+## How much of a box of width [size] around a chromaticity lies inside the
+## locus, from 0 to 1. A painted diagram blends its edge by this rather
+## than switching at it, which is what stops the edge looking stepped.
+native fn coverage(point: Xy, size: num) -> num
+
+## How much of that box the display can show at a luminance, from 0 to 1.
+native fn gamut_coverage(point: Xy, luminance: num, size: num) -> num
+
 ## The hue of one wavelength as the display shows it, at full brightness.
 ## No spectral colour is inside the gamut, so this keeps the hue and lets
 ## the saturation go.
