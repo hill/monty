@@ -18,10 +18,13 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import dist as D
+from .builtins import BUILTINS
 from .cells import CellAnalysis, analyze_cell, notebook_errors, parse_notebook
 from .display import Artifact, RenderBundle, Slider, render
 from .errors import MontyError
 from .interp import Interpreter
+from .lexer import KEYWORDS
+from .parser import TYPE_NAMES, WRAPPERS
 from .runtime import runtime
 
 
@@ -297,12 +300,44 @@ class NotebookSession:
     def save_cells(self, sources: dict[int, str], revision: str) -> None:
         """Write the notebook, with any unsaved cell text applied first."""
         with self.lock:
-            current_source = _read_source(self.path)
-            if parse_notebook(current_source).revision != revision:
-                raise RuntimeError("the notebook changed on disk; reload before saving")
-            if any(line.startswith("<<<<<<<") for line in current_source.splitlines()):
-                raise RuntimeError("resolve Git conflict markers before saving")
-            updated = self._with_sources(sources)
+            current_source = self._saved_source(revision)
+            self._write(self._with_sources(sources), current_source)
+
+    def restructure(self, sources: dict[int, str], revision: str, operation: dict) -> int | None:
+        """Rename, insert or delete a cell, with any unsaved cell text
+        applied first so an edit is not lost to the rebuild. Returns the
+        index of an inserted cell, so the editor can put the cursor in it."""
+        with self.lock:
+            current_source = self._saved_source(revision)
+            document = parse_notebook(self._with_sources(sources))
+            kind = operation.get("op")
+            inserted = None
+            if kind == "rename":
+                name = operation.get("name") or None
+                updated = document.rename_cell(int(operation["index"]), name)
+            elif kind == "insert":
+                after = int(operation.get("after", -1))
+                cell_kind = "markdown" if operation.get("kind") == "markdown" else "code"
+                source = "# \n\n" if cell_kind == "markdown" else "\n"
+                updated = document.insert_cell(after, cell_kind, source)
+                inserted = after + 1
+            elif kind == "delete":
+                updated = document.delete_cell(int(operation["index"]))
+            else:
+                raise ValueError(f"unknown structure operation {kind!r}")
+            self._write(updated, current_source)
+            return inserted
+
+    def _saved_source(self, revision: str) -> str:
+        current_source = _read_source(self.path)
+        if parse_notebook(current_source).revision != revision:
+            raise RuntimeError("the notebook changed on disk; reload before saving")
+        if any(line.startswith("<<<<<<<") for line in current_source.splitlines()):
+            raise RuntimeError("resolve Git conflict markers before saving")
+        return current_source
+
+    def _write(self, updated: str, current_source: str) -> None:
+        with self.lock:
             if updated == current_source:
                 return
             mode = self.path.stat().st_mode
@@ -327,6 +362,7 @@ class NotebookSession:
                 "index": cell.index,
                 "kind": cell.kind,
                 "name": cell.name,
+                "marked": cell.marker is not None,
                 "source": cell.display_source,
                 "start_line": cell.start_line,
                 "definitions": sorted(analysis.definitions),
@@ -360,8 +396,14 @@ def _frontend_script(static: bool) -> str:
         if static
         else "api('/api/notebook').then(renderNotebook);"
     )
+    words = json.dumps({
+        "keywords": sorted(KEYWORDS | {"to", "near", "within", "where", "before", "after"}),
+        "builtins": sorted(BUILTINS),
+        "types": sorted(set(TYPE_NAMES) | set(WRAPPERS) | {"Map", "Set"}),
+    })
     return (
-        r"""
+        f"const WORDS = {words};\n"
+        + r"""
 const token = new URLSearchParams(location.search).get("token");
 let notebook;
 
@@ -377,7 +419,45 @@ function api(path, options = {}) {
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || response.statusText);
     return body;
+  }, () => {
+    throw new Error("The notebook server is not running. Start it again with monty notebook and open the address it prints.");
   });
+}
+
+function notice(message) {
+  const bar = document.querySelector("#notice");
+  bar.textContent = message;
+  bar.hidden = !message;
+}
+
+function headings(cells) {
+  const found = [];
+  for (const cell of cells) {
+    if (cell.kind !== "markdown") continue;
+    for (const line of cell.source.split("\n")) {
+      const heading = line.match(/^(#{1,2}) (.*)$/);
+      if (heading) found.push({index: cell.index, level: heading[1].length, text: heading[2].replace(/[`*]/g, "")});
+    }
+  }
+  return found;
+}
+
+function renderContents(cells) {
+  const list = headings(cells);
+  const contents = document.querySelector("#contents");
+  contents.innerHTML = list.map(item => `<a class="level-${item.level}" href="#cell-${item.index}" data-target="${item.index}">${esc(item.text)}</a>`).join("");
+  contents.hidden = list.length === 0;
+  document.querySelector("#contents-button").hidden = list.length === 0;
+  const links = [...contents.querySelectorAll("a")];
+  const observer = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      const index = Number(entry.target.dataset.cell);
+      const current = [...list].reverse().find(item => item.index <= index);
+      links.forEach(link => link.classList.toggle("current", current != null && Number(link.dataset.target) === current.index));
+    }
+  }, {rootMargin: "-10% 0px -70% 0px"});
+  document.querySelectorAll("section.cell").forEach(section => observer.observe(section));
 }
 
 function inline(text) {
@@ -596,21 +676,139 @@ function renderNotebook(data, drafts = {}) {
   document.title = `${data.name} — monty`;
   document.querySelector("#title").textContent = data.name;
   const root = document.querySelector("#notebook");
-  root.innerHTML = data.cells.map(cell => {
-    const name = cell.name ? `<code>${esc(cell.name)}</code>` : "";
+  notice("");
+  const top = data.cells.length && data.cells[0].marked ? between(-1) : "";
+  root.innerHTML = top + data.cells.map(cell => {
+    const editable = !window.__MONTY_STATIC__ && cell.marked;
+    const name = editable
+      ? `<code class="name${cell.name ? "" : " unnamed"}" title="Rename" onclick="renameCell(${cell.index})">${esc(cell.name || "unnamed")}</code>`
+      : (cell.name ? `<code class=name>${esc(cell.name)}</code>` : "");
+    const remove = editable ? `<button onclick="deleteCell(${cell.index})">Delete</button>` : "";
     const source = Object.hasOwn(drafts, cell.index) ? drafts[cell.index] : cell.source;
     if (cell.kind === "markdown") {
-      const editor = window.__MONTY_STATIC__ ? "" : `<details><summary>Edit</summary><textarea spellcheck=true>${esc(source)}</textarea><button onclick="saveChanges()">Save</button></details>`;
-      return `<section class="cell markdown" data-cell=${cell.index}><aside>${name}</aside><div>${markdown(source)}${editor}</div></section>`;
+      const editor = window.__MONTY_STATIC__ ? "" : `<details><summary>Edit</summary>${editorHtml(source, true)}<button onclick="saveChanges()">Save</button>${remove}</details>`;
+      return `<section class="cell markdown" id="cell-${cell.index}" data-cell=${cell.index}><aside>${name}</aside><div>${markdown(source)}${editor}</div></section>${between(cell.index)}`;
     }
     const outputs = cell.outputs.map(renderBundle).join("");
     const operations = cell.operations.length
       ? `<div class=provenance>${cell.operations.map(operation => `<span class="${operation.status}">${esc(operation.operation)}, ${esc(operation.status)}, ${esc(operation.provider)}, input ${esc(operation.input)}</span>`).join("")}</div>`
       : "";
-    const controls = window.__MONTY_STATIC__ ? "" : `<button onclick="runCell(${cell.index})">Run</button><button onclick="saveChanges()">Save</button>`;
+    const controls = window.__MONTY_STATIC__ ? "" : `<button onclick="runCell(${cell.index})">Run</button><button onclick="saveChanges()">Save</button>${remove}`;
     const state = [cell.status, cell.effectful ? "waits for a run" : ""].filter(Boolean).join(", ");
-    return `<section class="cell code ${cell.status}" data-cell=${cell.index}><aside>${name}<em>${esc(state)}</em>${controls}</aside><div><textarea spellcheck=false>${esc(source)}</textarea>${cell.error ? `<pre class=error>${esc(cell.error)}</pre>` : ""}<div class=output>${outputs}${operations}</div></div></section>`;
+    return `<section class="cell code ${cell.status}" id="cell-${cell.index}" data-cell=${cell.index}><aside>${name}<em>${esc(state)}</em>${controls}</aside><div>${editorHtml(source, false)}${cell.error ? `<pre class=error>${esc(cell.error)}</pre>` : ""}<div class=output>${outputs}${operations}</div></div></section>${between(cell.index)}`;
   }).join("");
+  renderContents(data.cells);
+}
+
+// Shift+enter runs the cell the cursor is in, cmd+s or ctrl+s saves every
+// edit, and tab indents by two spaces the way the formatter does.
+document.addEventListener("keydown", event => {
+  const editor = event.target.closest ? event.target.closest("[data-cell] textarea") : null;
+  if ((event.metaKey || event.ctrlKey) && event.key === "s" && !window.__MONTY_STATIC__) {
+    event.preventDefault();
+    saveChanges();
+    return;
+  }
+  if (!editor) return;
+  const section = editor.closest("[data-cell]");
+  if (event.key === "Enter" && event.shiftKey && section.classList.contains("code") && !window.__MONTY_STATIC__) {
+    event.preventDefault();
+    runCell(Number(section.dataset.cell));
+  } else if (event.key === "Tab" && !event.shiftKey) {
+    event.preventDefault();
+    const at = editor.selectionStart;
+    editor.setRangeText("  ", at, editor.selectionEnd, "end");
+    editor.dispatchEvent(new Event("input"));
+  } else if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
+    const at = editor.selectionStart;
+    const line = editor.value.slice(0, at).split("\n").pop();
+    const indent = line.match(/^ */)[0] + (/[{[(]\s*$/.test(line) ? "  " : "");
+    event.preventDefault();
+    editor.setRangeText("\n" + indent, at, editor.selectionEnd, "end");
+    editor.dispatchEvent(new Event("input"));
+  }
+});
+
+function toggleContents() {
+  document.querySelector("#contents").classList.toggle("open");
+}
+
+const TOKEN = /(#[^\n]*)|("(?:\\.|\$\{[^}]*\}|[^"\\])*"?)|(\b\d+(?:\.\d+)?s?\b)|([A-Za-z_][A-Za-z0-9_]*)|([^\s\w"#]+)|(\s+)/g;
+const KEYWORDS = new Set(WORDS.keywords);
+const BUILTINS = new Set(WORDS.builtins);
+const TYPES = new Set(WORDS.types);
+
+function highlight(text) {
+  let out = "";
+  for (const match of text.matchAll(TOKEN)) {
+    const [whole, comment, string, number, word] = match;
+    if (comment) out += `<span class=tk-comment>${esc(comment)}</span>`;
+    else if (string) out += `<span class=tk-string>${esc(string)}</span>`;
+    else if (number) out += `<span class=tk-number>${esc(number)}</span>`;
+    else if (word && KEYWORDS.has(word)) out += `<span class=tk-keyword>${esc(word)}</span>`;
+    else if (word && (BUILTINS.has(word) || TYPES.has(word))) out += `<span class=tk-builtin>${esc(word)}</span>`;
+    else out += esc(whole);
+  }
+  // A trailing newline needs a character after it, or the last line has no height.
+  return out + (text.endsWith("\n") || !text ? " " : "");
+}
+
+function editorHtml(source, spellcheck) {
+  return `<div class=editor><pre class=highlight aria-hidden=true>${highlight(source)}</pre><textarea spellcheck=${spellcheck}>${esc(source)}</textarea></div>`;
+}
+
+document.addEventListener("input", event => {
+  const editor = event.target.closest ? event.target.closest(".editor textarea") : null;
+  if (editor) editor.previousElementSibling.innerHTML = highlight(editor.value);
+});
+
+async function structure(operation) {
+  const request = {sources:changedSources(), revision:notebook.revision, operation};
+  try {
+    const data = await api("/api/structure", {method:"POST", body:JSON.stringify(request)});
+    renderNotebook(data);
+    if (data.inserted != null) {
+      const editor = document.querySelector(`#cell-${data.inserted} textarea`);
+      if (editor) editor.focus();
+    }
+  } catch (error) { notice(error.message); }
+}
+
+function insertCell(after, kind) {
+  structure({op:"insert", after, kind});
+}
+
+function deleteCell(index) {
+  if (!confirm("Delete this cell?")) return;
+  structure({op:"delete", index});
+}
+
+function renameCell(index) {
+  const label = document.querySelector(`#cell-${index} aside .name`);
+  if (!label || label.querySelector("input")) return;
+  const current = notebook.cells[index].name || "";
+  const input = document.createElement("input");
+  input.value = current;
+  input.placeholder = "name";
+  input.className = "rename";
+  const finish = commit => {
+    const name = input.value.trim();
+    if (commit && name !== current) structure({op:"rename", index, name});
+    else renderNotebook(notebook, changedSources());
+  };
+  input.addEventListener("keydown", event => {
+    if (event.key === "Enter") { event.preventDefault(); finish(true); }
+    if (event.key === "Escape") { event.preventDefault(); finish(false); }
+  });
+  input.addEventListener("blur", () => finish(true));
+  label.replaceChildren(input);
+  input.focus();
+  input.select();
+}
+
+function between(after) {
+  if (window.__MONTY_STATIC__) return "";
+  return `<div class=between><button onclick="insertCell(${after},'code')">Add code</button><button onclick="insertCell(${after},'markdown')">Add text</button></div>`;
 }
 
 function changedSources() {
@@ -625,31 +823,31 @@ function changedSources() {
 async function runCell(index) {
   const request = {cell:index, sources:changedSources(), revision:notebook.revision};
   try { renderNotebook(await api("/api/run", {method:"POST", body:JSON.stringify(request)})); }
-  catch (error) { alert(error.message); }
+  catch (error) { notice(error.message); }
 }
 
 async function runAll() {
   const request = {cell:null, sources:changedSources(), revision:notebook.revision};
   try { renderNotebook(await api("/api/run", {method:"POST", body:JSON.stringify(request)})); }
-  catch (error) { alert(error.message); }
+  catch (error) { notice(error.message); }
 }
 
 async function reloadNotebook() {
   if (Object.keys(changedSources()).length && !confirm("Discard unsaved notebook edits and reload from disk?")) return;
   try { renderNotebook(await api("/api/reload", {method:"POST", body:"{}"})); }
-  catch (error) { alert(error.message); }
+  catch (error) { notice(error.message); }
 }
 
 async function saveChanges() {
   const request = {sources:changedSources(), revision:notebook.revision};
   try { renderNotebook(await api("/api/save", {method:"POST", body:JSON.stringify(request)})); }
-  catch (error) { alert(error.message); }
+  catch (error) { notice(error.message); }
 }
 
 async function updateInput(binding, value) {
   const drafts = changedSources();
   try { renderNotebook(await api("/api/input", {method:"POST", body:JSON.stringify({binding, value:Number(value)})}), drafts); }
-  catch (error) { alert(error.message); }
+  catch (error) { notice(error.message); }
 }
 """
         + load
@@ -667,6 +865,15 @@ code,pre,textarea,.mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospac
 code { font-size:0.85em; }
 nav { position:sticky; top:0; z-index:4; display:flex; gap:12px; align-items:baseline; padding:12px 32px; background:color-mix(in srgb,var(--bg) 94%,transparent); backdrop-filter:blur(8px); }
 nav strong { flex:1; font-weight:400; font-style:italic; color:var(--muted); }
+#notice { position:sticky; top:48px; z-index:3; margin:0 auto; width:min(1040px,calc(100% - 48px)); padding:10px 16px; background:var(--tint); color:var(--danger); font-size:15px; }
+#contents { position:fixed; top:64px; left:24px; width:220px; max-height:calc(100vh - 88px); overflow:auto; display:flex; flex-direction:column; gap:2px; font-size:13px; line-height:1.4; }
+#contents a { color:var(--muted); text-decoration:none; padding:2px 8px; border-radius:3px; }
+#contents a.level-2 { padding-left:20px; }
+#contents a.current { color:var(--accent); background:var(--tint); }
+#contents a:hover { color:var(--text); }
+section.cell { scroll-margin-top:64px; }
+@media (min-width:1500px) { main { margin-left:calc(50% - 400px); } #contents-button { display:none; } }
+@media (max-width:1499px) { #contents { display:none; top:52px; left:auto; right:24px; background:var(--bg); padding:8px; box-shadow:0 8px 24px color-mix(in srgb,var(--text) 12%,transparent); } #contents.open { display:flex; } }
 button { border:1px solid var(--line); border-radius:4px; padding:3px 10px; background:transparent; color:var(--text); font:inherit; font-size:14px; cursor:pointer; }
 button:hover { border-color:var(--text); }
 main { width:min(1040px,calc(100% - 48px)); margin:40px auto 140px; }
@@ -681,8 +888,20 @@ main { width:min(1040px,calc(100% - 48px)); margin:40px auto 140px; }
 .markdown h3 { font-size:18px; font-weight:400; font-style:italic; margin:18px 0 6px; }
 .markdown p { margin:0 0 12px; } .markdown ul { margin:0 0 12px; padding-left:22px; }
 .markdown details { font-size:14px; color:var(--muted); } .markdown details textarea { margin-top:8px; }
-.code textarea { display:block; width:100%; min-height:48px; resize:vertical; padding:14px 18px; border:0; border-radius:4px; background:var(--tint); color:var(--text); font-size:14px; line-height:1.55; outline:none; field-sizing:content; }
-.code textarea:focus { box-shadow:0 0 0 1px var(--line); }
+.editor { position:relative; border-radius:4px; background:var(--tint); }
+.editor pre,.editor textarea { margin:0; padding:14px 18px; font-size:14px; line-height:1.55; white-space:pre-wrap; overflow-wrap:break-word; tab-size:2; }
+.editor pre { min-height:48px; color:var(--text); pointer-events:none; }
+.editor textarea { position:absolute; inset:0; width:100%; height:100%; border:0; border-radius:4px; background:transparent; color:transparent; caret-color:var(--text); resize:none; overflow:hidden; outline:none; }
+.editor:focus-within { box-shadow:0 0 0 1px var(--line); }
+.tk-keyword { color:var(--accent); } .tk-string { color:#3a7d44; } .tk-comment { color:var(--muted); font-style:italic; } .tk-builtin { font-weight:600; } .tk-number { color:#8a4b08; }
+@media (prefers-color-scheme:dark) { .tk-string { color:#8fd19e; } .tk-number { color:#e0a96d; } }
+.between { display:flex; justify-content:center; gap:6px; height:22px; margin:-8px 0 6px 240px; opacity:.4; transition:opacity 120ms; }
+.between:hover,.between:focus-within { opacity:1; }
+.between button { font-size:13px; padding:1px 8px; color:var(--muted); }
+@media (prefers-reduced-motion:reduce) { .between { transition:none; } }
+.cell aside .name { cursor:text; } .cell aside .unnamed { color:var(--muted); font-style:italic; }
+.cell aside input.rename { width:100%; text-align:right; font:13px ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--accent); border:0; border-bottom:1px solid var(--line); background:transparent; outline:none; }
+.markdown details .editor { margin-top:8px; }
 .output { padding:14px 2px 0; }
 .output:empty { display:none; } pre { margin:0; white-space:pre-wrap; font-size:14px; line-height:1.5; }
 .colour { display:flex; align-items:center; gap:10px; font-size:14px; }
@@ -738,7 +957,7 @@ def notebook_page(static_data: dict | None = None) -> bytes:
     html = f"""<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>monty notebook</title><style>{STYLE}</style></head>
-<body><nav><strong id="title">monty</strong>{controls}</nav><main id="notebook"></main>
+<body><nav><strong id="title">monty</strong><button id="contents-button" hidden onclick="toggleContents()">Contents</button>{controls}</nav><div id="notice" hidden></div><aside id="contents" hidden></aside><main id="notebook"></main>
 {initial}<script>{_frontend_script(static)}</script></body></html>"""
     return html.encode()
 
@@ -885,6 +1104,16 @@ class NotebookHandler(BaseHTTPRequestHandler):
                 )
             elif path == "/api/reload":
                 self.server.session.refresh()
+            elif path == "/api/structure":
+                inserted = self.server.session.restructure(
+                    {int(index): source for index, source in request.get("sources", {}).items()},
+                    request["revision"],
+                    request["operation"],
+                )
+                payload = self._payload()
+                payload["inserted"] = inserted
+                self._json(payload)
+                return
             else:
                 self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
                 return

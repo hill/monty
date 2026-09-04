@@ -432,7 +432,12 @@ The first implementation includes:
 10. the local browser editor, static self-contained HTML export, and VS Code
     commands that launch both;
 11. a native VS Code notebook: serializer, stdio kernel, output renderer,
-    stale tracking and notebook-aware language features.
+    stale tracking and notebook-aware language features;
+12. editing in the browser: highlighted code editors with the language's
+    own word lists, shift+enter to run a cell and cmd+s to save, cells
+    renamed from the margin, cells of either kind added between any two
+    or deleted, markdown with links, inline code, emphasis and lists, and
+    a contents panel built from the headings.
 
 Typed plot/media selections, additional input types and forms, streaming task
 cancellation, and a Jupyter kernel remain protocol-level extensions. They should build on the same source and render-bundle rules rather

@@ -94,6 +94,52 @@ class NotebookDocument:
     def analyses(self) -> list[CellAnalysis]:
         return [analyze_cell(cell) for cell in self.cells]
 
+    # A structural edit rebuilds the file from its cells, since a marker
+    # line is the only thing between one cell's text and the next. Text
+    # inside a cell is kept byte for byte.
+
+    def _newline(self) -> str:
+        return "\r\n" if "\r\n" in self.source else "\n"
+
+    def _rebuild(self, cells: list) -> str:
+        newline = self._newline()
+        pieces = []
+        for kind, name, source, marked in cells:
+            if marked:
+                pieces.append(marker_line(kind, name) + newline)
+            pieces.append(source)
+        return "".join(pieces)
+
+    def _parts(self) -> list:
+        return [(cell.kind, cell.name, cell.source, cell.marker is not None) for cell in self.cells]
+
+    def rename_cell(self, index: int, name: str | None) -> str:
+        cell = self.cells[index]
+        if cell.marker is None:
+            raise ValueError("the text before the first cell marker has no name to change")
+        parts = self._parts()
+        parts[index] = (cell.kind, name, cell.source, True)
+        return self._rebuild(parts)
+
+    def insert_cell(self, after: int, kind: str, source: str = "") -> str:
+        """A new cell after the one at `after`, or at the top for -1. Text
+        before the first marker has no marker of its own, so a cell cannot
+        go above it."""
+        if after == -1 and self.cells and self.cells[0].marker is None:
+            raise ValueError("a cell cannot go above the text before the first marker")
+        newline = self._newline()
+        parts = self._parts()
+        if parts and after >= 0 and not parts[after][2].endswith(("\n", "\r\n")):
+            kind0, name0, source0, marked0 = parts[after]
+            parts[after] = (kind0, name0, source0 + newline, marked0)
+        parts.insert(after + 1, (kind, None, source, True))
+        return self._rebuild(parts)
+
+    def delete_cell(self, index: int) -> str:
+        parts = self._parts()
+        del parts[index]
+        return self._rebuild(parts)
+
     def dependencies(
         self, analyses: list[CellAnalysis] | None = None
     ) -> dict[int, set[int]]:
@@ -139,6 +185,13 @@ def _markers(lines: list[str]) -> list[tuple[int, re.Match]]:
             elif char == '"':
                 in_string = True
     return found
+
+
+def marker_line(kind: str, name: str | None) -> str:
+    if name is not None and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name):
+        raise ValueError("a cell name is letters, digits, dots, dashes and underscores")
+    marker = "# %% [markdown]" if kind == "markdown" else "# %%"
+    return f"{marker} {name}" if name else marker
 
 
 def parse_notebook(source: str) -> NotebookDocument:

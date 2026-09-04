@@ -328,3 +328,44 @@ def test_a_hook_is_never_effectful():
 def test_an_assert_walks_whichever_half_it_has():
     assert analysis("assert x == 1").references == {"x"}
     assert analysis("assert fails {\n  print(1)\n}").effectful
+
+
+# structure: rename, insert and delete rebuild the file from its markers
+
+
+def test_rename_rewrites_only_the_marker_line():
+    from monty.cells import parse_notebook
+
+    document = parse_notebook("# %% one\nlet a = 1\n\n# %% [markdown] intro\n# hello\n")
+    assert document.rename_cell(0, "first") == "# %% first\nlet a = 1\n\n# %% [markdown] intro\n# hello\n"
+    assert document.rename_cell(1, None) == "# %% one\nlet a = 1\n\n# %% [markdown]\n# hello\n"
+
+
+def test_insert_puts_a_marked_cell_after_the_given_one():
+    from monty.cells import parse_notebook
+
+    document = parse_notebook("# %% one\nlet a = 1\n# %% two\na\n")
+    assert document.insert_cell(0, "markdown", "# \n\n") == "# %% one\nlet a = 1\n# %% [markdown]\n# \n\n# %% two\na\n"
+    assert document.insert_cell(-1, "code", "\n") == "# %%\n\n# %% one\nlet a = 1\n# %% two\na\n"
+    assert document.insert_cell(1, "code", "\n") == "# %% one\nlet a = 1\n# %% two\na\n# %%\n\n"
+
+
+def test_a_cell_cannot_go_above_the_preamble_and_a_preamble_has_no_name():
+    import pytest
+
+    from monty.cells import parse_notebook
+
+    document = parse_notebook("let x = 1\n# %% a\nx\n")
+    with pytest.raises(ValueError, match="above the text"):
+        document.insert_cell(-1, "code", "\n")
+    with pytest.raises(ValueError, match="no name"):
+        document.rename_cell(0, "top")
+    with pytest.raises(ValueError, match="letters, digits"):
+        document.rename_cell(1, "not a name")
+
+
+def test_delete_removes_a_cell_and_its_marker():
+    from monty.cells import parse_notebook
+
+    document = parse_notebook("# %% one\nlet a = 1\n# %% two\na\n")
+    assert document.delete_cell(0) == "# %% two\na\n"

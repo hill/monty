@@ -408,3 +408,19 @@ def test_markdown_cells_render_links_and_inline_code():
     page = notebook_page().decode()
     assert "<a href=" in page
     assert "<code>$1</code>" in page
+
+
+def test_restructure_writes_the_file_and_keeps_unsaved_edits(tmp_path):
+    from monty.notebook import NotebookSession
+
+    path = tmp_path / "n.mt"
+    path.write_text("# %% one\nlet a = 1\n# %% two\na\n")
+    session = NotebookSession(path)
+    revision = session.document.revision
+    inserted = session.restructure({0: "let a = 2\n"}, revision, {"op": "insert", "after": 0, "kind": "markdown"})
+    assert inserted == 1
+    assert path.read_text() == "# %% one\nlet a = 2\n# %% [markdown]\n# \n\n# %% two\na\n"
+    session.restructure({}, session.document.revision, {"op": "rename", "index": 1, "name": "note"})
+    assert "# %% [markdown] note\n" in path.read_text()
+    session.restructure({}, session.document.revision, {"op": "delete", "index": 1})
+    assert path.read_text() == "# %% one\nlet a = 2\n# %% two\na\n"
