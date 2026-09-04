@@ -8,6 +8,7 @@ run file:
 
 test:
     uv run pytest -q
+    just grammar-test
 
 # Run one area of the suite, as in `just test-area schemas`.
 test-area area:
@@ -38,9 +39,14 @@ rust-demo:
 lint:
     uv run ruff check monty tests
 
+# The tree-sitter CLI that `just sync` installs beside the grammar, so the
+# grammar recipes need no network once synced. Before a sync, bunx fetches
+# the same version.
+tree_sitter := if path_exists("editors/tree-sitter-monty/node_modules/.bin/tree-sitter") == "true" { "node_modules/.bin/tree-sitter" } else { "bunx tree-sitter-cli@0.25" }
+
 # Regenerate the tree-sitter parser from grammar.js.
 grammar:
-    cd editors/tree-sitter-monty && bunx tree-sitter-cli@0.25 generate
+    cd editors/tree-sitter-monty && {{tree_sitter}} generate
 
 # The corpus, then every .mt file in the repo. A file that parses under
 # monty/parser.py and not under the grammar is a grammar bug.
@@ -49,13 +55,13 @@ grammar-test: grammar
     set -euo pipefail
     root=$PWD
     cd editors/tree-sitter-monty
-    bunx tree-sitter-cli@0.25 test
+    {{tree_sitter}} test
     fail=0
     for f in $(git -C "$root" ls-files '*.mt'); do
       # The output is held rather than piped into grep, because grep -q
       # closes the pipe early and pipefail then reads the parser's SIGPIPE
       # as the failure of the test itself.
-      out=$(bunx tree-sitter-cli@0.25 parse -q "$root/$f" 2>&1 || true)
+      out=$({{tree_sitter}} parse -q "$root/$f" 2>&1 || true)
       if [[ $out == *ERROR* || $out == *MISSING* ]]; then
         echo "parse failed: $f"
         fail=1
@@ -88,6 +94,7 @@ build:
 
 sync:
     uv sync --extra media --extra lsp --extra mcp
+    cd editors/tree-sitter-monty && bun install
 
 # Put monty and monty-lsp on PATH, tracking this checkout. Editable, so the
 # editor's language server follows the source instead of a stale snapshot.
