@@ -1,9 +1,12 @@
 # %% [markdown] introduction
 # # Colour, from a hex code to what you see
 #
-# Three essays, computed rather than illustrated: Jamie Wong's "Color: From
-# Hexcodes to Eyeballs", Bartosz Ciechanowski's "Color Spaces", and Björn
-# Ottosson's "A perceptual color space for image processing". Every number
+# Three essays, computed rather than illustrated: Jamie Wong's
+# [Color: From Hexcodes to Eyeballs](https://jamie-wong.com/post/color/),
+# Bartosz Ciechanowski's [Color Spaces](https://ciechanow.ski/color-spaces/),
+# and Björn Ottosson's
+# [A perceptual color space for image processing](https://bottosson.github.io/posts/oklab/).
+# Every number
 # on this page is worked out by monty from the formulas in those posts, and
 # every strip and chart is painted pixel by pixel. Open it with
 # `monty notebook examples/colour.mt` and move the sliders.

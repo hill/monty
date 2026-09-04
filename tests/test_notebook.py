@@ -390,3 +390,21 @@ def test_local_server_requires_a_token_and_supports_artifact_ranges(tmp_path):
         server.shutdown()
         server.server_close()
         thread.join()
+
+
+def test_no_frontend_separates_words_with_a_mid_dot():
+    """The notebook and the VS Code renderer write status as words, with
+    commas between them, rather than the mid dot character."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    for source in (root / "monty" / "notebook.py", root / "editors" / "vscode" / "renderer.js"):
+        assert "\u00b7" not in source.read_text(), source
+
+
+def test_markdown_cells_render_links_and_inline_code():
+    from monty.notebook import notebook_page
+
+    page = notebook_page().decode()
+    assert "<a href=" in page
+    assert "<code>$1</code>" in page

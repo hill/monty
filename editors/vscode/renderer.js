@@ -287,7 +287,7 @@ function provenanceView(view) {
   return el("div", { class: "monty monty-provenance" }, view.operations.map((operation) => el("span", {
     class: operation.status,
     title: `input ${operation.input}`,
-  }, `${operation.operation} · ${operation.status} · ${operation.provider}`)));
+  }, `${operation.operation}, ${operation.status}, ${operation.provider}`)));
 }
 
 function render(mime, view, context) {
