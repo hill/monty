@@ -61,6 +61,7 @@
         "mimeTypes": [
           "application/vnd.monty.distribution+json",
           "application/vnd.monty.colour+json",
+          "application/vnd.monty.colours+json",
           "application/vnd.monty.image+json",
           "application/vnd.monty.video+json",
           "application/vnd.monty.audio+json",

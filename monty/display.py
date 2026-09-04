@@ -279,6 +279,13 @@ def _list_data(items: list) -> dict:
                 "images": [_image_data(item) for item in items],
             }
         }
+    if all(isinstance(item, M.Colour) for item in items):
+        return {
+            "application/vnd.monty.colours+json": {
+                "kind": "colours",
+                "colours": [item.monty_repr() for item in items],
+            }
+        }
     return {}
 
 

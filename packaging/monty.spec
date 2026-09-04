@@ -8,6 +8,8 @@ a = Analysis(
     datas=[
         ("../monty/providers/worker.py", "."),
         ("../sys", "sys"),
+        ("../math", "math"),
+        ("../chroma", "chroma"),
         ("../web", "web"),
     ],
     excludes=[

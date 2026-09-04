@@ -539,9 +539,15 @@ function colourView(view) {
   return `<div class=colour>${swatch}<code>${esc(view.hex)}</code><small>luma ${view.luma}</small></div>`;
 }
 
+function coloursView(view) {
+  const cells = view.colours.map(hex => `<span class=swatch style="background:${esc(hex)}" title="${esc(hex)}"></span>`).join("");
+  return `<div class=colours>${cells}</div>`;
+}
+
 function renderBundle(bundle) {
   const data = bundle.data;
   if (data["application/vnd.monty.input+json"]) return inputView(data["application/vnd.monty.input+json"]);
+  if (data["application/vnd.monty.colours+json"]) return coloursView(data["application/vnd.monty.colours+json"]);
   if (data["application/vnd.monty.distribution+json"]) return distribution(data["application/vnd.monty.distribution+json"]);
   if (data["application/vnd.monty.colour+json"]) return colourView(data["application/vnd.monty.colour+json"]);
   if (data["application/vnd.monty.image+json"]) return imageView(data["application/vnd.monty.image+json"]);
@@ -642,6 +648,8 @@ textarea { display:block; width:100%; min-height:92px; resize:vertical; padding:
 .colour { display:flex; align-items:center; gap:10px; font:13px/1.5 ui-monospace,monospace; }
 .colour .swatch { width:22px; height:22px; border-radius:5px; border:1px solid var(--line); }
 .colour small { color:var(--muted); }
+.colours { display:flex; height:32px; border-radius:5px; overflow:hidden; border:1px solid var(--line); }
+.colours .swatch { flex:1; min-width:2px; }
 .output { border-top:1px solid var(--line); padding:12px 16px; }
 .output:empty { display:none; } pre { margin:0; white-space:pre-wrap; font:13px/1.5 ui-monospace,monospace; }
 .provenance { display:flex; flex-wrap:wrap; gap:5px; margin-top:10px; } .provenance span { padding:2px 6px; border:1px solid var(--line); border-radius:99px; color:var(--muted); font:10px ui-monospace,monospace; }

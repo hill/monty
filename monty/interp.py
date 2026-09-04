@@ -1805,6 +1805,26 @@ def _watch(pattern):
     return Stream(f"watch {pattern}", gen())
 
 
+def _paint(interp, line, width, height, f):
+    """Every pixel from a function of its position, painted into a PNG.
+    The function runs once per pixel, so a large canvas is a large loop."""
+    w = whole(width, "paint wants a whole width", line)
+    h = whole(height, "paint wants a whole height", line)
+    if w < 1 or h < 1:
+        raise MontyError("paint wants a width and a height of at least 1", line)
+    out = bytearray()
+    for y in range(h):
+        for x in range(w):
+            c = interp.call(f, [float(x), float(y)], {}, line)
+            if not isinstance(c, M.Colour):
+                raise MontyError(f"paint's function returned {pretty(c)} at {x},{y}, not a Colour", line)
+            out += bytes((c.r, c.g, c.b, c.a))
+    return M.MImage(M.write_png(w, h, bytes(out)))
+
+
+_paint.wants_interpreter = True
+
+
 def _rgb(r, g, b, a=255.0):
     return M.Colour(
         M.channel(r, "rgb's red"),
@@ -1848,6 +1868,7 @@ def install_builtins(env: Env):
     reg("image", M.MImage)
     reg("rgb", _rgb)
     reg("colour", M.colour_of_hex)
+    reg("paint", _paint)
     reg("audio", M.MAudio)
     reg("video", M.MVideo)
     reg("gauss", D.gauss)

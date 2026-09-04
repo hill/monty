@@ -63,7 +63,8 @@
         "audio",
         "video",
         "rgb",
-        "colour"
+        "colour",
+        "paint"
       ]
     },
     {
@@ -432,13 +433,22 @@
       "line": 200
     },
     {
+      "name": "paint",
+      "kind": "native fn",
+      "signature": "fn paint(width: num, height: num, pixel: fn(num, num) -> Colour) -> Image",
+      "doc": "An image painted from a function of each pixel's position, x across\nand y down from the top left. The one way to make an image without a\nfile, which is what a gradient, a swatch or a chart is. The function\nruns once per pixel.\n\n    paint(256, 32, fn(x: num, y: num) => rgb(x, 0, 255 - x))",
+      "doctests": [],
+      "file": "builtins.mt",
+      "line": 208
+    },
+    {
       "name": "files",
       "kind": "native fn",
       "signature": "fn files(pattern: str) -> str[]",
       "doc": "Every path matching a glob, sorted.\n\n    files(\"receipts/*.jpg\")",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 207
+      "line": 215
     },
     {
       "name": "read",
@@ -447,7 +457,7 @@
       "doc": "The whole contents of a text file.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 210
+      "line": 218
     },
     {
       "name": "stdin",
@@ -456,7 +466,7 @@
       "doc": "Standard input as a lazy stream of lines, so a program can start work\nbefore the input ends.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 214
+      "line": 222
     },
     {
       "name": "tail",
@@ -465,7 +475,7 @@
       "doc": "A file as a stream of lines that does not end, the way `tail -f` follows a\nlog. The stream yields each new line as it is written.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 218
+      "line": 226
     },
     {
       "name": "watch",
@@ -474,7 +484,7 @@
       "doc": "A path as a stream that yields once per change, for a program that should\nrerun when a file is edited.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 222
+      "line": 230
     },
     {
       "name": "json",
@@ -483,7 +493,7 @@
       "doc": "Read a JSON file. The result is [Json], which has no fields and no methods\nuntil it passes through [as], the one door into typed code.\n\n    let orders = json(\"orders.json\") as Order[]",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 230
+      "line": 238
     },
     {
       "name": "json_text",
@@ -492,7 +502,7 @@
       "doc": "Read JSON out of a string, rather than off disk.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 233
+      "line": 241
     },
     {
       "name": "json_of",
@@ -501,7 +511,7 @@
       "doc": "Turn any monty value into [Json], for a program that has to send data\nrather than read it.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 237
+      "line": 245
     },
     {
       "name": "json_object",
@@ -510,7 +520,7 @@
       "doc": "Build a JSON object from a list of names and a matching list of values.\nFor a driver assembling a row whose columns are known only at run time.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 241
+      "line": 249
     },
     {
       "name": "connect",
@@ -519,7 +529,7 @@
       "doc": "Open a TCP connection, wrapped in TLS against the platform trust store when\nasked. Takes named arguments for `timeout` and `tls`. A refused\nconnection, a timeout or a TLS failure stops the program.\n\n    connect(\"example.org\", 443, tls: true)",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 252
+      "line": 260
     },
     {
       "name": "serve",
@@ -528,7 +538,7 @@
       "doc": "Listen on a port and yield each connection as it arrives. Loopback only.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 255
+      "line": 263
     },
     {
       "name": "cell",
@@ -537,7 +547,7 @@
       "doc": "A one-word box that a foreign function can write into, for a C API that\nreturns a value through an out parameter.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 261
+      "line": 269
     },
     {
       "name": "cell_ptr",
@@ -546,7 +556,7 @@
       "doc": "The address of a cell, to pass where C wants a pointer.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 264
+      "line": 272
     },
     {
       "name": "cell_str",
@@ -555,7 +565,7 @@
       "doc": "Read a cell back as text, or [missing] when it holds no string.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 267
+      "line": 275
     },
     {
       "name": "ptr_of",
@@ -564,7 +574,7 @@
       "doc": "A pointer built from an address.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 270
+      "line": 278
     },
     {
       "name": "null",
@@ -573,7 +583,7 @@
       "doc": "The null pointer.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 273
+      "line": 281
     },
     {
       "name": "is_null",
@@ -582,7 +592,7 @@
       "doc": "Whether a pointer is null. C reports failure by handing back nothing, so\nthis is the check after a foreign call that allocates.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 277
+      "line": 285
     },
     {
       "name": "ord",
@@ -591,7 +601,7 @@
       "doc": "The code point of the first character of a string, so monty can do its own\nbyte arithmetic.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 281
+      "line": 289
     },
     {
       "name": "chr",
@@ -600,7 +610,7 @@
       "doc": "The one-character string for a code point.",
       "doctests": [],
       "file": "builtins.mt",
-      "line": 284
+      "line": 292
     }
   ]
 }

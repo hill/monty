@@ -199,6 +199,14 @@ native fn rgb(red: num, green: num, blue: num) -> Colour
 ##     colour("#1e1e2e")
 native fn colour(hex: str) -> Colour
 
+## An image painted from a function of each pixel's position, x across
+## and y down from the top left. The one way to make an image without a
+## file, which is what a gradient, a swatch or a chart is. The function
+## runs once per pixel.
+##
+##     paint(256, 32, fn(x: num, y: num) => rgb(x, 0, 255 - x))
+native fn paint(width: num, height: num, pixel: fn(num, num) -> Colour) -> Image
+
 # ---- files and input ----------------------------------------------------
 
 ## Every path matching a glob, sorted.

@@ -46,6 +46,8 @@ packages = ["monty"]
 
 [tool.hatch.build.targets.wheel.force-include]
 sys = "sys"
+math = "math"
+chroma = "chroma"
 web = "web"
 
 [tool.hatch.metadata]

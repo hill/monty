@@ -40,6 +40,46 @@
       "doctests": 1,
       "bundled": true,
       "haystack": "web the web, written in monty. response event request encode request get post json header markdown events ws ws_send ws_messages listen reply to_markdown one http exchange. a non-2xx status is data, not a failure, so one server-sent event. the event field defaults to \"message\", data one request arriving at [listen]. answer it with [reply]. the peer percent-encode [text] for a query value or path segment. one http exchange with everything explicit. [headers] are extra get [url]. post [body] to [url]. get [url] and parse the body as json. the one call here that treats a response header by [name], case-insensitively, or missing. get [url] and hand back the page as markdown, for reading rather the events behind [url], lazily. the connection opens on the first open a websocket at a ws:// or wss:// [url]. the handshake is http send one text message on a websocket from [ws]. the text messages arriving on a websocket, lazily. pings are requests arriving on a loopback [port], one connection each. answer answer a request from [listen] and end its connection. html as markdown, for reading. boilerplate containers are dropped,"
+    },
+    {
+      "name": "math",
+      "summary": "The arithmetic the operators do not cover: powers, roots, logs and trigonometry. Angles are in radians, as everywhere else.",
+      "path": "math",
+      "files": [
+        "math.mt"
+      ],
+      "lines": 98,
+      "native": true,
+      "uses": [],
+      "kinds": {
+        "native fn": 18,
+        "let": 3
+      },
+      "exports": 21,
+      "documented": 21,
+      "doctests": 0,
+      "bundled": true,
+      "haystack": "math the arithmetic the operators do not cover: powers, roots, logs and trigonometry. angles are in radians, as everywhere else. pow sqrt cbrt exp log log2 log10 sin cos tan asin acos atan atan2 hypot radians degrees ceil pi tau e x raised to the power y. a negative x with a fractional y has no real the square root. a negative x stops the program. the cube root, defined for a negative x as well, since a real cube has e raised to x. the natural logarithm. zero and below stop the program. the base 2 logarithm. the base 10 logarithm. the sine of an angle in radians. the cosine of an angle in radians. the tangent of an angle in radians. the angle whose sine is x, from -pi/2 to pi/2. the angle whose cosine is x, from 0 to pi. the angle whose tangent is x, from -pi/2 to pi/2. the angle of the point (x, y) from the positive x axis, from -pi to pi. the distance from the origin to (x, y). radians from degrees. degrees from radians. the smallest whole number that is not below x. the ratio of a circle's circumference to its diameter. a full turn in radians, which is 2 * pi. the base of the natural logarithm."
+    },
+    {
+      "name": "chroma",
+      "summary": "Colour spaces, as arithmetic on a Colour.",
+      "path": "chroma",
+      "files": [
+        "chroma.mt"
+      ],
+      "lines": 246,
+      "native": true,
+      "uses": [],
+      "kinds": {
+        "type": 9,
+        "native fn": 38
+      },
+      "exports": 47,
+      "documented": 47,
+      "doctests": 2,
+      "bundled": true,
+      "haystack": "chroma colour spaces, as arithmetic on a colour. linear xyz xy lms oklab oklch lab hsl space decode encode linear from_linear in_gamut clip xyz from_xyz linear_of_xyz chromaticity xy xyz_of_xy cmf visible wavelength lms oklab from_oklab oklch from_oklch lch_of lab_of fit lab from_lab hsl from_hsl lightness luminance contrast distance grey saturate lighten rotate mix ramp hues linear light, the encoded channels with the transfer function undone. cie 1931 xyz, the eye's three responses, with y the luminance and the a chromaticity, the hue and saturation of an xyz colour with the the long, medium and short cone responses oklab starts from. oklab. l is perceived lightness from 0 to 1, a runs green to red and b oklab in polar form: lightness, chroma and a hue in degrees. cielab, the 1976 space. l runs 0 to 100. hsl, a hue in degrees with saturation and lightness from 0 to 1. not the spaces a blend can run in. one encoded srgb channel, 0 to 1, as linear light. linear light, 0 to 1, as one encoded srgb channel. a colour as linear light. the colour of some linear light, which stops the program when the light whether the display can show this linear light. the nearest colour the display can show, each channel clamped to the a colour in cie xyz. the colour of an xyz point, which stops the program outside the gamut. the linear light of an xyz point, whatever the gamut says. the chromaticity of an xyz point. a colour's chromaticity. the xyz point with this chromaticity and luminance. the cie 1931 colour matching functions at one wavelength in nanometres: whether a chromaticity is a colour at all: inside the spectral locus, the hue of one wavelength as the display shows it, at full brightness. the cone responses oklab starts from. a colour in oklab. the colour of an oklab point, which stops the program outside the gamut. a colour in oklch. the colour of an oklch point, which stops the program outside the gamut. oklab to its polar form. oklch back to its rectangular form. the colour with this lightness and hue and the most chroma the display a colour in cielab. the colour of a cielab point, which stops the program outside the gamut. a colour in hsl. the colour of an hsl point. perceived lightness, oklab's l, from 0 for black to 1 for white. relative luminance, xyz's y: the light, from 0 to 1. `luma` on a wcag 2 contrast between two colours, from 1 to 21. body text wants how different two colours look, as the distance between them in the grey with the same perceived lightness. the chroma scaled by a factor, at the same lightness and hue, fitted the lightness moved by an amount, at the same chroma and hue, fitted the hue turned by some degrees, at the same lightness and chroma. the colour t of the way from a to b, blended in a space. linear is count colours from a to b, blended in a space, ends included. count colours around the oklch hue circle at one lightness and chroma,"
     }
   ]
 }

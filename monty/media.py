@@ -30,6 +30,31 @@ def scratch() -> Path:
     return _scratch
 
 
+def write_png(width: int, height: int, rgba: bytes) -> str:
+    """An RGBA buffer as a PNG in the scratch directory, named by its
+    content so the same picture is the same file. Written by hand rather
+    than through Pillow so that painting an image needs nothing installed."""
+    import struct
+    import zlib
+
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(tag + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", crc)
+
+    stride = width * 4
+    rows = b"".join(b"\x00" + rgba[y * stride : (y + 1) * stride] for y in range(height))
+    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b"")
+    # Named by the pixels rather than the file, since zlib's output is not
+    # the same on every machine and a name that changed with it would make
+    # a transcript differ between two computers.
+    digest = hashlib.sha256(struct.pack(">II", width, height) + rgba).hexdigest()
+    out = scratch() / (_scratch_name("paint", digest) + ".png")
+    if not out.exists():
+        out.write_bytes(png)
+    return str(out)
+
+
 def _require_file(path: str, kind: str) -> str:
     p = Path(path).expanduser()
     if not p.exists():

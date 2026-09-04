@@ -50,9 +50,9 @@ syn match montyUserType "\<\u\w*\>"
 syn keyword montyBuiltin Map Set abs audio bernoulli boxplot cell cell_ptr cell_str
 syn keyword montyBuiltin choice chr colour connect density ess fail fields files floor
 syn keyword montyBuiltin gauss given hist image is_null json json_object json_of
-syn keyword montyBuiltin json_text len max mean min null num observe ord p print prob
-syn keyword montyBuiltin ptr_of range read rgb round sample sd seed serve slider stdin
-syn keyword montyBuiltin str tail uniform video watch
+syn keyword montyBuiltin json_text len max mean min null num observe ord p paint print
+syn keyword montyBuiltin prob ptr_of range read rgb round sample sd seed serve slider
+syn keyword montyBuiltin stdin str tail uniform video watch
 " <<< generated
 
 syn match montyFunction "\<fn\s\+\zs\w\+"

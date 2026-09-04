@@ -59,8 +59,8 @@
     "cell_str" "choice" "chr" "colour" "connect" "density" "ess" "fail"
     "fields" "files" "floor" "gauss" "given" "hist" "image" "is_null" "json"
     "json_object" "json_of" "json_text" "len" "max" "mean" "min" "null"
-    "num" "observe" "ord" "p" "print" "prob" "ptr_of" "range" "read" "rgb"
-    "round" "sample" "sd" "seed" "serve" "slider" "stdin" "str" "tail"
+    "num" "observe" "ord" "p" "paint" "print" "prob" "ptr_of" "range" "read"
+    "rgb" "round" "sample" "sd" "seed" "serve" "slider" "stdin" "str" "tail"
     "uniform" "video" "watch")
   "Functions available without an import.")
 ;; <<< generated

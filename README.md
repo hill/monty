@@ -482,12 +482,25 @@ xs.filter(fn(n: num) => seen.add(n))            # unique, in one pass
 
 ### The packages that ship
 
-`sys` and `web` sit beside the interpreter and are ordinary monty
-packages, so `use "sys"` works with nothing installed. `sys` covers the
-machine outside the program, `sys.env`, `sys.cwd`, `sys.write`,
-`sys.sh`, `sys.random` and the digests `sys.md5`, `sys.sha1` and
-`sys.sha256`. `web` is HTTP, server-sent events and websockets, written
-in monty on nothing but sockets.
+`sys`, `web`, `math` and `chroma` sit beside the interpreter and are
+ordinary monty packages, so `use "sys"` works with nothing installed.
+`sys` covers the machine outside the program, `sys.env`, `sys.cwd`,
+`sys.write`, `sys.sh`, `sys.random` and the digests `sys.md5`,
+`sys.sha1` and `sys.sha256`. `web` is HTTP, server-sent events and
+websockets, written in monty on nothing but sockets. `math` is powers,
+roots, logs and trigonometry. `chroma` is colour spaces: linear light,
+XYZ and chromaticity, OKLab and OKLCH, CIELAB and HSL, each a record,
+with `mix`, `ramp` and `fit` on top, and `paint(w, h, fn(x, y) =>
+Colour)` makes the image to show them in. `examples/colour.mt` is a
+notebook that walks from a hex code to a perceptual picker.
+
+```
+use "chroma"
+
+chroma.oklch(colour("#9b51e0"))                    # {l: 0.59, c: 0.21, h: 304.5}
+chroma.mix(colour("#fff"), colour("#00f"), 0.5, "oklab")
+paint(256, 24, fn(x: num, y: num) => chroma.mix(colour("#f00"), colour("#0f0"), x / 255, "linear"))
+```
 
 ### Packages
 

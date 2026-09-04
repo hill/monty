@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # Laid out at /opt/monty in the browser, which becomes the last entry on the
 # search path — so these resolve as bundled packages.
-PACKAGES = ["sys", "web"]
+PACKAGES = ["sys", "web", "math", "chroma"]
 FIXTURES = ["bus.jpg", "note.png", "orders.json"]
 
 SKIP = {"__pycache__", ".pytest_cache", ".ruff_cache"}

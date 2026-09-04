@@ -7,7 +7,7 @@ ROOT = Path(__file__).parent.parent
 def test_the_wheel_includes_monty_packages():
     config = tomllib.loads((ROOT / "pyproject.toml").read_text())
     wheel = config["tool"]["hatch"]["build"]["targets"]["wheel"]
-    assert wheel["force-include"] == {"sys": "sys", "web": "web"}
+    assert wheel["force-include"] == {"sys": "sys", "web": "web", "math": "math", "chroma": "chroma"}
 
 
 def test_the_binary_includes_monty_packages():
