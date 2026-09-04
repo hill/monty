@@ -1,74 +1,72 @@
 ---
 import Layout from "../../layouts/Layout.astro";
-import Section from "../../components/Section.astro";
 import registry from "../../data/registry.json";
 import { COMMIT } from "../../lib/commit.mjs";
 
 const packages = registry.packages;
 ---
 
-<Layout title="monty — packages" description="Packages that ship with monty.">
-  <Section title={`packages`}>
-    <p slot="intro">
-      A package is a directory of <code>.mt</code> files on a search path.
-      There is no manifest and no version, so these are listed by what they
-      contain rather than by a number. Generated from source at
-      <code>{COMMIT}</code>.
-    </p>
+<Layout title="Packages | monty" description="Packages that ship with monty.">
+  <div class="book">
+    <section class="block">
+      <h1>Packages</h1>
+      <p class="lede">
+        A package is a directory of <code>.mt</code> files on a search path.
+        There is no manifest and no version, so these are listed by what they
+        contain rather than by a number. Generated from source at
+        <code>{COMMIT}</code>.
+      </p>
 
-    <input
-      id="q" type="search" placeholder="search names, summaries, exports…"
-      autocomplete="off" spellcheck="false" aria-label="search packages"
-    />
+      <label class="search">
+        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 10l4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <input id="q" type="search" autocomplete="off" spellcheck="false" aria-label="Search packages" />
+      </label>
 
-    <div class="rows" id="list">
-      {packages.map((p) => (
-        <a class="pkg" href={`/packages/${p.name}`} data-hay={p.haystack} data-name={p.name}>
-          <div class="top">
-            <code class="nm">{p.name}</code>
-            <span class="use">use "{p.name}"</span>
-          </div>
-          <p class="sum">{p.summary}</p>
-          <div class="facts">
-            {Object.entries(p.kinds).map(([k, n]) => <span>{n} {k}</span>)}
-            <span>{p.lines} lines</span>
-            {p.doctests > 0 && <span>{p.doctests} doctests</span>}
-            {p.native && <span>python half</span>}
-            {p.uses.length > 0 && <span>uses {p.uses.join(", ")}</span>}
-          </div>
-        </a>
-      ))}
-    </div>
-    <p id="empty" hidden>no package matches that.</p>
-  </Section>
+      <div class="rows" id="list">
+        {packages.map((p) => (
+          <a class="row pkg" href={`/packages/${p.name}`} data-hay={p.haystack} data-name={p.name}>
+            <span class="top">
+              <span class="name">{p.name}</span>
+              <code class="use">use "{p.name}"</code>
+            </span>
+            <span class="sum">{p.summary}</span>
+            <span class="facts">
+              {Object.entries(p.kinds).map(([k, n]) => <span>{n} {k}</span>)}
+              <span>{p.lines} lines</span>
+              {p.doctests > 0 && <span>{p.doctests} doctests</span>}
+              {p.native && <span>python half</span>}
+              {p.uses.length > 0 && <span>uses {p.uses.join(", ")}</span>}
+            </span>
+          </a>
+        ))}
+      </div>
+      <p id="empty" class="muted" hidden>No package matches that.</p>
+    </section>
+  </div>
 </Layout>
 
 <style>
+  .block { padding-top: 8px; }
+  .search {
+    display: flex; align-items: center; gap: 10px; padding: 0 12px;
+    border-radius: 4px; background: var(--tint); color: var(--muted);
+  }
+  .search:focus-within { color: var(--accent); box-shadow: 0 0 0 1px var(--line); }
   #q {
-    width: 100%; padding: 10px 14px; border: 1px solid var(--line);
-    border-radius: 10px; background: var(--panel); color: var(--fg);
-    font: inherit;
+    flex: 1; padding: 9px 0; border: 0; background: transparent;
+    color: var(--text); font: inherit; outline: none;
   }
-  #q:focus { outline: none; border-color: var(--accent); }
-  .rows { display: grid; gap: 10px; }
-  .pkg {
-    display: grid; gap: 6px; padding: 14px; text-decoration: none;
-    border: 1px solid var(--line); border-radius: 12px; background: var(--panel);
-  }
-  .pkg:hover { border-color: var(--accent); }
+  .pkg { gap: 4px; }
   .top { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
-  .nm { font-weight: 500; }
-  .use, .sum, .facts { color: var(--muted); }
-  .use { font-size: 0.8rem; }
-  .sum { margin: 0; font-size: 0.86rem; line-height: 1.55; }
-  .facts { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.78rem; }
-  #empty { padding: 14px 0; }
+  .use { color: var(--muted); font-size: 13.5px; }
+  .facts { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13.5px; color: var(--muted); font-style: italic; }
 </style>
 
 <script>
   const q = document.getElementById("q") as HTMLInputElement;
   const cards = [...document.querySelectorAll<HTMLElement>(".pkg")];
   const empty = document.getElementById("empty")!;
+  const list = document.getElementById("list")!;
 
   // Scored rather than filtered, so an exact name sorts above a body match.
   const score = (el: HTMLElement, term: string) => {
@@ -83,7 +81,6 @@ const packages = registry.packages;
 
   const apply = () => {
     const term = q.value.trim().toLowerCase();
-    const list = q.closest("section")!.querySelector(".rows")!;
     if (!term) {
       cards.forEach((c) => { c.hidden = false; list.appendChild(c); });
       empty.hidden = true;

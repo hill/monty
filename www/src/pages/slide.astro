@@ -49,7 +49,7 @@ test "a receipt with no tax still charges" {
   assert charged({vendor: "ACME", total: 12, tax: missing}) == 12
 }`;
 
-const html = await highlight(code, "monty", "monty-dark");
+const html = await highlight(code, "monty");
 ---
 
 <!doctype html>
@@ -60,9 +60,6 @@ const html = await highlight(code, "monty", "monty-dark");
     <title>monty, on a slide</title>
     <meta name="robots" content="noindex" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&display=swap" />
   </head>
   <body class="slide-page">
     <figure class="card">
@@ -94,12 +91,12 @@ const html = await highlight(code, "monty", "monty-dark");
       /* The card is dark, so the page redefines the palette rather than
          inverting anything: same hue, ink instead of paper. */
       body.slide-page {
-        --bg: #0d111a;
-        --fg: #dfe6f0;
-        --muted: #8d9ab0;
-        --line: #2b3547;
-        --panel: #151b26;
-        --accent: #7ba3f5;
+        --bg: #121212;
+        --text: #e6e6e6;
+        --muted: #9a9a9a;
+        --line: #333333;
+        --panel: #1c1c1c;
+        --accent: #8ab8ef;
 
         display: grid;
         place-content: center;
@@ -108,7 +105,7 @@ const html = await highlight(code, "monty", "monty-dark");
         min-height: 100vh;
         padding: 48px 24px;
         background: var(--bg);
-        color: var(--fg);
+        color: var(--text);
       }
 
       .card {
@@ -126,18 +123,13 @@ const html = await highlight(code, "monty", "monty-dark");
         gap: 8px;
         padding: 22px 26px 20px;
         border-bottom: 1px solid var(--line);
-        background: linear-gradient(to bottom, #1c2433, var(--panel));
+        background: var(--panel);
       }
 
       .lockup { display: flex; align-items: center; gap: 12px; }
-      .lockup :global(svg) { color: var(--fg); }
+      
 
-      .wordmark {
-        font-family: var(--display);
-        font-size: 2rem;
-        letter-spacing: 0.01em;
-        line-height: 1;
-      }
+      .wordmark { font-size: 2rem; font-weight: 600; line-height: 1; }
 
       /* Balanced so the second line is not one orphaned word. */
       .tagline {
@@ -155,10 +147,12 @@ const html = await highlight(code, "monty", "monty-dark");
         line-height: 1.75;
         background: transparent !important;
       }
+      /* The card is always dark, whatever the reader's scheme. */
+      .card-code :global(.shiki span) { color: var(--shiki-dark); font-style: var(--shiki-dark-font-style); font-weight: var(--shiki-dark-font-weight); }
       .card-code :global(code) { font-family: inherit; }
 
       .crop { color: var(--muted); font-size: 0.75rem; text-align: center; }
-      .crop code { color: var(--fg); }
+      .crop code { color: var(--text); }
     </style>
   </body>
 </html>

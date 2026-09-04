@@ -16,7 +16,7 @@ const sections = headings.filter((h) => h.depth === 2);
 const { prev, next } = neighbours(page.id);
 ---
 
-<Layout title={`monty — ${page.data.title}`} description={page.data.summary} wide={true}>
+<Layout title={`${page.data.title} | monty`} description={page.data.summary} wide={true}>
   <div class="docs-layout">
     <DocsSidebar current={page.id} headings={sections} />
 
@@ -27,58 +27,55 @@ const { prev, next } = neighbours(page.id);
       <div class="prose"><Content /></div>
 
       <nav class="pager">
-        {prev ? <a href={`/docs/${prev}`}>← {metaFor(prev).title}</a> : <span />}
-        {next ? <a href={`/docs/${next}`}>{metaFor(next).title} →</a> : <span />}
+        {prev ? <a href={`/docs/${prev}`}>{metaFor(prev).title}</a> : <span />}
+        {next ? <a href={`/docs/${next}`}>{metaFor(next).title}</a> : <span />}
       </nav>
     </article>
   </div>
 </Layout>
 
 <style>
-  .page { display: grid; gap: 12px; min-width: 0; }
-  h1 {
-    font-family: var(--display); font-weight: 400; text-transform: lowercase;
-    font-size: clamp(2.1rem, 6.5vw, 3.2rem); line-height: 0.92; margin: 0;
-  }
-  .summary { color: var(--muted); margin: 0 0 6px; max-width: 68ch; }
+  .page { display: grid; gap: 12px; min-width: 0; padding-top: 8px; }
+  .summary { color: var(--muted); font-style: italic; font-size: 19px; margin: 0 0 8px; }
   .pager {
     display: flex; justify-content: space-between; gap: 16px;
-    padding-top: 18px; margin-top: 10px;
-    border-top: 1px solid var(--line); font-size: 0.85rem;
+    padding-top: 14px; margin-top: 20px; border-top: 1px solid var(--line);
+    font-style: italic;
   }
-  .pager a { color: var(--muted); text-decoration: none; }
-  .pager a:hover { color: var(--accent); }
+  .pager a { text-decoration: none; }
+  .pager a:first-child::before { content: "\2190\00a0"; }
+  .pager a:last-child::after { content: "\00a0\2192"; }
 
-  .prose { max-width: 76ch; min-width: 0; }
-  .prose :global(h2) {
-    font-family: var(--display); font-weight: 400; text-transform: lowercase;
-    font-size: 1.6rem; line-height: 1; margin: 34px 0 10px; scroll-margin-top: 20px;
-  }
-  .prose :global(p) { margin: 0 0 14px; line-height: 1.7; }
-  .prose :global(ol), .prose :global(ul) { margin: 0 0 14px; padding-left: 20px; line-height: 1.7; }
+  .prose { min-width: 0; }
+  .prose :global(h2) { margin: 34px 0 10px; scroll-margin-top: 20px; }
+  .prose :global(h3) { margin: 22px 0 8px; }
+  .prose :global(p) { margin: 0 0 14px; }
+  .prose :global(ol), .prose :global(ul) { margin: 0 0 14px; padding-left: 22px; }
+  .prose :global(li) { margin: 0 0 4px; }
   .prose :global(pre) {
-    margin: 0 0 16px; padding: 14px 16px; background: var(--panel);
-    border: 1px solid var(--line); border-radius: 10px; overflow-x: auto;
-    font-size: 0.82rem; line-height: 1.75;
+    margin: 0 0 16px; padding: 14px 18px; background: var(--tint) !important;
+    border-radius: 4px; overflow-x: auto; font-size: 14px; line-height: 1.55;
   }
-  /* A text block directly under a program is its output, so it joins on and
-     sits quieter. */
-  .prose :global(pre[data-language="text"]) {
-    margin-top: -16px;
-    border-top: 0;
+  /* A text block directly under a program is its output. It joins on, sits
+     quieter, and says so in the margin. */
+  .prose :global(.labelled) { margin: 0 0 16px; }
+  .prose :global(.labelled pre) { margin: 0; }
+  .prose :global(.labelled.text) { margin-top: -16px; }
+  .prose :global(.labelled.text pre) {
+    border-top: 1px solid var(--line);
     border-top-left-radius: 0;
     border-top-right-radius: 0;
-    background: var(--panel-sunk) !important;
     color: var(--muted);
   }
-  .prose :global(pre[data-language="text"] span) { color: var(--muted) !important; }
-
+  .prose :global(.labelled.text span) { color: var(--muted) !important; font-style: normal !important; font-weight: 400 !important; }
   /* A program the page shows in order to be rejected. */
-  .prose :global(pre[data-language="monty-error"]) {
-    border-left: 2px solid var(--accent);
-  }
-  .prose :global(:not(pre) > code) { color: var(--code-lit); font-size: 0.88em; }
-  .prose :global(a) { color: var(--accent); text-decoration-color: var(--line); }
+  .prose :global(.labelled.monty-error pre) { background: var(--accent-tint) !important; }
+  .prose :global(.labelled.monty-error)::before { color: var(--accent); }
+
+  .prose :global(table) { border-collapse: collapse; margin: 0 0 16px; font-size: 15px; }
+  .prose :global(td), .prose :global(th) { padding: 6px 14px 6px 0; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
+  .prose :global(th) { font-weight: 600; border-top: 0; }
+  .prose :global(blockquote) { margin: 0 0 14px; padding: 0 0 0 18px; color: var(--muted); font-style: italic; }
   .prose :global(hr) {
     height: 10px; border: 0; margin: 26px 0; background-color: var(--line);
     -webkit-mask-image: var(--wave); mask-image: var(--wave);

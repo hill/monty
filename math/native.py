@@ -1,3 +1,5 @@
+"""The C library's arithmetic, and nothing that can be written from it."""
+
 import math as _math
 
 from monty.errors import MontyError
@@ -16,10 +18,6 @@ def sqrt(x):
     return _math.sqrt(x)
 
 
-def cbrt(x):
-    return _math.copysign(abs(x) ** (1 / 3), x)
-
-
 def exp(x):
     return _math.exp(x)
 
@@ -30,28 +28,12 @@ def log(x):
     return _math.log(x)
 
 
-def log2(x):
-    if x <= 0:
-        raise MontyError(f"log2({x}) is undefined")
-    return _math.log2(x)
-
-
-def log10(x):
-    if x <= 0:
-        raise MontyError(f"log10({x}) is undefined")
-    return _math.log10(x)
-
-
 def sin(x):
     return _math.sin(x)
 
 
 def cos(x):
     return _math.cos(x)
-
-
-def tan(x):
-    return _math.tan(x)
 
 
 def asin(x):
@@ -72,19 +54,3 @@ def atan(x):
 
 def atan2(y, x):
     return _math.atan2(y, x)
-
-
-def hypot(x, y):
-    return _math.hypot(x, y)
-
-
-def radians(degrees):
-    return _math.radians(degrees)
-
-
-def degrees(radians):
-    return _math.degrees(radians)
-
-
-def ceil(x):
-    return float(_math.ceil(x))

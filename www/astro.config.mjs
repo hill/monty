@@ -4,7 +4,11 @@ import { readdirSync } from "node:fs";
 import { execSync } from "node:child_process";
 
 import rehypeSourceRefs from "./src/plugins/rehype-source-refs.mjs";
-import { theme } from "./src/lib/highlight.mjs";
+import rehypeLabelledBlocks from "./src/plugins/rehype-labelled-blocks.mjs";
+import { theme, themeDark } from "./src/lib/highlight.mjs";
+import { hoverTransformer } from "./src/lib/hovers.mjs";
+import types from "./src/data/types.json" with { type: "json" };
+import builtins from "./src/data/builtins.json" with { type: "json" };
 
 // The tmLanguage grammar is the one VS Code uses, so a broken grammar breaks
 // the editor too and cannot rot quietly.
@@ -23,14 +27,16 @@ export default defineConfig({
   site: "https://monty-lang.org",
   vite: { plugins: [tailwindcss()] },
   markdown: {
-    rehypePlugins: [[rehypeSourceRefs, { repo: REPO, commit, noteSlugs }]],
+    rehypePlugins: [[rehypeSourceRefs, { repo: REPO, commit, noteSlugs, types, builtins }], rehypeLabelledBlocks],
     shikiConfig: {
       langs: [
         { ...montyGrammar, name: "monty" },
         // A block the page shows to demonstrate a rejection.
         { ...montyGrammar, name: "monty-error" },
       ],
-      theme,
+      themes: { light: theme, dark: themeDark },
+      defaultColor: false,
+      transformers: [hoverTransformer],
     },
   },
 });

@@ -1,0 +1,94 @@
+{
+  "num": {
+    "href": "/docs/values#numbers",
+    "hint": "num\nThe one numeric type. There is no separate integer."
+  },
+  "str": {
+    "href": "/docs/values#text",
+    "hint": "str\nText."
+  },
+  "bool": {
+    "href": "/docs/control-flow",
+    "hint": "bool\ntrue or false."
+  },
+  "dur": {
+    "href": "/docs/values#durations",
+    "hint": "dur\nA duration, written 10s or 2m."
+  },
+  "nil": {
+    "href": "/docs/functions",
+    "hint": "nil\nThe value of a function that returns nothing."
+  },
+  "missing": {
+    "href": "/docs/values#absence",
+    "hint": "missing\nThe absent value an optional can hold."
+  },
+  "Json": {
+    "href": "/docs/types#reading-untyped-data",
+    "hint": "Json\nUntyped data, read with `as T` into a type."
+  },
+  "Image": {
+    "href": "/docs/media",
+    "hint": "Image\nA picture, with spatial extent. Slicing gives a view."
+  },
+  "Region": {
+    "href": "/docs/media#searching-a-picture",
+    "hint": "Region\nA view of an image that knows where it came from."
+  },
+  "Audio": {
+    "href": "/docs/media#audio-and-video-have-a-timeline",
+    "hint": "Audio\nA recording, with temporal extent."
+  },
+  "Video": {
+    "href": "/docs/media#audio-and-video-have-a-timeline",
+    "hint": "Video\nFrames on a timeline."
+  },
+  "Clip": {
+    "href": "/docs/media#audio-and-video-have-a-timeline",
+    "hint": "Clip\nA slice of audio or video that keeps its offset."
+  },
+  "Transcript": {
+    "href": "/docs/media#audio-and-video-have-a-timeline",
+    "hint": "Transcript\nThe words in a recording, with their times."
+  },
+  "Colour": {
+    "href": "/docs/pixels#colour",
+    "hint": "Colour\nFour encoded sRGB channels."
+  },
+  "Dist": {
+    "href": "/docs/distributions",
+    "hint": "Dist\nA distribution, carried as samples. Arithmetic lifts over it."
+  },
+  "Stream": {
+    "href": "/docs/builtins#Stream",
+    "hint": "Stream\nA lazy sequence, pulled one element at a time."
+  },
+  "Map": {
+    "href": "/docs/builtins#Map",
+    "hint": "Map\nKeys to values."
+  },
+  "Set": {
+    "href": "/docs/builtins#Set",
+    "hint": "Set\nDistinct values."
+  },
+  "list": {
+    "href": "/docs/values#lists",
+    "hint": "list\nA list, written T[]."
+  },
+  "record": {
+    "href": "/docs/values#records",
+    "hint": "record\nA record, a fixed set of named fields."
+  },
+  "optional": {
+    "href": "/docs/types#optionals",
+    "hint": "optional\nA value that may be missing, written T?."
+  },
+  "fn": {
+    "href": "/docs/functions",
+    "hint": "fn\nA function value."
+  },
+  "Issue": {
+    "href": "/docs/types#reading-untyped-data",
+    "hint": "Issue\nOne reason a value did not match a type, with its field path."
+  }
+}

@@ -16,6 +16,14 @@ use "chroma"
 use "math"
 
 let purple = colour("#9b51e0")
+
+## A row of colours painted as a strip, each the same width. A strip of
+## 256 steps is a gradient, and a strip of 8 is a quantised one.
+fn strip(colours: Colour[]) -> Image {
+  let n = len(colours)
+  return paint(768, 40, fn(x: num, y: num) => colours[floor(x * n / 768)])
+}
+
 purple
 
 # %% [markdown] hex
@@ -69,17 +77,10 @@ range(0, 15).map(fn(i: num) => chroma.clip({r: i / 255, g: i / 255, b: i / 255})
 # eight steps look nearly even.
 
 # %% linear-quantised
-paint(768, 40, fn(x: num, y: num) -> Colour {
-  let level = floor(x / 96) / 8
-  return chroma.clip({r: level, g: level, b: level})
-})
+strip(range(0, 8).map(fn(i: num) => chroma.clip({r: i / 8, g: i / 8, b: i / 8})))
 
 # %% gamma-quantised
-paint(768, 40, fn(x: num, y: num) -> Colour {
-  let level = floor(x / 96) / 8
-  let energy = level * level
-  return chroma.clip({r: energy, g: energy, b: energy})
-})
+strip(range(0, 8).map(fn(i: num) => chroma.clip({r: i * i / 64, g: i * i / 64, b: i * i / 64})))
 
 # %% [markdown] gradients
 # ## A gradient in bytes and a gradient in light
@@ -98,13 +99,13 @@ let t = slider(0, 1, value: 0.5, step: 0.01, label: "Blend")
 ]
 
 # %% gradient-bytes
-paint(768, 40, fn(x: num, y: num) => chroma.mix(colour("#f00"), colour("#0f0"), x / 767, "srgb"))
+strip(chroma.ramp(colour("#f00"), colour("#0f0"), 256, "srgb"))
 
 # %% gradient-light
-paint(768, 40, fn(x: num, y: num) => chroma.mix(colour("#f00"), colour("#0f0"), x / 767, "linear"))
+strip(chroma.ramp(colour("#f00"), colour("#0f0"), 256, "linear"))
 
 # %% gradient-oklab
-paint(768, 40, fn(x: num, y: num) => chroma.mix(colour("#f00"), colour("#0f0"), x / 767, "oklab"))
+strip(chroma.ramp(colour("#f00"), colour("#0f0"), 256, "oklab"))
 
 # %% [markdown] xyz
 # ## What the eye measures
@@ -137,25 +138,68 @@ range(380, 700, 40).map(fn(nm: num) => chroma.chromaticity(chroma.cmf(nm)))
 # region is visible but out of reach, which is the cyan and violet every
 # monitor lacks. Raise the luminance and watch the triangle shrink, because
 # a gamut is a solid and the triangle is one slice of it.
+#
+# The locus is convex, so each row of the picture is one stretch of visible
+# chromaticities and one stretch the display can show. The rows are worked
+# out once, and each edge blends over the pixel it crosses rather than
+# switching at it, which is what keeps the edges from looking stepped.
 
 # %% luminance
 let luminance = slider(0.05, 1, value: 0.3, step: 0.05, label: "Luminance")
 luminance
 
+# %% rows
+## The light at a chromaticity, whatever the gamut says.
+fn light(x: num, y: num) -> chroma.Linear {
+  return chroma.linear_of_xyz(chroma.xyz_of_xy({x: x, y: y}, luminance))
+}
+
+## One row of the diagram: the visible stretch, the stretch the display can
+## show, and the light at the left edge with its change per unit of x. The
+## light is linear in x along a row, so a pixel needs only a multiply.
+fn row_of(py: num) -> {visible: chroma.Span?, shown: chroma.Span?, at: chroma.Linear, step: chroma.Linear} {
+  let y = 0.9 - py / 400
+  if y <= 0 {
+    return {visible: missing, shown: missing, at: {r: 0, g: 0, b: 0}, step: {r: 0, g: 0, b: 0}}
+  }
+  let at = light(0, y)
+  let after = light(1, y)
+  return {
+    visible: chroma.visible_span(y),
+    shown: chroma.gamut_span(y, luminance),
+    at: at,
+    step: {r: after.r - at.r, g: after.g - at.g, b: after.b - at.b},
+  }
+}
+
+let rows = range(0, 360).map(fn(py: num) => row_of(py))
+
+## How much of a pixel one pixel wide at x lies inside a stretch, from 0
+## outside to 1 inside, ramping across the pixel each end falls in.
+fn inside(x: num, span: chroma.Span?, size: num) -> num {
+  return match span {
+    missing => 0
+    s => min(max((x - s.low) / size + 0.5, 0), 1) * min(max((s.high - x) / size + 0.5, 0), 1)
+  }
+}
+
+len(rows)
+
 # %% chromaticity-diagram
+# Each pixel is dimmed outside the gamut, then faded to the white page
+# across the pixel where it crosses the locus.
 paint(320, 360, fn(px: num, py: num) -> Colour {
-  let point = {x: px / 400, y: 0.9 - py / 400}
-  let inside = chroma.coverage(point, 1 / 400)
-  if inside == 0 {
+  let row = rows[py]
+  let x = px / 400
+  let visible = inside(x, row.visible, 1 / 400)
+  if visible == 0 {
     return colour("#fff")
   }
-  let light = chroma.linear_of_xyz(chroma.xyz_of_xy(point, luminance))
-  # The edge of the gamut and the edge of the locus each blend over the
-  # pixel they cross, so neither reads as a staircase.
-  let shown = 0.3 + 0.7 * chroma.gamut_coverage(point, luminance, 1 / 400)
-  let mixed = {r: light.r * shown, g: light.g * shown, b: light.b * shown}
-  let clipped = chroma.clip(mixed)
-  return chroma.mix(colour("#fff"), clipped, inside, "linear")
+  let shown = 0.3 + 0.7 * inside(x, row.shown, 1 / 400)
+  let r = 1 + ((row.at.r + row.step.r * x) * shown - 1) * visible
+  let g = 1 + ((row.at.g + row.step.g * x) * shown - 1) * visible
+  let b = 1 + ((row.at.b + row.step.b * x) * shown - 1) * visible
+  return chroma.clip({r: r, g: g, b: b})
 })
 
 # %% [markdown] oklab
@@ -188,13 +232,13 @@ range(0, 36).map(fn(i: num) => chroma.grey(chroma.from_hsl({h: i * 10, s: 1, l: 
 # purple on the way, and OKLab holds the hue.
 
 # %% white-to-blue-lab
-paint(768, 40, fn(x: num, y: num) => chroma.mix(colour("#fff"), colour("#00f"), x / 767, "lab"))
+strip(chroma.ramp(colour("#fff"), colour("#00f"), 256, "lab"))
 
 # %% white-to-blue-hsl
-paint(768, 40, fn(x: num, y: num) => chroma.mix(colour("#fff"), colour("#00f"), x / 767, "hsl"))
+strip(chroma.ramp(colour("#fff"), colour("#00f"), 256, "hsl"))
 
 # %% white-to-blue-oklab
-paint(768, 40, fn(x: num, y: num) => chroma.mix(colour("#fff"), colour("#00f"), x / 767, "oklab"))
+strip(chroma.ramp(colour("#fff"), colour("#00f"), 256, "oklab"))
 
 # %% [markdown] picker
 # ## A perceptual picker

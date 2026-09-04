@@ -76,8 +76,7 @@ print(chroma.from_oklch({l: 0.6, c: 0.4, h: 300}))
 ```
 
 ```text
-error: this OKLCH colour is outside the sRGB gamut, linear (0.435, -0.086, 1.710)
-  try: chroma.fit(v) keeps the hue and lowers the chroma
+error: this OKLCH colour is outside the sRGB gamut, linear (0.435, -0.086, 1.71); chroma.fit(v) keeps the hue and lowers the chroma
 ```
 
 ## Blending

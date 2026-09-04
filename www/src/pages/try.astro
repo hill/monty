@@ -1,4 +1,5 @@
 ---
+import "../styles/app.css";
 /**
  * The command-line repl, in a page. You type at a prompt inside the transcript,
  * return submits once the entry closes and opens a line while it is still
@@ -63,12 +64,10 @@ hist(total)` },
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>monty repl</title>
+    <title>Repl | monty</title>
     <meta name="description" content="Run monty in the browser. The real interpreter, compiled to WebAssembly." />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&display=swap" />
+    <link rel="preload" href="/fonts/LibertinusSerif-Regular.woff2" as="font" type="font/woff2" crossorigin />
   </head>
   <body>
     <main class="shell">
@@ -86,43 +85,22 @@ hist(total)` },
 
       <aside class="sidebar">
         <section class="card">
-          <a class="home" href="/">← monty</a>
-          <h1>repl</h1>
+          <a class="home" href="/">monty</a>
+          <h1>Repl</h1>
         </section>
 
         <section class="card">
-          <p class="title">examples</p>
           <select id="examples" aria-label="Examples">
-            <option value="">choose an example</option>
+            <option value="">Examples</option>
             {EXAMPLES.map((e) => <option value={e.id}>{e.label}</option>)}
           </select>
         </section>
 
         <section class="card">
-          <p class="title">status</p>
-          <div class="status" id="status">interpreter loads on first run</div>
+          <div class="status" id="status">The interpreter loads on the first run.</div>
         </section>
 
         <section class="card">
-          <p class="title">shortcut</p>
-          <div class="keys">
-            <span class="kbd">return</span><span class="note">run, or continue an open entry</span>
-          </div>
-          <div class="keys">
-            <span class="kbd">alt</span><span>+</span><span class="kbd">return</span>
-            <span class="note">new line</span>
-          </div>
-          <div class="keys">
-            <span class="kbd">↑</span><span class="note">history</span>
-          </div>
-          <div class="keys">
-            <span class="kbd">ctrl</span><span>+</span><span class="kbd">l</span>
-            <span class="note">clear</span>
-          </div>
-        </section>
-
-        <section class="card">
-          <p class="title">docs</p>
           <div class="links">
             <a href="/docs">docs</a>
             <a href="/docs/builtins">builtins</a>
@@ -141,112 +119,70 @@ hist(total)` },
 </html>
 
 <style is:global>
-  /* The REPL inverts the site. A terminal is dark, and the transcript wants
-     the contrast. Same hue family as everything else. */
-  :root {
-    --bg: #0b0f16;
-    --panel: #111823;
-    --panel-soft: #16202e;
-    --line: #22304354;
-    --line-strong: #2b3d55;
-    --fg: #cdd9e8;
-    --muted: #7286a0;
-    --accent: #6f9bff;
-    --lit: #8fb3d9;
-    --err: #ff8a6b;
-    --mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, Consolas, monospace;
-  }
-  * { box-sizing: border-box; }
-  html, body {
-    margin: 0; height: 100%; background: var(--bg); color: var(--fg);
-    font-family: var(--mono); font-size: 14px; font-variant-ligatures: none;
-    -webkit-font-smoothing: antialiased;
-  }
-  body { height: 100dvh; overflow: hidden; }
+  /* The terminal the notebook opens with cmd+j, as a page of its own. */
+  body { padding: 0; height: 100dvh; overflow: hidden; }
   button, select, textarea { font: inherit; color: inherit; }
 
   .shell {
     height: 100dvh; display: grid;
-    grid-template-columns: minmax(0, 1fr) 320px; overflow: hidden;
+    grid-template-columns: minmax(0, 1fr) 280px; overflow: hidden;
   }
   .stage {
     min-height: 0; overflow-y: auto; cursor: text;
-    border-right: 1px solid var(--line-strong);
-    padding: 22px 24px 40vh;
+    padding: 22px 32px 40vh;
+    font-family: var(--mono); font-size: 14px; line-height: 1.7;
   }
 
   .entry-block { margin-bottom: 14px; }
-  .entry-block .src { display: flex; gap: 8px; align-items: flex-start; }
+  .entry-block .src { display: flex; gap: 10px; align-items: flex-start; }
   .entry-block .src .prompt { color: var(--accent); user-select: none; }
   .entry-block .src pre { margin: 0; white-space: pre-wrap; word-break: break-word; }
   .entry-block .out {
-    margin: 4px 0 0; white-space: pre-wrap; word-break: break-word; color: var(--muted);
+    margin: 2px 0 0; white-space: pre-wrap; word-break: break-word; color: var(--muted);
   }
-  .entry-block .out.value { color: var(--fg); }
-  .entry-block .out.error { color: var(--err); }
-
-  .greeting { color: var(--muted); margin-bottom: 20px; line-height: 1.7; }
-  .greeting b { color: var(--fg); font-weight: 400; }
+  .entry-block .out.value { color: var(--text); }
+  .entry-block .out.error { color: var(--danger); }
 
   /* The input line lives in the transcript. A transparent textarea sits over
      a highlighted copy of the same text, so the colouring matches the command
      line and the caret stays native. */
-  .line { display: flex; gap: 8px; align-items: flex-start; }
+  .line { display: flex; gap: 10px; align-items: flex-start; }
   .line .prompt { color: var(--accent); user-select: none; white-space: pre; }
   .field { position: relative; flex: 1; min-width: 0; }
   .ghost, #entry {
     margin: 0; padding: 0; border: 0; font: inherit; line-height: 1.7;
     white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere;
   }
-  .ghost { color: var(--fg); min-height: 1.7em; pointer-events: none; }
+  .ghost { color: var(--text); min-height: 1.7em; pointer-events: none; }
   #entry {
     position: absolute; inset: 0; width: 100%; height: 100%;
     resize: none; overflow: hidden; background: transparent;
-    color: transparent; caret-color: var(--fg);
+    color: transparent; caret-color: var(--text);
   }
   #entry:focus { outline: none; }
-  #entry::selection { background: rgba(111, 155, 255, 0.28); color: transparent; }
+  #entry::selection { background: var(--accent-fill); color: transparent; }
 
-  .tok-kw { color: var(--accent); }
-  .tok-str, .tok-num { color: var(--lit); }
-  .tok-com { color: #5b6b81; }
-
-  .sidebar { overflow-y: auto; padding: 18px; display: grid; gap: 18px; align-content: start; }
+  .sidebar {
+    overflow-y: auto; padding: 22px 24px; display: grid; gap: 20px; align-content: start;
+    background: var(--tint);
+  }
   .card { display: grid; gap: 8px; }
-  .home { color: var(--muted); text-decoration: none; font-size: 0.82rem; }
-  .home:hover { color: var(--fg); }
-  h1 {
-    margin: 0; font-family: "Anton", var(--mono); font-weight: 400;
-    font-size: 2.4rem; line-height: 0.9; text-transform: lowercase; color: var(--fg);
-  }
-  .copy { margin: 0; color: var(--muted); font-size: 0.8rem; line-height: 1.65; }
-  /* Weight carries the heading, not capitals. */
-  .title { margin: 0; font-size: 0.82rem; font-weight: 600; color: var(--fg); }
+  .home { color: var(--muted); text-decoration: none; font-style: italic; }
+  .home:hover { color: var(--accent); }
+  h1 { font-size: 32px; }
   select {
-    height: 34px; border-radius: 10px; padding: 0 10px;
-    background: var(--panel-soft); border: 1px solid var(--line-strong);
+    height: 36px; border-radius: 4px; padding: 0 10px;
+    background: var(--bg); border: 1px solid var(--line);
   }
-  .status {
-    font-size: 0.78rem; color: var(--muted); padding: 8px 10px;
-    background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
-  }
-  .keys { display: flex; align-items: center; gap: 6px; font-size: 0.78rem; color: var(--muted); }
-  .kbd {
-    display: inline-flex; align-items: center; justify-content: center;
-    min-width: 1.7rem; padding: 2px 6px; border: 1px solid var(--line-strong);
-    border-bottom-width: 2px; border-radius: 7px; background: var(--panel-soft);
-    color: var(--fg); font-size: 0.72rem;
-  }
-  .keys .note { margin-left: 4px; }
-  .links { display: grid; gap: 5px; font-size: 0.8rem; }
+  .status { font-size: 15px; color: var(--muted); font-style: italic; }
+  .links { display: grid; gap: 4px; }
   .links a { color: var(--muted); text-decoration: none; }
   .links a:hover { color: var(--accent); }
 
   @media (max-width: 860px) {
     body { overflow: auto; }
     .shell { grid-template-columns: 1fr; height: auto; }
-    .stage { height: 70dvh; border-right: 0; padding-bottom: 24px; }
-    .sidebar { border-top: 1px solid var(--line-strong); }
+    .stage { height: 70dvh; padding: 20px; }
   }
 </style>
 
@@ -301,13 +237,6 @@ hist(total)` },
   const examples = document.getElementById("examples") as HTMLSelectElement;
   const EX = (window as any).__EX__ ?? {};
 
-  const greeting = document.createElement("div");
-  greeting.className = "greeting";
-  greeting.innerHTML =
-    "<b>return</b> runs an entry, and opens a line while a bracket or a string " +
-    "is still open.<br><b>up</b> and <b>down</b> walk the history. " +
-    "<b>ctrl+l</b> clears.";
-  history.appendChild(greeting);
 
   let worker: Worker | null = null;
   let seq = 0;
@@ -397,7 +326,7 @@ hist(total)` },
     }
     if (e.key === "l" && e.ctrlKey) {
       e.preventDefault();
-      history.replaceChildren(greeting);
+      history.replaceChildren();
       toBottom();
       return;
     }

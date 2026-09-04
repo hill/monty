@@ -1,15 +1,14 @@
 ---
 import Wave from "./Wave.astro";
-/** `title` may contain <span class="b"> to author the line breaks. */
 const { title, id, rule = true } = Astro.props;
 ---
 <section class="block" id={id}>
   {rule && <Wave class="section-rule" />}
-  {title && <h2 set:html={title} />}
+  {title && <h2>{title}</h2>}
   <slot name="intro" />
   <slot />
 </section>
 
 <style>
-  .section-rule { margin-bottom: 10px; }
+  .section-rule { margin-bottom: 6px; }
 </style>

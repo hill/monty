@@ -1,0 +1,18 @@
+---
+/**
+ * A type or builtin named in prose, set as code, with its hint on hover and
+ * a link to the page that explains it. An unknown name is plain code.
+ */
+import types from "../data/types.json";
+import builtins from "../data/builtins.json";
+
+const { name } = Astro.props;
+const bare = name.replace(/\[.*$/, "").replace(/\?$/, "").replace(/\[\]$/, "");
+const builtin = builtins.entries.find((e) => e.name === name);
+const known = types[bare];
+const hint = builtin
+  ? `${builtin.signature}\n${(builtin.doc ?? "").split("\n")[0]}`
+  : known?.hint;
+const href = builtin ? `/docs/builtins#${name}` : known?.href;
+---
+{href ? <a class="hov" href={href} data-hint={hint}><code>{name}</code></a> : <code>{name}</code>}

@@ -48,3 +48,4 @@ examples/rust/target/
 # Website build inputs, staged rather than committed
 www/public/pyodide/
 www/public/monty-runtime.tar.gz
+www/.cache/

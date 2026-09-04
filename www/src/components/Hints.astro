@@ -1,0 +1,48 @@
+---
+/** The one hint card the page shows over whichever name is under the pointer. */
+---
+<div id="hint" hidden><code></code><span></span></div>
+
+<script>
+  const card = document.getElementById("hint")!;
+  const code = card.querySelector("code")!;
+  const text = card.querySelector("span")!;
+  let shown: Element | null = null;
+
+  const show = (target: HTMLElement) => {
+    const [head, ...rest] = (target.dataset.hint ?? "").split("\n");
+    code.textContent = head;
+    text.textContent = rest.join(" ");
+    text.hidden = rest.length === 0;
+    card.hidden = false;
+    const at = target.getBoundingClientRect();
+    const box = card.getBoundingClientRect();
+    const left = Math.max(8, Math.min(at.left, innerWidth - box.width - 8));
+    const above = at.top - box.height - 8;
+    card.style.left = `${left}px`;
+    card.style.top = `${above >= 8 ? above : at.bottom + 8}px`;
+    shown = target;
+  };
+
+  document.addEventListener("pointerover", (e) => {
+    const target = (e.target as Element).closest<HTMLElement>(".hov");
+    if (target && target !== shown) show(target);
+  });
+  document.addEventListener("pointerout", (e) => {
+    const target = (e.target as Element).closest(".hov");
+    if (target && target === shown) { card.hidden = true; shown = null; }
+  });
+  addEventListener("scroll", () => { card.hidden = true; shown = null; }, { passive: true });
+</script>
+
+<style>
+  #hint {
+    position: fixed; z-index: 9; max-width: 440px;
+    padding: 8px 12px; border-radius: 4px;
+    background: var(--bg); color: var(--text);
+    box-shadow: 0 0 0 1px var(--line), 0 8px 24px color-mix(in srgb, var(--text) 12%, transparent);
+    font-size: 15px; line-height: 1.4; pointer-events: none;
+  }
+  #hint code { display: block; white-space: pre; font-size: 13px; }
+  #hint span { display: block; margin-top: 4px; color: var(--muted); font-style: italic; }
+</style>

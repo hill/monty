@@ -2,7 +2,7 @@
   "name": "math",
   "path": "math",
   "summary": "The arithmetic the operators do not cover: powers, roots, logs and trigonometry. Angles are in radians, as everywhere else.",
-  "description": "",
+  "description": "The native half is only what bottoms out in the C library: pow, sqrt, exp, log and the circular functions. Everything else is written from those.",
   "example": "use \"math\"\nmath.pow(2, 10)\nmath.sqrt(2)",
   "files": [
     "math.mt"
@@ -15,22 +15,13 @@
       "doc": "x raised to the power y. A negative x with a fractional y has no real\nanswer and stops the program.",
       "doctests": [],
       "file": "math.mt",
-      "line": 10
+      "line": 14
     },
     {
       "name": "sqrt",
       "kind": "native fn",
       "signature": "fn sqrt(x: num) -> num",
       "doc": "The square root. A negative x stops the program.",
-      "doctests": [],
-      "file": "math.mt",
-      "line": 13
-    },
-    {
-      "name": "cbrt",
-      "kind": "native fn",
-      "signature": "fn cbrt(x: num) -> num",
-      "doc": "The cube root, defined for a negative x as well, since a real cube has\na real root.",
       "doctests": [],
       "file": "math.mt",
       "line": 17
@@ -54,31 +45,13 @@
       "line": 23
     },
     {
-      "name": "log2",
-      "kind": "native fn",
-      "signature": "fn log2(x: num) -> num",
-      "doc": "The base 2 logarithm.",
-      "doctests": [],
-      "file": "math.mt",
-      "line": 26
-    },
-    {
-      "name": "log10",
-      "kind": "native fn",
-      "signature": "fn log10(x: num) -> num",
-      "doc": "The base 10 logarithm.",
-      "doctests": [],
-      "file": "math.mt",
-      "line": 29
-    },
-    {
       "name": "sin",
       "kind": "native fn",
       "signature": "fn sin(x: num) -> num",
       "doc": "The sine of an angle in radians.",
       "doctests": [],
       "file": "math.mt",
-      "line": 32
+      "line": 26
     },
     {
       "name": "cos",
@@ -87,16 +60,7 @@
       "doc": "The cosine of an angle in radians.",
       "doctests": [],
       "file": "math.mt",
-      "line": 35
-    },
-    {
-      "name": "tan",
-      "kind": "native fn",
-      "signature": "fn tan(x: num) -> num",
-      "doc": "The tangent of an angle in radians.",
-      "doctests": [],
-      "file": "math.mt",
-      "line": 38
+      "line": 29
     },
     {
       "name": "asin",
@@ -105,7 +69,7 @@
       "doc": "The angle whose sine is x, from -pi/2 to pi/2.",
       "doctests": [],
       "file": "math.mt",
-      "line": 41
+      "line": 32
     },
     {
       "name": "acos",
@@ -114,7 +78,7 @@
       "doc": "The angle whose cosine is x, from 0 to pi.",
       "doctests": [],
       "file": "math.mt",
-      "line": 44
+      "line": 35
     },
     {
       "name": "atan",
@@ -123,7 +87,7 @@
       "doc": "The angle whose tangent is x, from -pi/2 to pi/2.",
       "doctests": [],
       "file": "math.mt",
-      "line": 47
+      "line": 38
     },
     {
       "name": "atan2",
@@ -132,43 +96,7 @@
       "doc": "The angle of the point (x, y) from the positive x axis, from -pi to pi.\nTwo arguments rather than a ratio, so the quadrant is known.",
       "doctests": [],
       "file": "math.mt",
-      "line": 51
-    },
-    {
-      "name": "hypot",
-      "kind": "native fn",
-      "signature": "fn hypot(x: num, y: num) -> num",
-      "doc": "The distance from the origin to (x, y).",
-      "doctests": [],
-      "file": "math.mt",
-      "line": 54
-    },
-    {
-      "name": "radians",
-      "kind": "native fn",
-      "signature": "fn radians(degrees: num) -> num",
-      "doc": "Radians from degrees.",
-      "doctests": [],
-      "file": "math.mt",
-      "line": 57
-    },
-    {
-      "name": "degrees",
-      "kind": "native fn",
-      "signature": "fn degrees(radians: num) -> num",
-      "doc": "Degrees from radians.",
-      "doctests": [],
-      "file": "math.mt",
-      "line": 60
-    },
-    {
-      "name": "ceil",
-      "kind": "native fn",
-      "signature": "fn ceil(x: num) -> num",
-      "doc": "The smallest whole number that is not below x.",
-      "doctests": [],
-      "file": "math.mt",
-      "line": 63
+      "line": 42
     },
     {
       "name": "pi",
@@ -177,7 +105,7 @@
       "doc": "The ratio of a circle's circumference to its diameter.",
       "doctests": [],
       "file": "math.mt",
-      "line": 66
+      "line": 45
     },
     {
       "name": "tau",
@@ -186,7 +114,7 @@
       "doc": "A full turn in radians, which is 2 * pi.",
       "doctests": [],
       "file": "math.mt",
-      "line": 69
+      "line": 48
     },
     {
       "name": "e",
@@ -195,7 +123,79 @@
       "doc": "The base of the natural logarithm.",
       "doctests": [],
       "file": "math.mt",
-      "line": 72
+      "line": 51
+    },
+    {
+      "name": "cbrt",
+      "kind": "fn",
+      "signature": "fn cbrt(x: num) -> num",
+      "doc": "The cube root, defined for a negative x as well, since a real cube has\na real root.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 55
+    },
+    {
+      "name": "log2",
+      "kind": "fn",
+      "signature": "fn log2(x: num) -> num",
+      "doc": "The base 2 logarithm.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 63
+    },
+    {
+      "name": "log10",
+      "kind": "fn",
+      "signature": "fn log10(x: num) -> num",
+      "doc": "The base 10 logarithm.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 68
+    },
+    {
+      "name": "tan",
+      "kind": "fn",
+      "signature": "fn tan(x: num) -> num",
+      "doc": "The tangent of an angle in radians.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 73
+    },
+    {
+      "name": "hypot",
+      "kind": "fn",
+      "signature": "fn hypot(x: num, y: num) -> num",
+      "doc": "The distance from the origin to (x, y).",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 78
+    },
+    {
+      "name": "radians",
+      "kind": "fn",
+      "signature": "fn radians(degrees: num) -> num",
+      "doc": "Radians from degrees.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 83
+    },
+    {
+      "name": "degrees",
+      "kind": "fn",
+      "signature": "fn degrees(radians: num) -> num",
+      "doc": "Degrees from radians.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 88
+    },
+    {
+      "name": "ceil",
+      "kind": "fn",
+      "signature": "fn ceil(x: num) -> num",
+      "doc": "The smallest whole number that is not below x.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 93
     }
   ],
   "uses": [],

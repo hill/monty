@@ -1,18 +1,21 @@
 ---
 import Wave from "./Wave.astro";
+import { COMMIT } from "../lib/commit.mjs";
 ---
-<div class="foot">
+<div class="foot full">
   <Wave />
   <footer>
-    <span>an experiment by <a href="https://hill.xyz">tom hill</a></span>
-    <span><a href="https://github.com/hill/monty">github</a></span>
+    <span>monty, an experiment by <a href="https://hill.xyz">Tom Hill</a></span>
+    <span>built from <a href={`https://github.com/hill/monty/commit/${COMMIT}`}><code>{COMMIT}</code></a></span>
   </footer>
 </div>
 
 <style>
-  .foot { margin-top: 8px; }
+  .foot { margin-top: 16px; }
   footer {
-    display: flex; justify-content: space-between; gap: 16px;
-    flex-wrap: wrap; color: var(--muted); padding: 14px 0 40px;
+    display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    color: var(--muted); font-size: 15px; padding: 14px 0 48px;
   }
+  footer a { color: inherit; }
+  footer a:hover { color: var(--accent); }
 </style>

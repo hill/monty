@@ -1,11 +1,11 @@
 ---
 import Layout from "../../layouts/Layout.astro";
-import Section from "../../components/Section.astro";
-import Panel from "../../components/Panel.astro";
 import Code from "../../components/Code.astro";
 import EntryDoc from "../../components/EntryDoc.astro";
+import Note from "../../components/Note.astro";
 import registry from "../../data/registry.json";
 import { COMMIT } from "../../lib/commit.mjs";
+import { renderDoc } from "../../lib/doc";
 
 export async function getStaticPaths() {
   const files = import.meta.glob("../../data/packages/*.json", { eager: true });
@@ -29,54 +29,48 @@ const groups = ORDER.map((kind) => ({
 const repo = "https://github.com/hill/monty";
 ---
 
-<Layout title={`monty — ${pkg.name}`} description={pkg.summary}>
-  <Section title={pkg.name}>
-    <p slot="intro">{pkg.summary}</p>
+<Layout title={`${pkg.name} | monty packages`} description={pkg.summary}>
+  <div class="book">
+    <section class="block">
+      <h1 class="mono">{pkg.name}</h1>
+      <p class="lede">
+        {pkg.summary}<Note>There is no version here. A package is a directory on a
+        search path, so what you get is whatever is at that path. See the note
+        on <a href="/docs/packages">packages</a>.</Note>
+      </p>
 
-    {pkg.description && <p class="desc">{pkg.description}</p>}
+      {pkg.description && <div class="desc" set:html={renderDoc(pkg.description, new Set(names))} />}
 
-    <Panel><Code code={pkg.example || `use "${pkg.name}"`} /></Panel>
+      <Code code={pkg.example || `use "${pkg.name}"`} />
 
-    <div class="facts">
-      <span>{pkg.entries.length} public names</span>
-      <span>{pkg.files.join(", ")}</span>
-      {info?.lines && <span>{info.lines} lines</span>}
-      {pkg.uses.length > 0 && <span>uses {pkg.uses.join(", ")}</span>}
-      {pkg.native && <span>has a python half</span>}
-      <a href={`${repo}/tree/${COMMIT}/${pkg.path}`}>source ↗</a>
-    </div>
+      <p class="facts">
+        <span>{pkg.entries.length} public names</span>
+        <span>{pkg.files.join(", ")}</span>
+        {info?.lines && <span>{info.lines} lines</span>}
+        {pkg.uses.length > 0 && <span>uses {pkg.uses.join(", ")}</span>}
+        {pkg.native && <span>has a python half</span>}
+        <a href={`${repo}/tree/${COMMIT}/${pkg.path}`}>source</a>
+      </p>
 
-    <p class="note">
-      There is no version here. A package is a directory on a search path, so
-      what you get is whatever is at that path — see the note on
-      <a href="/docs/packages">packages</a>.
-    </p>
-
-    {groups.map((g) => (
-      <div class="group">
-        <h3>{g.kind}</h3>
-        <div class="entries">
-          {g.entries.map((e: any) => <EntryDoc entry={e} names={names} />)}
+      {groups.map((g) => (
+        <div class="group">
+          <h2 class="caps">{g.kind}</h2>
+          <div class="entries">
+            {g.entries.map((e: any) => <EntryDoc entry={e} names={names} />)}
+          </div>
         </div>
-      </div>
-    ))}
-  </Section>
+      ))}
+    </section>
+  </div>
 </Layout>
 
 <style>
+  .block { padding-top: 8px; }
+  .desc :global(p) { margin: 0 0 12px; }
   .facts {
-    display: flex; flex-wrap: wrap; gap: 4px 16px;
-    color: var(--muted); font-size: 0.8rem;
+    display: flex; flex-wrap: wrap; gap: 2px 16px;
+    color: var(--muted); font-size: 15px; font-style: italic;
   }
-  .desc { font-size: 0.88rem; }
-  .note { font-size: 0.82rem; }
-  .group { margin-top: 26px; }
-  .group h3 {
-    margin: 0 0 8px; font-size: 0.8rem; font-weight: 400; color: var(--muted);
-    text-transform: uppercase; letter-spacing: 0.08em;
-  }
-  .entries {
-    border: 1px solid var(--line); border-radius: 12px;
-    background: var(--panel); padding: 0 14px;
-  }
+  .group { margin-top: 20px; }
+  .group h2 { font-style: normal; color: var(--muted); margin: 0 0 4px; }
 </style>

@@ -1,13 +1,15 @@
 ---
+import Logo from "./Logo.astro";
 const { current } = Astro.props;
 const links = [
   { href: "/try", label: "try" },
   { href: "/docs", label: "docs" },
   { href: "/packages", label: "packages" },
+  { href: "https://github.com/hill/monty", label: "github" },
 ];
 ---
 <header class="site">
-  <a class="brand" href="/">monty</a>
+  <a class="brand" href="/"><Logo size={18} /><span>monty</span></a>
   <nav>
     {links.map((l) => (
       <a href={l.href} aria-current={current === l.label ? "page" : undefined}>{l.label}</a>
@@ -18,14 +20,17 @@ const links = [
 <style>
   .site {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
     gap: 16px;
-    padding-bottom: 4px;
+    padding: 18px 0 14px;
+    border-bottom: 1px solid var(--line);
   }
-  .brand { text-decoration: none; font-weight: 500; }
-  .site nav { display: flex; gap: 16px; }
-  .site nav a { color: var(--muted); text-decoration: none; }
-  .site nav a:hover { color: var(--fg); }
-  .site nav a[aria-current="page"] { color: var(--fg); }
+  .brand {
+    display: inline-flex; align-items: center; gap: 8px;
+    color: var(--text); text-decoration: none; font-weight: 600;
+  }
+  nav { display: flex; gap: 18px; }
+  nav a { color: var(--muted); text-decoration: none; font-style: italic; }
+  nav a:hover, nav a[aria-current="page"] { color: var(--accent); }
 </style>

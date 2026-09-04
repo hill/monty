@@ -1,26 +1,8 @@
 ---
 import { highlight } from "../lib/highlight.mjs";
-const { code, lang = "monty", plain = false } = Astro.props;
+/** `label` is set in the margin beside the block. */
+const { code, lang = "monty", label } = Astro.props;
 const source = code.replace(/^\n/, "").replace(/\s+$/, "");
 const html = await highlight(source, lang);
 ---
-<div class:list={["code", plain && "plain"]} set:html={html} />
-
-<style>
-  .code {
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    background: var(--panel);
-    overflow: hidden;
-  }
-  .code.plain { border: 0; border-radius: 0; background: transparent; }
-  .code :global(pre) {
-    margin: 0;
-    padding: 14px 16px;
-    overflow-x: auto;
-    font-size: 0.82rem;
-    line-height: 1.75;
-    background: transparent !important;
-  }
-  .code :global(code) { font-family: inherit; }
-</style>
+<div class:list={["code", label && "labelled"]} data-label={label} set:html={html} />

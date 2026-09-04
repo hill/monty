@@ -34,7 +34,7 @@ def shape(node) -> str:
         inner = ", ".join(
             f"{f.name}={shape(getattr(node, f.name))}"
             for f in fields(node)
-            if f.name not in ("line", "col", "end")
+            if f.name not in ("line", "col", "end", "doc_line")
         )
         return f"{type(node).__name__}({inner})"
     if isinstance(node, (list, tuple)):

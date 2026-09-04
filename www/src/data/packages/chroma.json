@@ -2,7 +2,7 @@
   "name": "chroma",
   "path": "chroma",
   "summary": "Colour spaces, as arithmetic on a Colour.",
-  "description": "A Colour is four encoded sRGB channels, which is how a display takes a colour and how a person writes one down. Every other space here is a different set of numbers for the same light: linear for arithmetic on light, XYZ and xy for what the eye measures, OKLab and OKLCH for what a person sees, CIELAB and HSL for comparison. Each is a record, so it destructures and prints like any other. Nothing here calls a model. A conversion that leaves the display's gamut stops the program, and `clip` and `fit` are the two ways to ask for the nearest colour it can show.",
+  "description": "A Colour is four encoded sRGB channels, which is how a display takes a colour and how a person writes one down. Every other space here is a different set of numbers for the same light: linear for arithmetic on light, XYZ and xy for what the eye measures, OKLab and OKLCH for what a person sees, CIELAB and HSL for comparison. Each is a record, so it destructures and prints like any other. Nothing here calls a model, and nothing here is native: every space is reached by undoing the transfer function, so all of the maths runs on linear light and comes back through the one door that knows the display's gamut. A conversion that leaves the gamut stops the program, and `clip` and `fit` are the two ways to ask for the nearest colour it can show.",
   "example": "use \"chroma\"\nchroma.oklch(colour(\"#9b51e0\"))\nchroma.mix(colour(\"#fff\"), colour(\"#00f\"), 0.5, \"oklab\")",
   "files": [
     "chroma.mt"
@@ -15,7 +15,7 @@
       "doc": "Linear light, the encoded channels with the transfer function undone.\n0 to 1 for a colour the display can show, and anything at all for one\nit cannot.",
       "doctests": [],
       "file": "chroma.mt",
-      "line": 21
+      "line": 26
     },
     {
       "name": "Xyz",
@@ -24,7 +24,7 @@
       "doc": "CIE 1931 XYZ, the eye's three responses, with y the luminance and the\nD65 white at y = 1.",
       "doctests": [],
       "file": "chroma.mt",
-      "line": 25
+      "line": 30
     },
     {
       "name": "Xy",
@@ -33,7 +33,7 @@
       "doc": "A chromaticity, the hue and saturation of an XYZ colour with the\nbrightness divided out.",
       "doctests": [],
       "file": "chroma.mt",
-      "line": 29
+      "line": 34
     },
     {
       "name": "Lms",
@@ -42,7 +42,7 @@
       "doc": "The long, medium and short cone responses OKLab starts from.",
       "doctests": [],
       "file": "chroma.mt",
-      "line": 32
+      "line": 37
     },
     {
       "name": "Oklab",
@@ -51,7 +51,7 @@
       "doc": "OKLab. l is perceived lightness from 0 to 1, a runs green to red and b\nblue to yellow, both about -0.4 to 0.4 for the sRGB gamut.",
       "doctests": [],
       "file": "chroma.mt",
-      "line": 36
+      "line": 41
     },
     {
       "name": "Oklch",
@@ -60,7 +60,7 @@
       "doc": "OKLab in polar form: lightness, chroma and a hue in degrees.",
       "doctests": [],
       "file": "chroma.mt",
-      "line": 39
+      "line": 44
     },
     {
       "name": "Lab",
@@ -69,7 +69,7 @@
       "doc": "CIELAB, the 1976 space. l runs 0 to 100.",
       "doctests": [],
       "file": "chroma.mt",
-      "line": 42
+      "line": 47
     },
     {
       "name": "Hsl",
@@ -78,7 +78,7 @@
       "doc": "HSL, a hue in degrees with saturation and lightness from 0 to 1. Not\nperceptual, and here so the difference can be seen.",
       "doctests": [],
       "file": "chroma.mt",
-      "line": 46
+      "line": 51
     },
     {
       "name": "Space",
@@ -87,363 +87,392 @@
       "doc": "The spaces a blend can run in.",
       "doctests": [],
       "file": "chroma.mt",
-      "line": 49
+      "line": 54
+    },
+    {
+      "name": "Span",
+      "kind": "type",
+      "signature": "type Span = {high: num, low: num}",
+      "doc": "The stretch of one horizontal line of the chromaticity diagram, from\nthe lowest x to the highest, that some condition holds on.",
+      "doctests": [],
+      "file": "chroma.mt",
+      "line": 58
     },
     {
       "name": "decode",
-      "kind": "native fn",
+      "kind": "fn",
       "signature": "fn decode(v: num) -> num",
       "doc": "One encoded sRGB channel, 0 to 1, as linear light.\n\n    decode(0.5)  #=> 0.214041",
       "doctests": [
         {
           "expression": "decode(0.5)",
           "expected": "0.214041",
-          "line": 53
+          "line": 64
         }
       ],
       "file": "chroma.mt",
-      "line": 54
+      "line": 65
     },
     {
       "name": "encode",
-      "kind": "native fn",
+      "kind": "fn",
       "signature": "fn encode(v: num) -> num",
       "doc": "Linear light, 0 to 1, as one encoded sRGB channel.",
       "doctests": [],
       "file": "chroma.mt",
-      "line": 57
+      "line": 73
     },
     {
       "name": "linear",
-      "kind": "native fn",
+      "kind": "fn",
       "signature": "fn linear(c: Colour) -> Linear",
       "doc": "A colour as linear light.",
       "doctests": [],
       "file": "chroma.mt",
-      "line": 60
-    },
-    {
-      "name": "from_linear",
-      "kind": "native fn",
-      "signature": "fn from_linear(l: Linear) -> Colour",
-      "doc": "The colour of some linear light, which stops the program when the light\nis outside the sRGB gamut.",
-      "doctests": [],
-      "file": "chroma.mt",
-      "line": 64
+      "line": 81
     },
     {
       "name": "in_gamut",
-      "kind": "native fn",
+      "kind": "fn",
       "signature": "fn in_gamut(l: Linear) -> bool",
       "doc": "Whether the display can show this linear light.",
       "doctests": [],
       "file": "chroma.mt",
-      "line": 67
+      "line": 94
     },
     {
       "name": "clip",
-      "kind": "native fn",
+      "kind": "fn",
       "signature": "fn clip(l: Linear) -> Colour",
       "doc": "The nearest colour the display can show, each channel clamped to the\ngamut on its own. Cheap, and it can shift the hue; [fit] keeps it.",
       "doctests": [],
       "file": "chroma.mt",
-      "line": 71
+      "line": 104
     },
     {
-      "name": "xyz",
-      "kind": "native fn",
-      "signature": "fn xyz(c: Colour) -> Xyz",
-      "doc": "A colour in CIE XYZ.",
-      "doctests": [],
-      "file": "chroma.mt",
-      "line": 74
-    },
-    {
-      "name": "from_xyz",
-      "kind": "native fn",
-      "signature": "fn from_xyz(t: Xyz) -> Colour",
-      "doc": "The colour of an XYZ point, which stops the program outside the gamut.",
-      "doctests": [],
-      "file": "chroma.mt",
-      "line": 77
-    },
-    {
-      "name": "linear_of_xyz",
-      "kind": "native fn",
-      "signature": "fn linear_of_xyz(t: Xyz) -> Linear",
-      "doc": "The linear light of an XYZ point, whatever the gamut says.",
-      "doctests": [],
-      "file": "chroma.mt",
-      "line": 80
-    },
-    {
-      "name": "chromaticity",
-      "kind": "native fn",
-      "signature": "fn chromaticity(t: Xyz) -> Xy",
-      "doc": "The chromaticity of an XYZ point.",
-      "doctests": [],
-      "file": "chroma.mt",
-      "line": 83
-    },
-    {
-      "name": "xy",
-      "kind": "native fn",
-      "signature": "fn xy(c: Colour) -> Xy",
-      "doc": "A colour's chromaticity.",
-      "doctests": [],
-      "file": "chroma.mt",
-      "line": 86
-    },
-    {
-      "name": "xyz_of_xy",
-      "kind": "native fn",
-      "signature": "fn xyz_of_xy(point: Xy, luminance: num) -> Xyz",
-      "doc": "The XYZ point with this chromaticity and luminance.",
-      "doctests": [],
-      "file": "chroma.mt",
-      "line": 89
-    },
-    {
-      "name": "cmf",
-      "kind": "native fn",
-      "signature": "fn cmf(wavelength: num) -> Xyz",
-      "doc": "The CIE 1931 colour matching functions at one wavelength in nanometres:\nhow much of X, Y and Z a unit of that light adds, from the standard\nobserver's table. Plotting the chromaticity of each visible wavelength\ndraws the spectral locus.",
-      "doctests": [],
-      "file": "chroma.mt",
-      "line": 95
-    },
-    {
-      "name": "visible",
-      "kind": "native fn",
-      "signature": "fn visible(point: Xy) -> bool",
-      "doc": "Whether a chromaticity is a colour at all: inside the spectral locus,\nclosed by the line of purples, some light has it, and outside none\ndoes.",
-      "doctests": [],
-      "file": "chroma.mt",
-      "line": 100
-    },
-    {
-      "name": "wavelength",
-      "kind": "native fn",
-      "signature": "fn wavelength(nm: num) -> Colour",
-      "doc": "The hue of one wavelength as the display shows it, at full brightness.\nNo spectral colour is inside the gamut, so this keeps the hue and lets\nthe saturation go.",
-      "doctests": [],
-      "file": "chroma.mt",
-      "line": 105
-    },
-    {
-      "name": "lms",
-      "kind": "native fn",
-      "signature": "fn lms(c: Colour) -> Lms",
-      "doc": "The cone responses OKLab starts from.",
-      "doctests": [],
-      "file": "chroma.mt",
-      "line": 108
-    },
-    {
-      "name": "oklab",
-      "kind": "native fn",
-      "signature": "fn oklab(c: Colour) -> Oklab",
-      "doc": "A colour in OKLab.",
-      "doctests": [],
-      "file": "chroma.mt",
-      "line": 111
-    },
-    {
-      "name": "from_oklab",
-      "kind": "native fn",
-      "signature": "fn from_oklab(v: Oklab) -> Colour",
-      "doc": "The colour of an OKLab point, which stops the program outside the gamut.",
-      "doctests": [],
-      "file": "chroma.mt",
-      "line": 114
-    },
-    {
-      "name": "oklch",
-      "kind": "native fn",
-      "signature": "fn oklch(c: Colour) -> Oklch",
-      "doc": "A colour in OKLCH.",
+      "name": "from_linear",
+      "kind": "fn",
+      "signature": "fn from_linear(l: Linear) -> Colour",
+      "doc": "The colour of some linear light, which stops the program when the light\nis outside the sRGB gamut.",
       "doctests": [],
       "file": "chroma.mt",
       "line": 117
     },
     {
-      "name": "from_oklch",
-      "kind": "native fn",
-      "signature": "fn from_oklch(v: Oklch) -> Colour",
-      "doc": "The colour of an OKLCH point, which stops the program outside the gamut.",
+      "name": "linear_of_xyz",
+      "kind": "fn",
+      "signature": "fn linear_of_xyz(t: Xyz) -> Linear",
+      "doc": "The linear light of an XYZ point, whatever the gamut says.",
       "doctests": [],
       "file": "chroma.mt",
-      "line": 120
+      "line": 139
     },
     {
-      "name": "lch_of",
-      "kind": "native fn",
-      "signature": "fn lch_of(v: Oklab) -> Oklch",
-      "doc": "OKLab to its polar form.",
+      "name": "xyz",
+      "kind": "fn",
+      "signature": "fn xyz(c: Colour) -> Xyz",
+      "doc": "A colour in CIE XYZ.",
       "doctests": [],
       "file": "chroma.mt",
-      "line": 123
+      "line": 148
     },
     {
-      "name": "lab_of",
-      "kind": "native fn",
-      "signature": "fn lab_of(v: Oklch) -> Oklab",
-      "doc": "OKLCH back to its rectangular form.",
+      "name": "from_xyz",
+      "kind": "fn",
+      "signature": "fn from_xyz(t: Xyz) -> Colour",
+      "doc": "The colour of an XYZ point, which stops the program outside the gamut.",
       "doctests": [],
       "file": "chroma.mt",
-      "line": 126
+      "line": 153
     },
     {
-      "name": "fit",
-      "kind": "native fn",
-      "signature": "fn fit(v: Oklch) -> Colour",
-      "doc": "The colour with this lightness and hue and the most chroma the display\ncan show. The way to take an OKLCH point back inside the gamut without\nmoving its hue.",
-      "doctests": [],
-      "file": "chroma.mt",
-      "line": 131
-    },
-    {
-      "name": "lab",
-      "kind": "native fn",
-      "signature": "fn lab(c: Colour) -> Lab",
-      "doc": "A colour in CIELAB.",
-      "doctests": [],
-      "file": "chroma.mt",
-      "line": 134
-    },
-    {
-      "name": "from_lab",
-      "kind": "native fn",
-      "signature": "fn from_lab(v: Lab) -> Colour",
-      "doc": "The colour of a CIELAB point, which stops the program outside the gamut.",
-      "doctests": [],
-      "file": "chroma.mt",
-      "line": 137
-    },
-    {
-      "name": "hsl",
-      "kind": "native fn",
-      "signature": "fn hsl(c: Colour) -> Hsl",
-      "doc": "A colour in HSL.",
-      "doctests": [],
-      "file": "chroma.mt",
-      "line": 140
-    },
-    {
-      "name": "from_hsl",
-      "kind": "native fn",
-      "signature": "fn from_hsl(v: Hsl) -> Colour",
-      "doc": "The colour of an HSL point.",
-      "doctests": [],
-      "file": "chroma.mt",
-      "line": 143
-    },
-    {
-      "name": "lightness",
-      "kind": "native fn",
-      "signature": "fn lightness(c: Colour) -> num",
-      "doc": "Perceived lightness, OKLab's l, from 0 for black to 1 for white.",
-      "doctests": [],
-      "file": "chroma.mt",
-      "line": 146
-    },
-    {
-      "name": "luminance",
-      "kind": "native fn",
-      "signature": "fn luminance(c: Colour) -> num",
-      "doc": "Relative luminance, XYZ's y: the light, from 0 to 1. `luma` on a\nColour is the cheap approximation on encoded channels; this undoes the\ntransfer function first.",
-      "doctests": [],
-      "file": "chroma.mt",
-      "line": 151
-    },
-    {
-      "name": "contrast",
-      "kind": "native fn",
-      "signature": "fn contrast(a: Colour, b: Colour) -> num",
-      "doc": "WCAG 2 contrast between two colours, from 1 to 21. Body text wants\n4.5, and large text 3.",
-      "doctests": [],
-      "file": "chroma.mt",
-      "line": 155
-    },
-    {
-      "name": "distance",
-      "kind": "native fn",
-      "signature": "fn distance(a: Colour, b: Colour) -> num",
-      "doc": "How different two colours look, as the distance between them in\nOKLab. About 0.02 is the smallest step most people notice.",
+      "name": "chromaticity",
+      "kind": "fn",
+      "signature": "fn chromaticity(t: Xyz) -> Xy",
+      "doc": "The chromaticity of an XYZ point. No light at all has no chromaticity,\nso black sits at the white point.",
       "doctests": [],
       "file": "chroma.mt",
       "line": 159
     },
     {
-      "name": "grey",
-      "kind": "native fn",
-      "signature": "fn grey(c: Colour) -> Colour",
-      "doc": "The grey with the same perceived lightness.",
+      "name": "xy",
+      "kind": "fn",
+      "signature": "fn xy(c: Colour) -> Xy",
+      "doc": "A colour's chromaticity.",
       "doctests": [],
       "file": "chroma.mt",
-      "line": 162
+      "line": 168
     },
     {
-      "name": "saturate",
-      "kind": "native fn",
-      "signature": "fn saturate(c: Colour, factor: num) -> Colour",
-      "doc": "The chroma scaled by a factor, at the same lightness and hue, fitted\nto the gamut.",
-      "doctests": [],
-      "file": "chroma.mt",
-      "line": 166
-    },
-    {
-      "name": "lighten",
-      "kind": "native fn",
-      "signature": "fn lighten(c: Colour, amount: num) -> Colour",
-      "doc": "The lightness moved by an amount, at the same chroma and hue, fitted\nto the gamut.",
-      "doctests": [],
-      "file": "chroma.mt",
-      "line": 170
-    },
-    {
-      "name": "rotate",
-      "kind": "native fn",
-      "signature": "fn rotate(c: Colour, degrees: num) -> Colour",
-      "doc": "The hue turned by some degrees, at the same lightness and chroma.",
+      "name": "xyz_of_xy",
+      "kind": "fn",
+      "signature": "fn xyz_of_xy(point: Xy, luminance: num) -> Xyz",
+      "doc": "The XYZ point with this chromaticity and luminance.",
       "doctests": [],
       "file": "chroma.mt",
       "line": 173
     },
     {
+      "name": "cmf",
+      "kind": "fn",
+      "signature": "fn cmf(wavelength: num) -> Xyz",
+      "doc": "The CIE 1931 colour matching functions at one wavelength in nanometres:\nhow much of X, Y and Z a unit of that light adds, from the standard\nobserver's table. Zero outside 380 to 780 nm, where the observer sees\nnothing. Plotting the chromaticity of each visible wavelength draws the\nspectral locus.",
+      "doctests": [],
+      "file": "chroma.mt",
+      "line": 273
+    },
+    {
+      "name": "visible_span",
+      "kind": "fn",
+      "signature": "fn visible_span(y: num) -> Span?",
+      "doc": "The visible stretch of one horizontal line of the chromaticity diagram,\nor missing when the line passes above or below the locus. The locus is\nconvex, so one line crosses it twice at most, and a diagram paints a\nrow from this rather than asking [visible] about every pixel.",
+      "doctests": [],
+      "file": "chroma.mt",
+      "line": 297
+    },
+    {
+      "name": "visible",
+      "kind": "fn",
+      "signature": "fn visible(point: Xy) -> bool",
+      "doc": "Whether a chromaticity is a colour at all: inside the spectral locus,\nclosed by the line of purples, some light has it, and outside none\ndoes.",
+      "doctests": [],
+      "file": "chroma.mt",
+      "line": 319
+    },
+    {
+      "name": "gamut_span",
+      "kind": "fn",
+      "signature": "fn gamut_span(y: num, luminance: num) -> Span?",
+      "doc": "The stretch of one horizontal line of the diagram the display can show\nat a luminance, or missing when it can show none of it. Each channel\nis linear in x along the line, so the stretch is where all three stay\nbetween 0 and 1.",
+      "doctests": [],
+      "file": "chroma.mt",
+      "line": 330
+    },
+    {
+      "name": "wavelength",
+      "kind": "fn",
+      "signature": "fn wavelength(nm: num) -> Colour",
+      "doc": "The hue of one wavelength as the display shows it, at full brightness.\nThe matching functions put every spectral colour outside the gamut, so\nthe negative channel is dropped and the rest scaled to full brightness.\nWhat survives is the hue, which is what a spectrum is for.",
+      "doctests": [],
+      "file": "chroma.mt",
+      "line": 363
+    },
+    {
+      "name": "lab",
+      "kind": "fn",
+      "signature": "fn lab(c: Colour) -> Lab",
+      "doc": "A colour in CIELAB.",
+      "doctests": [],
+      "file": "chroma.mt",
+      "line": 395
+    },
+    {
+      "name": "from_lab",
+      "kind": "fn",
+      "signature": "fn from_lab(v: Lab) -> Colour",
+      "doc": "The colour of a CIELAB point, which stops the program outside the gamut.",
+      "doctests": [],
+      "file": "chroma.mt",
+      "line": 415
+    },
+    {
+      "name": "lms",
+      "kind": "fn",
+      "signature": "fn lms(c: Colour) -> Lms",
+      "doc": "The cone responses OKLab starts from.",
+      "doctests": [],
+      "file": "chroma.mt",
+      "line": 457
+    },
+    {
+      "name": "oklab",
+      "kind": "fn",
+      "signature": "fn oklab(c: Colour) -> Oklab",
+      "doc": "A colour in OKLab.",
+      "doctests": [],
+      "file": "chroma.mt",
+      "line": 462
+    },
+    {
+      "name": "from_oklab",
+      "kind": "fn",
+      "signature": "fn from_oklab(v: Oklab) -> Colour",
+      "doc": "The colour of an OKLab point, which stops the program outside the gamut.",
+      "doctests": [],
+      "file": "chroma.mt",
+      "line": 467
+    },
+    {
+      "name": "lch_of",
+      "kind": "fn",
+      "signature": "fn lch_of(v: Oklab) -> Oklch",
+      "doc": "OKLab to its polar form.",
+      "doctests": [],
+      "file": "chroma.mt",
+      "line": 472
+    },
+    {
+      "name": "lab_of",
+      "kind": "fn",
+      "signature": "fn lab_of(v: Oklch) -> Oklab",
+      "doc": "OKLCH back to its rectangular form.",
+      "doctests": [],
+      "file": "chroma.mt",
+      "line": 478
+    },
+    {
+      "name": "oklch",
+      "kind": "fn",
+      "signature": "fn oklch(c: Colour) -> Oklch",
+      "doc": "A colour in OKLCH.",
+      "doctests": [],
+      "file": "chroma.mt",
+      "line": 484
+    },
+    {
+      "name": "from_oklch",
+      "kind": "fn",
+      "signature": "fn from_oklch(v: Oklch) -> Colour",
+      "doc": "The colour of an OKLCH point, which stops the program outside the gamut.",
+      "doctests": [],
+      "file": "chroma.mt",
+      "line": 489
+    },
+    {
+      "name": "fit",
+      "kind": "fn",
+      "signature": "fn fit(v: Oklch) -> Colour",
+      "doc": "The colour with this lightness and hue and the most chroma the display\ncan show, found by halving the chroma until it fits. The way to take an\nOKLCH point back inside the gamut without moving its hue. Black and\nwhite have no chroma to keep, so a lightness past either end lands on\nit.",
+      "doctests": [],
+      "file": "chroma.mt",
+      "line": 502
+    },
+    {
+      "name": "hsl",
+      "kind": "fn",
+      "signature": "fn hsl(c: Colour) -> Hsl",
+      "doc": "A colour in HSL.",
+      "doctests": [],
+      "file": "chroma.mt",
+      "line": 523
+    },
+    {
+      "name": "from_hsl",
+      "kind": "fn",
+      "signature": "fn from_hsl(v: Hsl) -> Colour",
+      "doc": "The colour of an HSL point.",
+      "doctests": [],
+      "file": "chroma.mt",
+      "line": 564
+    },
+    {
+      "name": "lightness",
+      "kind": "fn",
+      "signature": "fn lightness(c: Colour) -> num",
+      "doc": "Perceived lightness, OKLab's l, from 0 for black to 1 for white.",
+      "doctests": [],
+      "file": "chroma.mt",
+      "line": 581
+    },
+    {
+      "name": "luminance",
+      "kind": "fn",
+      "signature": "fn luminance(c: Colour) -> num",
+      "doc": "Relative luminance, XYZ's y: the light, from 0 to 1. `luma` on a\nColour is the cheap approximation on encoded channels; this undoes the\ntransfer function first.",
+      "doctests": [],
+      "file": "chroma.mt",
+      "line": 588
+    },
+    {
+      "name": "contrast",
+      "kind": "fn",
+      "signature": "fn contrast(a: Colour, b: Colour) -> num",
+      "doc": "WCAG 2 contrast between two colours, from 1 to 21. Body text wants\n4.5, and large text 3. The 0.05 stands for the light a screen\nreflects, which is why black on white is not infinite.",
+      "doctests": [],
+      "file": "chroma.mt",
+      "line": 595
+    },
+    {
+      "name": "distance",
+      "kind": "fn",
+      "signature": "fn distance(a: Colour, b: Colour) -> num",
+      "doc": "How different two colours look, as the distance between them in\nOKLab. About 0.02 is the smallest step most people notice.",
+      "doctests": [],
+      "file": "chroma.mt",
+      "line": 603
+    },
+    {
+      "name": "grey",
+      "kind": "fn",
+      "signature": "fn grey(c: Colour) -> Colour",
+      "doc": "The grey with the same perceived lightness.",
+      "doctests": [],
+      "file": "chroma.mt",
+      "line": 610
+    },
+    {
+      "name": "saturate",
+      "kind": "fn",
+      "signature": "fn saturate(c: Colour, factor: num) -> Colour",
+      "doc": "The chroma scaled by a factor, at the same lightness and hue, fitted\nto the gamut.",
+      "doctests": [],
+      "file": "chroma.mt",
+      "line": 616
+    },
+    {
+      "name": "lighten",
+      "kind": "fn",
+      "signature": "fn lighten(c: Colour, amount: num) -> Colour",
+      "doc": "The lightness moved by an amount, at the same chroma and hue, fitted\nto the gamut.",
+      "doctests": [],
+      "file": "chroma.mt",
+      "line": 623
+    },
+    {
+      "name": "rotate",
+      "kind": "fn",
+      "signature": "fn rotate(c: Colour, degrees: num) -> Colour",
+      "doc": "The hue turned by some degrees, at the same lightness and chroma.",
+      "doctests": [],
+      "file": "chroma.mt",
+      "line": 629
+    },
+    {
       "name": "mix",
-      "kind": "native fn",
+      "kind": "fn",
       "signature": "fn mix(a: Colour, b: Colour, t: num, space: Space) -> Colour",
-      "doc": "The colour t of the way from a to b, blended in a space. Linear is\nhow light mixes, OKLab is how a person sees a blend, and sRGB is what\na program gets when it interpolates the bytes. A hue takes the\nshorter way round.\n\n    mix(colour(\"#fff\"), colour(\"#00f\"), 0.5, \"oklab\")  #=> #74a3ff",
+      "doc": "The colour t of the way from a to b, blended in a space. Linear is\nhow light mixes, OKLab is how a person sees a blend, and sRGB is what\na program gets when it interpolates the bytes. A hue takes the\nshorter way round. The result is clipped to the gamut, since a straight\nline between two colours the display can show may leave it in a\nperceptual space.\n\n    mix(colour(\"#fff\"), colour(\"#00f\"), 0.5, \"oklab\")  #=> #74a3ff",
       "doctests": [
         {
           "expression": "mix(colour(\"#fff\"), colour(\"#00f\"), 0.5, \"oklab\")",
           "expected": "#74a3ff",
-          "line": 180
+          "line": 664
         }
       ],
       "file": "chroma.mt",
-      "line": 181
+      "line": 665
     },
     {
       "name": "ramp",
-      "kind": "native fn",
+      "kind": "fn",
       "signature": "fn ramp(a: Colour, b: Colour, count: num, space: Space) -> Colour[]",
       "doc": "count colours from a to b, blended in a space, ends included.",
       "doctests": [],
       "file": "chroma.mt",
-      "line": 184
+      "line": 697
     },
     {
       "name": "hues",
-      "kind": "native fn",
+      "kind": "fn",
       "signature": "fn hues(lightness: num, chroma: num, count: num) -> Colour[]",
-      "doc": "count colours around the OKLCH hue circle at one lightness and chroma,\neach fitted to the gamut.",
+      "doc": "count colours around the OKLCH hue circle at one lightness and chroma,\neach fitted to the gamut, so the sweep is as even as the display\nallows.",
       "doctests": [],
       "file": "chroma.mt",
-      "line": 188
+      "line": 707
     }
   ],
-  "uses": [],
-  "native": true
+  "uses": [
+    "math"
+  ],
+  "native": false
 }

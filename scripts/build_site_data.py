@@ -88,6 +88,10 @@ def main(out_dir: str) -> int:
     print(f"  builtins: {len(builtins['entries'])} names in {len(builtins['groups'])} groups")
 
     (out / "registry.json").write_text(json.dumps({"packages": index}, indent=2) + "\n")
+    from site_hovers import TYPE_PAGES  # beside this script, and only the site needs it
+
+    types = {name: {"href": href, "hint": f"{name}\n{what}"} for name, (href, what) in TYPE_PAGES.items()}
+    (out / "types.json").write_text(json.dumps(types, indent=2) + "\n")
     # No commit here. It would make this file dirty on every commit, so the
     # site reads it at build time instead (www/src/lib/commit.mjs).
     (out / "meta.json").write_text(

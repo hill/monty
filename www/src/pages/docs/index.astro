@@ -1,7 +1,6 @@
 ---
 import Layout from "../../layouts/Layout.astro";
 import DocsSidebar from "../../components/DocsSidebar.astro";
-import Wave from "../../components/Wave.astro";
 import Code from "../../components/Code.astro";
 import { getCollection } from "astro:content";
 import { GROUPS, assertCovers } from "../../lib/docs-nav.mjs";
@@ -17,12 +16,12 @@ let order = raw as Order
 print(order.sku, "x", order.qty)`;
 ---
 
-<Layout title="monty — docs" description="How to use the monty language." wide={true}>
+<Layout title="Documentation | monty" description="How to use the monty language." wide={true}>
   <div class="docs-layout">
     <DocsSidebar />
 
     <div class="index">
-      <h1>docs</h1>
+      <h1>Documentation</h1>
       <p class="lede">
         Every page here describes something the language does today, and every
         program on them runs. A test extracts each example, runs it and compares
@@ -32,17 +31,16 @@ print(order.sku, "x", order.qty)`;
 
       <Code code={first} />
 
-      <p class="lede">Start with the <a href="/docs/tour">tour</a>.</p>
+      <p>Start with the <a href="/docs/tour">tour</a>.</p>
 
       {GROUPS.map((group) => (
         <section class="group">
-          <Wave />
           <h2>{group.title}</h2>
-          <div class="pages">
+          <div class="rows">
             {group.items.map((slug) => (
-              <a class="page" href={`/docs/${slug}`}>
-                <code class="nm">{metaFor(slug).title}</code>
-                <p class="sm">{metaFor(slug).summary}</p>
+              <a class="row" href={`/docs/${slug}`}>
+                <span class="title">{metaFor(slug).title}</span>
+                <span class="sum">{metaFor(slug).summary}</span>
               </a>
             ))}
           </div>
@@ -53,23 +51,7 @@ print(order.sku, "x", order.qty)`;
 </Layout>
 
 <style>
-  .index { min-width: 0; display: grid; gap: 14px; }
-  h1 {
-    font-family: var(--display); font-weight: 400; text-transform: lowercase;
-    font-size: clamp(2.1rem, 6.5vw, 3.2rem); line-height: 0.92; margin: 0;
-  }
-  .lede { max-width: 70ch; }
-  .group { margin-top: 12px; }
-  .group h2 {
-    font-family: var(--display); font-weight: 400; text-transform: lowercase;
-    font-size: 1.4rem; line-height: 1; margin: 10px 0 10px;
-  }
-  .pages { display: grid; gap: 10px; }
-  .page {
-    display: grid; gap: 4px; padding: 12px 14px; text-decoration: none;
-    border: 1px solid var(--line); border-radius: 12px; background: var(--panel);
-  }
-  .page:hover { border-color: var(--accent); }
-  .nm { font-weight: 500; }
-  .sm { margin: 0; color: var(--muted); font-size: 0.85rem; line-height: 1.5; }
+  .index { display: grid; gap: 16px; padding-top: 8px; }
+  .group { margin-top: 10px; }
+  .group h2 { margin: 0 0 10px; }
 </style>

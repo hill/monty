@@ -8,7 +8,7 @@ const { current, headings = [] } = Astro.props;
 <nav class="side" aria-label="Documentation">
   {GROUPS.map((group) => (
     <div class="group">
-      <h4>{group.title}</h4>
+      <h4 class="caps">{group.title}</h4>
       <ul>
         {group.items.map((slug) => {
           const active = slug === current;
@@ -36,38 +36,26 @@ const { current, headings = [] } = Astro.props;
   .side {
     position: sticky; top: 24px; align-self: start;
     max-height: calc(100vh - 48px); overflow-y: auto;
-    font-size: 0.82rem; line-height: 1.5; padding-right: 8px;
+    font-size: 15px; line-height: 1.45; padding: 8px 8px 0 0;
   }
-  .group { margin-bottom: 20px; }
-
-  /* Weight and colour carry the heading, not capitals. */
-  h4 {
-    margin: 0 0 6px;
-    font-size: 0.82rem;
-    font-weight: 600;
-    letter-spacing: 0;
-    text-transform: none;
-    color: var(--fg);
-  }
+  .group { margin-bottom: 18px; }
+  h4 { margin: 0 0 4px; font-size: 14px; }
   ul { list-style: none; margin: 0; padding: 0; }
   li { margin: 0; }
 
   .group > ul > li > a {
-    display: block; padding: 3px 0 3px 10px;
-    border-left: 2px solid transparent;
+    display: block; padding: 2px 8px; margin: 0 0 0 -8px; border-radius: 3px;
     color: var(--muted); text-decoration: none;
   }
-  .group > ul > li > a:hover { color: var(--fg); }
-  .group > ul > li > a[aria-current="page"] {
-    color: var(--fg); border-left-color: var(--accent);
-  }
+  .group > ul > li > a:hover { color: var(--text); }
+  .group > ul > li > a[aria-current="page"] { color: var(--accent); background: var(--tint); }
 
-  .sections { margin: 2px 0 8px; border-left: 1px solid var(--line); }
+  .sections { margin: 4px 0 8px; }
   .sections a {
-    display: block; padding: 2px 0 2px 14px; color: var(--muted);
-    text-decoration: none; font-size: 0.78rem;
+    display: block; padding: 1px 0 1px 12px; color: var(--muted);
+    text-decoration: none; font-size: 14px; font-style: italic;
   }
-  .sections a:hover { color: var(--fg); }
+  .sections a:hover { color: var(--text); }
   .sections a.here { color: var(--accent); }
 
   @media (max-width: 900px) {
