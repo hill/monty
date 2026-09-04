@@ -543,3 +543,32 @@ def test_a_record_field_beats_a_function_in_scope():
     )
     assert top_type(src, "a") == "str"
     assert errors(src) == []
+
+
+# narrowing through a field path
+
+
+def test_a_field_narrows_in_both_branches():
+    ok("fn f(r: {tax: num?}) -> num {\n  if r.tax != missing {\n    return r.tax\n  }\n  return 0\n}")
+    ok("fn g(r: {tax: num?}) -> num {\n  if r.tax == missing {\n    return 0\n  } else {\n    return r.tax\n  }\n}")
+
+
+def test_a_departing_branch_narrows_a_field_for_the_rest():
+    ok("fn f(r: {tax: num?}) -> num {\n  if r.tax == missing {\n    return 0\n  }\n  return r.tax\n}")
+
+
+def test_a_nested_field_narrows():
+    ok("fn f(o: {bill: {tax: num?}}) -> num {\n  if o.bill.tax != missing {\n    return o.bill.tax\n  }\n  return 0\n}")
+
+
+def test_not_and_or_compose_narrowings():
+    ok("fn f(a: num?, b: num?) -> num {\n  if a != missing and b != missing {\n    return a + b\n  }\n  return 0\n}")
+    ok("fn g(a: num?) -> num {\n  if not (a == missing) {\n    return a\n  }\n  return 0\n}")
+    ok("fn h(a: num?, b: num?) -> num {\n  if a == missing or b == missing {\n    return 0\n  }\n  return a + b\n}")
+
+
+def test_a_field_that_is_never_missing_does_not_narrow():
+    assert errors("fn f(r: {tax: num?}) -> num {\n  if r.total != missing {\n    return 1\n  }\n  return r.tax\n}") == [
+        "record has no field 'total'",
+        "return type mismatch, this function returns num, got num?",
+    ]

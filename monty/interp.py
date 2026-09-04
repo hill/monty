@@ -461,11 +461,13 @@ class Interpreter:
                 env.declare(name, Builtin(name, self.native("fn", name, stmt.line)))
             case A.Use(path=spec, alias=alias):
                 self.exec_use(spec, alias, env)
-            case A.Hook(kind=kind, body=body):
+            case A.Hook(body=body):
                 if self.collect_tests is not None:
-                    self.hooks.append((kind, body))
-            case A.Assert(expr=expr, body=body):
-                self.exec_assert(stmt, expr, body, env)
+                    self.hooks.append((stmt.word, body))
+            case A.Assert(expr=expr):
+                self.exec_assert(stmt, expr, env)
+            case A.AssertFails(body=body):
+                self.exec_assert_fails(stmt, body, env)
             case A.If(cond=cond, then=then, other=other):
                 if truthy(self.eval(cond, env), stmt.line):
                     self.exec_block(then, Env(env))
@@ -557,10 +559,7 @@ class Interpreter:
     def loop_env(self, stmt, item, env: Env) -> Env:
         """A fresh scope holding one round's binding."""
         inner = Env(env)
-        if stmt.pattern is not None:
-            self.destructure(stmt.pattern, item, inner, stmt.line)
-        else:
-            inner.declare(stmt.var, item)
+        self.destructure(stmt.target, item, inner, stmt.line)
         return inner
 
     def exec_for(self, stmt, env: Env):
@@ -589,16 +588,17 @@ class Interpreter:
         for stmt in stmts:
             self.exec(stmt, env)
 
-    def exec_assert(self, stmt, expr, body, env: Env):
-        if body is not None:
-            try:
-                self.exec_block(body, Env(env))
-            except MontyError:
-                return  # the failure is what the assertion wanted
-            raise MontyError("this block was expected to fail, and did not", stmt.line)
+    def exec_assert(self, stmt, expr, env: Env):
         if truthy(self.eval(expr, env), stmt.line):
             return
         raise MontyError(self.assert_detail(expr, env), stmt.line)
+
+    def exec_assert_fails(self, stmt, body, env: Env):
+        try:
+            self.exec_block(body, Env(env))
+        except MontyError:
+            return  # the failure is what the assertion wanted
+        raise MontyError("this block was expected to fail, and did not", stmt.line)
 
     def assert_detail(self, expr, env: Env) -> str:
         """A failed assertion shows its own source, and for a comparison the
@@ -1073,7 +1073,7 @@ class Interpreter:
         except (TypeError, ValueError) as error:
             raise MontyError(f"{name}: {error}", line)
 
-    def call(self, fn, args: list, kwargs: dict, line: int, piped: str = ""):
+    def call(self, fn, args: list, kwargs: dict, line: int, piped: A.Pipe = A.Pipe.NONE):
         if isinstance(fn, Builtin):
             if getattr(fn.fn, "wants_interpreter", False):
                 # A native that calls back into monty, which is how a
@@ -1084,7 +1084,7 @@ class Interpreter:
             return self.call_closure(fn, args, kwargs, line, piped)
         raise MontyError(f"{pretty(fn)} is not callable", line)
 
-    def slotted(self, fn, args: list, kwargs: dict, line: int, piped: str = "") -> dict:
+    def slotted(self, fn, args: list, kwargs: dict, line: int, piped: A.Pipe = A.Pipe.NONE) -> dict:
         """Each argument against the parameter position it fills."""
         if len(args) > len(fn.params):
             # A pipe put one argument there that the author did not write,
@@ -1105,7 +1105,7 @@ class Interpreter:
             values[at] = value
         return values
 
-    def call_env(self, fn, args: list, kwargs: dict, line: int, piped: str = "") -> Env:
+    def call_env(self, fn, args: list, kwargs: dict, line: int, piped: A.Pipe = A.Pipe.NONE) -> Env:
         """The scope a closure's body runs in. A default is evaluated in the
         closure's own scope, so it can name what was in view where the
         function was written."""
@@ -1124,7 +1124,7 @@ class Interpreter:
                 env.declare(param, values[at])
         return env
 
-    def call_closure(self, fn, args: list, kwargs: dict, line: int, piped: str = ""):
+    def call_closure(self, fn, args: list, kwargs: dict, line: int, piped: A.Pipe = A.Pipe.NONE):
         env = self.call_env(fn, args, kwargs, line, piped)
         if fn.is_generator:
             def gen():
@@ -1141,7 +1141,7 @@ class Interpreter:
         return None
 
     def method(self, target, name: str, args: list, kwargs: dict, line: int,
-               env: Env, piped: str = ""):
+               env: Env, piped: A.Pipe = A.Pipe.NONE):
         if isinstance(target, (Namespace, dict)):
             return self.field_method(target, name, args, kwargs, line, env, piped)
         handler = getattr(target, "m_" + name, None)
@@ -1164,7 +1164,7 @@ class Interpreter:
         raise MontyError(f"{pretty(target)} has no method {name!r}", line)
 
     def field_method(self, target, name: str, args: list, kwargs: dict, line: int,
-                     env: Env, piped: str = ""):
+                     env: Env, piped: A.Pipe = A.Pipe.NONE):
         fields = target.fields if isinstance(target, Namespace) else target
         if name in fields:
             return self.call(fields[name], args, kwargs, line, piped)

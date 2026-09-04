@@ -1,4 +1,6 @@
 from dataclasses import dataclass, field, fields, is_dataclass
+from enum import Enum
+from typing import ClassVar
 
 
 @dataclass
@@ -94,15 +96,25 @@ class Near(Node):
     right: Node
     within: object = None  # Node | None
 
+class Pipe(Enum):
+    """How a call was written. A pipe puts the subject in args[0] either
+    way, and whether the author wrote brackets is kept so the formatter
+    can give the spelling back unchanged."""
+
+    NONE = ""
+    CALL = "call"  # x |> f(...)
+    BARE = "bare"  # x |> f
+
+    def __bool__(self) -> bool:
+        return self is not Pipe.NONE
+
+
 @dataclass
 class Call(Node):
     fn: Node
     args: list
     named: list  # (name, expr)
-    # "" for an ordinary call. "call" or "bare" when written x |> f(...) or
-    # x |> f, either way with args[0] holding the piped value. Which of the
-    # two is the author's, and the formatter gives it back unchanged.
-    piped: str = ""
+    piped: Pipe = Pipe.NONE
 
 @dataclass
 class Method(Node):
@@ -110,7 +122,7 @@ class Method(Node):
     name: str
     args: list
     named: list
-    piped: str = ""
+    piped: Pipe = Pipe.NONE
 
 @dataclass
 class Attr(Node):
@@ -278,11 +290,9 @@ class If(Node):
 
 @dataclass
 class For(Node):
-    var: str  # "" when pattern is set
+    target: Node  # a pattern, and a plain loop variable is a PBind
     iterable: Node
     body: list
-    var_col: int = 0
-    pattern: object = None  # a destructuring pattern instead of a name
 
 @dataclass
 class Break(Node):
@@ -312,9 +322,7 @@ class TestDef(Node):
     per case and reports each as its own test."""
     name: str
     body: list
-    var: str = ""  # "" when pattern is set, or when there are no cases
-    var_col: int = 0
-    pattern: object = None
+    target: Node | None = None  # the pattern bound each round, when there are cases
     cases: Node | None = None  # the list expression after `in`
 
 @dataclass
@@ -370,15 +378,25 @@ class Use(Node):
 class Hook(Node):
     """before { ... } / after { ... }: setup and teardown that run in each
     test's own scope, so what before declares, the test can see."""
-    kind: str  # "before" or "after"
     body: list
+    word: ClassVar[str] = ""
+
+@dataclass
+class Before(Hook):
+    word: ClassVar[str] = "before"
+
+@dataclass
+class After(Hook):
+    word: ClassVar[str] = "after"
 
 @dataclass
 class Assert(Node):
-    """assert <expr>, or assert fails { ... } which passes when the block
-    raises. One node, discriminated by which field is set."""
-    expr: Node | None
-    body: list | None = None
+    expr: Node
+
+@dataclass
+class AssertFails(Node):
+    """assert fails { ... }, which passes when the block raises."""
+    body: list
 
 
 def pattern_names(pat):

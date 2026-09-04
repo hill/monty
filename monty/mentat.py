@@ -295,12 +295,7 @@ class _Normaliser:
         if isinstance(value, A.Let):
             return ["Let", self.annotation(value.ann), self.value(value.value, env)]
         if isinstance(value, A.For):
-            body_env = dict(env)
-            pattern = None
-            if value.pattern is not None:
-                pattern, body_env = self.pattern(value.pattern, body_env)
-            elif value.var:
-                body_env = self.bind(value.var, body_env)
+            pattern, body_env = self.pattern(value.target, dict(env))
             return [
                 "For",
                 self.value(value.iterable, env),
@@ -310,10 +305,8 @@ class _Normaliser:
         if isinstance(value, A.TestDef):
             body_env = dict(env)
             pattern = None
-            if value.pattern is not None:
-                pattern, body_env = self.pattern(value.pattern, body_env)
-            elif value.var:
-                body_env = self.bind(value.var, body_env)
+            if value.target is not None:
+                pattern, body_env = self.pattern(value.target, body_env)
             return ["TestDef", self.value(value.cases, env), pattern, self.block(value.body, body_env)]
         if isinstance(value, A.Match):
             arms = []
@@ -336,7 +329,7 @@ class _Normaliser:
         if isinstance(value, A.While):
             return ["While", self.value(value.cond, env), self.block(value.body, dict(env))]
         if isinstance(value, A.Hook):
-            return ["Hook", value.kind, self.block(value.body, dict(env))]
+            return ["Hook", value.word, self.block(value.body, dict(env))]
         if isinstance(value, A.TypeDecl):
             return ["TypeDecl", self.annotation(value.type), list(value.tyvars)]
         if isinstance(value, A.NativeType):

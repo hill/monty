@@ -22,7 +22,7 @@ def test_parameterized_reuses_the_pattern_parser():
     stmts = parse(
         'test "adds" for {a, b} in [{a: 1, b: 2}] {\n  assert a + b == 3\n}'
     )
-    assert stmts[0].pattern is not None
+    assert stmts[0].target is not None
     assert stmts[0].cases is not None
 
 

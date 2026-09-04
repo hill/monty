@@ -7,8 +7,8 @@
 
 Monty programs take apart three kinds of value all the time. A record from
 `ask`, where some fields may be `missing`. A list from `find`, which may be
-empty. An optional, which `if x == missing` can only narrow when `x` is a
-bare name. Each of these is a shape test followed by a binding, and today
+empty. An optional, which `if x == missing` narrows one name or one field
+at a time. Each of these is a shape test followed by a binding, and today
 each needs a different idiom. `match` gives them one.
 
 ```monty
@@ -86,8 +86,8 @@ The checker types the subject and then each arm. Bindings take the type of
 the part they match, so in `{total: t}` on a `{total: num?}` record `t` is
 `num?`, and in `{total: missing}` the arm only fires when the field is
 absent. Matching `missing` in one arm and a name in a later arm narrows the
-name to `num`, which is what `if x == missing` does for a bare name today
-(`monty/check.py:1214-1235`) and what it cannot do for a field.
+name to `num`, which is what `if x == missing` does for a name or a field
+path today (`monty/check.py:1214-1235`), one at a time.
 
 Every `match` must be exhaustive. The checker walks the arms and reports
 the first shape no arm covers, in the notation of the patterns.

@@ -136,7 +136,7 @@ class Formatter:
         self.else_tail(node.other, indent)
 
     def for_source(self, node, indent: int, inline_comment: str) -> None:
-        target = self.target_source(node.pattern, node.var)
+        target = self.pattern_source(node.target)
         header = f"for {target} in {self.expression(node.iterable)} {{{inline_comment}"
         self.braced(header, node.body, node, indent)
 
@@ -145,7 +145,7 @@ class Formatter:
         self.braced(header, node.body, node, indent)
 
     def hook_source(self, node, indent: int, inline_comment: str) -> None:
-        self.braced(f"{node.kind} {{{inline_comment}", node.body, node, indent)
+        self.braced(f"{node.word} {{{inline_comment}", node.body, node, indent)
 
     def foreign_source(self, node, indent: int, inline_comment: str) -> None:
         self.emit(f"foreign {string_source(node.lib)} {{{inline_comment}", indent)
@@ -160,7 +160,7 @@ class Formatter:
     def test_def(self, node, indent: int, inline_comment: str) -> None:
         header = f"test {string_source(node.name)}"
         if node.cases is not None:
-            target = self.target_source(node.pattern, node.var)
+            target = self.pattern_source(node.target)
             prefix = f"{header} for {target} in "
             header = prefix + self.cases_source(node.cases, indent, indent * 2 + len(prefix))
         self.braced(f"{header} {{{inline_comment}", node.body, node, indent)
@@ -174,21 +174,10 @@ class Formatter:
         return text
 
     def assert_text(self, node) -> str:
-        """assert fails { ... } carries a block, so only the plain form has
-        a one-line spelling."""
-        if node.body is not None:
-            raise TypeError(f"cannot inline {type(node).__name__}")
         return f"assert {self.expression(node.expr)}"
 
-    def assert_source(self, node, indent: int, inline_comment: str) -> None:
-        if node.body is None:
-            self.emit(f"{self.assert_text(node)}{inline_comment}", indent)
-            return
+    def assert_fails_source(self, node, indent: int, inline_comment: str) -> None:
         self.braced(f"assert fails {{{inline_comment}", node.body, node, indent)
-
-    def target_source(self, pattern, var: str) -> str:
-        """What a for loop or a parameterised test binds each round."""
-        return self.pattern_source(pattern) if pattern is not None else var
 
     def statement(self, node, indent: int) -> None:
         self.current_indent = indent
@@ -395,7 +384,7 @@ class Formatter:
         the same indent, since a chain is a sequence rather than a nest."""
         subject, *rest = node.args
         arguments = self.arguments(rest, node.named)
-        step = f"|> {target}" if node.piped == "bare" else f"|> {target}({arguments})"
+        step = f"|> {target}" if node.piped is A.Pipe.BARE else f"|> {target}({arguments})"
         left = self.expression(subject, ATOMIC)
         if last_line(subject) == node.line:
             return f"{left} {step}"
@@ -510,7 +499,7 @@ class Formatter:
         return text
 
     def inline_for(self, node) -> str:
-        target = self.target_source(node.pattern, node.var)
+        target = self.pattern_source(node.target)
         inner = self.inline_block(node.body)
         return f"for {target} in {self.expression(node.iterable)} {{ {inner} }}"
 
@@ -550,6 +539,7 @@ LINES = {
     A.NativeFn: Formatter.native_fn_source,
     A.Use: Formatter.use_source,
     A.ExprStmt: lambda self, node: self.expression(node.expr),
+    A.Assert: Formatter.assert_text,
 }
 
 # A statement written across lines. Each writes its own, since where the
@@ -562,8 +552,9 @@ BLOCKS = {
     A.TypeDecl: Formatter.type_decl,
     A.TestDef: Formatter.test_def,
     A.Foreign: Formatter.foreign_source,
-    A.Hook: Formatter.hook_source,
-    A.Assert: Formatter.assert_source,
+    A.Before: Formatter.hook_source,
+    A.After: Formatter.hook_source,
+    A.AssertFails: Formatter.assert_fails_source,
 }
 
 # The one-line spelling of a statement that otherwise holds a block.
@@ -571,7 +562,6 @@ INLINE = {
     A.If: Formatter.inline_if,
     A.For: Formatter.inline_for,
     A.While: Formatter.inline_while,
-    A.Assert: Formatter.assert_text,
 }
 
 # An expression whose brackets depend on where it sits. Each takes the

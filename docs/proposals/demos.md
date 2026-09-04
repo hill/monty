@@ -165,10 +165,9 @@ fn route(r: Receipt) -> str {
 }
 ```
 
-Written with `if`, the first arm needs `let tax = r.tax` on its own line
-before the comparison, because narrowing only works on a bare name
-(`monty/check.py:1214-1235`), which is why `examples/receipts.monty` binds
-the field first. `match` narrows the field in place. Record patterns are
+Written with `if`, `r.tax != missing` narrows the field in place
+(`monty/check.py:1214-1235`), one field per condition. `match` narrows
+every field an arm names at once. Record patterns are
 open, so when the vendor adds a `loyalty_id` field next quarter, `route`
 keeps compiling.
 

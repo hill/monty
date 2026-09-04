@@ -142,7 +142,7 @@ def test_a_parameterized_test_wants_in():
 
 def test_a_parameterized_test_may_destructure_its_case():
     node = one('test "cases" for {a} in rows {\n}')
-    assert isinstance(node.pattern, A.PRecord)
+    assert isinstance(node.target, A.PRecord)
 
 
 # patterns
@@ -385,14 +385,14 @@ def unplaced(node):
 def test_a_pipe_splices_the_subject_into_the_first_slot():
     piped = one("x |> f(a)").expr
     plain = one("f(x, a)").expr
-    assert piped.piped == "call" and not plain.piped
-    assert unplaced(replace(piped, piped="")) == unplaced(plain)
+    assert piped.piped is A.Pipe.CALL and not plain.piped
+    assert unplaced(replace(piped, piped=A.Pipe.NONE)) == unplaced(plain)
 
 
 def test_a_pipe_without_brackets_still_calls():
     node = one("x |> f").expr
     assert isinstance(node, A.Call)
-    assert node.piped == "bare"
+    assert node.piped is A.Pipe.BARE
     assert node.fn.ident == "f"
     assert [a.ident for a in node.args] == ["x"]
 

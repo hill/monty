@@ -221,7 +221,8 @@ class Parser:
         t = self.next()
         self.require_top_level(t, repr(t.value))
         body = self.block()
-        return A.Hook(t.value, body, line=t.line, col=t.col, end=self.block_end)
+        hook = A.Before if t.value == "before" else A.After
+        return hook(body, line=t.line, col=t.col, end=self.block_end)
 
     def foreign_stmt(self) -> A.Node:
         t = self.next()
@@ -328,27 +329,26 @@ class Parser:
         if self.at_soft("fails", "{"):
             self.next()
             body = self.block()
-            return A.Assert(None, body, line=t.line, col=t.col, end=self.block_end)
+            return A.AssertFails(body, line=t.line, col=t.col, end=self.block_end)
         return A.Assert(self.expression(), line=t.line, col=t.col)
 
     def for_stmt(self) -> A.Node:
         t = self.next()
-        pattern = None
-        if self.at_op("{", "[", "("):
-            pattern = self.pattern()
-            var_value, var_line, var_col = "", pattern.line, pattern.col
-        else:
-            var = self.expect_name("a loop variable")
-            var_value, var_line, var_col = var.value, var.line, var.col
+        target = self.loop_target("a loop variable")
         if not self.at_kw("in"):
-            raise MontyError("expected 'in' in for loop", var_line)
+            raise MontyError("expected 'in' in for loop", target.line)
         self.next()
         iterable = self.expression()
         body = self.loop_body()
-        return A.For(
-            var_value, iterable, body, pattern=pattern,
-            var_col=var_col, line=var_line, col=t.col, end=self.block_end,
-        )
+        return A.For(target, iterable, body, line=target.line, col=t.col, end=self.block_end)
+
+    def loop_target(self, what: str) -> A.Node:
+        """What a for loop or a parameterised test binds each round: a
+        destructuring pattern, or a name as the one-binding pattern."""
+        if self.at_op("{", "[", "("):
+            return self.pattern()
+        name = self.expect_name(what)
+        return A.PBind(name.value, line=name.line, col=name.col)
 
     def while_stmt(self) -> A.Node:
         t = self.next()
@@ -433,23 +433,18 @@ class Parser:
             raise MontyError(
                 "a test wants a plain name, ${} does not belong here", t.line, hint='test "it works" { ... }'
             )
-        var, var_col, pattern, cases = "", 0, None, None
+        target, cases = None, None
         if self.at_kw("for"):
             self.next()
-            if self.at_op("{", "[", "("):
-                pattern = self.pattern()
-                var_col = pattern.col
-            else:
-                name = self.expect_name("a case variable")
-                var, var_col = name.value, name.col
+            target = self.loop_target("a case variable")
             if not self.at_kw("in"):
                 raise MontyError("expected 'in' after a test's case variable", t.line)
             self.next()
             cases = self.expression()
         body = self.block()
         return A.TestDef(
-            label.value, body, var=var, var_col=var_col, pattern=pattern,
-            cases=cases, line=t.line, col=t.col, end=self.block_end,
+            label.value, body, target=target, cases=cases,
+            line=t.line, col=t.col, end=self.block_end,
         )
 
     def fn_body(self) -> tuple[list, bool]:
@@ -1110,7 +1105,7 @@ class Parser:
         wrote_brackets = self.at_op("(")
         args, named = self.call_args() if wrote_brackets else ([], [])
         args = [subject, *args]
-        how = "call" if wrote_brackets else "bare"
+        how = A.Pipe.CALL if wrote_brackets else A.Pipe.BARE
         last = path[-1]
         if len(path) == 1:
             fn = A.Name(t.value, line=t.line, col=t.col)

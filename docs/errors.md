@@ -31,10 +31,11 @@ ceremony. A `num?` does not flow into a `num` slot, and that refusal is the
 whole discipline. The checker narrows `tax` from `num?` to `num` in the
 `else` branch and to `missing` in the `then` branch (`monty/check.py:1214-1235`).
 
-Narrowing is deliberately small. It works on a bare name compared to
-`missing` with `==` or `!=`, inside an `if`, and nowhere else. `r.tax ==
-missing` does not narrow, so a program reading a field out of a record binds
-it to a name first.
+Narrowing is deliberately small. It works on a name or a field path
+compared to `missing` with `==` or `!=`, inside an `if`, and on `not`,
+`and` and `or` over those. `r.tax != missing` rebinds `r` in the branch to
+a record whose `tax` is present, and a branch that always departs leaves
+its narrowing behind for the statements after the `if`.
 
 Why a value and not an exception. Absence is common, expected and local. A
 program that reads a thousand receipts does not want control flow to jump

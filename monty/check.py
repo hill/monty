@@ -147,6 +147,36 @@ def _lift(lt: T.Type, rt: T.Type) -> tuple:
     )
 
 
+def _access_path(node) -> list | None:
+    """The names along `r.tax.amount`, root first, or None for anything
+    that is not a field path rooted at a name."""
+    if isinstance(node, A.Name):
+        return [node.ident]
+    if isinstance(node, A.Attr):
+        head = _access_path(node.obj)
+        return None if head is None else [*head, node.name]
+    return None
+
+
+def _narrow_path(t: T.Type, fields: list, leaf, subst: dict):
+    """The type t becomes once the optional at the end of the field path
+    is replaced by what `leaf` makes of it, or None when the path does
+    not end at an optional inside records."""
+    t = resolve(t, subst)
+    if not fields:
+        return leaf(t) if isinstance(t, OptT) else None
+    if not isinstance(t, RecordT):
+        return None
+    present = dict(t.fields)
+    if fields[0] not in present:
+        return None
+    inner = _narrow_path(present[fields[0]], fields[1:], leaf, subst)
+    if inner is None:
+        return None
+    present[fields[0]] = inner
+    return RecordT(tuple(sorted(present.items())), t.defaults)
+
+
 def _hole_ids(stmts) -> set:
     """The ids of every node holding a typed hole. `expr` asks this of
     each argument, element and field it threads an expected type into,
@@ -605,8 +635,8 @@ class Checker:
                 self.fn_def(s)
             case A.If():
                 self.if_stmt(s)
-            case A.For(var=var, iterable=iterable, body=body):
-                self.for_stmt(s, var, iterable, body)
+            case A.For(iterable=iterable, body=body):
+                self.for_stmt(s, iterable, body)
             case A.Foreign(decls=decls):
                 self.foreign_stmt(decls)
             case A.NativeType(name=name):
@@ -615,12 +645,14 @@ class Checker:
                 self.native_fn(s, name, params_ast, ret_ann, s.tyvars, s.bounds)
             case A.Use(path=spec, alias=alias):
                 self.use_stmt(s, spec, alias)
-            case A.Hook(kind=kind, body=body):
-                self.hook_stmt(s, kind, body)
-            case A.TestDef(name=name, body=body, var=var, cases=cases):
-                self.test_def(s, name, body, var, cases)
-            case A.Assert(expr=expr, body=body):
-                self.assert_stmt(expr, body)
+            case A.Hook(body=body):
+                self.hook_stmt(s, body)
+            case A.TestDef(name=name, body=body, cases=cases):
+                self.test_def(s, name, body, cases)
+            case A.Assert(expr=expr):
+                self.assert_stmt(expr)
+            case A.AssertFails(body=body):
+                self.block(body)
             case A.Break() | A.Continue():
                 pass  # the parser has already refused one outside a loop
             case A.While(cond=cond, body=body):
@@ -650,10 +682,10 @@ class Checker:
             vt = self.expr(value)
         self.bind_name(name, vt, s)
 
-    def for_stmt(self, s, var: str, iterable, body: list) -> None:
+    def for_stmt(self, s, iterable, body: list) -> None:
         elem = self.loop_element(s, self.expr(iterable))
         self.scopes.append({})
-        self.bind_loop(s, var, elem)
+        self.bind_pattern(s.target, elem)
         for inner in body:
             self.stmt(inner)
         self.scopes.pop()
@@ -711,14 +743,14 @@ class Checker:
         # So diagnostics and hovers say `mathx`, not its whole record.
         self.module_records[module.record] = alias
 
-    def hook_stmt(self, s, kind: str, body: list) -> None:
+    def hook_stmt(self, s, body: list) -> None:
         if self.result.test_names:
             self.error(
                 s,
-                f"{kind!r} must come before the tests it wraps",
+                f"{s.word!r} must come before the tests it wraps",
                 hint="move it above the first test in the file",
             )
-        self.hooks.append((kind, body))
+        self.hooks.append((s.word, body))
 
     def run_hooks(self, want: str) -> None:
         for kind, body in self.hooks:
@@ -726,13 +758,13 @@ class Checker:
                 for inner in body:
                     self.stmt(inner)
 
-    def test_def(self, s, name: str, body: list, var: str, cases) -> None:
+    def test_def(self, s, name: str, body: list, cases) -> None:
         if name in self.result.test_names:
             self.error(s, f"duplicate test name {name!r}")
         self.result.test_names.add(name)
         self.scopes.append({})
         if cases is not None:
-            self.bind_loop(s, var, self.loop_element(s, self.expr(cases)))
+            self.bind_pattern(s.target, self.loop_element(s, self.expr(cases)))
         # before/after share the test's scope, so a value the setup
         # declares is visible to the body and to the teardown.
         self.run_hooks("before")
@@ -741,10 +773,7 @@ class Checker:
         self.run_hooks("after")
         self.scopes.pop()
 
-    def assert_stmt(self, expr, body) -> None:
-        if body is not None:
-            self.block(body)
-            return
+    def assert_stmt(self, expr) -> None:
         # check_condition gives the distribution and evidence diagnostics
         # for free, with their @ fix-its.
         self.check_condition(expr, resolve(self.expr(expr), self.subst))
@@ -806,14 +835,6 @@ class Checker:
         if isinstance(it, Var):
             return Var()
         return self.error(node, f"cannot loop over {self.pretty(it)}")
-
-    def bind_loop(self, node, var: str, elem: T.Type):
-        """Bind a loop or test-case variable, by name or by pattern, into
-        the scope the caller has already pushed."""
-        if node.pattern is not None:
-            self.bind_pattern(node.pattern, elem)
-            return
-        self.bind_name(var, elem, node, node.var_col)
 
     def fn_def(self, s: A.FnDef):
         self._check_fn_body(
@@ -1212,27 +1233,44 @@ class Checker:
             self.error(node, f"condition must be a bool, got {self.pretty(ct)}")
 
     def narrowing(self, cond) -> dict:
-        """`x == missing` and `x != missing` narrow x's Optional in the branches."""
+        """What a condition proves about an optional in each branch, as
+        the bindings each branch runs under.
+
+        `x == missing` and `x != missing` narrow x, and `r.tax != missing`
+        narrows the field, which rebinds r to a record whose tax is
+        present. `not` swaps the branches, `and` proves both of its sides
+        in the then branch, and `or` refutes both in the else branch."""
+        if isinstance(cond, A.Unary) and cond.op == "not":
+            inner = self.narrowing(cond.operand)
+            return {"then": inner.get("else", {}), "else": inner.get("then", {})}
+        if isinstance(cond, A.Binary) and cond.op in ("and", "or"):
+            left, right = self.narrowing(cond.left), self.narrowing(cond.right)
+            proven = "then" if cond.op == "and" else "else"
+            return {proven: {**left.get(proven, {}), **right.get(proven, {})}}
         if not isinstance(cond, A.Binary) or cond.op not in ("==", "!="):
             return {}
-        name_node = None
-        if isinstance(cond.left, A.Name) and isinstance(cond.right, A.Missing):
-            name_node = cond.left
-        elif isinstance(cond.right, A.Name) and isinstance(cond.left, A.Missing):
-            name_node = cond.right
-        if name_node is None:
+        if isinstance(cond.right, A.Missing):
+            path = _access_path(cond.left)
+        elif isinstance(cond.left, A.Missing):
+            path = _access_path(cond.right)
+        else:
+            path = None
+        if path is None:
             return {}
-        b = self.lookup(name_node.ident)
+        root, *fields = path
+        b = self.lookup(root)
         if b is None:
             return {}
         bt = resolve(b.type, self.subst)
-        if not isinstance(bt, OptT):
+        present = _narrow_path(bt, fields, lambda opt: opt.inner, self.subst)
+        absent = _narrow_path(bt, fields, lambda opt: MISSING, self.subst)
+        if present is None or absent is None:
             return {}
-        is_missing = Binding(MISSING, b.line, b.col, b.end)
-        is_present = Binding(bt.inner, b.line, b.col, b.end)
+        is_present = Binding(present, b.line, b.col, b.end)
+        is_missing = Binding(absent, b.line, b.col, b.end)
         if cond.op == "==":
-            return {"then": {name_node.ident: is_missing}, "else": {name_node.ident: is_present}}
-        return {"then": {name_node.ident: is_present}, "else": {name_node.ident: is_missing}}
+            return {"then": {root: is_missing}, "else": {root: is_present}}
+        return {"then": {root: is_present}, "else": {root: is_missing}}
 
     def assign(self, target, vt: T.Type):
         match target:

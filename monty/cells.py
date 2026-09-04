@@ -300,9 +300,7 @@ def _fn_def_refs(s, bound: set[str], references: set[str], mutations: set[str]) 
 
 def _for_refs(s, bound: set[str], references: set[str], mutations: set[str]) -> bool:
     effectful = _walk_expression(s.iterable, bound, references)
-    loop_bound = set(bound) | {s.var}
-    if s.pattern is not None:
-        loop_bound.update(A.pattern_names(s.pattern))
+    loop_bound = set(bound) | set(A.pattern_names(s.target))
     return effectful | _walk_statements(s.body, loop_bound, references, mutations)
 
 
@@ -312,9 +310,7 @@ def _test_refs(s, bound: set[str], references: set[str]) -> None:
     test_bound = set(bound)
     if s.cases is not None:
         _walk_expression(s.cases, bound, references)
-        test_bound.add(s.var)
-        if s.pattern is not None:
-            test_bound.update(A.pattern_names(s.pattern))
+        test_bound.update(A.pattern_names(s.target))
     _walk_statements(s.body, test_bound, references, set())
 
 
@@ -381,7 +377,7 @@ def _walk_statements(  # noqa: C901 - one arm per statement kind, so the count i
                 _native_fn_refs(statement, bound, references)
             case A.Hook(body=body):
                 _walk_statements(body, set(bound), references, set())
-            case A.Assert(expr=None, body=body):
+            case A.AssertFails(body=body):
                 effectful |= _walk_statements(body, set(bound), references, mutations)
             case A.Assert(expr=expr):
                 effectful |= _walk_expression(expr, bound, references)

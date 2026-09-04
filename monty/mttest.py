@@ -87,10 +87,7 @@ def _run_test_case(interpreter, path: Path, node, display: str, value, tally: _T
     _seed_for(path, display)
     env = Env(interpreter.globals)
     if value is not None:
-        if node.pattern is not None:
-            interpreter.destructure(node.pattern, value, env, node.line)
-        else:
-            env.declare(node.var, value)
+        interpreter.destructure(node.target, value, env, node.line)
     output = StringIO()
     befores = [b for kind, b in interpreter.hooks if kind == "before"]
     afters = [b for kind, b in interpreter.hooks if kind == "after"]
