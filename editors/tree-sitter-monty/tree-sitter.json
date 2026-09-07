@@ -18,7 +18,7 @@
     "description": "monty grammar for tree-sitter",
     "authors": [{ "name": "Tom Hill" }],
     "links": {
-      "repository": "https://github.com/hill/rich-media-pl"
+      "repository": "https://github.com/hill/monty"
     }
   },
   "bindings": {

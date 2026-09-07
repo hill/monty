@@ -8,6 +8,7 @@ editor months later.
 """
 
 import importlib.util
+import json
 import re
 from pathlib import Path
 
@@ -86,3 +87,10 @@ def test_every_grammar_has_a_doc_comment_scope():
     assert "font-lock-doc-face" in (editors / "emacs" / "monty-mode.el").read_text()
     textmate = (editors / "vscode" / "syntaxes" / "monty.tmLanguage.json").read_text()
     assert "comment.block.documentation.monty" in textmate
+
+
+def test_tree_sitter_metadata_points_at_the_monty_repository():
+    path = ROOT / "editors" / "tree-sitter-monty" / "tree-sitter.json"
+    metadata = json.loads(path.read_text())["metadata"]
+
+    assert metadata["links"]["repository"] == "https://github.com/hill/monty"

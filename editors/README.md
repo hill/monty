@@ -62,7 +62,7 @@ works unedited and those eight lines are the only ones that lose precision.
 ## Emacs
 
 ```elisp
-(add-to-list 'load-path "/path/to/rich-media-pl/editors/emacs")
+(add-to-list 'load-path "/path/to/monty/editors/emacs")
 (require 'monty-mode)
 ```
 

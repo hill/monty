@@ -472,7 +472,7 @@ Example response data follows.
       "definition": "invoice",
       "line": 4,
       "col": 45,
-      "message": "argument type mismatch, wanted str, got num",
+      "message": "argument wants str, got num",
       "hint": null
     }
   ]

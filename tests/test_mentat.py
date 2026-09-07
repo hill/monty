@@ -334,6 +334,28 @@ def test_impact_rechecks_importing_files_without_writing_the_change(tmp_path):
     assert "argument" in diagnostic["message"]
 
 
+def test_impact_documentation_uses_the_live_diagnostic(tmp_path):
+    (tmp_path / "fees.mt").write_text(
+        "fn fee(total: num) -> num { return total * 0.1 }\n"
+    )
+    (tmp_path / "main.mt").write_text(
+        'use "./fees"\n'
+        "fn invoice(total: num) -> num { return fees.fee(total) }\n"
+    )
+
+    answer = Mentat(tmp_path).ask(
+        {
+            "ask": "impact",
+            "path": "fees.mt",
+            "source": "fn fee(total: str) -> num { return 0 }\n",
+        }
+    )
+    message = answer["diagnostics"][0]["message"]
+    documentation = (ROOT / "docs" / "mentat.md").read_text()
+
+    assert f'"message": "{message}"' in documentation
+
+
 def test_budget_shortens_ranked_results_and_says_so():
     answer = Mentat.from_source(HOLE_SOURCE).ask(
         {
