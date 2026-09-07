@@ -13,6 +13,7 @@ the documentation is how a language ends up promising things it cannot do.
 |---|---|
 | [`demos.md`](demos.md) | Programs that would be possible if every proposal landed. |
 | [`identity.md`](identity.md) | Content-addressed cell identity, a stable seed and a result cache. |
+| [`mentat-evaluation.md`](mentat-evaluation.md) | A controlled study of Mentat access, agent skill and SAE-guided tool use. |
 | [`spatial.md`](spatial.md) | Spatial and temporal relations — `near`, `inside`, `while` — over regions and clips. |
 
 A proposal graduates by being implemented and moved back into `docs/` with a
