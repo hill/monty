@@ -11,5 +11,7 @@ path = "src/main.rs"
 monty-syntax.workspace = true
 monty-check.workspace = true
 monty-derive.workspace = true
+monty-std.workspace = true
+monty-vm.workspace = true
 serde_json = { version = "1", features = ["preserve_order"] }
 libc = "0.2"

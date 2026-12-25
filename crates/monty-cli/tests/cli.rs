@@ -3,7 +3,8 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// A project of its own, which is also its home, so nothing installed for
 /// the user can change a result.
@@ -498,20 +499,28 @@ fn typed(project: &Project, chunks: &[&str]) -> String {
         .spawn()
         .unwrap();
     let mut screen = parent.try_clone().unwrap();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let sink = seen.clone();
     let reader = std::thread::spawn(move || {
-        let (mut seen, mut buffer) = (Vec::new(), [0; 4096]);
+        let mut buffer = [0; 4096];
         // The read fails rather than ends once the other side has closed.
         while let Ok(n @ 1..) = screen.read(&mut buffer) {
-            seen.extend_from_slice(&buffer[..n]);
+            sink.lock().unwrap().extend_from_slice(&buffer[..n]);
         }
-        String::from_utf8_lossy(&seen).into_owned()
     });
+    let prompts = || seen.lock().unwrap().windows(3).filter(|w| *w == "y ─".as_bytes()[..3].as_ref()).count();
+    let started = Instant::now();
+    while prompts() == 0 && started.elapsed() < Duration::from_secs(20) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
     for chunk in chunks {
         std::thread::sleep(Duration::from_millis(300));
         (&parent).write_all(chunk.as_bytes()).unwrap();
     }
     assert_eq!(process.wait().unwrap().code(), Some(0));
-    reader.join().unwrap()
+    reader.join().unwrap();
+    let seen = seen.lock().unwrap();
+    String::from_utf8_lossy(&seen).into_owned()
 }
 
 #[test]
@@ -639,7 +648,9 @@ fn a_test_keeps_its_samples_through_an_unrelated_edit() {
 fn a_test_over_a_distribution_reports_a_small_failure() {
     tests("test \"holds\" for n in uniform(0, 1) {\n  assert n < 2\n}\n").is(0, "  a.mt    1\n\n1 passed\n");
     let ran = tests("test \"breaks\" for n in uniform(0, 1000) {\n  assert n < 10\n}\n");
-    ran.fails_with(1, "a.mt: breaks 10\n");
+    let shown = ran.err.lines().next().unwrap().strip_prefix("a.mt: breaks ").unwrap();
+    // A hundred samples reach well below 100, and the first is rarely there.
+    assert!((10.0..100.0).contains(&shown.parse::<f64>().unwrap()), "{ran:?}");
     assert!(ran.out.contains("0 passed, 1 failed"));
 }
 

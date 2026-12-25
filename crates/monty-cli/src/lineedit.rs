@@ -506,7 +506,9 @@ impl Raw {
             }
             let mut raw = saved;
             libc::cfmakeraw(&mut raw);
-            if libc::tcsetattr(0, libc::TCSAFLUSH, &raw) != 0 {
+            // Draining rather than flushing keeps what was typed while the
+            // last entry ran.
+            if libc::tcsetattr(0, libc::TCSADRAIN, &raw) != 0 {
                 return Err(io::Error::last_os_error());
             }
             Ok(Raw(saved))

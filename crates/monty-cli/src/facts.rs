@@ -16,18 +16,9 @@ pub struct Package {
     pub types: HashMap<String, String>,
 }
 
-/// The packages in the binary. Checking a program needs their source alone.
-const PACKAGES: &[(&str, &str)] = &[
-    ("csv", include_str!("../../monty-std/packages/csv.mt")),
-    ("http", include_str!("../../monty-std/packages/http.mt")),
-    ("sqlite", include_str!("../../monty-std/packages/sqlite.mt")),
-    ("sys", include_str!("../../monty-std/packages/sys.mt")),
-    ("web", include_str!("../../monty-std/packages/web.mt")),
-];
-
 /// Finds modules on disk and in the binary.
 pub fn loader() -> Rc<Loader> {
-    Loader::new(PACKAGES.iter().copied())
+    Loader::new(monty_std::PACKAGES.iter().map(|p| (p.name, p.source)))
 }
 
 /// Everything wrong with a program, in the order it was found.

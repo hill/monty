@@ -53,16 +53,21 @@ fn finish(result: Result<Option<String>, Stop>) -> i32 {
     }
 }
 
-pub fn file(path: &str) -> i32 {
-    match source(path) {
-        Ok(source) => finish(Engine::file(Path::new(path)).run(&source)),
-        Err(status) => status,
-    }
+pub fn file(path: &str, args: &[String]) -> i32 {
+    let source = match source(path) {
+        Ok(source) => source,
+        Err(status) => return status,
+    };
+    let mut engine = Engine::file(Path::new(path));
+    engine.set_args(args);
+    finish(engine.run(&source))
 }
 
 /// Runs inline code as the REPL would, one process and one answer.
 pub fn inline(code: &str) -> i32 {
-    finish(Engine::entry().enter(code))
+    let mut engine = Engine::entry();
+    engine.set_args(&[]);
+    finish(engine.enter(code))
 }
 
 pub fn stdin() -> i32 {

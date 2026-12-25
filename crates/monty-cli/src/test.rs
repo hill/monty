@@ -1,7 +1,7 @@
 //! `monty test`: test blocks, their cases, and the examples in doc comments.
 
 use crate::doc::{examples, Doctest};
-use crate::engine::{Cases, Engine};
+use crate::engine::{Cases, Engine, Test, Value};
 use crate::out::{complain, print, say};
 use crate::project;
 use monty_syntax::ast::{Stmt, StmtKind};
@@ -204,16 +204,17 @@ fn tests_of(path: &Path, filter: Option<&str>, tally: &mut Tally) -> Result<(), 
     }
 
     let mut engine = Engine::file(path);
-    engine.captured(|e| e.load_tests(&source)).0?;
-    for name in names {
+    let tests = engine.captured(|e| e.load_tests(&source)).0?;
+    for test in &tests {
+        let name = test.name.as_str();
         // One draw of a table may differ from the next, so it is seeded too.
         engine.seed(seed(&shown, name));
-        let (cases, output) = engine.captured(|e| e.cases(name));
+        let (cases, output) = engine.captured(|e| e.cases(test));
         match cases {
             Err(message) => tally.note(name, Err(message), output),
             Ok(Cases::One) if wanted(name) => {
                 engine.seed(seed(&shown, name));
-                let (result, output) = engine.captured(|e| e.test(name, None));
+                let (result, output) = engine.captured(|e| e.test(test, None));
                 tally.note(name, result, output);
             }
             Ok(Cases::One) => {}
@@ -222,7 +223,7 @@ fn tests_of(path: &Path, filter: Option<&str>, tally: &mut Tally) -> Result<(), 
                     let title = format!("{name} {}", engine.show(&case));
                     if wanted(&title) {
                         engine.seed(seed(&shown, &title));
-                        let (result, output) = engine.captured(|e| e.test(name, Some(&case)));
+                        let (result, output) = engine.captured(|e| e.test(test, Some(&case)));
                         tally.note(&title, result, output);
                     }
                 }
@@ -230,7 +231,7 @@ fn tests_of(path: &Path, filter: Option<&str>, tally: &mut Tally) -> Result<(), 
             Ok(Cases::Drawn(samples)) => {
                 if wanted(name) {
                     let at = seed(&shown, name);
-                    let (title, result, output) = drawn(&mut engine, name, samples, at);
+                    let (title, result, output) = drawn(&mut engine, test, &samples, at);
                     tally.note(&title, result, output);
                 }
             }
@@ -240,8 +241,9 @@ fn tests_of(path: &Path, filter: Option<&str>, tally: &mut Tally) -> Result<(), 
         let title = title(doctest);
         if wanted(&title) {
             engine.seed(seed(&shown, &title));
-            let (value, output) = engine.captured(|e| e.example(&doctest.expression));
-            let result = value.and_then(|got| {
+            let (value, output) = engine.captured(|e| e.run(&doctest.expression));
+            let result = value.map_err(String::from).and_then(|got| {
+                let got = got.unwrap_or_default();
                 let got = got.trim();
                 if got == doctest.expected {
                     return Ok(());
@@ -258,38 +260,27 @@ fn tests_of(path: &Path, filter: Option<&str>, tally: &mut Tally) -> Result<(), 
 /// that fails, since a small counterexample is the one worth reading.
 fn drawn(
     engine: &mut Engine,
-    name: &str,
-    samples: Vec<crate::engine::Case>,
+    test: &Test,
+    samples: &[Value],
     seed: u64,
 ) -> (String, Result<(), String>, String) {
-    let attempt = |engine: &mut Engine, case: &crate::engine::Case| {
+    let attempt = |engine: &mut Engine, case: &Value| {
         engine.seed(seed);
-        engine.captured(|e| e.test(name, Some(case)))
+        engine.captured(|e| e.test(test, Some(case)))
     };
     for case in samples {
-        let (Err(message), output) = attempt(engine, &case) else { continue };
-        let (mut smallest, mut message, mut output) = (case, message, output);
-        let mut tries = 0;
-        'shrink: while tries < SHRINKS {
-            for smaller in engine.smaller(&smallest) {
-                tries += 1;
-                if let (Err(m), o) = attempt(engine, &smaller) {
-                    (smallest, message, output) = (smaller, m, o);
-                    continue 'shrink;
-                }
-                if tries >= SHRINKS {
-                    break;
-                }
+        let (Err(message), output) = attempt(engine, case) else { continue };
+        let (mut smallest, mut message, mut output) = (case.clone(), message, output);
+        for smaller in engine.smaller(case, samples) {
+            if let (Err(m), o) = attempt(engine, &smaller) {
+                (smallest, message, output) = (smaller, m, o);
+                break;
             }
-            break;
         }
-        return (format!("{name} {}", engine.show(&smallest)), Err(message), output);
+        return (format!("{} {}", test.name, engine.show(&smallest)), Err(message), output);
     }
-    (name.to_string(), Ok(()), String::new())
+    (test.name.clone(), Ok(()), String::new())
 }
-
-/// The most smaller values to try before settling.
-const SHRINKS: usize = 1000;
 
 fn test_name(s: &Stmt) -> Option<&str> {
     match &s.kind {

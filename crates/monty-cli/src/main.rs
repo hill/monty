@@ -46,7 +46,7 @@ const COMMANDS: &[Command] = &[
         summary: "run a monty program",
         takes: (1, usize::MAX),
         flag: None,
-        run: |args, _| program::file(&args[0]),
+        run: |args, _| program::file(&args[0], &args[1..]),
     },
     Command {
         name: "fmt",
@@ -147,7 +147,7 @@ fn dispatch(args: &[String]) -> i32 {
             complain!("error: monty {name} is not part of this build");
             return 2;
         }
-        return program::file(name);
+        return program::file(name, rest);
     };
     // Only the flag a command declares reads as one, so `monty -e "-1 + 2"`
     // still evaluates an expression.
@@ -193,6 +193,7 @@ fn main() {
     interrupt::install();
     let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     let worker = std::thread::Builder::new().stack_size(STACK).spawn(move || dispatch(&args));
+    interrupt::leave_pipes_to_others();
     let status = match worker.map(|w| w.join()) {
         Ok(Ok(status)) => status,
         Ok(Err(payload)) => after_panic(payload),
