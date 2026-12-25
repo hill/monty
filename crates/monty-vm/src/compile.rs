@@ -1947,7 +1947,15 @@ impl<'a> Compiler<'a> {
         let Some(id) = sym::id(name) else { return self.fail("this program uses too many method names") };
         let s = self.window(d, count + 1)?;
         self.to(obj, s)?;
-        self.arguments(&args.positional, s + 1)?;
+        if name == "ask" && self.checked.targets.contains_key(&e.id) {
+            // The argument names a type, which is not a value.
+            for i in 0..args.positional.len() {
+                let k = self.constant(Value::Nil);
+                self.emit(Op::Const { d: s + 1 + i as u16, k });
+            }
+        } else {
+            self.arguments(&args.positional, s + 1)?;
+        }
         if args.named.is_empty() && args.piped == Pipe::None {
             self.line = e.pos.line;
             self.emit(Op::Method { s, name: id, n });

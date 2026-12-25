@@ -15,7 +15,7 @@ macro_rules! names {
 }
 
 names! {
-    ADD = "add", ALL = "all", ANY = "any", AT = "at", CHARS = "chars", CHUNK = "chunk", CLOSE = "close",
+    ADD = "add", ALL = "all", ANY = "any", AT = "at", CHARS = "chars", CHUNK = "chunk",
     COLLECT = "collect", COMPACT = "compact", CONTAINS = "contains", COUNT = "count",
     COUNT_MATCHES = "count_matches", DROP = "drop", DROP_WHILE = "drop_while", ENDS_WITH = "ends_with",
     ENUMERATE = "enumerate", FILTER = "filter", FIND = "find", FIND_ALL = "find_all", FIRST = "first",

@@ -127,7 +127,7 @@ impl Program {
     pub fn enter(&mut self, source: &str) -> Run<Option<Value>> {
         let tree = monty_derive::parse(source).map_err(Stop::Error)?;
         for name in self.checker.autouse(&tree) {
-            self.run(&format!("use {name}"))?;
+            self.run(&format!("use \"{name}\""))?;
         }
         self.go(&tree, false).map(|(v, _)| v)
     }

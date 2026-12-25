@@ -65,7 +65,7 @@ t",
     (
         "200k map updates",
         "let m: Map[num, num] = Map()
-for i in range(200000) { m[i % 5000] = (m.get(i % 5000) else 0) + 1 }
+for i in range(200000) { m[i % 5000] = (m.get(i % 5000) ?? 0) + 1 }
 len(m)",
     ),
     (

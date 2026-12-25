@@ -1,6 +1,9 @@
 //! The machine: frames over one stack of values, and the loop that runs
 //! instructions.
 
+// The register macros nest, and each has to stand on its own elsewhere.
+#![allow(unused_unsafe)]
+
 use crate::code::*;
 use crate::convert::Predicates;
 use crate::module::{Module, Namespace};
@@ -362,8 +365,6 @@ impl Machine {
 
     /// Runs the newest frame until it returns or yields. `floor` is how many
     /// frames lie under it.
-    // The register macros nest, and each has to stand on its own elsewhere.
-    #[allow(unused_unsafe)]
     pub(crate) fn run(&mut self, floor: usize) -> Result<Flow> {
         if self.nested >= NESTED {
             self.unwind(floor);

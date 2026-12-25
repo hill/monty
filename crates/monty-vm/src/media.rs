@@ -1,6 +1,6 @@
 //! Colours, and pictures made of them.
 
-use crate::machine::{index, Machine};
+use crate::machine::Machine;
 use crate::methods::whole;
 use crate::native::Host;
 use crate::text::number;
@@ -186,7 +186,7 @@ impl Object for Image {
                 let (other, within) = (other.downcast::<Image>()?, within.as_num()?);
                 let ((w, h), (ow, oh)) = (self.size(), other.size());
                 if (w, h) != (ow, oh) {
-                    return err(format!("these images differ in size, {w}x{h} and {ow}x{oh}"));
+                    return err(format!("near wants images of one size, got {w}x{h} and {ow}x{oh}"));
                 }
                 let same = self.all().zip(other.all()).all(|(a, b)| f64::from(a.distance(&b)) <= within);
                 Ok(Value::Bool(same))
@@ -285,8 +285,8 @@ impl Machine {
             return err(format!("cannot read pixels out of {shown}"));
         };
         let (w, h) = image.size();
-        let xs = self.span(&axes[0], &axes[1], spans & 1 != 0, w)?;
-        let ys = self.span(&axes[2], &axes[3], spans & 2 != 0, h)?;
+        let xs = self.span(&axes[0], &axes[1], spans & 1 != 0, w, "x")?;
+        let ys = self.span(&axes[2], &axes[3], spans & 2 != 0, h, "y")?;
         if spans == 3 {
             let [x0, y0, ..] = image.area();
             let area = Some([x0 + xs.0, y0 + ys.0, x0 + xs.1, y0 + ys.1]);
@@ -297,11 +297,43 @@ impl Machine {
         Ok(if spans == 0 { line.swap_remove(0) } else { Value::list(line) })
     }
 
-    fn span(&mut self, a: &Value, b: &Value, slice: bool, extent: usize) -> Result<(usize, usize)> {
+    fn span(&mut self, a: &Value, b: &Value, slice: bool, extent: usize, axis: &str) -> Result<(usize, usize)> {
         if slice {
             return self.cut(a, b, extent);
         }
-        let at = index(extent, a)?;
-        Ok((at, at + 1))
+        // A pixel at 1.5 is a question about resampling, and the program
+        // should ask it out loud.
+        let n = a.as_num()?;
+        if n.fract() != 0.0 {
+            return Err(Error::new(format!("{axis} must be a whole number, got {}", number(n)), 0)
+                .hint(format!("floor({axis})")));
+        }
+        let at = if n < 0.0 { n + extent as f64 } else { n };
+        if !(0.0..extent as f64).contains(&at) {
+            return err(format!("{axis} {} out of range for extent {extent}", number(n)));
+        }
+        Ok((at as usize, at as usize + 1))
     }
+}
+
+/// How two images that are not near each other differ, since their file names
+/// would tell a reader nothing.
+pub fn difference(a: &Value, b: &Value, within: &Value) -> Option<String> {
+    let (a, b) = (a.downcast::<Image>().ok()?, b.downcast::<Image>().ok()?);
+    let within = within.as_num().unwrap_or(0.0);
+    let gaps = a.all().zip(b.all()).enumerate().map(|(i, (p, q))| (i, p, q, p.distance(&q)));
+    let differ: Vec<_> = gaps.filter(|g| f64::from(g.3) > within).collect();
+    let most = differ.iter().map(|g| g.3).max()?;
+    let (i, p, q, _) = differ.iter().find(|g| g.3 == most)?;
+    let (w, h) = a.size();
+    Some(format!(
+        "  {} of {} pixels differ by more than {}\n  worst at {},{}: {} against {}",
+        differ.len(),
+        w * h,
+        number(within),
+        i % w,
+        i / w,
+        p.hex(),
+        q.hex()
+    ))
 }
