@@ -1,4 +1,95 @@
-//! Names and types. Turns a syntax tree into the facts the compiler and the
-//! editor read, or into diagnostics.
+//! Types, names and effects. Turns a syntax tree into the facts the compiler
+//! needs and the mistakes a reader has to fix.
 
+pub mod algebra;
+pub mod checker;
+pub mod loader;
+pub mod pred;
 pub mod types;
+
+pub use checker::{Binding, Checker};
+pub use loader::{LoadError, Loader, Module, Target};
+pub use types::{Name, Ty, Type};
+
+use monty_syntax::ast::{NodeId, Pos};
+use rustc_hash::FxHashMap;
+
+/// Everything the checker learned about one parse. The ids belong to that
+/// parse alone, so a module and the file that uses it each have their own.
+#[derive(Debug, Clone, Default)]
+pub struct Checked {
+    /// Every expression. A `Type::Var` left in here is a type nothing pinned
+    /// down, and the value can be anything.
+    pub types: FxHashMap<NodeId, Ty>,
+    /// The resolved type of each `as`, and of the schema a call such as
+    /// `photo.ask(Receipt)` names, under the id of that call.
+    pub targets: FxHashMap<NodeId, Ty>,
+    /// What each `Call` and `Method` means.
+    pub calls: FxHashMap<NodeId, Callee>,
+    /// Json values an annotated `let` converts, and the type they become.
+    pub coercions: FxHashMap<NodeId, Ty>,
+    /// The key of the module each `use` path found. See `Loader::module`.
+    pub uses: FxHashMap<String, Name>,
+    pub diags: Vec<Diag>,
+    pub holes: Vec<HoleFact>,
+    pub occs: Vec<Occ>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Callee {
+    /// Call whatever the callee evaluates to. On a `Method`, that is the field
+    /// of that name on the receiver, which is how a module's functions and a
+    /// record's function fields are called.
+    Value,
+    Builtin(&'static str),
+    /// A method of a core type.
+    Method(&'static str),
+    /// A package function called as a method. The receiver is its first
+    /// argument. An empty module is the one being checked.
+    Function { module: Name, name: Name },
+    /// An operation of a service, by the service's identity. See
+    /// `types::ServiceType`.
+    Op { service: Name, op: Name },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Diag {
+    pub line: u32,
+    pub col: u32,
+    pub end: u32,
+    pub message: String,
+    pub hint: Option<String>,
+    /// An import cycle. Every module on the way out passes it on as it is,
+    /// since each wrapper would bury the one line that matters.
+    pub cycle: bool,
+}
+
+/// What the checker knew at a `?`.
+#[derive(Debug, Clone)]
+pub struct HoleFact {
+    pub id: NodeId,
+    pub pos: Pos,
+    pub required: Ty,
+    /// Every name in scope, outermost first.
+    pub scope: Vec<(Name, Ty)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OccKind {
+    Value,
+    Type,
+}
+
+/// One mention of a name, for hover and go-to-definition.
+#[derive(Debug, Clone)]
+pub struct Occ {
+    pub line: u32,
+    pub col: u32,
+    pub end: u32,
+    pub name: Name,
+    pub ty: Ty,
+    pub def_line: u32,
+    pub def_col: u32,
+    pub def_end: u32,
+    pub kind: OccKind,
+}

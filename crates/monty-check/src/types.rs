@@ -18,7 +18,8 @@ pub enum Type {
     View,
     Json,
     /// A handle with no structure the language can see. The media types are
-    /// these, and so is a package's `native type`.
+    /// these, and so is a package's `native type`, whose name carries its
+    /// module's key as in `std:sqlite::Db` so two packages may each have a Db.
     Opaque(Name),
     List(Ty),
     Stream(Ty),
@@ -119,12 +120,15 @@ impl PartialEq for Refinement {
 
 #[derive(Debug, PartialEq)]
 pub struct ModuleType {
+    /// The module's key, or the type's name when a derive made it.
     pub name: Name,
     pub values: Vec<(Name, Ty)>,
 }
 
 #[derive(Debug, PartialEq)]
 pub struct ServiceType {
+    /// The service's identity. A module's own carries the module's key, as in
+    /// `std:bank::Rates`. One from the program or the prelude is its bare name.
     pub name: Name,
     pub ops: Vec<(Name, Ty)>,
 }
