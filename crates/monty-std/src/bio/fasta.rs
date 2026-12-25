@@ -199,7 +199,7 @@ impl Genome {
         }
         let at = |i: usize| c.offset + i / c.bases * c.width + i % c.bases;
         let raw = self.file.read(at(start) as u64, at(end - 1) + 1 - at(start))?;
-        let mut codes = Vec::with_capacity(end - start);
+        let mut codes = Vec::with_capacity(raw.len());
         for b in raw.iter().filter(|b| !b.is_ascii_whitespace()) {
             let code = DNA_CODE[*b as usize];
             if code == BAD {

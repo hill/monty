@@ -215,6 +215,7 @@ pub const NATIVES: &Natives = &[
     }),
     ("spectrum", |_, a| match a[1].as_count("a count")? {
         0 => err("a spectrum wants at least one bin"),
+        bins if bins > 1_000_000 => err(format!("a spectrum holds up to 1000000 bins, not {bins}")),
         most => Ok(Value::nums(held::<Counts>(&a[0])?.spectrum(most))),
     }),
     ("similarity", |_, a| {

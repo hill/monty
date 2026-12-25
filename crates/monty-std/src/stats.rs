@@ -539,7 +539,7 @@ fn probability(p: f64) -> Result<f64> {
 }
 
 fn above_zero(x: f64, what: &str) -> Result<f64> {
-    if x > 0.0 { Ok(x) } else { fail(format!("{what} must be above 0, not {x}")) }
+    if x > 0.0 && x.is_finite() { Ok(x) } else { fail(format!("{what} must be a finite number above 0, not {x}")) }
 }
 
 /// The parameters of one family of distributions, read and checked once for
@@ -566,9 +566,16 @@ fn two(a: &[Value]) -> Result<(f64, f64)> {
 
 const NORMAL: Reader = |a| {
     let (mean, sd) = two(a)?;
+    if !mean.is_finite() {
+        return fail(format!("the mean must be a finite number, not {mean}"));
+    }
     Ok(Law::Normal(mean, above_zero(sd, "the standard deviation")?))
 };
-const T: Reader = |a| Ok(Law::T(above_zero(a[0].as_num()?, "the degrees of freedom")?));
+/// With infinite degrees of freedom a t is a normal.
+const T: Reader = |a| match a[0].as_num()? {
+    f64::INFINITY => Ok(Law::Normal(0.0, 1.0)),
+    df => Ok(Law::T(above_zero(df, "the degrees of freedom")?)),
+};
 const CHI_SQUARED: Reader = |a| Ok(Law::ChiSquared(above_zero(a[0].as_num()?, "the degrees of freedom")?));
 const F: Reader = |a| {
     let (d1, d2) = two(a)?;
@@ -585,7 +592,7 @@ const GAMMA: Reader = |a| {
 const BINOMIAL: Reader = |a| Ok(Law::Binomial(a[0].as_count("the number of trials")? as f64, probability(a[1].as_num()?)?));
 const POISSON: Reader = |a| {
     let mean = a[0].as_num()?;
-    if mean >= 0.0 && mean.is_finite() { Ok(Law::Poisson(mean)) } else { fail(format!("the mean must be 0 or more, not {mean}")) }
+    if mean >= 0.0 && mean.is_finite() { Ok(Law::Poisson(mean)) } else { fail(format!("the mean must be a finite number, 0 or more, not {mean}")) }
 };
 const NEGATIVE_BINOMIAL: Reader = |a| {
     let (size, prob) = two(a)?;
@@ -605,7 +612,6 @@ impl Law {
     fn density(self, x: f64) -> f64 {
         match self {
             Law::Normal(mean, sd) => dist::normal_pdf((x - mean) / sd) / sd,
-            Law::T(df) if df.is_infinite() => dist::normal_pdf(x),
             Law::T(df) => dist::t_pdf(x, df),
             Law::ChiSquared(df) => dist::chi_squared_pdf(x, df),
             Law::F(d1, d2) => dist::f_pdf(x, d1, d2),
@@ -651,7 +657,15 @@ impl Law {
 }
 
 fn density(a: &[Value], read: Reader) -> Result<Value> {
-    Ok(num(read(&a[1..])?.density(a[0].as_num()?)))
+    let (law, x) = (read(&a[1..])?, a[0].as_num()?);
+    if x.is_nan() {
+        return fail("a density wants a number");
+    }
+    settled(if x.is_infinite() { 0.0 } else { law.density(x) })
+}
+
+fn settled(x: f64) -> Result<Value> {
+    if x.is_nan() { fail("the calculation did not settle for these parameters") } else { Ok(num(x)) }
 }
 
 /// The last argument asks for the upper tail.
@@ -662,12 +676,16 @@ fn cumulative(a: &[Value], read: Reader) -> Result<Value> {
         return fail("a cdf wants a number");
     }
     let (lower, upper) = read(&rest[1..])?.tails(x);
-    Ok(num(if last.as_bool()? { upper } else { lower }))
+    settled(if last.as_bool()? { upper } else { lower })
 }
 
 fn quantile_of(a: &[Value], read: Reader) -> Result<Value> {
-    let law = read(&a[1..])?;
-    Ok(num(law.quantile(probability(a[0].as_num()?)?)))
+    let (law, p) = (read(&a[1..])?, probability(a[0].as_num()?)?);
+    let found = law.quantile(p);
+    if found.is_infinite() && p > 0.0 && p < 1.0 {
+        return fail("the quantile is too large for a number to hold");
+    }
+    settled(found)
 }
 
 // ── posteriors ─────────────────────────────────────────────────────────
@@ -718,7 +736,7 @@ fn posterior_proportion(host: &mut dyn Host, a: &[Value]) -> Result<Value> {
         .map(|_| {
             let (x, y) = (gamma_draw(host, alpha), gamma_draw(host, beta));
             // Both can underflow under a prior far below 1.
-            if x + y > 0.0 { x / (x + y) } else { alpha / (alpha + beta) }
+            if x.max(y) > 0.0 { 1.0 / (1.0 + y / x) } else { 1.0 / (1.0 + beta / alpha) }
         })
         .collect();
     Ok(posterior(draws, format!("beta({alpha}, {beta})")))
@@ -779,7 +797,11 @@ fn like(given: &Value, xs: Vec<f64>) -> Value {
 }
 
 fn tested(t: Result<Test>) -> Result<Value> {
-    t.map(|t| t.value())
+    let t = t?;
+    if t.p.is_nan() {
+        return fail("the p-value did not settle for these numbers");
+    }
+    Ok(t.value())
 }
 
 fn cell_table(v: &Value) -> Result<Vec<Vec<f64>>> {

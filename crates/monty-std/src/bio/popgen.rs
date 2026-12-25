@@ -2,6 +2,8 @@
 
 use super::codes::Code;
 use super::seq::{Nuc, DNA_LETTERS};
+use crate::math::special::binomial_raw;
+use crate::stats::dist::count_tail;
 use monty_vm::{Error, Result};
 
 pub struct Change {
@@ -190,50 +192,56 @@ pub struct Balance {
 /// of Wigginton, Cutler and Abecasis 2005: the chance of a count of
 /// heterozygotes no likelier than the one seen, given the alleles.
 pub fn hardy_weinberg(aa: usize, ab: usize, bb: usize) -> Option<Balance> {
-    let n = aa + ab + bb;
-    if n == 0 {
+    if aa.max(ab).max(bb) == 0 {
         return None;
     }
-    let total = n as f64;
-    let p = (2 * aa + ab) as f64 / (2.0 * total);
+    // Counts this large square past what a whole number holds.
+    let [aa, ab, bb] = [aa, ab, bb].map(|n| n as f64);
+    let total = aa + ab + bb;
+    let p = (2.0 * aa + ab) / (2.0 * total);
     let q = 1.0 - p;
     let expected = [p * p * total, 2.0 * p * q * total, q * q * total];
     let chi2: f64 = [aa, ab, bb]
         .iter()
         .zip(&expected)
         .filter(|(_, e)| **e > 0.0)
-        .map(|(o, e)| (*o as f64 - e).powi(2) / e)
+        .map(|(o, e)| (o - e).powi(2) / e)
         .sum();
-    let rare = 2 * aa.min(bb) + ab;
-    let common = 2 * n - rare;
-    // Relative chances step by two heterozygotes at a time, out from the
-    // middle, where they are greatest and so the least prone to underflow.
-    let mut middle = (rare as f64 * common as f64 / (2 * n) as f64) as usize;
-    middle += usize::from(middle % 2 != rare % 2);
-    middle = middle.min(rare);
-    let mut chances = vec![0.0; rare + 1];
-    chances[middle] = 1.0;
-    let homozygotes = |hets: usize| ((rare - hets) / 2, (common - hets) / 2);
-    let mut h = middle;
-    while h >= 2 {
-        let (r, c) = homozygotes(h);
-        chances[h - 2] = chances[h] * (h * (h - 1)) as f64 / (4.0 * ((r + 1) * (c + 1)) as f64);
-        h -= 2;
+    // The alleles fix every count once the rarer homozygotes are known.
+    let (rare, common) = (aa.min(bb), aa.max(bb));
+    let share = (2.0 * rare + ab) / (2.0 * total);
+    let rest = 1.0 - share;
+    let same = share * share + rest * rest;
+    let alleles = binomial_raw(2.0 * rare + ab, 2.0 * common + ab, share, rest);
+    let mass = |r: f64| {
+        let (hets, c) = (ab - 2.0 * (r - rare), common + (r - rare));
+        binomial_raw(hets, r + c, 2.0 * share * rest, same) * binomial_raw(r, c, share * share / same, rest * rest / same)
+            / alleles
+    };
+    let step_up = |r: f64| {
+        let (hets, c) = (ab - 2.0 * (r - rare), common + (r - rare));
+        hets * (hets - 1.0) / (4.0 * (r + 1.0) * (c + 1.0))
+    };
+    let tail = |r: f64, side: f64| count_tail(r, side, total * (share * rest).powi(2), mass, step_up);
+    // Rounding must not part two counts that are equally likely.
+    let as_rare = |r: f64| mass(r) <= mass(rare) * (1.0 + 1e-11);
+    let side = if step_up(rare) < 1.0 { 1.0 } else { -1.0 };
+    // The count seen lies on one slope of the peak. On the other slope, halving
+    // finds the nearest count that is as rare.
+    let end = if side > 0.0 { -1.0 } else { rare + (ab / 2.0).floor() + 1.0 };
+    let (mut outside, mut inside) = (end, rare);
+    while (inside - outside).abs() > 1.0 {
+        let middle = ((inside + outside) / 2.0).floor();
+        if as_rare(middle) { outside = middle } else { inside = middle }
     }
-    h = middle;
-    while h + 2 <= rare {
-        let (r, c) = homozygotes(h);
-        chances[h + 2] = chances[h] * 4.0 * (r * c) as f64 / ((h + 1) * (h + 2)) as f64;
-        h += 2;
-    }
-    let seen = chances[ab] * (1.0 + 1e-12);
-    let exact = chances.iter().filter(|c| **c <= seen).sum::<f64>() / chances.iter().sum::<f64>();
+    let other = if outside == end { 0.0 } else { tail(outside, -side) };
+    let exact = tail(rare, side) + other;
     Some(Balance {
         chi2,
         // The upper tail of chi-squared with one degree of freedom.
         chi2_p: libm::erfc((chi2 / 2.0).sqrt()),
         exact_p: exact.min(1.0),
-        inbreeding: if expected[1] > 0.0 { 1.0 - ab as f64 / expected[1] } else { 0.0 },
+        inbreeding: if expected[1] > 0.0 { 1.0 - ab / expected[1] } else { 0.0 },
         expected,
     })
 }
@@ -373,6 +381,27 @@ mod tests {
             close(b.exact_p, f[4], 1e-10);
         }
         assert!(hardy_weinberg(0, 0, 0).is_none());
+    }
+
+    #[test]
+    fn hardy_weinberg_needs_no_more_for_huge_counts() {
+        let (done, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let p = |a, b, c| hardy_weinberg(a, b, c).map(|b| b.exact_p);
+            let _ = done.send([
+                p(3, 1_000_000_000_000_000, 0),
+                p(1_000_000_000_000_000, 2_000_000_000_000_000, 1_000_000_000_000_000),
+                p(25_001_000, 49_998_000, 25_001_000),
+                p(500_015_000, 999_970_000, 500_015_000),
+            ]);
+        });
+        let [mixed, even, near, off] =
+            wait.recv_timeout(std::time::Duration::from_secs(10)).expect("the test ends").map(|p| p.unwrap());
+        assert_eq!(mixed, 0.0);
+        close(even, 1.0, 1e-6);
+        // Summed term by term in numpy's long doubles.
+        close(near, 0.6891565195634625, 1e-9);
+        close(off, 0.17971249505481904, 1e-9);
     }
 
     // Tables worked in fractions, and genotypes whose likelihood was

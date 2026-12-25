@@ -18,10 +18,12 @@ pub static PACKAGE: Package = Package {
         ("from_columns", |_, a| from_rows(&a[0]).map(|m| value(m.transpose().to_owned()))),
         ("identity", |_, a| {
             let n = size(&a[0], "the size of an identity matrix")?;
+            holds(n, n)?;
             Ok(value(Mat::from_fn(n, n, |i, j| if i == j { 1.0 } else { 0.0 })))
         }),
         ("fill", |_, a| {
             let (n, m, x) = (size(&a[0], "the row count")?, size(&a[1], "the column count")?, a[2].as_num()?);
+            holds(n, m)?;
             Ok(value(Mat::from_fn(n, m, |_, _| x)))
         }),
         ("shape", |_, a| {
@@ -56,6 +58,7 @@ pub static PACKAGE: Package = Package {
             if m.ncols() != n.nrows() {
                 return fail(format!("cannot multiply {} by {}, the inner sizes differ", shape(m), shape(n)));
             }
+            holds(m.nrows(), n.ncols())?;
             Ok(value(m * n))
         }),
         ("apply", |_, a| {
@@ -217,6 +220,17 @@ fn size(v: &Value, what: &str) -> Result<usize> {
         0 => fail(format!("{what} must be at least 1")),
         n if n > 100_000_000 => fail(format!("{what} is too large, at {n}")),
         n => Ok(n),
+    }
+}
+
+/// Refuses a matrix past 2 GB before it is asked for.
+fn holds(rows: usize, columns: usize) -> Result<()> {
+    match rows.saturating_mul(columns) {
+        n if n > 1 << 28 => {
+            let gigabytes = (n as f64 * 8.0 / 1e9).ceil();
+            fail(format!("a {rows} by {columns} matrix takes {gigabytes} GB, and the most one can take is 2 GB"))
+        }
+        _ => Ok(()),
     }
 }
 
@@ -439,6 +453,27 @@ mod tests {
 
     /// From Strang, Introduction to Linear Algebra. The second
     /// difference matrix has eigenvalues 2 - 2 cos(k pi / (n + 1)).
+    #[test]
+    fn a_matrix_too_big_to_hold_is_refused() {
+        let (done, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let n = |x: f64| Value::Num(x);
+            let tall = call("fill", &[n(1e5), n(1.0), n(1.0)]).unwrap();
+            let wide = call("transpose", std::slice::from_ref(&tall)).unwrap();
+            let _ = done.send(
+                [
+                    call("identity", &[n(1e6)]),
+                    call("fill", &[n(65536.0), n(65536.0), n(1e15)]),
+                    call("mul", &[tall, wide]),
+                ]
+                .map(|r| r.err().expect("too big").message),
+            );
+        });
+        let found = wait.recv_timeout(std::time::Duration::from_secs(10)).expect("the calls end");
+        assert_eq!(found[0], "a 1000000 by 1000000 matrix takes 8000 GB, and the most one can take is 2 GB");
+        assert!(found[1].contains("65536 by 65536") && found[2].contains("100000 by 100000"));
+    }
+
     #[test]
     fn eigenvalues_of_the_second_difference() {
         let m = matrix(&[&[2.0, -1.0, 0.0], &[-1.0, 2.0, -1.0], &[0.0, -1.0, 2.0]]);

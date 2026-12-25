@@ -5,7 +5,7 @@
 use super::describe::{kendall, mean, pearson, ranks, sd, sorted, spearman, variance};
 use super::dist::{self, Urn};
 use super::{fail, need, Estimate, Test};
-use monty_vm::Result;
+use monty_vm::{Error, Result};
 
 /// The normal deviate that leaves half of 1 - level in each tail.
 pub fn critical(level: f64) -> f64 {
@@ -463,6 +463,13 @@ pub fn fisher(table: &[Vec<f64>], level: f64) -> Result<Test> {
         return fail("Fisher's exact test needs at least one observation");
     }
     let (lowest, highest) = (urn.lowest(), urn.highest());
+    if highest - lowest > 100_000.0 {
+        return Err(Error::new(
+            format!("Fisher's exact test goes through every table with these totals, and {} are too many", highest - lowest + 1.0),
+            0,
+        )
+        .hint("chi_squared_test suits counts this large"));
+    }
     let support: Vec<f64> = (0..=(highest - lowest) as usize).map(|i| lowest + i as f64).collect();
     let log_mass: Vec<f64> = support.iter().map(|&k| urn.pmf(k).ln()).collect();
     let seen = log_mass[(a - lowest) as usize];

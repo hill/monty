@@ -46,6 +46,22 @@ fn incomplete_functions_hold_for_large_shapes() {
     near(beta_tails(1e4, 2e4, 0.33, 0.67).0, 0.11020551912747781, 1e-11);
 }
 
+/// mpmath at 40 digits, since scipy itself drifts here. Its Poisson tail for
+/// 332348475264 is a fiftieth of the true one.
+#[test]
+fn tails_of_huge_shapes_match_mpmath() {
+    use crate::math::special::{beta_tails, gamma_tails};
+    near(gamma_tails(6074083.44765623, 6062224.843557244).0, 7.373262043757919e-7, 1e-12);
+    near(dist::poisson(332351536182.0, 332348475264.3344).1, 5.49609604431961e-8, 1e-12);
+    near(dist::beta(0.6288256385674366, 233023492.0354763, 137518302.947111).0, 3.133769056509406e-2, 1e-10);
+    near(beta_tails(1e12, 3.5, 1.0 - 5e-12, 5e-12).0, 0.18857346751132501, 1e-12);
+    near(dist::beta(3e-9, 2.0, 1e9).0, 0.8008517274247114, 1e-12);
+    near(dist::t(3.0, 1e6).1, 0.0013499312707108985, 1e-12);
+    near(dist::t(1.5, 1e300).0, dist::normal(1.5).0, 1e-14);
+    let urn = dist::Urn { population: 1e8, successes: 4e7, draws: 3e7 };
+    near(urn.cdf(12005000.0).1, 0.01296107010945651, 1e-11);
+}
+
 #[test]
 fn quantiles_match_scipy() {
     near(dist::t_quantile(0.975, 10.0), 2.228138851986274, 1e-13);
@@ -103,6 +119,9 @@ fn counts_match_scipy() {
 fn shifted_and_range_distributions_match_scipy() {
     near(dist::noncentral_chi_squared(20.0, 4.0, 10.0), 0.818311919517101, 1e-10);
     near(dist::noncentral_f(5.0, 3.0, 20.0, 8.0), 0.7178904877311163, 1e-10);
+    near(dist::noncentral_chi_squared(3.002e6, 4.0, 3e6), 0.7178235890855973, 1e-9);
+    near(dist::noncentral_f(3e4, 3.0, 200.0, 9e4), 0.4866569117323339, 1e-9);
+    near(dist::noncentral_f(1.05e6, 3.0, 30.0, 3e6), 0.5401819842872723, 1e-9);
     near(dist::studentised_range_upper(3.5, 3.0, 10.0), 0.07710331083841038, 1e-8);
     near(dist::studentised_range_upper(12.0, 5.0, 4.0), 0.004988184690250641, 1e-8);
     near(dist::studentised_range_critical(0.05, 4.0, 20.0), 3.958293560945384, 1e-8);
@@ -696,5 +715,150 @@ fn the_source_declares_every_native() {
         declared.sort_unstable();
         written.sort_unstable();
         assert_eq!(declared, written, "{}", package.name);
+    }
+}
+// ── limits ─────────────────────────────────────────────────────────────
+
+/// Runs `work` on a thread of its own, so that a loop with no end fails the
+/// test and does not hold it up.
+fn within_seconds(limit: u64, work: impl FnOnce() + Send + 'static) {
+    let (done, wait) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        work();
+        let _ = done.send(());
+    });
+    match wait.recv_timeout(std::time::Duration::from_secs(limit)) {
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => panic!("still running after {limit} s"),
+        _ => worker.join().expect("the work succeeds"),
+    }
+}
+
+fn numbers(name: &str, args: &[f64]) -> Result<f64> {
+    let mut args: Vec<Value> = args.iter().map(|x| Value::Num(*x)).collect();
+    if name.ends_with("_cdf") {
+        args.push(Value::Bool(false));
+    }
+    call(name, &args)?.as_num()
+}
+
+#[test]
+fn a_parameter_that_is_not_finite_is_refused() {
+    within_seconds(10, || {
+        let endless = f64::INFINITY;
+        for (name, args) in [
+            ("beta_quantile", vec![0.5, 3.0, endless]),
+            ("beta_cdf", vec![0.5, 0.5, endless]),
+            ("gamma_cdf", vec![1.0, endless, 1.0]),
+            ("gamma_quantile", vec![0.5, 2.0, endless]),
+            ("f_quantile", vec![0.5, endless, 2.0]),
+            ("chi_squared_quantile", vec![0.5, endless]),
+            ("negative_binomial_cdf", vec![3.0, endless, 0.5]),
+            ("poisson_quantile", vec![0.5, endless]),
+            ("normal_cdf", vec![0.0, endless, 1.0]),
+            ("t_cdf", vec![0.0, f64::NAN]),
+            ("posterior_proportion", vec![1.0, 2.0, endless, 1.0]),
+            ("posterior_rate", vec![1.0, endless]),
+        ] {
+            let e = numbers(name, &args).expect_err(name);
+            assert!(e.message.contains("finite"), "{name}: {}", e.message);
+        }
+        assert_eq!(numbers("t_cdf", &[1.5, endless]).unwrap(), dist::normal(1.5).0);
+        assert_eq!(numbers("t_quantile", &[0.9, endless]).unwrap(), dist::normal_quantile(0.9));
+    });
+}
+
+#[test]
+fn huge_counts_are_answered_or_refused_at_once() {
+    within_seconds(20, || {
+        let table = |rows: [[f64; 2]; 2]| Value::list(rows.map(|r| Value::nums(r.to_vec())).to_vec());
+        let refused = |name: &str, args: &[Value], why: &str| {
+            let e = call(name, args).err().expect(name);
+            assert!(e.message.contains(why), "{name}: {}", e.message);
+        };
+        let level = Value::Num(0.95);
+        refused("fisher_exact", &[table([[1e15, 2e14], [3e14, 1e15]]), level.clone()], "too many");
+        let crossed = [table([[1e12, 2e11], [3e11, 1e12]]), Value::Bool(true), level.clone()];
+        let found = call("chi_squared_test", &crossed).unwrap();
+        assert!(get(&found, "effect.low") < get(&found, "effect.value"));
+        assert!(get(&found, "effect.value") < get(&found, "effect.high"));
+        assert!(get(&found, "effect.high") - get(&found, "effect.low") < 1e-5);
+
+        let rounds = Value::Num(1e15);
+        let sample = Value::nums(A.to_vec());
+        refused("bootstrap", &[sample.clone(), Value::Missing, rounds.clone(), level.clone()], "rounds");
+        refused("permutation_test", &[sample.clone(), sample, Value::Missing, rounds.clone(), level], "rounds");
+        let points = Value::list(vec![Value::nums(vec![1.0]), Value::nums(vec![2.0])]);
+        refused("kmeans", &[points, Value::Num(1.0), rounds, Value::list(vec![])], "starts");
+
+        let half = numbers("hypergeometric_cdf", &[2e15, 8e15, 4e15, 4e15]).unwrap();
+        near(half, 0.5, 1e-7);
+        assert_eq!(numbers("hypergeometric_quantile", &[half, 8e15, 4e15, 4e15]).unwrap(), 2e15);
+    });
+}
+
+#[test]
+fn huge_shapes_take_no_longer_than_small_ones() {
+    within_seconds(20, || {
+        let sizes = [1e-300, 1e-9, 0.5, 1.0, 30.0, 9.9e4, 1.1e5, 1e7, 1.1e8, 1e13, 1e300, f64::MAX];
+        for a in sizes {
+            for b in sizes {
+                for p in [1e-12, 0.3, 0.5, 0.999] {
+                    for (name, args) in [
+                        ("beta", vec![a, b]),
+                        ("f", vec![a, b]),
+                        ("gamma", vec![a, 1.0]),
+                        ("t", vec![a]),
+                        ("chi_squared", vec![a]),
+                        ("poisson", vec![a]),
+                        ("negative_binomial", vec![a, 0.3]),
+                    ] {
+                        let with = |x: f64| [&[x], &args[..]].concat();
+                        // A quantile may lie past the largest number. No other
+                        // refusal is allowed.
+                        let x = match numbers(&format!("{name}_quantile"), &with(p)) {
+                            Ok(x) => x,
+                            Err(e) => {
+                                assert!(e.message.contains("too large"), "{name} {args:?} {p}: {}", e.message);
+                                continue;
+                            }
+                        };
+                        let back = numbers(&format!("{name}_cdf"), &with(x)).unwrap();
+                        assert!((0.0..=1.0).contains(&back), "{name} {args:?} {p}: {x:e} gives {back}");
+                        // Below 1e6 the quantile resolves its own probability.
+                        let smooth = !["poisson", "negative_binomial"].contains(&name);
+                        if smooth && a.max(b) < 1e6 && a.min(b) >= 0.5 {
+                            assert!((back / p - 1.0).abs() < 1e-7, "{name} {args:?} {p}: {x:e} gives {back}");
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn zz_cases() {
+    let Ok(path) = std::env::var("MONTY_CASES") else { return };
+    let mut worst: std::collections::BTreeMap<String, Vec<(f64, f64, String)>> = Default::default();
+    for line in std::fs::read_to_string(path).unwrap().lines() {
+        let (l, r) = line.split_once(" = ").unwrap();
+        let mut w = l.split(' ');
+        let name = w.next().unwrap();
+        let mut args: Vec<f64> = w.map(|x| x.parse().unwrap()).collect();
+        let mut vals: Vec<Value> = Vec::new();
+        if name.ends_with("cdf") { let u = args.pop().unwrap(); vals.push(Value::Bool(u == 1.0)); }
+        let vals: Vec<Value> = args.iter().map(|x| Value::Num(*x)).chain(vals).collect();
+        let t = std::time::Instant::now();
+        let got = call(name, &vals).map(|v| v.as_num().unwrap()).unwrap_or(f64::NAN);
+        let ms = t.elapsed().as_secs_f64() * 1e3;
+        let want: f64 = r.parse().unwrap();
+        let e = ((got - want) / want).abs();
+        worst.entry(name.into()).or_default().push((if got.is_nan() { 9e99 } else if got == want { 0.0 } else { e }, ms, format!("{line} got {got:e}")));
+    }
+    for (n, mut v) in worst {
+        let ms = v.iter().map(|x| x.1).fold(0.0, f64::max);
+        v.sort_by(|a, b| b.0.total_cmp(&a.0));
+        println!("## {n} n={} median {:.1e} p99 {:.1e} slowest {ms:.2} ms", v.len(), v[v.len() / 2].0, v[v.len() / 100].0);
+        for x in &v[..3] { println!("   {:.1e} {}", x.0, x.2); }
     }
 }

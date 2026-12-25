@@ -18,7 +18,10 @@ fn redraw(host: &mut dyn Host, xs: &[f64]) -> Vec<f64> {
 }
 
 fn enough(rounds: usize) -> Result<()> {
-    if rounds >= 100 { Ok(()) } else { fail(format!("resampling wants at least 100 rounds, not {rounds}")) }
+    match rounds {
+        100..=10_000_000 => Ok(()),
+        _ => fail(format!("resampling wants from 100 to 10000000 rounds, not {rounds}")),
+    }
 }
 
 /// Efron's bias-corrected and accelerated interval.

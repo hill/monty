@@ -2,8 +2,10 @@
 //! every quantile works from the smaller of the two.
 
 use crate::math::special::{
-    beta_tails, binomial_raw, gamma_tails, lbeta, lgamma, ln_factorial, poisson_raw,
+    beta_front, beta_tails, beyond, binomial_raw, deviance_part, gamma_tails, integrate, lgamma, ln_factorial,
+    poisson_raw, stirling_error,
 };
+use std::cell::Cell;
 use std::f64::consts::{PI, SQRT_2};
 
 /// (P(X <= x), P(X > x))
@@ -81,7 +83,11 @@ pub fn normal_quantile(p: f64) -> f64 {
 }
 
 pub fn t_pdf(x: f64, df: f64) -> f64 {
-    (-(df + 1.0) / 2.0 * (x * x / df).ln_1p() - lbeta(df / 2.0, 0.5)).exp() / df.sqrt()
+    let square = x * x / df;
+    let half = df / 2.0;
+    let scale = stirling_error(half + 0.5) - deviance_part(half, half + 0.5) - stirling_error(half);
+    let fall = if square.is_finite() { (half + 0.5) * square.ln_1p() } else { (df + 1.0) * (x.abs().ln() - df.ln() / 2.0) };
+    (scale - fall).exp() / (2.0 * PI).sqrt()
 }
 
 pub fn t(x: f64, df: f64) -> Tails {
@@ -137,8 +143,14 @@ pub fn f_pdf(x: f64, d1: f64, d2: f64) -> f64 {
     if x == 0.0 {
         return if d1 < 2.0 { f64::INFINITY } else if d1 == 2.0 { 1.0 } else { 0.0 };
     }
-    let ratio = d1 * x / d2;
-    (d1 / 2.0 * ratio.ln() - (d1 + d2) / 2.0 * ratio.ln_1p() - lbeta(d1 / 2.0, d2 / 2.0)).exp() / x
+    let (p, q) = f_share(x, d1, d2);
+    beta_front(d1 / 2.0, d2 / 2.0, p, q) / x
+}
+
+/// Where an F value falls on the beta scale, with its complement.
+fn f_share(x: f64, d1: f64, d2: f64) -> (f64, f64) {
+    let ratio = x * (d1 / d2);
+    if ratio.is_infinite() { (1.0, 0.0) } else { (ratio / (1.0 + ratio), 1.0 / (1.0 + ratio)) }
 }
 
 pub fn f(x: f64, d1: f64, d2: f64) -> Tails {
@@ -148,8 +160,8 @@ pub fn f(x: f64, d1: f64, d2: f64) -> Tails {
     if x.is_infinite() {
         return (1.0, 0.0);
     }
-    let total = d1 * x + d2;
-    beta_tails(d1 / 2.0, d2 / 2.0, d1 * x / total, d2 / total)
+    let (p, q) = f_share(x, d1, d2);
+    beta_tails(d1 / 2.0, d2 / 2.0, p, q)
 }
 
 pub fn f_quantile(p: f64, d1: f64, d2: f64) -> f64 {
@@ -165,7 +177,7 @@ pub fn beta_pdf(x: f64, a: f64, b: f64) -> f64 {
         let other = if x == 0.0 { b } else { a };
         return if shape < 1.0 { f64::INFINITY } else if shape == 1.0 { other } else { 0.0 };
     }
-    ((a - 1.0) * x.ln() + (b - 1.0) * (-x).ln_1p() - lbeta(a, b)).exp()
+    beta_front(a, b, x, 1.0 - x) / x / (1.0 - x)
 }
 
 pub fn beta(x: f64, a: f64, b: f64) -> Tails {
@@ -198,7 +210,7 @@ pub fn gamma_quantile(p: f64, shape: f64, rate: f64) -> f64 {
 }
 
 pub fn binomial_pmf(k: f64, n: f64, p: f64) -> f64 {
-    if is_count(k) && k <= n { binomial_raw(k, n, p, 1.0 - p) } else { 0.0 }
+    if is_count(k) && k <= n { binomial_raw(k, n - k, p, 1.0 - p) } else { 0.0 }
 }
 
 pub fn binomial(k: f64, n: f64, p: f64) -> Tails {
@@ -226,7 +238,7 @@ pub fn poisson(k: f64, mean: f64) -> Tails {
 }
 
 pub fn negative_binomial_pmf(k: f64, size: f64, prob: f64) -> f64 {
-    if is_count(k) { size / (size + k) * binomial_raw(size, size + k, prob, 1.0 - prob) } else { 0.0 }
+    if is_count(k) { size / (size + k) * binomial_raw(size, k, prob, 1.0 - prob) } else { 0.0 }
 }
 
 pub fn negative_binomial(k: f64, size: f64, prob: f64) -> Tails {
@@ -254,14 +266,20 @@ impl Urn {
         if !is_count(k) || k < self.lowest() || k > self.highest() {
             return 0.0;
         }
+        self.mass(k)
+    }
+
+    /// The mass carried on to numbers between the counts.
+    fn mass(self, k: f64) -> f64 {
         if self.draws == 0.0 {
             return 1.0;
         }
         let failures = self.population - self.successes;
         let p = self.draws / self.population;
         let q = (self.population - self.draws) / self.population;
-        binomial_raw(k, self.successes, p, q) * binomial_raw(self.draws - k, failures, p, q)
-            / binomial_raw(self.draws, self.population, p, q)
+        binomial_raw(k, self.successes - k, p, q)
+            * binomial_raw(self.draws - k, failures - (self.draws - k), p, q)
+            / binomial_raw(self.draws, self.population - self.draws, p, q)
     }
 
     /// The mass of k + 1 over the mass of k.
@@ -281,31 +299,59 @@ impl Urn {
         // Sums outwards from k on the side away from the mean, where the
         // terms only shrink.
         let mean = self.draws * self.successes / self.population;
+        let variance = mean * (1.0 - self.successes / self.population) * (1.0 - self.draws / self.population);
+        let tail = |k: f64, side: f64| count_tail(k, side, variance, |k| self.mass(k), |k| self.step_up(k));
         if k < mean {
-            let (mut at, mut term) = (k, self.pmf(k));
-            let mut sum = term;
-            while at > self.lowest() && term > sum * 1e-17 {
-                at -= 1.0;
-                term /= self.step_up(at);
-                sum += term;
-            }
-            let lower = sum.min(1.0);
+            let lower = tail(k, -1.0);
             return (lower, 1.0 - lower);
         }
-        let (mut at, mut term) = (k + 1.0, self.pmf(k + 1.0));
-        let mut sum = term;
-        while at < self.highest() && term > sum * 1e-17 {
-            term *= self.step_up(at);
-            at += 1.0;
-            sum += term;
-        }
-        let upper = sum.min(1.0);
+        let upper = tail(k + 1.0, 1.0);
         (1.0 - upper, upper)
     }
 }
 
+/// The mass at k and past it, upwards for a side of 1 and downwards for -1,
+/// where the side leads away from the peak. `mass` also answers between the
+/// counts, and `step_up(k)` is the mass of k + 1 over the mass of k.
+pub fn count_tail(k: f64, side: f64, variance: f64, mass: impl Fn(f64) -> f64, step_up: impl Fn(f64) -> f64) -> f64 {
+    let first = mass(k);
+    if first == 0.0 {
+        return 0.0;
+    }
+    let onwards = |k: f64| if side > 0.0 { step_up(k) } else { 1.0 / step_up(k - 1.0) };
+    if variance > 1e6 {
+        // Too many counts to add one by one. An integral from half a count
+        // before k stands in for them, and the slope there corrects for the
+        // steps, by the Euler-Maclaurin formula.
+        let start = k - side / 2.0;
+        let level = mass(start);
+        let before = 1.0 / onwards(k - side);
+        let area = beyond(before.ln(), 1.0 / variance, |t| -(mass(start + side * t) / level).ln());
+        return (level * area + first * (1.0 - before) / 24.0).clamp(0.0, 1.0);
+    }
+    let (mut at, mut term, mut sum) = (k, first, first);
+    while term > sum * 1e-17 {
+        term *= onwards(at);
+        at += side;
+        sum += term;
+    }
+    sum.min(1.0)
+}
+
 fn is_count(k: f64) -> bool {
     k >= 0.0 && k.fract() == 0.0
+}
+
+/// Wraps the test of a search so that a tail that came out as NaN spoils the
+/// answer too.
+fn searched(tails: impl Fn(f64) -> Tails, search: impl FnOnce(&dyn Fn(f64) -> Tails) -> f64) -> f64 {
+    let lost = Cell::new(false);
+    let found = search(&|x| {
+        let found = tails(x);
+        lost.set(lost.get() || found.0.is_nan());
+        found
+    });
+    if lost.get() { f64::NAN } else { found }
 }
 
 /// The smallest whole number from `low` whose lower tail reaches p.
@@ -313,29 +359,38 @@ pub fn count_quantile(p: f64, low: f64, high: f64, tails: impl Fn(f64) -> Tails)
     if p >= 1.0 {
         return high;
     }
-    // A probability that came out of the matching cdf has to give its count
-    // back, so the comparison forgives the last few bits.
-    let reached = |k: f64| {
-        let (lower, upper) = tails(k);
-        if p <= 0.5 { lower >= p * (1.0 - 1e-14) } else { upper <= 1.0 - p + 4.0 * f64::EPSILON }
-    };
-    if reached(low) {
-        return low;
-    }
-    let mut below = low;
-    let mut width = 1.0;
-    let mut above = low + width;
-    while above < high && !reached(above) {
-        below = above;
-        width *= 2.0;
-        above = low + width;
-    }
-    above = above.min(high);
-    while above - below > 1.0 {
-        let middle = ((above + below) / 2.0).floor();
-        if reached(middle) { above = middle } else { below = middle }
-    }
-    above
+    searched(tails, |tails| {
+        // A probability that came out of the matching cdf has to give its count
+        // back, so the comparison forgives the last few bits.
+        let reached = |k: f64| {
+            let (lower, upper) = tails(k);
+            if p <= 0.5 { lower >= p * (1.0 - 1e-14) } else { upper <= 1.0 - p + 4.0 * f64::EPSILON }
+        };
+        if reached(low) {
+            return low;
+        }
+        let mut below = low;
+        let mut width = 1.0;
+        let mut above = low + width;
+        while above < high && !reached(above) {
+            below = above;
+            width *= 2.0;
+            above = low + width;
+        }
+        above = above.min(high);
+        if above.is_infinite() {
+            return above;
+        }
+        loop {
+            // Past 2^53 neighbouring numbers lie more than 1 apart, so the
+            // middle can land on an end.
+            let middle = (below + (above - below) / 2.0).floor();
+            if middle <= below || middle >= above {
+                return above;
+            }
+            if reached(middle) { above = middle } else { below = middle }
+        }
+    })
 }
 
 /// The quantile of a distribution on (0, top).
@@ -347,7 +402,9 @@ fn quantile(p: f64, top: f64, tails: impl Fn(f64) -> Tails) -> f64 {
         return top;
     }
     let top = top.min(f64::MAX);
-    if p <= 0.5 { solve(top, |x| tails(x).0 >= p) } else { solve(top, |x| tails(x).1 <= 1.0 - p) }
+    searched(tails, |tails| {
+        if p <= 0.5 { solve(top, |x| tails(x).0 >= p) } else { solve(top, |x| tails(x).1 <= 1.0 - p) }
+    })
 }
 
 /// The smallest positive number where a test that stays true turns true.
@@ -362,38 +419,85 @@ pub fn solve(top: f64, reached: impl Fn(f64) -> bool) -> f64 {
     f64::from_bits(above)
 }
 
+/// A shift past which a sum over Poisson counts gives way to a formula.
+const FAR: f64 = 1e6;
+
 /// The non-central chi-squared lower tail.
 pub fn noncentral_chi_squared(x: f64, df: f64, shift: f64) -> f64 {
-    poisson_mixture(shift / 2.0, |j| gamma_tails(df / 2.0 + j, x / 2.0).0)
+    if shift > FAR {
+        let (h, mean, spread) = sankaran(df, shift);
+        return normal(((x / (df + shift)).powf(h) - mean) / spread).0;
+    }
+    let (a, x) = (df / 2.0, x / 2.0);
+    if x <= 0.0 {
+        return 0.0;
+    }
+    poisson_mixture(shift / 2.0, |j| gamma_tails(a + j, x).0, |j| poisson_raw(a + j, x), |j| x / (a + j + 1.0))
+}
+
+/// The power h that makes (x / (df + shift))^h close to normal for a
+/// non-central chi-squared x, with the mean and spread it then has. Sankaran's
+/// 1963 approximation, whose error falls with the shift.
+fn sankaran(df: f64, shift: f64) -> (f64, f64, f64) {
+    let (one, two) = (df + shift, df + 2.0 * shift);
+    let h = 1.0 - 2.0 / 3.0 * (one / two) * ((df + 3.0 * shift) / two);
+    let p = two / one / one;
+    let m = (h - 1.0) * (1.0 - 3.0 * h);
+    let mean = 1.0 + h * p * (h - 1.0 - 0.5 * (2.0 - h) * m * p);
+    let spread = h * (2.0 * p).sqrt() * (1.0 + 0.5 * m * p);
+    (h, mean, spread)
 }
 
 /// The non-central F lower tail.
 pub fn noncentral_f(x: f64, d1: f64, d2: f64, shift: f64) -> f64 {
-    let total = d1 * x + d2;
-    poisson_mixture(shift / 2.0, |j| beta_tails(d1 / 2.0 + j, d2 / 2.0, d1 * x / total, d2 / total).0)
+    if x <= 0.0 {
+        return 0.0;
+    }
+    if shift > FAR {
+        // Averages the bottom of the ratio over the top, which this far out
+        // is nearly a point.
+        let (h, mean, spread) = sankaran(d1, shift);
+        let scale = (d1 + shift) / d1 / x * d2;
+        let part = |z: f64| normal_pdf(z) * chi_squared(scale * (mean + spread * z).powf(1.0 / h), d2).1;
+        return integrate(-8.5, 8.5, 40, part).clamp(0.0, 1.0);
+    }
+    let (p, q) = f_share(x, d1, d2);
+    let (a, b) = (d1 / 2.0, d2 / 2.0);
+    poisson_mixture(
+        shift / 2.0,
+        |j| beta_tails(a + j, b, p, q).0,
+        |j| beta_front(a + j, b, p, q) / (a + j),
+        |j| p * (a + b + j) / (a + j + 1.0),
+    )
 }
 
-/// Sums outwards from the likeliest term.
-fn poisson_mixture(mean: f64, part: impl Fn(f64) -> f64) -> f64 {
+/// The average of `part(j)` over a Poisson count j, summed outwards from the
+/// likeliest one. `part` falls by `drop(j)` from j to j + 1, and `ratio(j)` is
+/// the next drop over this one, so only the first term is worked out in full.
+fn poisson_mixture(
+    mean: f64,
+    part: impl Fn(f64) -> f64,
+    drop: impl Fn(f64) -> f64,
+    ratio: impl Fn(f64) -> f64,
+) -> f64 {
     let mode = mean.floor();
-    let mut sum = 0.0;
-    let mut j = mode;
-    loop {
-        let weight = poisson_raw(j, mean);
-        sum += weight * part(j);
-        if weight < 1e-17 {
-            break;
-        }
+    let (top, middle, fall) = (poisson_raw(mode, mean), part(mode), drop(mode));
+    let mut sum = top * middle;
+    let (mut j, mut weight, mut height, mut step) = (mode, top, middle, fall);
+    while weight > 1e-18 {
+        height = (height - step).max(0.0);
+        step *= ratio(j);
         j += 1.0;
+        weight *= mean / j;
+        sum += weight * height;
     }
-    j = mode;
-    while j > 0.0 {
+    (j, weight, height, step) = (mode, top, middle, fall);
+    while j > 0.0 && weight > 1e-18 {
+        weight *= j / mean;
         j -= 1.0;
-        let weight = poisson_raw(j, mean);
-        sum += weight * part(j);
-        if weight < 1e-17 {
-            break;
-        }
+        step /= ratio(j);
+        height = (height + step).min(1.0);
+        sum += weight * height;
     }
     sum.min(1.0)
 }
@@ -407,7 +511,7 @@ pub fn shift_interval(level: f64, lower_tail: impl Fn(f64) -> f64) -> (f64, f64)
             return 0.0;
         }
         let mut high = 1.0;
-        while lower_tail(high) > target && high < 1e8 {
+        while lower_tail(high) > target && high < 1e300 {
             high *= 2.0;
         }
         let mut low = 0.0;
@@ -418,30 +522,6 @@ pub fn shift_interval(level: f64, lower_tail: impl Fn(f64) -> f64) -> (f64, f64)
         (low + high) / 2.0
     };
     (find(1.0 - alpha / 2.0), find(alpha / 2.0))
-}
-
-/// Sixteen-point Gauss-Legendre nodes and weights, the positive half.
-const GAUSS: [(f64, f64); 8] = [
-    (0.095_012_509_837_637_44, 0.189_450_610_455_068_5),
-    (0.281_603_550_779_258_9, 0.182_603_415_044_923_6),
-    (0.458_016_777_657_227_4, 0.169_156_519_395_002_54),
-    (0.617_876_244_402_643_7, 0.149_595_988_816_576_73),
-    (0.755_404_408_355_003, 0.124_628_971_255_533_87),
-    (0.865_631_202_387_831_7, 0.095_158_511_682_492_78),
-    (0.944_575_023_073_232_6, 0.062_253_523_938_647_89),
-    (0.989_400_934_991_649_9, 0.027_152_459_411_754_096),
-];
-
-fn integrate(a: f64, b: f64, panels: usize, f: impl Fn(f64) -> f64) -> f64 {
-    let half = (b - a) / panels as f64 / 2.0;
-    let mut sum = 0.0;
-    for i in 0..panels {
-        let centre = a + (2 * i + 1) as f64 * half;
-        for (node, weight) in GAUSS {
-            sum += weight * (f(centre - node * half) + f(centre + node * half));
-        }
-    }
-    sum * half
 }
 
 /// The chance that the range of `groups` standard normals exceeds w.
@@ -475,14 +555,15 @@ pub fn studentised_range_upper(q: f64, groups: f64, df: f64) -> f64 {
     let log_norm = ln_spread_constant(df);
     let upper = integrate(low, high, 16, |t| {
         let s = t.exp();
-        (log_norm + df * t - df * s * s / 2.0).exp() * normal_range_upper(q * s, groups)
+        (log_norm + df * (t - (2.0 * t).exp_m1() / 2.0)).exp() * normal_range_upper(q * s, groups)
     });
     upper.clamp(0.0, 1.0)
 }
 
-/// The log of the constant in the density of ln(s).
+/// The log of the density of ln(s) at its peak, s = 1.
 fn ln_spread_constant(df: f64) -> f64 {
-    std::f64::consts::LN_2 + df / 2.0 * (df / 2.0).ln() - lgamma(df / 2.0)
+    let half = df / 2.0;
+    std::f64::consts::LN_2 + 0.5 * (half / (2.0 * PI)).ln() - stirling_error(half)
 }
 
 /// The studentised range that is exceeded with chance alpha.

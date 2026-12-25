@@ -21,6 +21,9 @@ pub fn kmeans(rows: &[Vec<f64>], k: usize, starts: usize, random: &mut dyn FnMut
     if k == 0 || k > rows.len() {
         return fail(format!("k-means wants between 1 and {} clusters, not {k}", rows.len()));
     }
+    if starts > 10_000 {
+        return fail(format!("k-means runs from up to 10000 starts, not {starts}"));
+    }
     let mut best: Option<KMeans> = None;
     for _ in 0..starts.max(1) {
         let found = lloyd(rows, spread_out(rows, k, random));

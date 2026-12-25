@@ -364,12 +364,15 @@ impl Random {
     pub fn read(&mut self, at: u64, len: usize) -> Result<Vec<u8>> {
         let fail = |e: io::Error| cannot("read", &self.path, &e);
         let Some(blocks) = &self.blocks else {
+            // `len` can come from a damaged index, so the file limits it.
+            let left = self.file.metadata().map_err(fail)?.len().saturating_sub(at);
+            let len = len.min(left as usize);
             let mut out = vec![0; len];
             let got = read_at(&self.file, &mut out, at).map_err(fail)?;
             out.truncate(got);
             return Ok(out);
         };
-        let mut out = Vec::with_capacity(len);
+        let mut out = Vec::new();
         let mut k = blocks.partition_point(|b| b.1 <= at).saturating_sub(1);
         while out.len() < len && k + 1 < blocks.len() {
             if self.recent.as_ref().is_none_or(|r| r.0 != k) {
