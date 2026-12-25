@@ -70,6 +70,15 @@ class Env:
     def __init__(self, parent=None):
         self.vars: dict = {}
         self.parent = parent
+        self.types: dict | None = None  # set on a file's outermost scope
+
+    def declared_types(self) -> dict:
+        """The types of the file this scope was written in, which for a
+        package's function is not the file that called it."""
+        env = self
+        while env.types is None:
+            env = env.parent
+        return env.types
 
     def find(self, name: str):
         """The value bound to a name, or _UNBOUND. nil is a value in its
@@ -391,6 +400,7 @@ class Interpreter:
         self.globals = Env()
         install_builtins(self.globals)
         self.types: dict[str, T.Type] = {}
+        self.globals.types = self.types
         # None means "skip test blocks"; monty test sets it to a list.
         self.collect_tests: list | None = None
         self.hooks: list = []  # (kind, body) for before/after, in source order
@@ -533,14 +543,21 @@ class Interpreter:
     def exec_let(self, stmt, env: Env):
         result = self.eval(stmt.value, env)
         if stmt.ann is not None and isinstance(result, JsonValue):
-            result = self.coerce(result, stmt.ann, stmt.value, stmt.line)
+            result = self.coerce(result, stmt.ann, stmt.value, stmt.line, env)
         if isinstance(result, Table) and stmt.ann is not None and not result.columns:
             # A row pushed later may carry more than the declared type, and
             # an empty table has no columns to say which fields to keep.
-            row = self.resolve_type(stmt.ann, stmt.line).elem
-            if isinstance(row, T.RecordT):
-                result.wanted = {name for name, _ in row.fields}
+            result.wanted = self.declared_fields(stmt.ann, stmt.line, env)
         env.declare(stmt.name, result)
+
+    def declared_fields(self, ann, line: int, env: Env) -> set | None:
+        """The fields a Table annotation names. None where the row is a type
+        parameter, which stands for no particular fields here."""
+        try:
+            row = self.resolve_type(ann, line, env).elem
+        except MontyError:
+            return None
+        return {name for name, _ in row.fields} if isinstance(row, T.RecordT) else None
 
     def exec_let_pair(self, stmt, env: Env):
         got, issues = self.eval_pair(stmt.value, env)
@@ -1071,21 +1088,22 @@ class Interpreter:
             return None
         except MontyError:
             pass
-        if node.ident in self.types:
-            return self.types[node.ident]
+        declared = env.declared_types()
+        if node.ident in declared:
+            return declared[node.ident]
         return TYPE_NAMES.get(node.ident)
 
-    def resolve_type(self, t, line: int) -> T.Type:
+    def resolve_type(self, t, line: int, env: Env) -> T.Type:
         try:
-            return T.resolve_named(t, self.types)
+            return T.resolve_named(t, env.declared_types())
         except ValueError as error:
             raise MontyError(str(error), line)
 
-    def coerce(self, value, ann, expr, line: int, optional: bool = False):
+    def coerce(self, value, ann, expr, line: int, env: Env, optional: bool = False):
         """The conversion behind `as`, shared with an annotated let, so both
         report the same failure."""
-        t = self.resolve_type(ann, line)
-        if t == T.NUM and isinstance(value, str):
+        t = self.resolve_type(ann, line, env)
+        if T.numeric(t) and isinstance(value, str):
             # x as num parses a string at the top level only; a string in
             # a number field still fails.
             try:
@@ -1103,11 +1121,11 @@ class Interpreter:
 
     def eval_as(self, node: A.As, env: Env):
         value = self.eval(node.expr, env)
-        return self.coerce(value, node.type, node.expr, node.line, node.optional)
+        return self.coerce(value, node.type, node.expr, node.line, env, node.optional)
 
     def eval_sift(self, expr, t, env: Env, line: int):
         value = self.eval(expr, env)
-        resolved = self.resolve_type(t, line)
+        resolved = self.resolve_type(t, line, env)
         elem = resolved.elem if isinstance(resolved, (T.ListT, T.TableT)) else resolved
         try:
             if not isinstance(resolved, T.TableT):
@@ -1123,7 +1141,7 @@ class Interpreter:
         """let value, issues = expr as T. A list type converts row by row
         and keeps the good ones; any other type converts once and yields
         missing when it does not fit."""
-        resolved = self.resolve_type(node.type, node.line)
+        resolved = self.resolve_type(node.type, node.line, env)
         if isinstance(resolved, (T.ListT, T.TableT)):
             return self.eval_sift(node.expr, node.type, env, node.line)
         value = self.eval(node.expr, env)
