@@ -224,7 +224,7 @@ fn a_file_that_may_not_be_read() {
     use std::os::unix::fs::PermissionsExt;
     let p = Project::new(&[("locked.mt", "1")]);
     let path = p.0.join("locked.mt");
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0)).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o0)).unwrap();
     // The superuser can read it regardless.
     if std::fs::read(&path).is_err() {
         assert_eq!(p.run(&["locked.mt"]).err, "error: cannot read 'locked.mt': permission denied\n");
