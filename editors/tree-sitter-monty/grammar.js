@@ -683,12 +683,21 @@ module.exports = grammar({
 
     _empty_brackets: _ => token(seq('[', ']')),
 
+    // `num[m]` reads as a generic like any other. Only a unit with an
+    // operator in it, `num[m/s^2]`, needs a shape of its own.
     generic_type: $ => prec(TYPE.postfix, seq(
-      field('name', alias($.identifier, $.type_identifier)),
+      field('name', choice(alias($.identifier, $.type_identifier), $.qualified_type)),
       '[',
-      commaSep1($._type),
+      choice(commaSep1($._type), $.unit),
       ']',
     )),
+
+    unit: $ => choice(
+      seq(choice($._unit_power, $.number), repeat1(seq(choice('*', '/'), $._unit_power))),
+      seq($.identifier, '^', $.number),
+    ),
+
+    _unit_power: $ => prec.right(seq($.identifier, optional(seq('^', $.number)))),
 
     // A type reached through a module namespace travels as one dotted name.
     qualified_type: $ => prec(TYPE.qualified, seq(

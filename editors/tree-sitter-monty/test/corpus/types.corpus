@@ -336,3 +336,45 @@ native fn Map[K: ord, V]() -> Map[K, V]
       (type_identifier)
       (type_identifier)
       (type_identifier))))
+
+================================================================================
+units and a package's generic type
+================================================================================
+
+type A = {a: num[m], b: num[m/s^2], c: num[1/s], d: robot.Vec["base"]}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (type_decl
+    (type_identifier)
+    (record_type
+      (record_type_field
+        (identifier)
+        (generic_type
+          (type_identifier)
+          (type_identifier)))
+      (record_type_field
+        (identifier)
+        (generic_type
+          (type_identifier)
+          (unit
+            (identifier)
+            (identifier)
+            (number))))
+      (record_type_field
+        (identifier)
+        (generic_type
+          (type_identifier)
+          (unit
+            (number)
+            (identifier))))
+      (record_type_field
+        (identifier)
+        (generic_type
+          (qualified_type
+            (identifier)
+            (type_identifier))
+          (literal_type
+            (string
+              (string_content))))))))
