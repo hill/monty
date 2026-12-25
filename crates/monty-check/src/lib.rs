@@ -2,9 +2,19 @@
 //! needs and the mistakes a reader has to fix.
 
 pub mod algebra;
+mod annotate;
+pub mod builtins;
+mod calls;
 pub mod checker;
+mod effects;
+mod exhaustive;
+mod expr;
 pub mod loader;
+mod patterns;
 pub mod pred;
+pub mod print;
+pub mod services;
+pub mod signatures;
 pub mod types;
 
 pub use checker::{Binding, Checker};

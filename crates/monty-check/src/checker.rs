@@ -1,11 +1,22 @@
-//! The checker.
+//! The checker's state, its entry points and its statements. The rest of
+//! `impl Checker` is split by what it types: `expr`, `calls`, `builtins`,
+//! `patterns`, `annotate` and `services`.
 
-use crate::loader::{Loader, Target};
-use crate::types::{Name, Ty};
-use crate::Checked;
-use monty_syntax::ast::Stmt;
-use std::path::PathBuf;
+use crate::algebra::{self, contains_param, nil, stream, text, var, widen, Subst};
+use crate::effects::{DefId, Effects, Span, TOP};
+use crate::exhaustive::check_match;
+use crate::loader::{Loader, Module, Target};
+use crate::pred::{literal_misfit, Const};
+use crate::services::{prelude, Prelude};
+use crate::types::*;
+use crate::{Callee, Checked, Diag, HoleFact, Occ, OccKind};
+use monty_syntax::ast::*;
+use rustc_hash::{FxHashMap, FxHashSet};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
+
+pub(crate) const EVIDENCE_HINT: &str = "if p(d) > 0.9 { } or if (d) @ 0.9 { }";
+pub(crate) const JSON_HINT: &str = "raw as Receipt, or let value, issues = raw as Receipt";
 
 /// A name in scope, and where it was declared.
 #[derive(Debug, Clone)]
@@ -14,15 +25,128 @@ pub struct Binding {
     pub line: u32,
     pub col: u32,
     pub end: u32,
+    /// The services that using this name reaches.
+    pub needs: Vec<Name>,
+    /// The function this name holds, while its needs are still unknown.
+    pub(crate) def: Option<DefId>,
+    /// A loop's own copy of a table row, where a write would be lost.
+    pub(crate) row_copy: bool,
+}
+
+impl Binding {
+    pub(crate) fn new(ty: Ty, at: Span) -> Self {
+        Binding { ty, line: at.line, col: at.col, end: at.end, needs: vec![], def: None, row_copy: false }
+    }
+}
+
+pub(crate) type Scope = FxHashMap<Name, Binding>;
+
+/// The declared types, in the order they were written. The first name for a
+/// type is the one a message uses.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct TypeDefs {
+    pub defs: Vec<TypeDef>,
+    index: FxHashMap<Name, usize>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct TypeDef {
+    pub name: Name,
+    /// Not empty for a generic alias, whose type holds them as parameters.
+    pub tyvars: Vec<Name>,
+    pub ty: Ty,
+    pub site: Span,
+}
+
+impl TypeDefs {
+    pub fn get(&self, name: &str) -> Option<&TypeDef> {
+        self.index.get(name).map(|i| &self.defs[*i])
+    }
+
+    pub fn set(&mut self, def: TypeDef) {
+        match self.index.get(&def.name) {
+            Some(i) => self.defs[*i] = def,
+            None => {
+                self.index.insert(def.name.clone(), self.defs.len());
+                self.defs.push(def);
+            }
+        }
+    }
+}
+
+/// A function body being checked, or the top level.
+pub(crate) struct Frame {
+    /// None at the top level.
+    pub ret: Option<Ty>,
+    /// The element type, when the body yields.
+    pub yields: Option<Ty>,
+    pub def: DefId,
+    /// Services provided around the current expression.
+    pub provided: Vec<Name>,
+    /// The construct in the way of a yield, innermost last.
+    pub blocked: Vec<&'static str>,
+}
+
+impl Frame {
+    fn top() -> Self {
+        Frame { ret: None, yields: None, def: TOP, provided: vec![], blocked: vec![] }
+    }
+}
+
+/// What one walk over a program builds, thrown away before the next.
+pub(crate) struct Walk {
+    pub out: Checked,
+    pub subst: Subst,
+    /// Variables standing for a parameter written `T: ord`, and its name.
+    pub ordered: FxHashMap<u32, Name>,
+    pub frames: Vec<Frame>,
+    pub tyvars: Vec<FxHashMap<Name, Ty>>,
+    pub effects: Effects,
+    /// The layer behind each default this program declares.
+    pub default_defs: Vec<(Name, DefId)>,
+    /// A function being given a name, which costs nothing until it is used.
+    pub quiet: Option<NodeId>,
+    hooks: Vec<(bool, Block)>,
+    tests: FxHashSet<String>,
+}
+
+impl Walk {
+    fn new() -> Self {
+        Walk {
+            out: Checked::default(),
+            subst: Subst::default(),
+            ordered: FxHashMap::default(),
+            frames: vec![Frame::top()],
+            tyvars: vec![],
+            effects: Effects::new(),
+            default_defs: vec![],
+            quiet: None,
+            hooks: vec![],
+            tests: FxHashSet::default(),
+        }
+    }
 }
 
 /// Checks one file, or a session entry by entry. What an entry declares is
 /// there for the next one, unless the entry had a mistake in it.
 pub struct Checker {
-    #[allow(dead_code)]
-    path: Option<PathBuf>,
-    #[allow(dead_code)]
-    loader: Rc<Loader>,
+    pub(crate) path: Option<PathBuf>,
+    /// The module's key, or nothing for a program.
+    pub(crate) key: Name,
+    pub(crate) loader: Rc<Loader>,
+    pub(crate) prelude: Option<Rc<Prelude>>,
+    pub(crate) scopes: Vec<Scope>,
+    pub(crate) types: TypeDefs,
+    /// What each `use` brought in, by the name it was given.
+    pub(crate) modules: Vec<(Name, Rc<Module>)>,
+    /// Services with a default layer, and what that layer needs.
+    pub(crate) defaults: Vec<(Name, Vec<Name>)>,
+    /// One shared copy of each predicate, since that is what makes two uses of
+    /// a constrained type the same type.
+    pub(crate) preds: FxHashMap<NodeId, Rc<Expr>>,
+    /// Inside a constraint, where only the pure builtins exist.
+    pub(crate) pure: bool,
+    pub(crate) w: Walk,
 }
 
 type Exports = (Vec<(Name, Binding)>, Vec<(Name, Vec<Name>, Ty)>, Vec<(Name, Vec<Name>)>);
@@ -30,27 +154,1160 @@ type Exports = (Vec<(Name, Binding)>, Vec<(Name, Vec<Name>, Ty)>, Vec<(Name, Vec
 impl Checker {
     /// `path` is the file being checked, which `use` paths are relative to.
     pub fn new(path: Option<PathBuf>, loader: Rc<Loader>) -> Self {
-        Checker { path, loader }
+        Self::build(path, "".into(), loader, Some(prelude()))
     }
 
-    pub(crate) fn for_module(_key: Name, target: &Target, loader: Rc<Loader>) -> Self {
+    pub(crate) fn for_module(key: Name, target: &Target, loader: Rc<Loader>) -> Self {
         let path = match target {
             Target::Path(p) => Some(p.clone()),
             Target::Shipped(_) => None,
         };
-        Checker { path, loader }
+        Self::build(path, key, loader, Some(prelude()))
     }
 
-    pub fn check(&mut self, _stmts: &[Stmt]) -> Checked {
-        Checked::default()
+    pub(crate) fn build(path: Option<PathBuf>, key: Name, loader: Rc<Loader>, prelude: Option<Rc<Prelude>>) -> Self {
+        Checker {
+            path,
+            key,
+            loader,
+            prelude,
+            scopes: vec![Scope::default()],
+            types: TypeDefs::default(),
+            modules: vec![],
+            defaults: vec![],
+            preds: FxHashMap::default(),
+            pure: false,
+            w: Walk::new(),
+        }
+    }
+
+    pub fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+
+    pub fn loader(&self) -> &Rc<Loader> {
+        &self.loader
+    }
+
+    /// Checks a program, or the next entry of a session.
+    pub fn check(&mut self, stmts: &[Stmt]) -> Checked {
+        let saved = (self.scopes[0].clone(), self.types.clone(), self.modules.clone(), self.defaults.clone());
+        let mut out = self.walk(stmts);
+        if out.diags.is_empty() {
+            for t in out.types.values_mut().chain(out.targets.values_mut()).chain(out.coercions.values_mut()) {
+                *t = self.w.subst.resolve(t);
+            }
+        } else {
+            (self.scopes[0], self.types, self.modules, self.defaults) = saved;
+        }
+        for occ in &mut out.occs {
+            occ.ty = self.w.subst.resolve(&occ.ty);
+        }
+        for hole in &mut out.holes {
+            hole.required = self.w.subst.resolve(&hole.required);
+            for (_, t) in &mut hole.scope {
+                *t = self.w.subst.resolve(t);
+            }
+        }
+        self.scopes[0].values_mut().for_each(|b| b.def = None);
+        self.w = Walk::new();
+        out
+    }
+
+    /// The packages an entry reaches without naming them in a `use`. A name
+    /// nothing declares and a package answers to is one. Files stay explicit,
+    /// so this is for a session and for `monty eval`.
+    pub fn autouse(&mut self, stmts: &[Stmt]) -> Vec<String> {
+        let saved = (self.scopes[0].clone(), self.types.clone(), self.modules.clone(), self.defaults.clone());
+        let out = self.walk(stmts);
+        self.w = Walk::new();
+        (self.scopes[0], self.types, self.modules, self.defaults) = saved;
+        let mut found: Vec<String> = out
+            .diags
+            .iter()
+            .filter_map(|d| d.message.strip_prefix("unknown name '")?.strip_suffix('\''))
+            .filter(|n| self.loader.resolve(n, self.path.as_deref()).is_ok())
+            .map(String::from)
+            .collect();
+        found.sort();
+        found.dedup();
+        found
+    }
+
+    fn walk(&mut self, stmts: &[Stmt]) -> Checked {
+        self.preds.clear();
+        // Every name at the top level is declared before anything is checked,
+        // so a function may call one below it. Twice, because a declaration
+        // can lean on another, and the second round sees what the first found.
+        // Mistakes wait for the real pass, which reports them in order.
+        for _ in 0..2 {
+            for stmt in stmts {
+                self.declare_ahead(stmt);
+            }
+            self.settle();
+        }
+        let mut effects = std::mem::replace(&mut self.w, Walk::new()).effects;
+        // The same ids serve the real pass, so a call to a function further
+        // down points at the body it is about to have.
+        effects.forget();
+        self.w.effects = effects;
+        for stmt in stmts {
+            self.stmt(stmt);
+        }
+        self.w.effects.solve();
+        self.report_effects();
+        self.settle();
+        std::mem::take(&mut self.w.out)
+    }
+
+    /// Writes what the walk learned into the names that outlive it.
+    fn settle(&mut self) {
+        let Checker { scopes, w, .. } = self;
+        for b in scopes[0].values_mut() {
+            b.ty = w.subst.resolve(&b.ty);
+            if let Some(def) = b.def {
+                b.needs = w.effects.needs(def);
+                b.ty = with_needs(&b.ty, &b.needs);
+            }
+        }
+    }
+
+    fn declare_ahead(&mut self, stmt: &Stmt) {
+        match &stmt.kind {
+            StmtKind::Use { .. } | StmtKind::Type { .. } | StmtKind::NativeType { .. } | StmtKind::NativeFn(_)
+            | StmtKind::Foreign { .. } | StmtKind::Service(_) => self.stmt(stmt),
+            // With its return written down, a function's type needs no body.
+            StmtKind::Fn(f) => self.fn_def(f, f.sig.ret.is_none()),
+            StmtKind::Layer(l) => {
+                self.layer_type(l, stmt.pos);
+            }
+            _ => {}
+        }
+    }
+
+    pub(crate) fn exports(self) -> Exports {
+        let mut values: Vec<_> = self.scopes.into_iter().next().unwrap_or_default().into_iter().collect();
+        values.sort_by_key(|(_, b)| (b.line, b.col));
+        for (_, b) in &mut values {
+            b.def = None;
+        }
+        values.retain(|(n, _)| !n.starts_with('_'));
+        let own = self.types.defs.into_iter().filter(|d| !d.name.contains('.') && !d.name.starts_with('_'));
+        (values, own.map(|d| (d.name, d.tyvars, d.ty)).collect(), self.defaults)
+    }
+
+    /// The type a name at the top level has.
+    pub fn type_of(&self, name: &str) -> Option<Ty> {
+        self.scopes[0].get(name).map(|b| b.ty.clone())
+    }
+
+    /// Every name at the top level.
+    pub fn names(&self) -> impl Iterator<Item = (&Name, &Binding)> {
+        self.scopes[0].iter()
     }
 
     /// A type as a message would name it, so an alias keeps its name.
     pub fn pretty(&self, ty: &Ty) -> String {
-        format!("{ty:?}")
+        let named = |t: &Ty| {
+            if let Type::Module(m) = &**t {
+                let found = self.modules.iter().find(|(_, x)| x.key == m.name);
+                return found.map(|(alias, _)| alias.to_string());
+            }
+            self.types.defs.iter().find(|d| d.tyvars.is_empty() && d.ty == *t).map(|d| d.name.to_string())
+        };
+        algebra::pretty(&self.w.subst.resolve(ty), &named)
     }
 
-    pub(crate) fn exports(self) -> Exports {
-        Default::default()
+    // ── reporting ──────────────────────────────────────────────────────
+
+    /// Records a mistake. The variable that comes back fits anywhere, so one
+    /// mistake is not reported twice.
+    pub(crate) fn error(&mut self, at: impl Into<Span>, message: impl Into<String>) -> Ty {
+        self.report(at.into(), message.into(), None)
+    }
+
+    pub(crate) fn error_try(&mut self, at: impl Into<Span>, message: impl Into<String>, hint: impl Into<String>) -> Ty {
+        self.report(at.into(), message.into(), Some(hint.into()))
+    }
+
+    fn report(&mut self, at: Span, message: String, hint: Option<String>) -> Ty {
+        self.w.out.diags.push(Diag { line: at.line, col: at.col, end: at.end, message, hint, cycle: false });
+        var()
+    }
+
+    pub(crate) fn occurs(&mut self, at: Span, name: &str, ty: &Ty, def: Span, kind: OccKind) {
+        self.w.out.occs.push(Occ {
+            line: at.line,
+            col: at.col,
+            end: at.end,
+            name: name.into(),
+            ty: ty.clone(),
+            def_line: def.line,
+            def_col: def.col,
+            def_end: def.end,
+            kind,
+        });
+    }
+
+    // ── scopes ─────────────────────────────────────────────────────────
+
+    pub(crate) fn lookup(&self, name: &str) -> Option<&Binding> {
+        self.scopes.iter().rev().find_map(|s| s.get(name)).or_else(|| {
+            let prelude = self.prelude.as_ref().filter(|_| !self.pure)?;
+            prelude.values.get(name)
+        })
+    }
+
+    pub(crate) fn declare(&mut self, name: &str, binding: Binding) {
+        self.scopes.last_mut().expect("the top level never closes").insert(name.into(), binding);
+    }
+
+    /// Declares a name, and records that this is where it is defined.
+    pub(crate) fn bind(&mut self, name: &str, ty: &Ty, line: u32, col: u32) {
+        let at = span_of(line, col, name);
+        self.occurs(at, name, ty, at, OccKind::Value);
+        self.declare(name, Binding::new(ty.clone(), at));
+    }
+
+    pub(crate) fn bind_type(&mut self, name: &str, tyvars: Vec<Name>, ty: Ty, pos: Pos) {
+        let site = span_of(pos.line, pos.col, name);
+        self.occurs(site, name, &ty, site, OccKind::Type);
+        self.types.set(TypeDef { name: name.into(), tyvars, ty, site });
+    }
+
+    pub(crate) fn in_scope<R>(&mut self, scope: Scope, f: impl FnOnce(&mut Self) -> R) -> R {
+        self.scopes.push(scope);
+        let out = f(self);
+        self.scopes.pop();
+        out
+    }
+
+    pub(crate) fn frame(&mut self) -> &mut Frame {
+        self.w.frames.last_mut().expect("the top level is always there")
+    }
+
+    pub(crate) fn resolve(&self, t: &Ty) -> Ty {
+        self.w.subst.resolve(t)
+    }
+
+    /// Charges the function being checked with everything a name reaches.
+    pub(crate) fn mention(&mut self, name: &str, needs: &[Name], def: Option<DefId>, at: Span) {
+        let frame = self.w.frames.last().expect("the top level is always there");
+        match def {
+            Some(def) => self.w.effects.reach_def(frame.def, def, &frame.provided, at),
+            None => {
+                for need in needs {
+                    self.w.effects.reach_service(frame.def, need.clone(), Some(name.into()), &frame.provided, at);
+                }
+            }
+        }
+    }
+
+    /// Charges the function being checked with a direct use of a service.
+    pub(crate) fn reach(&mut self, service: &str, at: Span) {
+        let frame = self.w.frames.last().expect("the top level is always there");
+        self.w.effects.reach_service(frame.def, service.into(), None, &frame.provided, at);
+    }
+
+    // ── fitting a value to a slot ──────────────────────────────────────
+
+    /// Reports `src` where it cannot go. A literal, and a list, record or table
+    /// written on the spot, is judged piece by piece, since nothing else can
+    /// hold the value and see it change type.
+    pub(crate) fn expect(&mut self, node: &Expr, src: &Ty, dst: &Ty, what: &str) {
+        self.expect_at(node.into(), node, src, dst, what);
+    }
+
+    /// The same, reported somewhere other than the value.
+    pub(crate) fn expect_at(&mut self, at: Span, node: &Expr, src: &Ty, dst: &Ty, what: &str) {
+        let want = self.resolve(dst);
+        if let Some(reason) = self.literal_reason(node, &want) {
+            if let Some(reason) = reason {
+                let message = format!("{what} wants {}: {reason}", self.pretty(&want));
+                self.error(at, message);
+            }
+            return;
+        }
+        if self.fits(node, src, &want) {
+            return;
+        }
+        // One bad row of a written table is worth pointing at by itself.
+        if let (Some(rows), Type::Table(row)) = (self.table_rows(node), &*want) {
+            for item in rows {
+                let have = self.type_at(item);
+                self.expect(item, &have, row, what);
+            }
+            return;
+        }
+        let message = format!("{what} wants {}, got {}", self.pretty(&want), self.pretty(src));
+        self.error(at, message);
+    }
+
+    /// None when the node is no literal, or the slot takes any value of its
+    /// type. Otherwise whatever is wrong with the literal.
+    fn literal_reason(&self, node: &Expr, want: &Ty) -> Option<Option<String>> {
+        let narrow = matches!(**want, Type::Union(_) | Type::Lit(_) | Type::Refined(_));
+        let value = narrow.then(|| literal_value(node))??;
+        Some(literal_misfit(&value, want))
+    }
+
+    pub(crate) fn type_at(&self, node: &Expr) -> Ty {
+        self.w.out.types.get(&node.id).cloned().unwrap_or_else(var)
+    }
+
+    /// The rows of a `Table([...])` written out.
+    fn table_rows<'a>(&self, node: &'a Expr) -> Option<&'a [Expr]> {
+        let source = self.table_source(node)?;
+        if let ExprKind::List(rows) = &source.kind { Some(rows) } else { None }
+    }
+
+    fn table_source<'a>(&self, node: &'a Expr) -> Option<&'a Expr> {
+        let ExprKind::Call(f, args) = &node.kind else { return None };
+        let builtin = matches!(&f.kind, ExprKind::Name(n) if n == "Table") && self.lookup("Table").is_none();
+        args.positional.first().filter(|_| builtin)
+    }
+
+    pub(crate) fn fits(&mut self, node: &Expr, src: &Ty, dst: &Ty) -> bool {
+        let want = self.resolve(dst);
+        if let Some(reason) = self.literal_reason(node, &want) {
+            return reason.is_none();
+        }
+        let have = self.resolve(src);
+        let mark = self.w.subst.mark();
+        let fits = match (&node.kind, &*want) {
+            (_, Type::Opt(inner)) if !matches!(*have, Type::Opt(_) | Type::Missing) => self.fits(node, src, inner),
+            (ExprKind::Record(items), Type::Record(r)) => {
+                let Type::Record(made) = &*have else { return false };
+                // A spread overwrites whatever was written before it.
+                let last = items.iter().rposition(|i| matches!(i, RecordItem::Spread(_))).map_or(0, |i| i + 1);
+                let written = |name: &str| {
+                    items[last..].iter().rev().find_map(|i| match i {
+                        RecordItem::Field(n, v) if n == name => Some(v),
+                        _ => None,
+                    })
+                };
+                r.fields.iter().all(|f| match (written(&f.name), made.get(&f.name)) {
+                    (Some(v), Some(g)) => self.fits(v, &g.ty, &f.ty),
+                    (None, Some(g)) => self.w.subst.assignable(&g.ty, &f.ty),
+                    _ => false,
+                })
+            }
+            (ExprKind::List(items), Type::List(elem)) if !items.is_empty() => items.iter().all(|item| {
+                let have = self.type_at(item);
+                self.fits(item, &have, elem)
+            }),
+            (ExprKind::Tuple(items), Type::Tuple(parts)) if items.len() == parts.len() => {
+                items.iter().zip(parts).all(|(item, part)| {
+                    let have = self.type_at(item);
+                    self.fits(item, &have, part)
+                })
+            }
+            (ExprKind::Call(..), Type::Table(row)) if self.table_source(node).is_some() => {
+                self.fits_table(node, &have, row)
+            }
+            _ => self.w.subst.assignable(&have, &want),
+        };
+        if !fits {
+            self.w.subst.rollback(mark);
+        } else if self.table_source(node).is_some() {
+            // The declared row says what each column holds and in what order.
+            self.w.out.types.insert(node.id, want);
+        }
+        fits
+    }
+
+    fn fits_table(&mut self, node: &Expr, have: &Ty, row: &Ty) -> bool {
+        if let Some(rows) = self.table_rows(node) {
+            return rows.iter().all(|item| {
+                let have = self.type_at(item);
+                self.fits(item, &have, row)
+            });
+        }
+        let (Type::Table(from), Type::Record(want)) = (&**have, &**row) else {
+            return self.w.subst.assignable(have, &Rc::new(Type::Table(row.clone())));
+        };
+        let Type::Record(from) = &**from else {
+            return self.w.subst.assignable(have, &Rc::new(Type::Table(row.clone())));
+        };
+        want.fields.iter().all(|f| from.get(&f.name).is_some_and(|g| self.w.subst.assignable(&g.ty, &f.ty)))
+    }
+
+    /// Whether an annotation converts Json by itself, so `let r: Repo =
+    /// web.json(url)` needs no `as Repo`. An argument and a return still want
+    /// it written, so a conversion cannot fail out of sight inside a call.
+    fn converts(&self, src: &Ty, dst: &Ty) -> bool {
+        *widen(&self.resolve(src)) == Type::Json && **dst != Type::Json && !contains_param(dst)
+    }
+
+    // ── statements ─────────────────────────────────────────────────────
+
+    pub(crate) fn block(&mut self, body: &[Stmt]) {
+        self.in_scope(Scope::default(), |c| c.stmts(body));
+    }
+
+    pub(crate) fn stmts(&mut self, body: &[Stmt]) {
+        for stmt in body {
+            self.stmt(stmt);
+        }
+    }
+
+    pub(crate) fn stmt(&mut self, s: &Stmt) {
+        if let Some(doc) = &s.doc {
+            self.check_doc(s, &doc.text);
+        }
+        let Pos { line, col, .. } = s.pos;
+        match &s.kind {
+            StmtKind::Let { name, ty, value } => self.let_stmt(s, name, ty.as_ref(), value),
+            StmtKind::LetPattern { pattern, value } => {
+                let t = self.expr(value);
+                self.bind_pattern(pattern, &t, false, &[]);
+            }
+            StmtKind::LetPair { first, second, second_col, value } => {
+                self.let_pair(s, first, second, *second_col, value);
+            }
+            StmtKind::Assign { target, value } => {
+                let t = self.expr(value);
+                self.assign(target, value, &t);
+            }
+            StmtKind::Fn(f) => {
+                self.unknown_attrs(&s.attrs, "a function");
+                self.fn_def(f, true);
+            }
+            StmtKind::Type { name, tyvars, ty } => {
+                self.derives(&s.attrs, "a type", &["Row", "Csv", "Args", "Gen"]);
+                self.type_decl(s, name, tyvars, ty);
+            }
+            StmtKind::Service(def) => {
+                self.derives(&s.attrs, "a service", &["Http", "Cli"]);
+                self.service_def(def, s.pos);
+            }
+            StmtKind::Layer(def) => {
+                self.unknown_attrs(&s.attrs, "a layer");
+                self.layer_def(def, s.pos);
+            }
+            StmtKind::If { cond, then, other } => self.if_stmt(cond, then, other.as_deref()),
+            StmtKind::For { target, iter, body } => {
+                let seq = self.expr(iter);
+                let elem = self.loop_element(s.pos.into(), &seq, false);
+                let rows = matches!(*self.resolve(&seq), Type::Table(_));
+                self.in_scope(Scope::default(), |c| {
+                    c.bind_pattern(target, &elem, false, &[]);
+                    if let (true, PatternKind::Bind(name)) = (rows, &target.kind) {
+                        let scope = c.scopes.last_mut().and_then(|s| s.get_mut(name.as_str()));
+                        scope.into_iter().for_each(|b| b.row_copy = true);
+                    }
+                    c.stmts(body);
+                });
+            }
+            StmtKind::While { cond, body } => {
+                self.condition(cond);
+                self.block(body);
+            }
+            // The parser has already refused one outside a loop.
+            StmtKind::Break | StmtKind::Continue => {}
+            StmtKind::Return(value) => self.return_stmt(s, value.as_ref()),
+            StmtKind::Yield(value) => self.yield_stmt(s, value),
+            StmtKind::Test { name, cases, body } => self.test_def(s, name, cases.as_ref(), body),
+            StmtKind::Before(body) => self.hook(s, true, body),
+            StmtKind::After(body) => self.hook(s, false, body),
+            StmtKind::Assert(e) => self.condition(e),
+            StmtKind::AssertFails(body) => self.block(body),
+            StmtKind::Use { path, alias } => self.use_stmt(s, path, alias),
+            StmtKind::NativeType { name } => {
+                let ty = Rc::new(Type::Opaque(self.identity(name)));
+                self.bind_type(name, vec![], ty, s.pos);
+            }
+            StmtKind::NativeFn(sig) => {
+                let ty = self.signature(sig, "native parameter");
+                self.bind(&sig.name, &ty, line, col);
+                let needs = match &sig.needs {
+                    Some(list) => self.needs_list(list),
+                    None => native_needs(&self.key, &sig.name),
+                };
+                self.set_needs(&sig.name, needs);
+            }
+            StmtKind::Foreign { decls, .. } => decls.iter().for_each(|d| self.foreign(d)),
+            StmtKind::Expr(e) => {
+                self.expr(e);
+            }
+        }
+    }
+
+    /// Gives a name just declared the services it reaches.
+    pub(crate) fn set_needs(&mut self, name: &str, needs: Vec<Name>) {
+        let scope = self.scopes.last_mut().expect("the top level never closes");
+        if let Some(b) = scope.get_mut(name) {
+            b.ty = with_needs(&b.ty, &needs);
+            b.needs = needs;
+        }
+    }
+
+    /// A name unique across modules. A program's own names stand alone.
+    pub(crate) fn identity(&self, name: &str) -> Name {
+        if self.key.is_empty() { name.into() } else { format!("{}::{name}", self.key).into() }
+    }
+
+    fn let_stmt(&mut self, s: &Stmt, name: &str, ty: Option<&TypeExpr>, value: &Expr) {
+        self.w.quiet = Some(value.id);
+        let bound = match ty {
+            Some(ann) => {
+                let want = self.annotation(ann, s.pos.into());
+                let have = self.expect_type(value, Some(&want));
+                if self.converts(&have, &want) {
+                    self.w.out.coercions.insert(value.id, want.clone());
+                } else {
+                    self.expect(value, &have, &want, &format!("let {name}"));
+                }
+                want
+            }
+            None => self.expr(value),
+        };
+        // A second name for a function reaches what the function does.
+        let (needs, def) = match &value.kind {
+            ExprKind::Name(n) => self.lookup(n).map(|b| (b.needs.clone(), b.def)).unwrap_or_default(),
+            ExprKind::Fn(_) => (vec![], Some(self.w.effects.def_at(value.pos.line, value.pos.col))),
+            _ => match &*self.resolve(&bound) {
+                Type::Fn(f) => (f.needs.clone(), None),
+                _ => (vec![], None),
+            },
+        };
+        self.bind(name, &bound, s.pos.line, s.pos.col);
+        let scope = self.scopes.last_mut().expect("the top level never closes");
+        if let Some(b) = scope.get_mut(name) {
+            (b.needs, b.def) = (needs, def);
+        }
+    }
+
+    /// `let value, issues = raw as T`. Taking the issues is what stops a failed
+    /// conversion from ending the program.
+    fn let_pair(&mut self, s: &Stmt, first: &str, second: &str, second_col: u32, value: &Expr) {
+        let ExprKind::As { expr, ty, .. } = &value.kind else { return };
+        self.expr(expr);
+        let t = self.annotation(ty, value.into());
+        self.w.out.targets.insert(value.id, t.clone());
+        // Of a list, the rows that fit, in order.
+        let kept = if matches!(*t, Type::List(_) | Type::Table(_) | Type::Opt(_)) { t } else { algebra::opt(t) };
+        self.w.out.types.insert(value.id, kept.clone());
+        self.bind(first, &kept, s.pos.line, s.pos.col);
+        let issue = algebra::record(vec![("path".into(), text()), ("message".into(), text())]);
+        self.bind(second, &algebra::list(issue), s.pos.line, second_col);
+    }
+
+    fn type_decl(&mut self, s: &Stmt, name: &str, tyvars: &[String], ty: &TypeExpr) {
+        let vars: Vec<Name> = tyvars.iter().map(|v| v.as_str().into()).collect();
+        self.w.tyvars.push(vars.iter().map(|v| (v.clone(), Rc::new(Type::Param(v.clone(), false)))).collect());
+        let t = self.annotation(ty, s.pos.into());
+        self.w.tyvars.pop();
+        self.bind_type(name, vars, t, s.pos);
+    }
+
+    fn use_stmt(&mut self, s: &Stmt, spec: &str, alias: &str) {
+        let module = match self.loader.load(spec, self.path.as_deref()) {
+            Ok(m) => m,
+            Err(e) => {
+                self.report(s.pos.into(), e.error.message, e.error.hint);
+                if let Some(d) = self.w.out.diags.last_mut() {
+                    d.cycle = e.cycle;
+                }
+                return;
+            }
+        };
+        self.w.out.uses.insert(spec.into(), module.key.clone());
+        let values = module.values.iter().map(|(n, b)| (n.clone(), b.ty.clone())).collect();
+        let ty = Rc::new(Type::Module(Rc::new(ModuleType { name: module.key.clone(), values })));
+        self.bind(alias, &ty, s.pos.line, s.pos.col);
+        // A module's types live under their dotted name, `sqlite.Db`.
+        let site = span_of(s.pos.line, s.pos.col, alias);
+        for (name, tyvars, ty) in &module.types {
+            let name = format!("{alias}.{name}").into();
+            self.types.set(TypeDef { name, tyvars: tyvars.clone(), ty: ty.clone(), site });
+        }
+        for d in &module.defaults {
+            if !self.defaults.iter().any(|(n, _)| *n == d.0) {
+                self.defaults.push(d.clone());
+            }
+        }
+        self.modules.retain(|(n, _)| **n != *alias);
+        self.modules.push((alias.into(), module));
+    }
+
+    fn hook(&mut self, s: &Stmt, before: bool, body: &[Stmt]) {
+        if !self.w.tests.is_empty() {
+            let word = if before { "before" } else { "after" };
+            self.error_try(
+                s.pos,
+                format!("'{word}' must come before the tests it wraps"),
+                "move it above the first test in the file",
+            );
+        }
+        self.w.hooks.push((before, body.to_vec()));
+    }
+
+    fn test_def(&mut self, s: &Stmt, name: &str, cases: Option<&(Pattern, Expr)>, body: &[Stmt]) {
+        if !self.w.tests.insert(name.into()) {
+            self.error(s.pos, format!("duplicate test name '{name}'"));
+        }
+        self.in_scope(Scope::default(), |c| {
+            if let Some((target, cases)) = cases {
+                let seq = c.expr(cases);
+                let elem = c.loop_element(s.pos.into(), &seq, true);
+                c.bind_pattern(target, &elem, false, &[]);
+            }
+            // The hooks share the test's scope, so what the setup declares is
+            // there for the body and the teardown.
+            let hooks = std::mem::take(&mut c.w.hooks);
+            hooks.iter().filter(|(before, _)| *before).for_each(|(_, b)| c.stmts(b));
+            c.stmts(body);
+            hooks.iter().filter(|(before, _)| !*before).for_each(|(_, b)| c.stmts(b));
+            c.w.hooks = hooks;
+        });
+    }
+
+    fn yield_stmt(&mut self, s: &Stmt, value: &Expr) {
+        let (want, blocked) = (self.frame().yields.clone(), self.frame().blocked.last().copied());
+        if let Some(inside) = blocked {
+            self.expr(value);
+            self.error(s.pos, format!("yield inside {inside} cannot suspend, use if"));
+            return;
+        }
+        let Some(want) = want else {
+            self.expr(value);
+            self.error_try(
+                s.pos,
+                "yield outside a function makes no stream",
+                "fn firsts(xs: str[]) { for x in xs { yield x[0] } }",
+            );
+            return;
+        };
+        let have = self.expect_type(value, Some(&want));
+        self.expect(value, &have, &want, "yield");
+    }
+
+    fn return_stmt(&mut self, s: &Stmt, value: Option<&Expr>) {
+        let Some(want) = self.frame().ret.clone() else {
+            self.error(s.pos, "return outside a function");
+            return;
+        };
+        if self.frame().yields.is_some() {
+            if value.is_some() {
+                self.error(s.pos, "a generator ends with a bare return; yield its values instead");
+            }
+            return;
+        }
+        let (have, fits) = match value {
+            Some(v) => {
+                let have = self.expect_type(v, Some(&want));
+                let fits = self.fits(v, &have, &want);
+                (have, fits)
+            }
+            None => (nil(), self.w.subst.assignable(&nil(), &want)),
+        };
+        if !fits {
+            let (want, have) = (self.pretty(&want), self.pretty(&have));
+            self.error(s.pos, format!("return type mismatch, this function returns {want}, got {have}"));
+        }
+    }
+
+    /// The element type of what a `for` or a test's cases go over. A test can
+    /// also draw its cases from a distribution.
+    fn loop_element(&mut self, at: Span, seq: &Ty, test: bool) -> Ty {
+        let t = widen(&self.resolve(seq));
+        match &*t {
+            Type::List(x) | Type::Stream(x) | Type::Set(x) | Type::Table(x) | Type::Col(x) | Type::Map(x, _) => x.clone(),
+            Type::Dist(x) if test => x.clone(),
+            Type::Str => t,
+            Type::Var(_) => var(),
+            _ => {
+                let shown = self.pretty(&t);
+                self.error(at, format!("cannot loop over {shown}"))
+            }
+        }
+    }
+
+    // ── functions ──────────────────────────────────────────────────────
+
+    /// Declares a function and checks its body, or only declares it.
+    fn fn_def(&mut self, f: &FnDef, with_body: bool) {
+        let sig = &f.sig;
+        let def = self.w.effects.enter(&sig.name, sig.pos.line, sig.pos.col);
+        if let Some(list) = &sig.needs {
+            let needs = self.needs_list(list);
+            self.w.effects.declare(def, needs, span_of(sig.pos.line, sig.pos.col, &sig.name));
+        }
+        let head = Head {
+            at: sig.pos.into(),
+            name: Some(&sig.name),
+            what: format!("'{}'", sig.name),
+            tyvars: Some(&sig.tyvars),
+            params: &sig.params,
+            ret: sig.ret.as_ref(),
+            expected: None,
+            def,
+        };
+        self.fn_body(head, &f.body, with_body);
+    }
+
+    /// Types a function's parameters, body and return. A named one is declared
+    /// before its body is checked, so it can call itself.
+    pub(crate) fn fn_body(&mut self, h: Head, body: &[Stmt], with_body: bool) -> Ty {
+        self.push_tyvars(h.tyvars);
+        let params: Vec<Ty> = h.params.iter().enumerate().map(|(i, p)| self.param_type(&h, i, p)).collect();
+        let meta = self.param_meta(h.params, &params);
+        let wanted_ret = h.expected.as_ref().filter(|_| h.name.is_some()).map(|f| f.ret.clone());
+        let mut ret = match h.ret {
+            Some(t) => self.annotation(t, h.at),
+            None => wanted_ret.unwrap_or_else(var),
+        };
+        let mut yields = None;
+        if has_yield(body) {
+            let elem = match (&*self.resolve(&ret), h.ret) {
+                (Type::Stream(x), _) => x.clone(),
+                (_, None) => var(),
+                _ => {
+                    let shown = self.pretty(&ret);
+                    self.error_try(
+                        h.at,
+                        format!("a generator returns Stream[T], not {shown}"),
+                        "fn firsts(xs: str[]) -> Stream[str] { ... yield x }",
+                    )
+                }
+            };
+            ret = stream(elem.clone());
+            yields = Some(elem);
+        }
+        let (tyvars, ordered) = h.tyvars.map(tyvar_names).unwrap_or_default();
+        let ty = Rc::new(Type::Fn(FnType { params: params.clone(), ret: ret.clone(), tyvars, ordered, meta, needs: vec![] }));
+        if let Some(name) = h.name {
+            self.bind(name, &ty, h.at.line, h.at.col);
+            let scope = self.scopes.last_mut().expect("the top level never closes");
+            scope.get_mut(name).into_iter().for_each(|b| b.def = Some(h.def));
+        }
+        if with_body {
+            let generator = yields.is_some();
+            let frame = Frame { ret: Some(ret.clone()), yields, def: h.def, provided: vec![], blocked: vec![] };
+            self.w.frames.push(frame);
+            self.in_scope(Scope::default(), |c| {
+                c.bind_params(h.params, &params);
+                c.stmts(body);
+            });
+            self.w.frames.pop();
+            let settled = self.resolve(&ret);
+            if !generator && !matches!(*settled, Type::Var(_) | Type::Nil) && !self.leaves(body) {
+                let whose = h.name.map(|n| format!(" '{n}'")).unwrap_or_default();
+                let shown = self.pretty(&settled);
+                self.error(h.at, format!("function{whose} can finish without returning {shown}"));
+            }
+            // Nothing was returned, so nothing is what it returns.
+            if let Type::Var(id) = &*ret {
+                if !self.w.subst.is_bound(*id) {
+                    self.w.subst.bind(*id, nil());
+                }
+            }
+        }
+        self.w.tyvars.pop();
+        ty
+    }
+
+    fn param_type(&mut self, h: &Head, i: usize, p: &Param) -> Ty {
+        if let Some(t) = &p.ty {
+            return self.annotation(t, h.at);
+        }
+        // What the function is passed to can say what it will be given.
+        let wanted = h.expected.as_ref().and_then(|f| f.params.get(i)).map(|t| self.resolve(t));
+        if let Some(t) = wanted.filter(|t| !matches!(**t, Type::Var(_))) {
+            return t;
+        }
+        let hint = match h.name {
+            Some(n) => format!("fn {n}({}: num, ...)", p.name),
+            None => "fn(x: num) { return x * 2 }".into(),
+        };
+        self.error_try(h.at, format!("parameter '{}' of {} needs a type annotation", p.name, h.what), hint)
+    }
+
+    /// Parameter names and how many a call must give. A default is checked
+    /// here, in the scope that declares the function.
+    pub(crate) fn param_meta(&mut self, params: &[Param], types: &[Ty]) -> FnMeta {
+        let mut required = None;
+        for (i, p) in params.iter().enumerate() {
+            let Some(default) = &p.default else { continue };
+            required.get_or_insert(i);
+            let have = self.expect_type(default, Some(&types[i]));
+            self.expect(default, &have, &types[i], &format!("the default for '{}'", p.name));
+        }
+        FnMeta { names: params.iter().map(|p| p.name.as_str().into()).collect(), required }
+    }
+
+    pub(crate) fn bind_params(&mut self, params: &[Param], types: &[Ty]) {
+        for (p, t) in params.iter().zip(types) {
+            match &p.pattern {
+                Some(pattern) => self.bind_pattern(pattern, t, false, &[]),
+                None => self.bind(&p.name, t, p.pos.line, p.pos.col),
+            }
+        }
+    }
+
+    /// The type of a function with no body to read.
+    pub(crate) fn signature(&mut self, sig: &Signature, what: &str) -> Ty {
+        self.push_tyvars(Some(&sig.tyvars));
+        let mut params = Vec::new();
+        for p in &sig.params {
+            params.push(match &p.ty {
+                Some(t) => self.annotation(t, sig.pos.into()),
+                None => self.error(sig.pos, format!("{what} '{}' needs a type", p.name)),
+            });
+        }
+        let meta = self.param_meta(&sig.params, &params);
+        let ret = sig.ret.as_ref().map_or_else(nil, |t| self.annotation(t, sig.pos.into()));
+        self.w.tyvars.pop();
+        let (tyvars, ordered) = tyvar_names(&sig.tyvars);
+        Rc::new(Type::Fn(FnType { params, ret, tyvars, ordered, meta, needs: vec![] }))
+    }
+
+    fn push_tyvars(&mut self, tyvars: Option<&TyVars>) {
+        let (names, ordered) = tyvars.map(tyvar_names).unwrap_or_default();
+        let param = |v: Name| {
+            let bounded = ordered.contains(&v);
+            (v.clone(), Rc::new(Type::Param(v, bounded)))
+        };
+        self.w.tyvars.push(names.into_iter().map(param).collect());
+    }
+
+    // ── flow ───────────────────────────────────────────────────────────
+
+    /// Whether a block always departs by its last statement. `fail` counts,
+    /// because it never comes back.
+    pub(crate) fn leaves(&self, block: &[Stmt]) -> bool {
+        let Some(last) = block.last() else { return false };
+        match &last.kind {
+            StmtKind::Return(_) | StmtKind::Break | StmtKind::Continue => true,
+            StmtKind::If { then, other, .. } => other.as_ref().is_some_and(|o| self.leaves(then) && self.leaves(o)),
+            StmtKind::Expr(e) => match &e.kind {
+                ExprKind::Call(f, _) => {
+                    matches!(&f.kind, ExprKind::Name(n) if n == "fail") && self.lookup("fail").is_none()
+                }
+                ExprKind::Match(_, arms) => arms
+                    .iter()
+                    .all(|a| a.guard.is_none() && matches!(&a.body, ArmBody::Block(b) if self.leaves(b))),
+                ExprKind::Provide(_, body) => self.leaves(body),
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    fn if_stmt(&mut self, cond: &Expr, then: &[Stmt], other: Option<&[Stmt]>) {
+        self.condition(cond);
+        let (yes, no) = self.narrowing(cond);
+        self.in_scope(yes.clone(), |c| c.stmts(then));
+        if let Some(other) = other {
+            self.in_scope(no.clone(), |c| c.stmts(other));
+        }
+        // A branch that always departs takes its own narrowing with it, so
+        // everything after runs under what the other one proved.
+        let (then_leaves, other_leaves) = (self.leaves(then), other.is_some_and(|o| self.leaves(o)));
+        if then_leaves != other_leaves {
+            let survivor = if then_leaves { no } else { yes };
+            self.scopes.last_mut().expect("the top level never closes").extend(survivor);
+        }
+    }
+
+    pub(crate) fn condition(&mut self, node: &Expr) {
+        let t = self.expr(node);
+        self.check_condition(node.into(), &t);
+    }
+
+    pub(crate) fn check_condition(&mut self, at: Span, t: &Ty) {
+        let t = widen(&self.resolve(t));
+        let shown = self.pretty(&t);
+        match &*t {
+            Type::Bool | Type::Var(_) => {}
+            Type::Dist(_) => {
+                let message = format!("branching on a distribution ({shown}) without a confidence level");
+                self.error_try(at, message, EVIDENCE_HINT);
+            }
+            Type::Col(x) if **x == Type::Bool => {
+                self.error_try(
+                    at,
+                    "a column of bools is many answers, and a condition wants one",
+                    "(t.x > 0).all() or (t.x > 0).any()",
+                );
+            }
+            Type::Opaque(n) if matches!(&**n, "Region" | "Clip") => {
+                self.error_try(at, "branching on perceptual evidence without a confidence level", "if r @ 0.8 { }");
+            }
+            _ => {
+                self.error(at, format!("condition must be a bool, got {shown}"));
+            }
+        }
+    }
+
+    /// What a condition proves about an optional, as the bindings its two
+    /// branches run under. `r.tax != missing` narrows the field, which rebinds
+    /// `r` to a record whose tax is present.
+    pub(crate) fn narrowing(&self, cond: &Expr) -> (Scope, Scope) {
+        match &cond.kind {
+            ExprKind::Unary(UnOp::Not, x) => {
+                let (yes, no) = self.narrowing(x);
+                (no, yes)
+            }
+            ExprKind::Binary(op @ (BinOp::And | BinOp::Or), a, b) => {
+                let ((mut yes, mut no), (yes_b, no_b)) = (self.narrowing(a), self.narrowing(b));
+                if *op == BinOp::And {
+                    yes.extend(yes_b);
+                    (yes, Scope::default())
+                } else {
+                    no.extend(no_b);
+                    (Scope::default(), no)
+                }
+            }
+            ExprKind::Binary(op @ (BinOp::Eq | BinOp::Ne), a, b) => {
+                let path = match (&a.kind, &b.kind) {
+                    (_, ExprKind::Missing) => access_path(a),
+                    (ExprKind::Missing, _) => access_path(b),
+                    _ => None,
+                };
+                let Some((root, binding)) = path.as_ref().and_then(|p| Some((p[0], self.lookup(p[0])?))) else {
+                    return Default::default();
+                };
+                let fields = &path.as_ref().expect("the root came from it")[1..];
+                let under = |present: bool| {
+                    let ty = self.narrow_path(&binding.ty, fields, present)?;
+                    Some(Scope::from_iter([(Name::from(root), Binding { ty, ..binding.clone() })]))
+                };
+                let (Some(present), Some(absent)) = (under(true), under(false)) else {
+                    return Default::default();
+                };
+                if *op == BinOp::Eq { (absent, present) } else { (present, absent) }
+            }
+            _ => Default::default(),
+        }
+    }
+
+    /// A type once the optional at the end of a field path is known to be
+    /// there, or known not to be. None when the path ends at no optional.
+    fn narrow_path(&self, t: &Ty, fields: &[&str], present: bool) -> Option<Ty> {
+        let t = self.resolve(t);
+        match (&*t, fields) {
+            (Type::Opt(inner), []) => Some(if present { inner.clone() } else { Rc::new(Type::Missing) }),
+            (Type::Record(r), [first, rest @ ..]) => {
+                let at = r.fields.iter().position(|f| &*f.name == *first)?;
+                let mut fields = r.fields.clone();
+                fields[at].ty = self.narrow_path(&fields[at].ty, rest, present)?;
+                Some(Rc::new(Type::Record(RecordType { fields })))
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn match_expr(&mut self, node: &Expr, subject: &Expr, arms: &[Arm], expected: Option<&Ty>) -> Ty {
+        let st = self.expr(subject);
+        let st = self.resolve(&st);
+        match &*widen(&st) {
+            Type::Dist(_) => {
+                let shown = self.pretty(&st);
+                return self.error_try(
+                    node,
+                    format!("match on a distribution ({shown}) needs a confidence level first"),
+                    "match (d > 3) @ 0.9 { true => ... }",
+                );
+            }
+            Type::Opaque(n) if matches!(&**n, "Region" | "Clip") => {
+                return self.error_try(
+                    node,
+                    "match on perceptual evidence needs a confidence level first",
+                    "match r @ 0.8 { true => ... }",
+                );
+            }
+            _ => {}
+        }
+        self.frame().blocked.push("a match arm");
+        let mut types = Vec::new();
+        let mut narrowed: Vec<String> = Vec::new();
+        let mut missing_taken = false;
+        let mut patterns_ok = true;
+        for arm in arms {
+            let mut subject = self.resolve(&st);
+            if let (true, Type::Opt(inner)) = (missing_taken, &*subject.clone()) {
+                subject = inner.clone();
+            }
+            let before = self.w.out.diags.len();
+            types.push(self.arm_type(arm, &subject, &narrowed, expected));
+            patterns_ok &= self.w.out.diags.len() == before;
+            // A guarded arm may decline the value, so it narrows nothing.
+            if arm.guard.is_none() {
+                missing_taken |= arm.pattern.kind == PatternKind::Missing;
+                if let PatternKind::Record(fields, _) = &arm.pattern.kind {
+                    let taken = fields.iter().filter(|(_, p)| p.kind == PatternKind::Missing);
+                    narrowed.extend(taken.map(|(n, _)| n.clone()));
+                }
+            }
+        }
+        self.frame().blocked.pop();
+        let result = self.arms_agree(arms, &types);
+        if patterns_ok && !matches!(*self.resolve(&st), Type::Var(_)) {
+            let (witness, unreachable) = check_match(&st, arms, &self.w.subst);
+            if let Some(w) = witness {
+                let message =
+                    if w == "_" { "match does not cover every case".into() } else { format!("match does not cover {w}") };
+                self.error_try(node, message, "add an arm, or end with _ => ...");
+            }
+            for i in unreachable {
+                self.error(arms[i].pos, "this arm is unreachable, earlier arms cover it");
+            }
+        }
+        self.resolve(&result)
+    }
+
+    fn arm_type(&mut self, arm: &Arm, subject: &Ty, narrowed: &[String], expected: Option<&Ty>) -> Ty {
+        self.in_scope(Scope::default(), |c| {
+            c.bind_pattern(&arm.pattern, subject, true, narrowed);
+            if let Some(guard) = &arm.guard {
+                c.condition(guard);
+            }
+            let t = match &arm.body {
+                ArmBody::Expr(e) => c.expect_type(e, expected),
+                ArmBody::Block(b) => c.block_value(b, expected),
+            };
+            c.resolve(&t)
+        })
+    }
+
+    /// The type of a block's trailing expression, or nil without one.
+    pub(crate) fn block_value(&mut self, body: &[Stmt], expected: Option<&Ty>) -> Ty {
+        let Some((last, rest)) = body.split_last() else { return nil() };
+        self.stmts(rest);
+        if let StmtKind::Expr(e) = &last.kind {
+            return self.expect_type(e, expected);
+        }
+        self.stmt(last);
+        // A block that always leaves never gives a value back.
+        nil()
+    }
+
+    fn arms_agree(&mut self, arms: &[Arm], types: &[Ty]) -> Ty {
+        // One nil arm makes the match a statement, and its values are dropped.
+        if types.iter().any(|t| **t == Type::Nil) {
+            return nil();
+        }
+        let result = var();
+        for (arm, t) in arms.iter().zip(types) {
+            if !self.w.subst.agree(t, &result) {
+                let (a, b) = (self.pretty(&result), self.pretty(t));
+                self.error(arm.pos, format!("match arms disagree: {a} and {b}"));
+            }
+        }
+        result
+    }
+
+    pub(crate) fn hole(&mut self, node: &Expr, expected: Option<&Ty>) -> Ty {
+        let required = expected.cloned().unwrap_or_else(var);
+        let mut scope = Vec::new();
+        for s in &self.scopes {
+            let mut names: Vec<_> = s.iter().map(|(n, b)| (n.clone(), b.ty.clone())).collect();
+            names.sort_by(|a, b| a.0.cmp(&b.0));
+            scope.extend(names);
+        }
+        self.w.out.holes.push(HoleFact { id: node.id, pos: node.pos, required: required.clone(), scope });
+        required
+    }
+
+    pub(crate) fn callee(&mut self, node: &Expr, callee: Callee) {
+        self.w.out.calls.insert(node.id, callee);
+    }
+}
+
+/// The part of a function that is not its body.
+pub(crate) struct Head<'a> {
+    pub at: Span,
+    /// None for one written as a value.
+    pub name: Option<&'a str>,
+    /// How a message names it.
+    pub what: String,
+    pub tyvars: Option<&'a TyVars>,
+    pub params: &'a [Param],
+    pub ret: Option<&'a TypeExpr>,
+    /// The type of the slot it is written into.
+    pub expected: Option<FnType>,
+    pub def: DefId,
+}
+
+pub(crate) fn tyvar_names(t: &TyVars) -> (Vec<Name>, Vec<Name>) {
+    let bounded = t.bounds.iter().filter(|(_, b)| b == "ord").map(|(n, _)| n.as_str().into());
+    (t.names.iter().map(|n| n.as_str().into()).collect(), bounded.collect())
+}
+
+/// The same type, saying what calling it reaches.
+fn with_needs(t: &Ty, needs: &[Name]) -> Ty {
+    match &**t {
+        Type::Fn(f) if f.needs != needs => Rc::new(Type::Fn(FnType { needs: needs.to_vec(), ..f.clone() })),
+        _ => t.clone(),
+    }
+}
+
+/// `sys` binds the operating system, so its declarations reach it even where
+/// they do not say so.
+fn native_needs(key: &str, name: &str) -> Vec<Name> {
+    let stem = key.rsplit([':', '/']).next().unwrap_or(key);
+    if stem.trim_end_matches(".mt") != "sys" {
+        return vec![];
+    }
+    let service = match name {
+        "env" | "cwd" | "sh" | "args" => "Proc",
+        "write" | "exists" | "mkdir" | "move" | "copy" => "Fs",
+        "random" => "Random",
+        _ => return vec![],
+    };
+    vec![service.into()]
+}
+
+/// The names along `r.tax.amount`, root first.
+fn access_path(e: &Expr) -> Option<Vec<&str>> {
+    match &e.kind {
+        ExprKind::Name(n) => Some(vec![n]),
+        ExprKind::Attr(x, name) => {
+            let mut path = access_path(x)?;
+            path.push(name);
+            Some(path)
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn literal_value(e: &Expr) -> Option<Const> {
+    Some(match &e.kind {
+        ExprKind::Num(n) => Const::Num(*n),
+        ExprKind::Dur(n) => Const::Dur(*n),
+        ExprKind::Str(s) => Const::Str(s.as_str().into()),
+        ExprKind::Bool(b) => Const::Bool(*b),
+        ExprKind::Unary(UnOp::Neg, x) => match x.kind {
+            ExprKind::Num(n) => Const::Num(-n),
+            _ => return None,
+        },
+        _ => return None,
+    })
+}
+
+pub(crate) fn span_of(line: u32, col: u32, name: &str) -> Span {
+    Span { line, col, end: col + name.chars().count() as u32 }
+}
+
+impl From<Pos> for Span {
+    fn from(p: Pos) -> Self {
+        Span { line: p.line, col: p.col, end: p.col + 1 }
+    }
+}
+
+impl From<&Expr> for Span {
+    fn from(e: &Expr) -> Self {
+        match &e.kind {
+            ExprKind::Name(n) => span_of(e.pos.line, e.pos.col, n),
+            _ => e.pos.into(),
+        }
+    }
+}
+
+impl From<&Pattern> for Span {
+    fn from(p: &Pattern) -> Self {
+        p.pos.into()
     }
 }
