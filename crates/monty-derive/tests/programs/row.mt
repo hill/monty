@@ -62,7 +62,10 @@ test "whatever is made up survives the table" {
 }
 
 @derive(Row(key: "code"))
-type Coupon = {code: str where len(it) >= 1, off: num = 0}
+type Coupon = {
+  code: str where len(it) >= 1,
+  off: num = 0,
+}
 
 test "any text can be looked for, whatever the key has to be" {
   let db = sqlite.memory()
