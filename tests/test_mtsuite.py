@@ -16,7 +16,14 @@ from monty.mttest import run_tests as _run_tests
 # The word "test" appears in the prose of files that declare none, so the
 # opening of a block is what selects a file.
 DECLARES_A_TEST = re.compile(r'^[ \t]*test "', re.MULTILINE)
-FILES = [p for p in _project_files() if DECLARES_A_TEST.search(p.read_text())]
+# Services, derives and `**` exist only in the Rust build, which tests these
+# files itself.
+RUST_ONLY = [Path("crates"), Path("demos"), Path("tests/operators.mt")]
+FILES = [
+    p
+    for p in _project_files()
+    if not any(p.is_relative_to(r) for r in RUST_ONLY) and DECLARES_A_TEST.search(p.read_text())
+]
 # Its foreign block points at a shared library that `just rust-demo` builds.
 NEEDS_BUILD = {"ffi_rust.mt": Path("examples/rust/target/release")}
 

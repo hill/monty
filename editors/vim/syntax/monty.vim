@@ -49,12 +49,12 @@ syn keyword montyType nil num ptr str
 syn match montyUserType "\<\u\w*\>"
 
 " >>> generated: builtins
-syn keyword montyBuiltin Column Map Set Table abs audio bernoulli boxplot cell cell_ptr
-syn keyword montyBuiltin cell_str choice chr colour connect density ess fail fields
-syn keyword montyBuiltin files floor gauss given hist image is_null json json_object
-syn keyword montyBuiltin json_of json_text len max mean min null num observe ord p paint
-syn keyword montyBuiltin print prob ptr_of range read rgb round sample sd seed serve
-syn keyword montyBuiltin slider stdin str tail uniform video watch
+syn keyword montyBuiltin Column Map Set Table abs audio bernoulli beside boxplot cell
+syn keyword montyBuiltin cell_ptr cell_str choice chr colour connect density ess fail
+syn keyword montyBuiltin fields files floor gauss given hist image is_null json
+syn keyword montyBuiltin json_object json_of json_text len max mean min null num observe
+syn keyword montyBuiltin ord p paint print prob ptr_of range read rgb round sample sd
+syn keyword montyBuiltin seed serve slider stdin str tail uniform video watch
 " <<< generated
 
 " Core constructors the generated list does not carry.

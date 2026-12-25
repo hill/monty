@@ -254,7 +254,9 @@ def test_semantic_diff_separates_spelling_body_and_interface_changes():
     assert interface["definitions"][0]["change"] == "interface"
 
 
-def test_dependents_come_from_resolved_references():
+def test_dependents_come_from_resolved_references(tmp_path, monkeypatch):
+    # The answer covers every monty file under the working directory.
+    monkeypatch.chdir(tmp_path)
     source = """\
 fn base(x: num) -> num { return x * 2 }
 fn middle(x: num) -> num { return base(x) }

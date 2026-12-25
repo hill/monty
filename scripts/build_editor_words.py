@@ -47,7 +47,9 @@ GROUPS = {
 FFI_TYPES = (set(ffi.PARAM_TYPES) | set(ffi.RETURN_TYPES)) - {"out"}
 
 TYPES = sorted(set(parser.TYPE_NAMES) | set(parser.WRAPPERS) | FFI_TYPES)
-BUILTINS = sorted(check.BUILTINS)
+# Only the Rust build has these, and the editors serve both.
+RUST_ONLY = {"beside"}
+BUILTINS = sorted(set(check.BUILTINS) | RUST_ONLY)
 METHODS = sorted({name for _, name in signatures.SIGNATURES})
 
 
