@@ -228,6 +228,10 @@ fn binary(e: &Expr, op: BinOp, a: Const, b: Const) -> Result<Const, Error> {
         (Sub, Num(x), Num(y)) => Num(x - y),
         (Mul, Num(x), Num(y)) => Num(x * y),
         (Div, Num(x), Num(y)) => Num(divided(*x, *y)?),
+        (Pow, Num(x), Num(y)) => match x.powf(*y) {
+            n if n.is_nan() || (*x == 0.0 && *y < 0.0) => return fail(e, format!("{x} ** {y} has no real answer")),
+            n => Num(n),
+        },
         // The sign follows the divisor.
         (Rem, Num(x), Num(y)) => {
             divided(*x, *y)?;

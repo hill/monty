@@ -31,6 +31,8 @@ pub enum Lit {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BinOp {
     Add, Sub, Mul, Div, Rem,
+    /// `**`, to the power of.
+    Pow,
     Eq, Ne, Lt, Le, Gt, Ge,
     And, Or, In,
     /// `~`, similarity.
@@ -49,7 +51,7 @@ impl BinOp {
     pub fn source(self) -> &'static str {
         use BinOp::*;
         match self {
-            Add => "+", Sub => "-", Mul => "*", Div => "/", Rem => "%",
+            Add => "+", Sub => "-", Mul => "*", Div => "/", Rem => "%", Pow => "**",
             Eq => "==", Ne => "!=", Lt => "<", Le => "<=", Gt => ">", Ge => ">=",
             And => "and", Or => "or", In => "in", Like => "~", At => "@", To => "to",
             Coalesce => "??", Bar => "|", BitAnd => "&", BitXor => "^", Shl => "<<", Shr => ">>",
@@ -150,6 +152,10 @@ pub enum ExprKind {
     Method(Box<Expr>, String, Args),
     Attr(Box<Expr>, String),
     Index(Box<Expr>, Box<Expr>),
+    /// The `x?` of `x?.f` and `x?.f()`, and only ever the receiver of an
+    /// `Attr` or a `Method`. When x is missing that node is missing too, and
+    /// its arguments are never evaluated.
+    Maybe(Box<Expr>),
     Slice(Box<Expr>, Option<Box<Expr>>, Option<Box<Expr>>),
     Pick(Box<Expr>, Box<Axis>, Box<Axis>),
     As { expr: Box<Expr>, ty: TypeExpr, optional: bool },

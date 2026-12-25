@@ -140,6 +140,11 @@ impl Checker {
         let ft = self.expr(f);
         let ft = self.resolve(&ft);
         if let (Some(b), false) = (builtin, matches!(*ft, Type::Fn(_) | Type::Var(_))) {
+            if let Type::Module(m) = &*ft {
+                let own = m.values.iter().any(|(n, _)| **n == *b);
+                let hint = if own { format!("{b}.{b}(...)") } else { format!("use \"...\" as another name") };
+                return self.error_try(node, format!("'{b}' is a module here, and hides the builtin '{b}'"), hint);
+            }
             let message = format!("'{b}' is a {} here, shadowing the builtin '{b}'", self.pretty(&ft));
             return self.error_try(node, message, "rename the binding");
         }

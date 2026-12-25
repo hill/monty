@@ -464,3 +464,11 @@ fn every_program_keeps_its_tree_and_reaches_a_fixed_point() {
         }
     }
 }
+
+#[test]
+fn a_function_block_the_author_broke_stays_broken() {
+    let broken = "run(db, fn() {\n  clear(db)\n  stop()\n})\n";
+    assert_eq!(format_source(broken).unwrap(), broken);
+    let joined = "run(db, fn() { clear(db) stop() })\n";
+    assert_eq!(format_source(joined).unwrap(), joined);
+}

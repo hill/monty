@@ -26,14 +26,16 @@ fn tier(op: BinOp) -> u8 {
         Shl | Shr => 12,
         Add | Sub => 13,
         Mul | Div | Rem => 14,
+        Pow => POWER,
     }
 }
 
 const NOT: u8 = 5;
 const COMPARE: u8 = 6;
 const UNARY: u8 = 15;
+const POWER: u8 = 16;
 /// A receiver, a call target or anything else that never needs brackets.
-const ATOMIC: u8 = 16;
+const ATOMIC: u8 = 17;
 
 fn precedence(e: &Expr) -> u8 {
     match &e.kind {
@@ -250,6 +252,12 @@ fn last_line(e: &Expr) -> u32 {
     last
 }
 
+fn first_line(e: &Expr) -> u32 {
+    let mut first = e.pos.line;
+    lines_of_expr(e, &mut |line| if line > 0 { first = first.min(line) });
+    first
+}
+
 fn lines_of_expr(e: &Expr, see: &mut dyn FnMut(u32)) {
     see(e.pos.line);
     match &e.kind {
@@ -271,7 +279,7 @@ fn lines_of_expr(e: &Expr, see: &mut dyn FnMut(u32)) {
         ExprKind::Record(items) => items.iter().for_each(|item| match item {
             RecordItem::Field(_, x) | RecordItem::Spread(x) => lines_of_expr(x, see),
         }),
-        ExprKind::Unary(_, x) | ExprKind::Attr(x, _) => lines_of_expr(x, see),
+        ExprKind::Unary(_, x) | ExprKind::Attr(x, _) | ExprKind::Maybe(x) => lines_of_expr(x, see),
         ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => {
             lines_of_expr(a, see);
             lines_of_expr(b, see);
@@ -570,7 +578,7 @@ impl<'a> Formatter<'a> {
     }
 
     fn attribute(&mut self, attr: &Attribute) -> Result<String> {
-        let args = self.arguments(&attr.args, &attr.named)?;
+        let args = self.arguments(attr.pos.line, &attr.args, &attr.named)?;
         Ok(if args.is_empty() { format!("@{}", attr.name) } else { format!("@{}({args})", attr.name) })
     }
 
@@ -844,7 +852,12 @@ impl<'a> Formatter<'a> {
             }
             ExprKind::Binary(op, a, b) => {
                 let left = self.left(a, own, Some(*op))?;
-                format!("{left} {} {}", op.source(), self.graded(b, own, *op != BinOp::Coalesce)?)
+                let right = match op {
+                    // The one operator whose right side takes a bare minus.
+                    BinOp::Pow => self.graded(b, UNARY, false)?,
+                    _ => self.graded(b, own, *op != BinOp::Coalesce)?,
+                };
+                format!("{left} {} {right}", op.source())
             }
             ExprKind::As { expr, ty, optional } => {
                 let mark = if *optional { "as?" } else { "as" };
@@ -881,7 +894,7 @@ impl<'a> Formatter<'a> {
         };
         // Neither of these chains to the left, so an equal operand needs
         // brackets to read back.
-        let right = matches!(op, Some(BinOp::Coalesce | BinOp::To));
+        let right = matches!(op, Some(BinOp::Coalesce | BinOp::To | BinOp::Pow));
         let inner = precedence(e);
         if evidence || swallows || (compares && is_range(e)) || inner < own || (right && inner == own) {
             return Ok(format!("({})", self.expr(e)?));
@@ -922,17 +935,15 @@ impl<'a> Formatter<'a> {
             ExprKind::List(items) => self.list(e, items)?,
             ExprKind::Tuple(items) => format!("({})", self.each(items)?.join(", ")),
             ExprKind::Record(items) => {
-                let mut parts = Vec::new();
-                for item in items {
-                    parts.push(match item {
-                        RecordItem::Spread(x) => format!("...{}", self.expr(x)?),
-                        RecordItem::Field(name, x) => {
-                            let name = if is_name(name) { name.clone() } else { string(name) };
-                            format!("{name}: {}", self.expr(x)?)
-                        }
-                    });
-                }
-                format!("{{{}}}", parts.join(", "))
+                let items: Vec<(String, &Expr)> = items
+                    .iter()
+                    .map(|item| match item {
+                        RecordItem::Spread(x) => ("...".to_string(), x),
+                        RecordItem::Field(name, x) if is_name(name) => (format!("{name}: "), x),
+                        RecordItem::Field(name, x) => (format!("{}: ", string(name)), x),
+                    })
+                    .collect();
+                format!("{{{}}}", self.items(e.pos.line, &items)?)
             }
             ExprKind::Call(f, args) => {
                 let target = self.graded(f, ATOMIC, false)?;
@@ -942,6 +953,7 @@ impl<'a> Formatter<'a> {
                 let target = format!("{}.{name}", self.receiver(obj)?);
                 self.call(e, target, args)?
             }
+            ExprKind::Maybe(x) => format!("{}?", self.receiver(x)?),
             ExprKind::Attr(obj, name) => format!("{}.{name}", self.receiver(obj)?),
             ExprKind::Index(obj, key) => {
                 format!("{}[{}]", self.graded(obj, ATOMIC, false)?, self.expr(key)?)
@@ -986,12 +998,33 @@ impl<'a> Formatter<'a> {
         items.iter().map(|x| self.expr(x)).collect()
     }
 
-    fn arguments(&mut self, args: &[Expr], named: &[(String, Expr)]) -> Result<String> {
-        let mut out = self.each(args)?;
-        for (name, value) in named {
-            out.push(format!("{name}: {}", self.expr(value)?));
+    fn arguments(&mut self, open: u32, args: &[Expr], named: &[(String, Expr)]) -> Result<String> {
+        let args = args.iter().map(|x| (String::new(), x));
+        let named = named.iter().map(|(name, x)| (format!("{name}: "), x));
+        self.items(open, &args.chain(named).collect::<Vec<_>>())
+    }
+
+    /// What goes between a pair of brackets, each item with the label before
+    /// it. `open` is the opening bracket's line. When the author began the
+    /// items on a line below it they stay on the lines they were written on.
+    fn items(&mut self, open: u32, items: &[(String, &Expr)]) -> Result<String> {
+        if items.first().is_none_or(|(_, x)| first_line(x) <= open) {
+            let all: Result<Vec<_>> = items.iter().map(|(label, x)| Ok(label.clone() + &self.expr(x)?)).collect();
+            return Ok(all?.join(", "));
         }
-        Ok(out.join(", "))
+        self.indent += 1;
+        let mut rows: Vec<(u32, Vec<String>)> = Vec::new();
+        for (label, x) in items {
+            let (line, text) = (first_line(x), label.clone() + &self.expr(x)?);
+            match rows.last_mut() {
+                Some((last, row)) if *last == line => row.push(text),
+                _ => rows.push((line, vec![text])),
+            }
+        }
+        self.indent -= 1;
+        let inner = pad(self.indent + 1);
+        let rows: String = rows.iter().map(|(_, row)| format!("{inner}{},\n", row.join(", "))).collect();
+        Ok(format!("\n{rows}{}", pad(self.indent)))
     }
 
     /// What goes before a dot. A number reads its own dot, so 3.twice()
@@ -1006,14 +1039,14 @@ impl<'a> Formatter<'a> {
     fn call(&mut self, e: &Expr, target: String, args: &Args) -> Result<String> {
         let (subject, rest) = match (args.piped, args.positional.split_first()) {
             (Pipe::None, _) | (_, None) => {
-                return Ok(format!("{target}({})", self.arguments(&args.positional, &args.named)?))
+                return Ok(format!("{target}({})", self.arguments(e.pos.line, &args.positional, &args.named)?))
             }
             (_, Some(split)) => split,
         };
         let left = self.graded(subject, ATOMIC, false)?;
         let step = match args.piped {
             Pipe::Bare => format!("|> {target}"),
-            _ => format!("|> {target}({})", self.arguments(rest, &args.named)?),
+            _ => format!("|> {target}({})", self.arguments(e.pos.line, rest, &args.named)?),
         };
         Ok(if last_line(subject) == e.pos.line {
             format!("{left} {step}")
@@ -1079,7 +1112,9 @@ impl<'a> Formatter<'a> {
         if let (true, [Stmt { kind: StmtKind::Return(Some(value)), .. }]) = (f.arrow, f.body.as_slice()) {
             return Ok(format!("{head} => {}", self.expr(value)?));
         }
-        if self.breaks_apart(&f.body)? {
+        // Two statements the author put on their own lines stay there.
+        let broken = f.body.len() > 1 && f.body[0].pos.line < end;
+        if broken || self.breaks_apart(&f.body)? {
             let lines = self.capture(&f.body, self.indent + 1, end)?;
             return Ok(wrapped(&format!("{head} {{"), lines, self.indent));
         }

@@ -219,7 +219,7 @@ impl Checker {
                 }
                 args.positional.iter().chain(args.named.iter().map(|(_, v)| v)).for_each(|a| self.pure_pred(a));
             }
-            ExprKind::Unary(_, x) | ExprKind::Attr(x, _) => self.pure_pred(x),
+            ExprKind::Unary(_, x) | ExprKind::Attr(x, _) | ExprKind::Maybe(x) => self.pure_pred(x),
             ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => {
                 self.pure_pred(a);
                 self.pure_pred(b);

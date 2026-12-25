@@ -52,37 +52,150 @@ layer client(base: str): Users {
   }
 }
 
-let _GET_SPEC = {operationId: "get", summary: "One person", parameters: [
-  json_of({name: "id", in: "path", required: true, description: "which one", schema: {type: "number"}}),
-], responses: {"200": {description: "Done", content: {"application/json": {schema: {"$ref": "#/components/schemas/User"}}}}, "404": {description: "There is none"}, "400": {description: "What did not fit, as a list of issues"}}}
+let _GET_SPEC = {
+  operationId: "get",
+  summary: "One person",
+  parameters: [
+    json_of({
+      name: "id",
+      in: "path",
+      required: true,
+      description: "which one",
+      schema: {type: "number"},
+    }),
+  ],
+  responses: {
+    "200": {
+      description: "Done",
+      content: {"application/json": {schema: {"$ref": "#/components/schemas/User"}}},
+    },
+    "404": {description: "There is none"},
+    "400": {description: "What did not fit, as a list of issues"},
+  },
+}
 
-let _LIST_SPEC = {operationId: "list", summary: "Everyone whose name holds some text", parameters: [
-  json_of({name: "q", in: "query", required: false, schema: {type: "string"}}),
-  json_of({name: "limit", in: "query", required: false, schema: {type: "number", default: 20}}),
-  json_of({name: "roles", in: "query", required: false, schema: {type: "array", items: {type: "string"}}}),
-], responses: {"200": {description: "Done", content: {"application/json": {schema: {type: "array", items: {"$ref": "#/components/schemas/User"}}}}}, "400": {description: "What did not fit, as a list of issues"}}}
+let _LIST_SPEC = {
+  operationId: "list",
+  summary: "Everyone whose name holds some text",
+  parameters: [
+    json_of({name: "q", in: "query", required: false, schema: {type: "string"}}),
+    json_of({
+      name: "limit",
+      in: "query",
+      required: false,
+      schema: {type: "number", default: 20},
+    }),
+    json_of({
+      name: "roles",
+      in: "query",
+      required: false,
+      schema: {type: "array", items: {type: "string"}},
+    }),
+  ],
+  responses: {
+    "200": {
+      description: "Done",
+      content: {
+        "application/json": {
+          schema: {type: "array", items: {"$ref": "#/components/schemas/User"}},
+        },
+      },
+    },
+    "400": {description: "What did not fit, as a list of issues"},
+  },
+}
 
-let _ADD_SPEC = {operationId: "add", requestBody: {required: true, content: {"application/json": {schema: {"$ref": "#/components/schemas/Draft"}}}}, responses: {"200": {description: "Done", content: {"application/json": {schema: {"$ref": "#/components/schemas/User"}}}}, "400": {description: "What did not fit, as a list of issues"}}}
+let _ADD_SPEC = {
+  operationId: "add",
+  requestBody: {
+    required: true,
+    content: {"application/json": {schema: {"$ref": "#/components/schemas/Draft"}}},
+  },
+  responses: {
+    "200": {
+      description: "Done",
+      content: {"application/json": {schema: {"$ref": "#/components/schemas/User"}}},
+    },
+    "400": {description: "What did not fit, as a list of issues"},
+  },
+}
 
-let _RENAME_SPEC = {operationId: "rename", parameters: [
-  json_of({name: "id", in: "path", required: true, schema: {type: "number"}}),
-], requestBody: {required: true, content: {"application/json": {schema: {"$ref": "#/components/schemas/Draft"}}}}, responses: {"200": {description: "Done", content: {"application/json": {schema: {"$ref": "#/components/schemas/User"}}}}, "400": {description: "What did not fit, as a list of issues"}}}
+let _RENAME_SPEC = {
+  operationId: "rename",
+  parameters: [
+    json_of({name: "id", in: "path", required: true, schema: {type: "number"}}),
+  ],
+  requestBody: {
+    required: true,
+    content: {"application/json": {schema: {"$ref": "#/components/schemas/Draft"}}},
+  },
+  responses: {
+    "200": {
+      description: "Done",
+      content: {"application/json": {schema: {"$ref": "#/components/schemas/User"}}},
+    },
+    "400": {description: "What did not fit, as a list of issues"},
+  },
+}
 
-let _REMOVE_SPEC = {operationId: "remove", parameters: [
-  json_of({name: "id", in: "path", required: true, schema: {type: "number"}}),
-], responses: {"204": {description: "Done"}, "400": {description: "What did not fit, as a list of issues"}}}
+let _REMOVE_SPEC = {
+  operationId: "remove",
+  parameters: [
+    json_of({name: "id", in: "path", required: true, schema: {type: "number"}}),
+  ],
+  responses: {
+    "204": {description: "Done"},
+    "400": {description: "What did not fit, as a list of issues"},
+  },
+}
 
-let _VISITS_SPEC = {operationId: "visits", parameters: [
-  json_of({name: "id", in: "path", required: true, schema: {type: "number"}}),
-], responses: {"200": {description: "Done", content: {"text/event-stream": {schema: {type: "number"}}}}, "400": {description: "What did not fit, as a list of issues"}}}
+let _VISITS_SPEC = {
+  operationId: "visits",
+  parameters: [
+    json_of({name: "id", in: "path", required: true, schema: {type: "number"}}),
+  ],
+  responses: {
+    "200": {
+      description: "Done",
+      content: {"text/event-stream": {schema: {type: "number"}}},
+    },
+    "400": {description: "What did not fit, as a list of issues"},
+  },
+}
 
-let _USER_SCHEMA = {type: "object", properties: {id: {type: "number"}, name: {type: "string", minLength: 1}, role: {enum: ["admin", "member"], default: "member"}, boss: {type: "number"}}, required: ["id", "name"]}
+let _USER_SCHEMA = {
+  type: "object",
+  properties: {
+    id: {type: "number"},
+    name: {type: "string", minLength: 1},
+    role: {enum: ["admin", "member"], default: "member"},
+    boss: {type: "number"},
+  },
+  required: ["id", "name"],
+}
 
-let _DRAFT_SCHEMA = {type: "object", properties: {name: {type: "string", minLength: 1}}, required: ["name"]}
+let _DRAFT_SCHEMA = {
+  type: "object",
+  properties: {name: {type: "string", minLength: 1}},
+  required: ["name"],
+}
 
 ## The OpenAPI description of this service.
 fn openapi() -> Json {
-  return json_of({openapi: "3.1.0", info: {title: "Users", version: "1", description: "The people who use the thing."}, paths: {"/users/{id}": {get: _GET_SPEC, put: _RENAME_SPEC, delete: _REMOVE_SPEC}, "/users": {get: _LIST_SPEC, post: _ADD_SPEC}, "/users/{id}/visits": {get: _VISITS_SPEC}}, components: {schemas: {User: _USER_SCHEMA, Draft: _DRAFT_SCHEMA}}})
+  return json_of({
+    openapi: "3.1.0",
+    info: {
+      title: "Users",
+      version: "1",
+      description: "The people who use the thing.",
+    },
+    paths: {
+      "/users/{id}": {get: _GET_SPEC, put: _RENAME_SPEC, delete: _REMOVE_SPEC},
+      "/users": {get: _LIST_SPEC, post: _ADD_SPEC},
+      "/users/{id}/visits": {get: _VISITS_SPEC},
+    },
+    components: {schemas: {User: _USER_SCHEMA, Draft: _DRAFT_SCHEMA}},
+  })
 }
 
 fn _answer_get(request: http.Request) -> http.Response {
@@ -164,14 +277,38 @@ layer client(base_: str): Pages {
   }
 }
 
-let _FETCH_SPEC = {operationId: "fetch", parameters: [
-  json_of({name: "http", in: "query", required: true, schema: {type: "string"}}),
-  json_of({name: "base", in: "query", required: true, schema: {type: "string"}}),
-], responses: {"200": {description: "Done", content: {"application/json": {schema: {type: "string"}}}}, "400": {description: "What did not fit, as a list of issues"}}}
+let _FETCH_SPEC = {
+  operationId: "fetch",
+  parameters: [
+    json_of({
+      name: "http",
+      in: "query",
+      required: true,
+      schema: {type: "string"},
+    }),
+    json_of({
+      name: "base",
+      in: "query",
+      required: true,
+      schema: {type: "string"},
+    }),
+  ],
+  responses: {
+    "200": {
+      description: "Done",
+      content: {"application/json": {schema: {type: "string"}}},
+    },
+    "400": {description: "What did not fit, as a list of issues"},
+  },
+}
 
 ## The OpenAPI description of this service.
 fn openapi() -> Json {
-  return json_of({openapi: "3.1.0", info: {title: "Pages", version: "1"}, paths: {"/fetch": {get: _FETCH_SPEC}}})
+  return json_of({
+    openapi: "3.1.0",
+    info: {title: "Pages", version: "1"},
+    paths: {"/fetch": {get: _FETCH_SPEC}},
+  })
 }
 
 fn _answer_fetch(request: http.Request) -> http.Response {

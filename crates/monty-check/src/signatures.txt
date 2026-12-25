@@ -4,6 +4,7 @@ T[].reduce(f: fn(U, T) -> U, start: U) -> U         | fold the list down to one 
 str[].join(separator: str) -> str                   | one string, the inverse of split
 T[].tally() -> {count: num, value: T}[]             | how many of each value, commonest first, ties in first-seen order
 T[].sort(*, by?: fn(T) -> K, desc?: bool) -> T[]    | stable, ascending unless desc, by a key where the elements have no order
+T[].stream() -> Stream[T]                           | the elements one at a time, for a function that reads a stream
 T[].reverse() -> T[]                                | back to front
 T[].first() -> T?                                   | the first element, missing when empty
 T[].last() -> T?                                    | the last element, missing when empty

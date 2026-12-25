@@ -90,7 +90,7 @@ fn every_program_here_is_accepted() {
         let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let caught = ["error_convert.mt", "error_divide.mt", "error_fail.mt", "error_runtime.mt"];
         let skip = name.starts_with("error_") && !caught.contains(&&*name);
-        if skip || name == "prelude.mt" || path.ends_with("monty/builtins.mt") {
+        if skip || name == "prelude.mt" || name == "builtins.mt" {
             continue;
         }
         let source = fs::read_to_string(&path).expect("a readable file");

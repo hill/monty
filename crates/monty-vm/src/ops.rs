@@ -49,7 +49,7 @@ enum Nums<'a> {
     Many(&'a [f64]),
 }
 
-fn zip<T>(a: &Nums, b: &Nums, f: impl Fn(f64, f64) -> T) -> Vec<T> {
+fn zip<T>(a: &Nums, b: &Nums, mut f: impl FnMut(f64, f64) -> T) -> Vec<T> {
     match (a, b) {
         (Nums::Many(a), Nums::Many(b)) => a.iter().zip(*b).map(|(x, y)| f(*x, *y)).collect(),
         (Nums::Many(a), Nums::One(y)) => a.iter().map(|x| f(*x, *y)).collect(),
@@ -195,8 +195,18 @@ fn holds(op: BinOp, o: Ordering) -> bool {
     }
 }
 
+/// `x ** y`, when that is a real number.
+fn pow(x: f64, y: f64) -> Option<f64> {
+    if y == 2.0 {
+        return Some(x * x);
+    }
+    let v = x.powf(y);
+    let lost = v.is_nan() && !x.is_nan() && !y.is_nan();
+    (!lost && !(x == 0.0 && y < 0.0)).then_some(v)
+}
+
 fn is_arithmetic(op: BinOp) -> bool {
-    matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem)
+    matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem | BinOp::Pow)
 }
 
 impl Machine {
@@ -311,6 +321,10 @@ impl Machine {
                     BinOp::Sub => x - y,
                     BinOp::Mul => x * y,
                     BinOp::Div => x / y,
+                    BinOp::Pow => match pow(*x, *y) {
+                        Some(v) => v,
+                        None => return err(format!("{} ** {} has no real answer", self.pretty(a), self.pretty(b))),
+                    },
                     _ => rem(*x, *y),
                 }))
             }
@@ -448,6 +462,15 @@ impl Machine {
                 };
                 if zero {
                     return err("division by zero");
+                }
+            }
+            if op == BinOp::Pow {
+                // A power with no real answer falls to the walk below, which
+                // names the numbers in its error.
+                let mut real = true;
+                let out = zip(&a, &b, |x, y| pow(x, y).unwrap_or_else(|| { real = false; 0.0 }));
+                if real {
+                    return nums(out);
                 }
             }
             match op {

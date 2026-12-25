@@ -1519,7 +1519,7 @@ fn written_out(e: &Expr) -> bool {
     match &e.kind {
         ExprKind::Num(_) => true,
         ExprKind::Unary(UnOp::Neg, x) => written_out(x),
-        ExprKind::Binary(Add | Sub | Mul | Div | Rem, a, b) => written_out(a) && written_out(b),
+        ExprKind::Binary(Add | Sub | Mul | Div | Rem | Pow, a, b) => written_out(a) && written_out(b),
         _ => false,
     }
 }

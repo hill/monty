@@ -323,6 +323,13 @@ impl Machine {
                 }
                 Value::str(out)
             }
+            (sym::STREAM, []) => {
+                let (items, mut at) = (l.clone(), 0);
+                Value::object(Stream::new("list", move |_| {
+                    at += 1;
+                    Ok(items.borrow().get(at - 1))
+                }))
+            }
             (sym::TALLY, []) => {
                 let mut counts: IndexMap<Key, f64, FxBuildHasher> = Default::default();
                 for v in l.borrow().to_values() {

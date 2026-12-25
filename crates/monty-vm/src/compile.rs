@@ -176,6 +176,8 @@ pub struct Compiler<'a> {
     /// The line every instruction carries there, since the text it came from
     /// is nowhere a reader can look.
     pinned: Option<u32>,
+    /// The jumps of the `x?` receivers whose field or call is not finished.
+    chain: Vec<usize>,
     /// How many functions lie outside the module being compiled.
     floor: usize,
     before: Vec<&'a Block>,
@@ -205,6 +207,7 @@ pub fn compile<'a>(
         declared: globals.own_names().iter().map(|n| n.to_string()).collect(),
         outer: None,
         pinned: None,
+        chain: Vec::new(),
         floor: 0,
         before: vec![],
         after: vec![],
@@ -232,6 +235,7 @@ pub fn predicate(expr: &Expr, names: &[Rc<str>], globals: &Rc<Globals>, linker: 
         declared: HashSet::new(),
         outer: None,
         pinned: None,
+        chain: Vec::new(),
         floor: 0,
         before: vec![],
         after: vec![],
@@ -1555,6 +1559,19 @@ impl<'a> Compiler<'a> {
         index(self.f().fields.len(), self.line)
     }
 
+    /// Lands the jump of an `x?` receiver, with missing as the answer.
+    fn or_missing(&mut self, receiver: &Expr, d: Reg) -> Result<()> {
+        if !matches!(receiver.kind, ExprKind::Maybe(_)) {
+            return Ok(());
+        }
+        let missed = self.chain.pop().expect("an x? leaves a jump behind");
+        let done = self.emit(Op::Jump { to: 0 });
+        self.patch_here(vec![missed])?;
+        let k = self.constant(Value::Missing);
+        self.emit(Op::Const { d, k });
+        self.patch_here(vec![done])
+    }
+
     /// The register an expression's value is in: the variable's own when it
     /// is a plain local, and otherwise `scratch` or a new temporary.
     fn operand(&mut self, e: &Expr, scratch: Option<Reg>) -> Result<Reg> {
@@ -1660,12 +1677,21 @@ impl<'a> Compiler<'a> {
                 self.emit(Op::Near { d, s });
             }
             ExprKind::Call(callee, args) => self.call(e, callee, args, d)?,
-            ExprKind::Method(obj, name, args) => self.method(e, obj, name, args, d)?,
+            ExprKind::Method(obj, name, args) => {
+                self.method(e, obj, name, args, d)?;
+                self.or_missing(obj, d)?;
+            }
+            ExprKind::Maybe(x) => {
+                self.to(x, d)?;
+                let jump = self.emit(Op::JMissing { s: d, to: 0 });
+                self.chain.push(jump);
+            }
             ExprKind::Attr(obj, name) => {
                 let s = self.operand(obj, Some(d))?;
                 let i = self.field_site(name)?;
                 self.line = line;
                 self.emit(Op::Field { d, s, i });
+                self.or_missing(obj, d)?;
             }
             ExprKind::Index(obj, key) => {
                 if let ExprKind::Attr(owner, name) = &obj.kind {

@@ -1,7 +1,7 @@
 //! The type of every expression that is not a call.
 
 use crate::algebra::{
-    any_inner, boolean, contains_param, dist, dur, list, multiply, num, numeric, opaque, opt, orderable, record, short, text, var, widen,
+    any_inner, boolean, contains_param, dist, dur, list, multiply, num, numeric, opaque, opt, orderable, raise, record, short, text, var, widen,
 };
 use crate::checker::{literal_value, span_of, Checker, Head, Scope, JSON_HINT};
 use crate::effects::Span;
@@ -64,12 +64,9 @@ fn element(t: &Ty) -> Ty {
 /// against the whole slot.
 fn open(e: &Expr) -> bool {
     match &e.kind {
-        ExprKind::Hole => true,
+        ExprKind::Hole | ExprKind::Missing | ExprKind::Record(_) => true,
         ExprKind::Fn(f) => f.params.iter().any(|p| p.ty.is_none()),
-        ExprKind::List(xs) | ExprKind::Tuple(xs) => xs.iter().any(open),
-        ExprKind::Record(items) => {
-            items.iter().any(|i| matches!(i, RecordItem::Field(_, x) | RecordItem::Spread(x) if open(x)))
-        }
+        ExprKind::List(xs) | ExprKind::Tuple(xs) => xs.is_empty() || xs.iter().any(open),
         ExprKind::Unary(_, x) => open(x),
         ExprKind::Binary(_, a, b) => open(a) || open(b),
         ExprKind::If { then, other, .. } => open(then) || open(other),
@@ -93,7 +90,12 @@ impl Checker {
 
     /// Types an expression for a slot that wants `expected`.
     pub(crate) fn expect_type(&mut self, node: &Expr, expected: Option<&Ty>) -> Ty {
-        let expected = expected.filter(|_| open(node)).map(|t| self.resolve(t));
+        let mut expected = expected.filter(|_| open(node)).map(|t| self.resolve(t));
+        // A literal is present, so an optional slot asks it for what it holds.
+        let literal = matches!(node.kind, ExprKind::List(_) | ExprKind::Tuple(_) | ExprKind::Record(_) | ExprKind::Fn(_));
+        if let (true, Some(Type::Opt(inner))) = (literal, expected.as_deref()) {
+            expected = Some(self.resolve(inner));
+        }
         let t = self.infer(node, expected.as_ref());
         self.w.out.types.insert(node.id, t.clone());
         t
@@ -163,16 +165,40 @@ impl Checker {
                 self.binary(node, *op, &lt, &rt)
             }
             ExprKind::Call(f, args) => self.call(node, f, args),
-            ExprKind::Method(obj, name, args) => self.method(node, obj, name, args),
+            ExprKind::Method(obj, name, args) => {
+                let t = self.method(node, obj, name, args);
+                self.or_missing(obj, t)
+            }
             ExprKind::Match(subject, arms) => self.match_expr(node, subject, arms, expected),
             ExprKind::If { cond, then, other } => self.if_expr(node, cond, then, other, expected),
             ExprKind::As { expr, ty, optional } => self.as_expr(node, expr, ty, *optional),
-            ExprKind::Attr(obj, name) => self.attr(node, obj, name),
+            ExprKind::Attr(obj, name) => {
+                let t = self.attr(node, obj, name);
+                self.or_missing(obj, t)
+            }
+            ExprKind::Maybe(x) => {
+                let t = self.known(x);
+                match &*t {
+                    Type::Opt(inner) => self.resolve(inner),
+                    Type::Var(_) => t,
+                    _ => {
+                        let message = format!("?. wants a value that may be missing, got {}", self.pretty(&t));
+                        self.error_try(node, message, "use a plain dot")
+                    }
+                }
+            }
             ExprKind::Index(obj, index) => self.index(node, obj, index),
             ExprKind::Slice(obj, start, stop) => self.slice(node, obj, [start.as_deref(), stop.as_deref()]),
             ExprKind::Pick(obj, x, y) => self.pick(node, obj, [x, y]),
             ExprKind::Provide(layers, body) => self.provide(layers, body, expected),
         }
+    }
+
+    /// What a field or a call gives when its receiver is `x?`.
+    fn or_missing(&mut self, receiver: &Expr, t: Ty) -> Ty {
+        let t = self.resolve(&t);
+        let settled = matches!(*t, Type::Opt(_) | Type::Var(_) | Type::Nil);
+        if settled || !matches!(receiver.kind, ExprKind::Maybe(_)) { t } else { opt(t) }
     }
 
     // ── names and literals ─────────────────────────────────────────────
@@ -225,12 +251,16 @@ impl Checker {
     }
 
     fn list_expr(&mut self, items: &[Expr], expected: Option<&Ty>) -> Ty {
-        let elem = match expected.map(|t| &**t) {
+        let wanted = match expected.map(|t| &**t) {
             Some(Type::List(x)) => x.clone(),
             _ => var(),
         };
-        for item in items {
-            let t = self.expect_type(item, Some(&elem));
+        let types: Vec<Ty> = items.iter().map(|item| self.expect_type(item, Some(&wanted))).collect();
+        // Items short of what is wanted may still be literals that fit it,
+        // which whoever wants the list judges one by one.
+        let fits = types.iter().all(|t| self.w.subst.assignable(t, &wanted));
+        let elem = if fits { wanted } else { var() };
+        for (item, t) in items.iter().zip(types) {
             if !self.w.subst.assignable(&t, &elem) {
                 let (have, want) = (self.pretty(&t), self.pretty(&elem));
                 self.error(item, format!("list elements must share a type, got {have} in a list[{want}]"));
@@ -254,7 +284,11 @@ impl Checker {
                 RecordItem::Field(name, v) => {
                     let want = wanted.as_ref().and_then(|r| r.get(name)).map(|f| f.ty.clone());
                     let t = self.expect_type(v, want.as_ref());
-                    put(name.as_str().into(), self.resolve(&t));
+                    let t = self.resolve(&t);
+                    // Nothing else holds a record being written, so a field
+                    // can take the wider type it is wanted at.
+                    let wider = want.filter(|w| self.w.subst.assignable(&t, w));
+                    put(name.as_str().into(), wider.map_or(t, |w| self.resolve(&w)));
                 }
                 RecordItem::Spread(v) => {
                     let t = self.known(v);
@@ -580,6 +614,9 @@ impl Checker {
                 }
             }
             ExprKind::Index(obj, index) => self.assign_index(target, obj, index, value, vt),
+            ExprKind::Attr(obj, _) if matches!(obj.kind, ExprKind::Maybe(_)) => {
+                self.error_try(target, "cannot assign through ?.", "test for missing first");
+            }
             ExprKind::Attr(obj, name) => self.assign_attr(target, obj, name, value, vt),
             _ => {
                 self.error(target, "cannot assign to this");
@@ -781,7 +818,7 @@ impl Checker {
                 let (a, b) = (self.pretty(lt), self.pretty(rt));
                 self.error_try(node, format!("'to' wants two numbers, got {a} and {b}"), "10 to 100")
             }
-            Add | Sub | Mul | Div | Rem => self.arith(node, op, lt, rt),
+            Add | Sub | Mul | Div | Rem | Pow => self.arith(node, op, lt, rt),
             Eq | Ne => self.equality(node, lt, rt),
             Lt | Le | Gt | Ge => self.ordering(node, op, lt, rt),
             Coalesce => unreachable!("handled before widening"),
@@ -798,7 +835,7 @@ impl Checker {
             self.expect(&detached(node), lt, &element(rt), "'in'");
             return boolean();
         }
-        if !matches!(op, Add | Sub | Mul | Div | Rem | Eq | Ne | Lt | Le | Gt | Ge | And | Or) {
+        if !matches!(op, Add | Sub | Mul | Div | Rem | Pow | Eq | Ne | Lt | Le | Gt | Ge | And | Or) {
             return self.error(node, format!("{sign} does not work on a column"));
         }
         if matches!(**lt, Type::List(_)) || matches!(**rt, Type::List(_)) {
@@ -940,6 +977,7 @@ impl Checker {
             let t = match op {
                 Mul => multiply(&a, &b, 1),
                 Div => multiply(&a, &b, -1),
+                Pow => return self.power(node, &a, &b, lift),
                 _ if self.w.subst.assignable(&a, &b) => self.resolve(&a),
                 _ => return self.unit_error(node, op, lt, rt),
             };
@@ -963,6 +1001,33 @@ impl Checker {
             return self.error_try(node, message, "d / 1s is a duration as a plain number of seconds");
         }
         self.error(node, message)
+    }
+
+    /// A unit is raised along with its number, so the power has to be written
+    /// out, and has to leave every unit with a whole power of its own.
+    fn power(&mut self, node: &Expr, base: &Ty, exponent: &Ty, lift: bool) -> Ty {
+        if !matches!(**exponent, Type::Num) {
+            let message = format!("a power is a plain number, got {}", self.pretty(exponent));
+            return self.error(node, message);
+        }
+        if !matches!(**base, Type::Quantity(_)) {
+            return lifted(num(), lift);
+        }
+        let written = match &node.kind {
+            ExprKind::Binary(_, _, right) => literal_value(right),
+            _ => None,
+        };
+        let raised = match written {
+            Some(Const::Num(n)) => raise(base, n),
+            _ => None,
+        };
+        match raised {
+            Some(t) => lifted(t, lift),
+            None => {
+                let message = format!("cannot raise {} to this power", self.pretty(base));
+                self.error_try(node, message, "write the power as a number that leaves whole units, x ** 2")
+            }
+        }
     }
 
     fn unit_error(&mut self, node: &Expr, op: BinOp, lt: &Ty, rt: &Ty) -> Ty {
@@ -1182,7 +1247,11 @@ impl Checker {
 
     pub(crate) fn drop_args(&mut self, args: &Args) {
         for a in args.positional.iter().chain(args.named.iter().map(|(_, v)| v)) {
-            self.expr(a);
+            // Only the call could have said what its parameters are.
+            let waiting = matches!(&a.kind, ExprKind::Fn(f) if f.params.iter().any(|p| p.ty.is_none()));
+            if !waiting {
+                self.expr(a);
+            }
         }
     }
 

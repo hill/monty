@@ -1263,11 +1263,23 @@ impl Parser {
         let op = match self.peek().tok {
             Tok::Op("-") => UnOp::Neg,
             Tok::Op("~") => UnOp::BitNot,
-            _ => return self.postfix(),
+            _ => return self.power(),
         };
         self.pos += 1;
         let inner = self.unary()?;
         Ok(self.mk(pos, ExprKind::Unary(op, boxed(inner))))
+    }
+
+    /// `**` binds tighter than a minus on its left and looser than one on its
+    /// right, so -x ** 2 is -(x ** 2) and x ** -1 needs no brackets.
+    fn power(&mut self) -> Result<Expr> {
+        let base = self.postfix()?;
+        let pos = self.here();
+        if !self.eat_op("**") {
+            return Ok(base);
+        }
+        let exponent = self.unary()?;
+        Ok(self.binary(BinOp::Pow, pos, base, exponent))
     }
 
     fn postfix(&mut self) -> Result<Expr> {
@@ -1284,8 +1296,11 @@ impl Parser {
                     let args = Args { positional, named, piped: Pipe::None };
                     node = self.mk(pos, ExprKind::Call(boxed(node), args));
                 }
-                Tok::Op(".") => {
+                Tok::Op(dot @ ("." | "?.")) => {
                     self.pos += 1;
+                    if dot == "?." {
+                        node = self.mk(pos, ExprKind::Maybe(boxed(node)));
+                    }
                     let (name, pos) = self.field("a name after '.'")?;
                     node = if self.at_op("(") {
                         let (positional, named) = self.call_args()?;

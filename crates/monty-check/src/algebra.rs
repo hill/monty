@@ -120,6 +120,15 @@ pub fn multiply(a: &Ty, b: &Ty, power: i32) -> Ty {
     quantity(factors(a).iter().cloned().chain(under))
 }
 
+/// The type of `a ** power`, unless a unit would be left with a fraction.
+pub fn raise(a: &Ty, power: f64) -> Option<Ty> {
+    let raised = factors(a).iter().map(|(u, p)| {
+        let p = f64::from(*p) * power;
+        (p.fract() == 0.0 && p.abs() < 100.0).then(|| (u.clone(), p as i32))
+    });
+    Some(quantity(raised.collect::<Option<Vec<_>>>()?.into_iter()))
+}
+
 /// The same type with every unit taken off, which is all a running program
 /// knows of it.
 pub fn erase(t: &Ty) -> Ty {

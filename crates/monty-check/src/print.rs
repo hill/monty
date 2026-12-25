@@ -127,7 +127,8 @@ const NOT: u8 = 5;
 const NEAR: u8 = 6;
 const RANGE: u8 = 11;
 const UNARY: u8 = 15;
-const ATOM: u8 = 16;
+const POWER: u8 = 16;
+const ATOM: u8 = 17;
 
 /// How tightly an operator binds, loosest first.
 fn tier(op: BinOp) -> u8 {
@@ -146,6 +147,7 @@ fn tier(op: BinOp) -> u8 {
         Shl | Shr => 12,
         Add | Sub => 13,
         Mul | Div | Rem => 14,
+        Pow => POWER,
     }
 }
 
@@ -195,8 +197,12 @@ fn graded(e: &Expr, least: u8) -> String {
             // A range has to read as one value beside a comparison.
             let ranged = |x: &Expr| op.is_comparison() && matches!(x.kind, ExprKind::Binary(BinOp::To, ..));
             let evidence = *op == BinOp::At && matches!(a.kind, ExprKind::Binary(..) | ExprKind::Near { .. });
-            let left_tier = if matches!(op, BinOp::Coalesce | BinOp::To) { own + 1 } else { own };
-            let right_tier = if *op == BinOp::Coalesce { own } else { own + 1 };
+            let left_tier = if matches!(op, BinOp::Coalesce | BinOp::To | BinOp::Pow) { own + 1 } else { own };
+            let right_tier = match op {
+                BinOp::Coalesce => own,
+                BinOp::Pow => UNARY,
+                _ => own + 1,
+            };
             let left = if ranged(a) || evidence { format!("({})", expr(a)) } else { graded(a, left_tier) };
             wrap(format!("{left} {} {}", op.source(), graded(b, right_tier)), own < least)
         }
@@ -209,6 +215,7 @@ fn graded(e: &Expr, least: u8) -> String {
         }
         ExprKind::Call(f, a) => format!("{}({})", graded(f, ATOM), args(a)),
         ExprKind::Method(x, name, a) => format!("{}.{name}({})", graded(x, ATOM), args(a)),
+        ExprKind::Maybe(x) => format!("{}?", graded(x, ATOM)),
         ExprKind::Attr(x, name) => format!("{}.{name}", graded(x, ATOM)),
         ExprKind::Index(x, i) => format!("{}[{}]", graded(x, ATOM), expr(i)),
         ExprKind::Slice(x, a, b) => format!("{}[{}:{}]", graded(x, ATOM), span(a), span(b)),
