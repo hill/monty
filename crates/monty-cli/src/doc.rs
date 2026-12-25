@@ -131,7 +131,7 @@ fn entries(source: &str, file: &str, types: &HashMap<String, String>) -> Result<
     Ok(out)
 }
 
-fn describe(
+pub fn describe(
     kind: &StmtKind,
     types: &HashMap<String, String>,
 ) -> monty_syntax::Result<Option<(String, &'static str, String)>> {

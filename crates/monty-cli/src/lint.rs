@@ -9,22 +9,41 @@ use serde_json::json;
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Severity {
+    Error,
+    /// A gap left on purpose while the code is being written.
+    Hole,
+}
+
 pub struct Finding {
+    /// 0 when it is about the whole file.
     pub line: u32,
+    /// 0 when it is about the whole line.
     pub col: u32,
+    pub end: u32,
+    pub severity: Severity,
     pub message: String,
     pub hint: Option<String>,
 }
 
 impl Finding {
     fn of_file(message: String) -> Self {
-        Finding { line: 0, col: 0, message, hint: None }
+        Finding { line: 0, col: 0, end: 0, severity: Severity::Error, message, hint: None }
+    }
+
+    pub fn of_line(e: monty_syntax::Error) -> Self {
+        Finding { line: e.line, hint: e.hint, ..Finding::of_file(e.message) }
     }
 }
 
-pub fn run(as_json: bool) -> i32 {
+pub fn run(paths: &[String], as_json: bool) -> i32 {
+    let files = match project::files(paths) {
+        Ok(files) => files,
+        Err(status) => return status,
+    };
     let mut findings = Vec::new();
-    for path in project::files() {
+    for path in files {
         let found = lint(&path);
         findings.extend(found.into_iter().map(|f| (path.display().to_string(), f)));
     }
@@ -54,11 +73,15 @@ fn lint(path: &Path) -> Vec<Finding> {
     };
     let tree = match monty_derive::parse(&source) {
         Ok(tree) => tree,
-        Err(e) => return vec![Finding { line: e.line, col: 0, message: e.message, hint: e.hint }],
+        Err(e) => return vec![Finding::of_line(e)],
     };
-    let mut found: Vec<_> = notebook_errors(&source).into_iter().map(Finding::of_file).collect();
+    let mut found = of_cells(&source);
     found.extend(facts::findings(path, &tree));
     found
+}
+
+pub fn of_cells(source: &str) -> Vec<Finding> {
+    notebook_errors(source).into_iter().map(Finding::of_file).collect()
 }
 
 /// What a notebook cannot do that a program can. Its cells have no order, so

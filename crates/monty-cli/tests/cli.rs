@@ -102,9 +102,12 @@ fn a_command_with_the_wrong_arguments_prints_its_usage() {
     for args in [
         &["repl", "extra"][..],
         &["run"],
-        &["fmt", "file.mt"],
-        &["lint", "file.mt"],
-        &["test", "one", "two"],
+        &["fmt", "--chekc"],
+        &["lint", "--jsno"],
+        &["new"],
+        &["new", "one", "two"],
+        &["guide", "one", "two"],
+        &["lsp", "extra"],
         &["session", "extra"],
         &["-e"],
         &["-", "extra"],
@@ -115,13 +118,13 @@ fn a_command_with_the_wrong_arguments_prints_its_usage() {
     ] {
         run(args).fails_with(2, &format!("error: usage: monty {}", args[0]));
     }
-    assert_eq!(run(&["fmt", "file.mt"]).err, "error: usage: monty fmt [--check]\n");
+    assert_eq!(run(&["fmt", "--chekc"]).err, "error: usage: monty fmt [--check] [paths]\n");
     assert_eq!(run(&["repl", "extra"]).err, "error: usage: monty repl\n");
 }
 
 #[test]
 fn a_command_of_the_hosted_toolchain_says_so() {
-    for name in ["notebook", "export", "lsp", "mcp", "kernel", "setup"] {
+    for name in ["notebook", "export", "mcp", "kernel", "setup"] {
         run(&[name]).fails_with(2, &format!("error: monty {name} is not part of this build"));
     }
 }
@@ -308,6 +311,19 @@ fn lint_json_lists_findings() {
 fn lint_reports_a_hole() {
     let p = Project::new(&[("a.mt", "fn f() -> num {\n  return ?\n}\n")]);
     p.run(&["lint"]).fails_with(1, "a.mt:2:10: error: typed hole remains in the program");
+}
+
+#[test]
+fn a_hole_lists_what_fits() {
+    let source = "type User = {id: num}\nlet count = 1\nlet name = \"a\"\nfn twice(n: num) -> num => n * 2\n\
+                  fn f(near_by: num) -> num {\n  return ?\n}\nlet u: User = ?\nlet any = ?\n";
+    let ran = Project::new(&[("a.mt", source)]).run(&["lint"]);
+    assert_eq!(
+        ran.err,
+        "a.mt:6:10: error: typed hole remains in the program, where num fits\n  try: near_by, count, twice(...) or f(...)\n\
+         a.mt:8:15: error: typed hole remains in the program, where User fits\n  try: write a User, since nothing in scope is one\n\
+         a.mt:9:11: error: typed hole remains in the program\n"
+    );
 }
 
 #[test]
@@ -720,4 +736,142 @@ fn lint_checks_what_main_reaches() {
     let ran = project.run(&["lint"]);
     assert_eq!(ran.code, Some(1));
     assert!(ran.err.contains("a.mt:2"), "{}", ran.err);
+}
+
+// ── paths ──────────────────────────────────────────────────────────────
+
+const SPREAD: &[(&str, &str)] = &[
+    ("one/a.mt", "let  a = 1\ntest \"a one\" { assert true }\n"),
+    ("one/deep/b.mt", "let  b = nope\n"),
+    ("one/build/c.mt", "let  c = nope\n"),
+    ("two/d.mt", "let  d = 1\ntest \"d one\" { assert true }\ntest \"d two\" { assert true }\n"),
+];
+
+#[test]
+fn lint_and_fmt_take_paths() {
+    let p = Project::new(SPREAD);
+    let ran = p.run(&["lint", "one"]);
+    assert_eq!(ran.err.lines().next(), Some("one/deep/b.mt:1:10: error: unknown name 'nope'"));
+    p.run(&["lint", "one/a.mt", "./two"]).is(0, "");
+    p.run(&["fmt", "--check", "one", "one/a.mt"]).is(1, "one/a.mt\none/deep/b.mt\n");
+    p.run(&["fmt", "two/d.mt"]).is(0, "two/d.mt\n");
+    assert!(p.read("one/a.mt").starts_with("let  a"));
+    for command in ["lint", "fmt", "test"] {
+        p.run(&[command, "gone.mt"]).fails_with(1, "error: no such file or directory 'gone.mt'");
+    }
+}
+
+#[test]
+fn test_takes_paths_and_a_filter() {
+    let p = Project::new(SPREAD);
+    p.run(&["test", "two"]).is(0, "  two/d.mt    2\n\n2 passed\n");
+    p.run(&["test", "two", "one"]).is(0, "  one/a.mt    1\n  two/d.mt    2\n\n3 passed\n");
+    p.run(&["test", "two", "one/a.mt", "d two"]).is(0, "  two/d.mt    1\n\n1 passed\n");
+    p.run(&["test", "two", "x y", "y z"]).fails_with(2, "takes one filter");
+}
+
+// ── new ────────────────────────────────────────────────────────────────
+
+#[test]
+fn every_kind_of_new_project_runs_and_passes() {
+    for (flag, files) in [("--app", "main.mt"), ("--cli", "main.mt"), ("--lib", "lib.mt main.mt")] {
+        let p = Project::new(&[]);
+        let files: Vec<&str> = files.split(' ').collect();
+        let listed: String = files.iter().map(|f| format!("my-thing/{f}\n")).collect();
+        p.run(&["new", flag, "my-thing"]).is(0, &listed);
+        p.run(&["lint"]).is(0, "");
+        p.run(&["fmt", "--check"]).is(0, "");
+        let tests = p.run(&["test"]);
+        assert!(tests.code == Some(0) && tests.out.ends_with(" passed\n"), "{flag} {tests:?}");
+    }
+}
+
+#[test]
+fn a_new_command_line_and_library_run() {
+    let p = Project::new(&[("poem.txt", "a rose is a rose is a rose")]);
+    p.run(&["new", "count", "--cli"]);
+    p.run(&["run", "count/main.mt", "poem.txt", "--top", "1"]).is(0, "3 a\n");
+    p.run(&["new", "warm", "--lib"]);
+    p.run(&["warm/main.mt"]).is(0, "69.8\n");
+}
+
+#[test]
+fn a_new_app_answers_a_request() {
+    let p = Project::new(&[]);
+    p.run(&["new", "notes"]);
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let mut app = p.command(&["run", "notes/main.mt"]);
+    let mut app = app.env("PORT", free.to_string()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    let started = Instant::now();
+    let answer = loop {
+        if let Ok(mut c) = std::net::TcpStream::connect(("127.0.0.1", free)) {
+            c.write_all(b"GET /notes HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").unwrap();
+            let mut text = String::new();
+            let _ = c.read_to_string(&mut text);
+            break text;
+        }
+        if started.elapsed() > Duration::from_secs(20) {
+            break String::new();
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    app.kill().unwrap();
+    app.wait().unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200") && answer.ends_with("[]"), "{answer:?}");
+}
+
+#[test]
+fn new_refuses_what_it_cannot_make() {
+    let p = Project::new(&[("full/a.mt", ""), ("file", "")]);
+    std::fs::create_dir(p.0.join("empty")).unwrap();
+    p.run(&["new", "full"]).fails_with(1, "error: 'full' is there already");
+    p.run(&["new", "file"]).fails_with(1, "cannot write to 'file'");
+    p.run(&["new", "empty"]).is(0, "empty/main.mt\n");
+    p.run(&["new", "a", "--app", "--lib"]).fails_with(2, "a project is --app or --lib, not both");
+    for name in ["", "..", "1st", "a b"] {
+        p.run(&["new", name]).fails_with(2, "cannot name a project");
+    }
+}
+
+// ── guide ──────────────────────────────────────────────────────────────
+
+fn examples(card: &str) -> String {
+    let blocks: Vec<&str> = card.split("```monty\n").skip(1).map(|b| b.split("```").next().unwrap()).collect();
+    blocks.join("\n")
+}
+
+#[test]
+fn every_example_in_the_guide_works() {
+    let topics = run(&["guide"]).out;
+    let want = "types tables units uncertainty services derives testing stats bio http sqlite";
+    assert_eq!(topics.split_whitespace().collect::<Vec<_>>().join(" "), want);
+    for topic in topics.lines() {
+        let card = run(&["guide", topic]);
+        let code = examples(&card.out);
+        assert_eq!(card.out.matches("```").count(), 2 * card.out.matches("```monty\n").count(), "{topic}");
+        // Not by the topic's name, which would hide the package it is about.
+        let p = Project::new(&[("card.mt", &code)]);
+        let tests = p.run(&["test"]);
+        assert!(tests.code == Some(0) && tests.out.ends_with(" passed\n"), "{topic} {tests:?}");
+        assert_eq!(p.run(&["lint"]).err, "", "{topic}");
+        p.run(&["card.mt"]).is(0, "");
+        p.run(&["fmt", "--check"]).is(0, "");
+    }
+}
+
+#[test]
+fn what_the_guide_says_is_refused_is_refused() {
+    let units = examples(&run(&["guide", "units"]).out);
+    for wrong in ["let m: num[m] = 1\nlet s: num[s] = 1\nspeed(s, m)\n", "let m: num[m] = 1\nlet s: num[s] = 1\nm + s\n"] {
+        let p = Project::new(&[("a.mt", &format!("{units}\n{wrong}"))]);
+        assert_eq!(p.run(&["lint"]).code, Some(1), "{wrong}");
+    }
+    let doubt = examples(&run(&["guide", "uncertainty"]).out);
+    let p = Project::new(&[("a.mt", &format!("{doubt}\nif takings > 1 {{\n  print(1)\n}}\n"))]);
+    assert_eq!(p.run(&["lint"]).code, Some(1));
+}
+
+#[test]
+fn a_topic_with_no_card_lists_the_ones_there_are() {
+    run(&["guide", "monads"]).fails_with(2, "there is no card about 'monads'\n  try: types, tables,");
 }

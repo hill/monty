@@ -96,7 +96,7 @@ impl Engine {
     fn go(&mut self, tree: &[Stmt], tests: bool) -> Result<(Option<Value>, Vec<Test>), Stop> {
         let checked: Checked = self.checker.check(tree);
         if !checked.diags.is_empty() {
-            return Err(Stop::Error(render(&mistakes(&checked))));
+            return Err(Stop::Error(render(&mistakes(&self.checker, &checked))));
         }
         // An interrupt that came while nothing ran is not for this program.
         self.program.machine().take_interrupt();

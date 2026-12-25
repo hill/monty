@@ -6,7 +6,7 @@ use crate::out::{complain, print, say};
 use crate::project;
 use monty_syntax::ast::{Stmt, StmtKind};
 use std::io::IsTerminal;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 const GREEN: &str = "\x1b[32m";
 const RED: &str = "\x1b[31m";
@@ -76,11 +76,31 @@ impl Subject {
     }
 }
 
-pub fn run(filter: Option<&str>, packages: bool) -> i32 {
+/// An argument that names something on disk is a place to look, and the one
+/// that does not is a filter.
+pub fn run(args: &[String], packages: bool) -> i32 {
+    let on_disk = |a: &&String| !packages && Path::new(a).exists();
+    let paths: Vec<String> = args.iter().filter(on_disk).cloned().collect();
+    let words: Vec<&String> = args.iter().filter(|a| !on_disk(a)).collect();
+    let filter = match words[..] {
+        [] => None,
+        [word] if !word.contains("::") && (word.ends_with(".mt") || word.ends_with('/')) => {
+            complain!("error: no such file or directory '{word}'");
+            return 1;
+        }
+        [word] => Some(word.as_str()),
+        [..] => {
+            complain!("error: monty test takes one filter, got '{}' and '{}'", words[0], words[1]);
+            return 2;
+        }
+    };
     let files: Vec<Subject> = if packages {
         monty_std::PACKAGES.iter().map(|p| Subject::Package(p.name, p.source)).collect()
     } else {
-        project::files().into_iter().map(Subject::File).collect()
+        match project::files(&paths) {
+            Ok(files) => files.into_iter().map(Subject::File).collect(),
+            Err(status) => return status,
+        }
     };
     if !live() {
         return summarise(files.iter().map(|p| test_file(p, filter, &mut |_| {})).collect());

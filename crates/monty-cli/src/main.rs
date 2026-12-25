@@ -4,10 +4,13 @@ mod doc;
 mod engine;
 mod facts;
 mod fmt;
+mod guide;
 mod interrupt;
 mod lineedit;
 mod lint;
+mod lsp;
 mod nearest;
+mod new;
 mod out;
 mod program;
 mod project;
@@ -27,17 +30,34 @@ struct Command {
     summary: &'static str,
     /// The fewest and the most positional arguments.
     takes: (usize, usize),
-    flag: Option<&'static str>,
-    run: fn(&[String], bool) -> i32,
+    /// Flags it understands, of which `run` hears the ones it was given.
+    flags: &'static [&'static str],
+    run: fn(&[String], &[&str]) -> i32,
 }
 
 const COMMANDS: &[Command] = &[
+    Command {
+        name: "new",
+        syntax: "[--app|--cli|--lib] <name>",
+        summary: "start a project, which is an app unless told otherwise",
+        takes: (1, 1),
+        flags: &["--app", "--cli", "--lib"],
+        run: |args, flags| new::run(&args[0], flags),
+    },
+    Command {
+        name: "guide",
+        syntax: "[topic]",
+        summary: "print a card of examples about a topic, or list the topics",
+        takes: (0, 1),
+        flags: &[],
+        run: |args, _| guide::run(args.first().map(String::as_str)),
+    },
     Command {
         name: "repl",
         syntax: "",
         summary: "start the interactive interpreter",
         takes: (0, 0),
-        flag: None,
+        flags: &[],
         run: |_, _| repl::run(),
     },
     Command {
@@ -45,47 +65,47 @@ const COMMANDS: &[Command] = &[
         syntax: "<file.mt> [args]",
         summary: "run a monty program",
         takes: (1, usize::MAX),
-        flag: None,
+        flags: &[],
         run: |args, _| program::file(&args[0], &args[1..]),
     },
     Command {
         name: "fmt",
-        syntax: "[--check]",
-        summary: "format all monty files, or list what would change",
-        takes: (0, 0),
-        flag: Some("--check"),
-        run: |_, check| fmt::run(check),
+        syntax: "[--check] [paths]",
+        summary: "format monty files, or list what would change",
+        takes: (0, usize::MAX),
+        flags: &["--check"],
+        run: |paths, flags| fmt::run(paths, !flags.is_empty()),
     },
     Command {
         name: "lint",
-        syntax: "[--json]",
-        summary: "check all monty files in the current project",
-        takes: (0, 0),
-        flag: Some("--json"),
-        run: |_, json| lint::run(json),
+        syntax: "[--json] [paths]",
+        summary: "check monty files without running them",
+        takes: (0, usize::MAX),
+        flags: &["--json"],
+        run: |paths, flags| lint::run(paths, !flags.is_empty()),
     },
     Command {
         name: "test",
-        syntax: "[--packages] [filter]",
-        summary: "run the test blocks in all monty files, or in the shipped packages",
-        takes: (0, 1),
-        flag: Some("--packages"),
-        run: |args, packages| test::run(args.first().map(String::as_str), packages),
+        syntax: "[--packages] [paths] [filter]",
+        summary: "run the test blocks in monty files, or in the shipped packages",
+        takes: (0, usize::MAX),
+        flags: &["--packages"],
+        run: |args, flags| test::run(args, !flags.is_empty()),
     },
     Command {
         name: "doc",
         syntax: "[--json] <file.mt|package>",
         summary: "print a file or package's public names and docs",
         takes: (1, 1),
-        flag: Some("--json"),
-        run: |args, json| doc::run(&args[0], json),
+        flags: &["--json"],
+        run: |args, flags| doc::run(&args[0], !flags.is_empty()),
     },
     Command {
         name: "expand",
         syntax: "<file.mt>",
         summary: "print the code each @derive writes",
         takes: (1, 1),
-        flag: None,
+        flags: &[],
         run: |args, _| program::expand(&args[0]),
     },
     Command {
@@ -93,7 +113,7 @@ const COMMANDS: &[Command] = &[
         syntax: "<file.mt>",
         summary: "print the services each function reaches",
         takes: (1, 1),
-        flag: None,
+        flags: &[],
         run: |args, _| program::needs(&args[0]),
     },
     Command {
@@ -101,7 +121,7 @@ const COMMANDS: &[Command] = &[
         syntax: "'<code>'",
         summary: "evaluate inline monty and print the trailing value",
         takes: (1, 1),
-        flag: None,
+        flags: &[],
         run: |args, _| program::inline(&args[0]),
     },
     Command {
@@ -109,22 +129,30 @@ const COMMANDS: &[Command] = &[
         syntax: "",
         summary: "run a program from stdin",
         takes: (0, 0),
-        flag: None,
+        flags: &[],
         run: |_, _| program::stdin(),
+    },
+    Command {
+        name: "lsp",
+        syntax: "",
+        summary: "language server for editors, over stdio",
+        takes: (0, 0),
+        flags: &[],
+        run: |_, _| lsp::serve(),
     },
     Command {
         name: "session",
         syntax: "",
         summary: "stateful eval, JSON lines over stdio",
         takes: (0, 0),
-        flag: None,
+        flags: &[],
         run: |_, _| session::serve(),
     },
 ];
 
 /// Commands of the hosted toolchain. Naming one says so, since the word would
 /// otherwise be looked up as a file.
-const ELSEWHERE: &[&str] = &["mcp", "lsp", "mentat", "ask", "diff", "notebook", "export", "kernel", "setup"];
+const ELSEWHERE: &[&str] = &["mcp", "mentat", "ask", "diff", "notebook", "export", "kernel", "setup"];
 
 fn help() {
     let title = |c: &Command| format!("{} {}", c.name, c.syntax).trim().to_string();
@@ -151,20 +179,22 @@ fn dispatch(args: &[String]) -> i32 {
     };
     // Only the flag a command declares reads as one, so `monty -e "-1 + 2"`
     // still evaluates an expression.
-    let mut given = false;
+    let mut given = Vec::new();
     let mut positional = Vec::new();
+    let mut unknown = false;
     for arg in rest {
-        if command.flag == Some(arg.as_str()) {
-            given = true;
+        if let Some(flag) = command.flags.iter().find(|f| *f == arg) {
+            given.push(*flag);
         } else {
+            unknown |= !command.flags.is_empty() && arg.starts_with("--");
             positional.push(arg.clone());
         }
     }
-    if !(command.takes.0..=command.takes.1).contains(&positional.len()) {
+    if unknown || !(command.takes.0..=command.takes.1).contains(&positional.len()) {
         complain!("error: {}", format!("usage: monty {name} {}", command.syntax).trim_end());
         return 2;
     }
-    (command.run)(&positional, given)
+    (command.run)(&positional, &given)
 }
 
 /// What a panic said. The standard library panics when it cannot print, and

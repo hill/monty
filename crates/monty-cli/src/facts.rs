@@ -1,7 +1,8 @@
 //! What the commands ask of the checker.
 
-use crate::lint::Finding;
-use monty_check::{Checked, Checker, Loader, Target};
+use crate::lint::{Finding, Severity};
+use monty_check::algebra::Subst;
+use monty_check::{Checked, Checker, HoleFact, Loader, Target, Ty, Type};
 use monty_syntax::ast::{Stmt, StmtKind};
 use std::collections::HashMap;
 use std::path::Path;
@@ -22,20 +23,61 @@ pub fn loader() -> Rc<Loader> {
 }
 
 /// Everything wrong with a program, in the order it was found.
-pub fn mistakes(checked: &Checked) -> Vec<Finding> {
+pub fn mistakes(checker: &Checker, checked: &Checked) -> Vec<Finding> {
     let diags = checked.diags.iter().map(|d| Finding {
         line: d.line,
         col: d.col,
+        end: d.end,
+        severity: Severity::Error,
         message: d.message.clone(),
         hint: d.hint.clone(),
     });
     let holes = checked.holes.iter().map(|h| Finding {
         line: h.pos.line,
         col: h.pos.col,
-        message: "typed hole remains in the program".to_string(),
-        hint: Some("ask `monty mentat` what fits here".to_string()),
+        end: h.pos.col + 1,
+        severity: Severity::Hole,
+        message: hole_message(checker, h),
+        hint: fits(checker, h),
     });
     diags.chain(holes).collect()
+}
+
+pub fn hole_message(checker: &Checker, hole: &HoleFact) -> String {
+    let unknown = matches!(*hole.required, Type::Var(_));
+    let wants = if unknown { String::new() } else { format!(", where {} fits", checker.pretty(&hole.required)) };
+    format!("typed hole remains in the program{wants}")
+}
+
+/// How many names a hint for a hole lists.
+const OFFERED: usize = 5;
+
+/// What is in scope at a hole and fits it, nearest first. A value goes ahead
+/// of a call, since a call still has arguments to fill in.
+pub fn fits(checker: &Checker, hole: &HoleFact) -> Option<String> {
+    if matches!(*hole.required, Type::Var(_)) {
+        return None;
+    }
+    // An optional takes anything its payload does, and a type nothing pinned
+    // down would match everything.
+    let fits = |t: &Ty| !matches!(**t, Type::Var(_)) && Subst::default().assignable(t, &hole.required);
+    let nearest = || hole.scope.iter().rev();
+    let values = nearest().filter(|(_, t)| fits(t)).map(|(name, _)| name.to_string());
+    let calls = nearest().filter_map(|(name, t)| match &**t {
+        Type::Fn(f) if f.tyvars.is_empty() && fits(&f.ret) => {
+            Some(if f.params.is_empty() { format!("{name}()") } else { format!("{name}(...)") })
+        }
+        _ => None,
+    });
+    let mut names: Vec<String> = values.chain(calls).collect();
+    let more = names.len() > OFFERED;
+    names.truncate(OFFERED);
+    match names.pop() {
+        None => Some(format!("write a {}, since nothing in scope is one", checker.pretty(&hole.required))),
+        Some(last) if names.is_empty() => Some(last),
+        Some(last) if more => Some(format!("{}, {last} and others", names.join(", "))),
+        Some(last) => Some(format!("{} or {last}", names.join(", "))),
+    }
 }
 
 pub fn render(mistakes: &[Finding]) -> String {
@@ -55,13 +97,19 @@ pub fn render(mistakes: &[Finding]) -> String {
 }
 
 pub fn findings(path: &Path, tree: &[Stmt]) -> Vec<Finding> {
-    let mut checker = Checker::new(Some(path.to_path_buf()), loader());
-    let mut found = mistakes(&checker.check(tree));
+    check(&mut Checker::new(Some(path.to_path_buf()), loader()), tree).1
+}
+
+/// Checks a file, and the call of its `main` that running it would make.
+pub fn check(checker: &mut Checker, tree: &[Stmt]) -> (Checked, Vec<Finding>) {
+    let checked = checker.check(tree);
+    let mut found = mistakes(checker, &checked);
     if let (true, Some(line)) = (found.is_empty(), main_line(tree)) {
         let call = monty_syntax::parse(MAIN).expect("a call with no arguments parses");
-        found.extend(mistakes(&checker.check(&call)).into_iter().map(|f| Finding { line, col: 0, ..f }));
+        let main = checker.check(&call);
+        found.extend(mistakes(checker, &main).into_iter().map(|f| Finding { line, col: 0, ..f }));
     }
-    found
+    (checked, found)
 }
 
 /// How `monty run` starts a program that has a `main`.
@@ -80,7 +128,8 @@ pub fn main_line(tree: &[Stmt]) -> Option<u32> {
 pub fn needs(path: &Path, source: &str) -> Result<String, String> {
     let tree = monty_derive::parse(source).map_err(|e| e.to_string())?;
     let mut checker = Checker::new(Some(path.to_path_buf()), loader());
-    let mistakes = mistakes(&checker.check(&tree));
+    let checked = checker.check(&tree);
+    let mistakes = mistakes(&checker, &checked);
     if !mistakes.is_empty() {
         return Err(render(&mistakes));
     }
