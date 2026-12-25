@@ -290,3 +290,12 @@ test "a closed database is refused rather than crashing" {
     all(temp, "select 1")
   }
 }
+
+test "a file is refused when something else answers for the disk" {
+  provide MemFs(Map()) {
+    assert fails {
+      open("/tmp/monty-sqlite-test-refused.db")
+    }
+    assert memory().tables() == []
+  }
+}

@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 pub static PACKAGE: Package = Package {
     name: "sys",
     source: include_str!("../packages/sys.mt"),
-    through: &[],
+    through: &["write", "exists"],
     natives: &[
         ("args", args),
         ("env", env),
@@ -99,17 +99,12 @@ pub fn make_parent(path: &Path) -> Result<()> {
     }
 }
 
-fn write(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
-    let path = path_of(args[0].as_str()?);
-    make_parent(&path)?;
-    match std::fs::write(&path, args[1].as_str()?) {
-        Ok(()) => Ok(Value::Nil),
-        Err(e) => fail(format!("cannot write {}: {e}", path.display())),
-    }
+fn write(host: &mut dyn Host, args: &[Value]) -> Result<Value> {
+    host.op("Fs", "write", args)
 }
 
-fn exists(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
-    Ok(Value::Bool(path_of(args[0].as_str()?).exists()))
+fn exists(host: &mut dyn Host, args: &[Value]) -> Result<Value> {
+    host.op("Fs", "exists", args)
 }
 
 fn mkdir(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
@@ -239,7 +234,9 @@ fn random(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
 }
 
 fn hex(bytes: &[u8]) -> Value {
-    Value::str(bytes.iter().map(|b| format!("{b:02x}")).collect::<String>())
+    let digit = |n: u8| b"0123456789abcdef"[usize::from(n)];
+    let out: Vec<u8> = bytes.iter().flat_map(|b| [digit(b >> 4), digit(b & 15)]).collect();
+    Value::str(String::from_utf8_lossy(&out))
 }
 
 fn md5(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
@@ -297,8 +294,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("monty-sys-{}", std::process::id()));
         let at = |name: &str| text(&dir.join(name).to_string_lossy());
         let host = &mut TestHost::new();
-        write(host, &[at("a"), text("one")]).unwrap();
-        write(host, &[at("b"), text("two")]).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, held) in [("a", "one"), ("b", "two")] {
+            std::fs::write(path_of(at(name).as_str().unwrap()), held).unwrap();
+        }
         assert!(rename(host, &[at("a"), at("b")]).is_err());
         assert!(rename(host, &[at("ghost"), at("c")]).is_err());
         rename(host, &[at("a"), at("deep/c")]).unwrap();

@@ -19,7 +19,8 @@ native fn exit(code: num where it >= 0) -> nil needs { Proc }
 ## The current working directory.
 native fn cwd() -> str needs { Proc }
 
-## Write [text] to [path], creating or replacing the file.
+## Write [text] to [path], creating or replacing the file. Its directory has
+## to be there already, which [mkdir] sees to.
 native fn write(path: str, text: str) -> nil needs { Fs }
 
 ## Whether [path] is there at all, as a file or as a directory.
@@ -127,6 +128,7 @@ test "a subcommand is the first word" {
 
 test "a file moves, and its new parent appears with it" {
   sh("rm -rf /tmp/monty-sys-test")
+  mkdir("/tmp/monty-sys-test")
   write("/tmp/monty-sys-test/a.txt", "one")
   assert exists("/tmp/monty-sys-test/a.txt")
   move("/tmp/monty-sys-test/a.txt", "/tmp/monty-sys-test/deep/b.txt")
@@ -137,6 +139,7 @@ test "a file moves, and its new parent appears with it" {
 
 test "a copy leaves the original where it was" {
   sh("rm -rf /tmp/monty-sys-test")
+  mkdir("/tmp/monty-sys-test")
   write("/tmp/monty-sys-test/a.txt", "one")
   copy("/tmp/monty-sys-test/a.txt", "/tmp/monty-sys-test/b.txt")
   assert read("/tmp/monty-sys-test/a.txt") == "one"
@@ -146,6 +149,7 @@ test "a copy leaves the original where it was" {
 
 test "moving onto something that is already there is refused" {
   sh("rm -rf /tmp/monty-sys-test")
+  mkdir("/tmp/monty-sys-test")
   write("/tmp/monty-sys-test/a.txt", "one")
   write("/tmp/monty-sys-test/b.txt", "two")
   assert fails {
@@ -171,4 +175,17 @@ test "making a directory twice is success both times" {
   mkdir("/tmp/monty-sys-test/one/two")
   assert exists("/tmp/monty-sys-test/one/two")
   sh("rm -rf /tmp/monty-sys-test")
+}
+
+test "writing asks whatever answers for the disk" {
+  provide MemFs(Map()) {
+    write("notes/a.txt", "one")
+    assert read("notes/a.txt") == "one"
+    assert exists("notes/a.txt")
+    assert not exists("/tmp")
+    assert fails {
+      mkdir("/tmp/monty-sys-test")
+    }
+  }
+  assert not exists("notes/a.txt")
 }

@@ -115,3 +115,14 @@ test "a ragged file is refused" {
     parse("a,b\n1\n")
   }
 }
+
+test "a file can live in memory" {
+  provide MemFs(Map()) {
+    assert write("a.csv", [{name: "Ada", note: "two\r\nlines"}]) == 1
+    assert Fs.read("a.csv") == "name,note\r\nAda,\"two\r\nlines\"\r\n"
+    assert read("a.csv") as {name: str, note: str}[] == [{name: "Ada", note: "two\r\nlines"}]
+    assert fails {
+      rows("a.csv").collect()
+    }
+  }
+}

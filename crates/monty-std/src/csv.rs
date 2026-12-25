@@ -14,7 +14,8 @@ use std::path::Path;
 pub static PACKAGE: Package = Package {
     name: "csv",
     source: include_str!("../packages/csv.mt"),
-    through: &[],
+    // The streaming ones hold a file open, which no operation of `Fs` can do.
+    through: &["_all", "write"],
     natives: &[
         ("_open", open),
         ("_next", next),
@@ -221,8 +222,15 @@ fn next(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
     Ok(Value::opt(row.map(json)))
 }
 
-fn all(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
-    within(args[0].as_str()?, reader(args)?.all())
+fn all(host: &mut dyn Host, args: &[Value]) -> Result<Value> {
+    let path = args[0].as_str()?;
+    let sep = separator(args[2].as_str()?, Path::new(path))?;
+    let kinds = Kind::table(&args[1])?;
+    // `Fs.read` rewrites line endings, and one inside quotes is data.
+    let held = host.op("Fs", "read_bytes", &args[..1])?;
+    let bytes: Vec<u8> = held.to_nums()?.into_iter().map(|b| b as u8).collect();
+    drop(held);
+    within(path, Reader::new(&bytes[..], sep, args[3].as_bool()?, &kinds).and_then(Reader::all))
 }
 
 fn parse(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
@@ -321,17 +329,24 @@ fn close(mut rows: Rows<BufWriter<File>>) -> Result<Value> {
     }
 }
 
-fn format_rows(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
-    let sep = separator(args[1].as_str()?, Path::new(""))?;
-    let mut rows = Rows::new(Vec::new(), sep);
-    args[0].to_values()?.iter().try_for_each(|r| rows.add(r))?;
-    String::from_utf8(rows.to).map(Value::str).map_err(|_| Error::new("the rows are not UTF-8 text", 0))
+/// The text of some records, and how many there were.
+fn text_of(rows: &Value, sep: u8) -> Result<(Value, usize)> {
+    let mut out = Rows::new(Vec::new(), sep);
+    rows.to_values()?.iter().try_for_each(|r| out.add(r))?;
+    let text = String::from_utf8(out.to).map_err(|_| Error::new("the rows are not UTF-8 text", 0))?;
+    Ok((Value::str(text), out.written))
 }
 
-fn write(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
+fn format_rows(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
+    text_of(&args[0], separator(args[1].as_str()?, Path::new(""))?).map(|(text, _)| text)
+}
+
+fn write(host: &mut dyn Host, args: &[Value]) -> Result<Value> {
     let path = args[0].as_str()?;
-    let mut rows = create(path, args[2].as_str()?)?;
-    within(path, args[1].to_values()?.iter().try_for_each(|r| rows.add(r)).and_then(|()| close(rows)))
+    let sep = separator(args[2].as_str()?, Path::new(path))?;
+    let (text, written) = within(path, text_of(&args[1], sep))?;
+    host.op("Fs", "write", &[args[0].clone(), text])?;
+    Ok(Value::Num(written as f64))
 }
 
 fn writer(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
