@@ -137,3 +137,15 @@ fn a_finished_check_holds_no_units() {
     assert!(out.occs.iter().any(|o| holds(&o.ty)));
     assert_eq!(checker.pretty(&checker.type_of("x").expect("x is there")), "num[m]");
 }
+
+#[test]
+fn a_local_package_that_wants_native_code_gives_way_to_the_shipped_one() {
+    let dir = folder("native", &[("bank/bank.mt", "native fn cash() -> num\n"), ("mine.mt", "fn one() -> num => 1\n")]);
+    let ships = || monty_check::Loader::new([("bank", "fn cash() -> str => \"shipped\"\n"), ("mine", "fn two() -> num => 2\n")]);
+    let errors = |source: &str| {
+        let (out, _) = check_with(ships(), Some(dir.join("main.mt")), source);
+        out.diags.into_iter().map(|d| d.message).collect::<Vec<_>>()
+    };
+    assert_eq!(errors("use \"bank\"\nlet a: str = bank.cash()"), Vec::<String>::new());
+    assert_eq!(errors("use \"mine\"\nlet a: num = mine.one()"), Vec::<String>::new());
+}
