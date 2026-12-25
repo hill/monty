@@ -24,13 +24,14 @@ fn gravity(t: Table[Planet]) -> Column[num] {
   return t.mass * 1e24 * G / (metres * metres)
 }
 
-let g = gravity(planets)
-for i in range(len(planets)) {
-  print("${planets[i].name}: ${round(g[i], 2)} m/s2")
+fn main() {
+  let g = gravity(planets)
+  for i in range(len(planets)) {
+    print("${planets[i].name}: ${round(g[i], 2)} m/s2")
+  }
+  let heavy = planets[planets.mass > 1]
+  print("over 1e24 kg:", heavy.name.list())
 }
-
-let heavy = planets[planets.mass > 1]
-print("over 1e24 kg:", heavy.name.list())
 
 test "earth is close to 9.8" {
   assert gravity(planets)[2] near 9.8 within 0.05

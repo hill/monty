@@ -14,14 +14,16 @@ fn after_positive(prior: Dist[num], hit: Dist[num], miss: Dist[num]) -> Dist[num
 let once = after_positive(prevalence, sensitivity, false_positive)
 let twice = after_positive(once, sensitivity, false_positive)
 
-print("after one positive: ", round(mean(once), 2))
-print("after two positives:", round(mean(twice), 2))
-print(hist(twice))
+fn main() {
+  print("after one positive: ", round(mean(once), 2))
+  print("after two positives:", round(mean(twice), 2))
+  print(hist(twice))
 
-if (once > 0.5) @ 0.95 {
-  print("one test is enough")
-} else {
-  print("one test is not enough")
+  if (once > 0.5) @ 0.95 {
+    print("one test is enough")
+  } else {
+    print("one test is not enough")
+  }
 }
 
 test "a second positive raises the estimate" {
