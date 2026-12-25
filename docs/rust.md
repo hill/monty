@@ -70,6 +70,11 @@ that afterwards, and its value is what the command shows. `monty test` and `use`
 leave `main` alone, so a server or a command-line program can be tested without
 starting it. `monty lint` checks the call as well as the function.
 
+## Paths
+
+`read("x.txt")` looks in the working directory. `beside("x.txt")` is the path of
+a file next to the module that calls it, wherever the program was started from.
+
 ## Missing values and powers
 
 `x?.name` and `x?.call(a)` are `missing` when `x` is, and then `a` is never

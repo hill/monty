@@ -12,7 +12,7 @@ pub const NAMES: &[&str] = &[
     "cell_str", "ptr_of", "null", "is_null", "range", "files", "read", "connect", "serve", "stdin", "tail", "watch",
     "json", "json_text", "image", "rgb", "colour", "paint", "audio", "video", "gauss", "uniform", "bernoulli",
     "choice", "sample", "mean", "sd", "p", "prob", "given", "observe", "ess", "hist", "boxplot", "density", "slider",
-    "seed", "min", "max", "abs", "round", "floor", "str", "num", "ord", "chr",
+    "seed", "beside", "min", "max", "abs", "round", "floor", "str", "num", "ord", "chr",
 ];
 
 /// The parameters and return of a builtin that needs nothing said beyond them.
@@ -27,7 +27,7 @@ fn simple(name: &str) -> Option<(Vec<Ty>, Ty)> {
         "null" => (vec![], opaque("ptr")),
         "is_null" => (vec![opaque("ptr")], boolean()),
         "files" => (vec![text()], list(text())),
-        "read" => (vec![text()], text()),
+        "read" | "beside" => (vec![text()], text()),
         "serve" => (vec![num()], stream(opaque("Socket"))),
         "stdin" => (vec![], stream(text())),
         "tail" | "watch" => (vec![text()], stream(text())),

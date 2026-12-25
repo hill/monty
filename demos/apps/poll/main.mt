@@ -54,7 +54,7 @@ fn screen(poll: Poll) -> http.Response {
 
 fn site(poll: Poll) -> fn(http.Request) -> http.Response {
   return http.app([
-    http.files("/public", "demos/apps/poll/public"),
+    http.files("/public", beside("public")),
     http.route("GET /", fn(_: http.Request) => screen(poll)),
     http.route("GET /live", fn(_: http.Request) => http.subscribe(poll.room, tallies(poll))),
     http.route("POST /votes", fn(r: http.Request) => vote(poll, r)),

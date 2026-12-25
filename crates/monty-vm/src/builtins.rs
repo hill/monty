@@ -243,6 +243,14 @@ static BUILTINS: &[Builtin] = &[
     }),
     Builtin::new("files", "pattern", |m, a| m.world("Fs", "files", a)),
     Builtin::new("read", "path", |m, a| m.world("Fs", "read", a)),
+    Builtin::new("beside", "path", |m, a| {
+        let module = m.frames.last().and_then(|f| f.closure.proto.module.path.as_deref());
+        match module.and_then(std::path::Path::parent) {
+            // Joining an absolute path gives that path.
+            Some(folder) => Ok(Value::str(folder.join(a[0].as_str()?).to_string_lossy())),
+            None => Ok(a[0].clone()),
+        }
+    }),
     Builtin::new("connect", "host port timeout? tls?", |m, a| {
         let args = [
             a[0].clone(),
