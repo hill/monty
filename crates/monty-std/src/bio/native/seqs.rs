@@ -164,6 +164,11 @@ pub const NATIVES: &Natives = &[
     ("scores", |_, a| Ok(Value::nums(quality(&a[0])?.0.iter().map(|q| f64::from(*q)).collect()))),
     ("expected_errors", |_, a| Ok(Value::Num(quality(&a[0])?.expected_errors()))),
     ("trim_point", |_, a| Ok(num(quality(&a[0])?.trim_point(a[1].as_num()?)))),
+    ("quality_slice", |_, a| {
+        let q = quality(&a[0])?;
+        let (x, y) = ends(&a[1], &a[2], q.0.len())?;
+        Ok(Value::object(Quality(q.0[x..y].into())))
+    }),
     ("base_call", |host, a| {
         let (s, q, i) = (dna(&a[0])?, quality(&a[1])?, a[2].as_count("a position")?);
         if i >= s.len() || i >= q.0.len() {

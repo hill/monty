@@ -202,6 +202,9 @@ native fn expected_errors(quality: Quality) -> num
 ## Where to cut a read to drop a poor tail, by the rule `bwa -q` uses.
 native fn trim_point(quality: Quality, cutoff: num = 20) -> num
 
+## The scores from [start] up to [end].
+native fn quality_slice(quality: Quality, start: num, end: num) -> Quality
+
 ## The base at a position with the doubt its score carries.
 ##
 ##     (r.seq.base_call(r.quality, 10) == "A") @ 0.99
@@ -268,6 +271,18 @@ type Read = {
   description: str,
   seq: Dna,
   quality: Quality,
+}
+
+## A read cut to the bases from [start] up to [end], with their scores.
+##
+##     r.trim(0, r.quality.trim_point())
+fn trim(read: Read, start: num, end: num) -> Read {
+  return {
+    name: read.name,
+    description: read.description,
+    seq: slice(read.seq, start, end),
+    quality: quality_slice(read.quality, start, end),
+  }
 }
 
 ## A range on a strand of a sequence.
@@ -1031,6 +1046,13 @@ test "a file round trips" {
   let back = fastq(path).collect()
   assert back[0].seq == dna("ACGT")
   assert back[0].quality.scores() == [40, 40, 40, 40]
+}
+
+test "a poor tail comes off with its scores" {
+  let r = {name: "r", description: "", seq: dna("ACGTACGT"), quality: quality("IIIII###")}
+  let cut = r.trim(0, r.quality.trim_point())
+  assert cut.seq == dna("ACGTA")
+  assert cut.quality == quality("IIIII")
 }
 
 test "a genotype has to be decided at a confidence" {
