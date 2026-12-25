@@ -90,6 +90,18 @@ impl Program {
         }
     }
 
+    /// A program that is the source of a package in the binary, so that its
+    /// own tests reach its native functions.
+    pub fn shipped(name: &str, packages: &'static [&'static Package]) -> Program {
+        let loader = Loader::new(packages.iter().map(|p| (p.name, p.source)));
+        Program {
+            machine: Machine::new(loader.clone(), packages),
+            checker: Checker::shipped(name, loader),
+            globals: Globals::new(&format!("std:{name}"), None),
+            types: Rc::default(),
+        }
+    }
+
     pub fn checker(&self) -> &Checker {
         &self.checker
     }

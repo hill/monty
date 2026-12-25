@@ -87,7 +87,7 @@ pub fn needs(path: &Path, source: &str) -> Result<String, String> {
 /// A package by the name a `use` would give it.
 pub fn package(spec: &str) -> Result<Package, String> {
     let loader = loader();
-    let module = loader.load(spec, None).map_err(|e| e.error.to_string())?;
+    let module = loader.load(spec, "", None).map_err(|e| e.error.to_string())?;
     let (path, files) = match &module.target {
         Target::Path(p) if p.is_dir() => (p.display().to_string(), package_files(p)?),
         Target::Path(p) => {

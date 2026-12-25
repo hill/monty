@@ -417,7 +417,7 @@ test "a header cannot carry a second one" {
 test "a server answers its own program" {
   let server = start(0, _demo())
   assert get("${url(server)}/hello/bob").body == "hello bob"
-  assert call("POST", "${url(server)}/echo", json_of({n: 1})).text() == "{\"body\":{\"n\":1}}"
+  assert call("POST", "${url(server)}/echo", json_of({n: 1})).text() == "{\"body\": {\"n\": 1}}"
   stop(server)
 }
 

@@ -6,7 +6,7 @@ use crate::out::{complain, print, say};
 use crate::project;
 use monty_syntax::ast::{Stmt, StmtKind};
 use std::io::IsTerminal;
-use std::path::Path;
+use std::path::PathBuf;
 
 const GREEN: &str = "\x1b[32m";
 const RED: &str = "\x1b[31m";
@@ -46,15 +46,49 @@ struct Report {
     outcome: Result<(usize, Vec<Failure>), String>,
 }
 
-pub fn run(filter: Option<&str>) -> i32 {
-    let files = project::files();
+/// Where tests come from.
+enum Subject {
+    File(PathBuf),
+    /// A package in the binary, as its name and source.
+    Package(&'static str, &'static str),
+}
+
+impl Subject {
+    fn shown(&self) -> String {
+        match self {
+            Subject::File(path) => path.display().to_string(),
+            Subject::Package(name, _) => name.to_string(),
+        }
+    }
+
+    fn source(&self) -> Result<String, String> {
+        match self {
+            Subject::File(path) => project::read(path),
+            Subject::Package(_, source) => Ok(source.to_string()),
+        }
+    }
+
+    fn engine(&self) -> Engine {
+        match self {
+            Subject::File(path) => Engine::file(path),
+            Subject::Package(name, _) => Engine::shipped(name),
+        }
+    }
+}
+
+pub fn run(filter: Option<&str>, packages: bool) -> i32 {
+    let files: Vec<Subject> = if packages {
+        monty_std::PACKAGES.iter().map(|p| Subject::Package(p.name, p.source)).collect()
+    } else {
+        project::files().into_iter().map(Subject::File).collect()
+    };
     if !live() {
         return summarise(files.iter().map(|p| test_file(p, filter, &mut |_| {})).collect());
     }
-    let width = files.iter().map(|p| p.display().to_string().chars().count()).max().unwrap_or(0);
+    let width = files.iter().map(|p| p.shown().chars().count()).max().unwrap_or(0);
     let mut reports = Vec::new();
     for path in &files {
-        let shown = path.display().to_string();
+        let shown = path.shown();
         let mut started = false;
         let start = |started: &mut bool| {
             if !std::mem::replace(started, true) {
@@ -177,15 +211,15 @@ fn detail(message: &str, output: &str) {
     }
 }
 
-fn test_file(path: &Path, filter: Option<&str>, settle: &mut dyn FnMut(bool)) -> Report {
+fn test_file(path: &Subject, filter: Option<&str>, settle: &mut dyn FnMut(bool)) -> Report {
     let mut tally = Tally { passed: 0, failures: Vec::new(), settle };
     let outcome = tests_of(path, filter, &mut tally);
     let (passed, failures) = (tally.passed, tally.failures);
-    Report { shown: path.display().to_string(), outcome: outcome.map(|()| (passed, failures)) }
+    Report { shown: path.shown(), outcome: outcome.map(|()| (passed, failures)) }
 }
 
-fn tests_of(path: &Path, filter: Option<&str>, tally: &mut Tally) -> Result<(), String> {
-    let source = project::read(path)?;
+fn tests_of(path: &Subject, filter: Option<&str>, tally: &mut Tally) -> Result<(), String> {
+    let source = path.source()?;
     let tree = monty_syntax::parse(&source).map_err(|e| e.to_string())?;
     let doctests: Vec<Doctest> = tree.iter().flat_map(|s| examples(s.doc.as_ref())).collect();
     let names: Vec<&str> = tree.iter().filter_map(test_name).collect();
@@ -194,7 +228,7 @@ fn tests_of(path: &Path, filter: Option<&str>, tally: &mut Tally) -> Result<(), 
     if names.is_empty() && doctests.is_empty() {
         return Ok(());
     }
-    let shown = path.display().to_string();
+    let shown = path.shown();
     let wanted = |name: &str| filter.is_none_or(|f| format!("{shown}::{name}").contains(f));
     let titles = || names.iter().map(|n| n.to_string()).chain(doctests.iter().map(title));
     // A filter may name one case of a table, and a case has no name until
@@ -203,7 +237,7 @@ fn tests_of(path: &Path, filter: Option<&str>, tally: &mut Tally) -> Result<(), 
         return Ok(());
     }
 
-    let mut engine = Engine::file(path);
+    let mut engine = path.engine();
     let tests = engine.captured(|e| e.load_tests(&source)).0?;
     for test in &tests {
         let name = test.name.as_str();

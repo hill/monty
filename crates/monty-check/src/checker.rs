@@ -221,6 +221,13 @@ impl Checker {
         Self::build(path, "".into(), loader, Some(prelude()))
     }
 
+    /// A checker for the source of a package that ships in the binary, whose
+    /// own tests need its native functions.
+    pub fn shipped(name: &str, loader: Rc<Loader>) -> Self {
+        let target = Target::Shipped(name.into());
+        Self::for_module(target.key(), &target, loader)
+    }
+
     pub(crate) fn for_module(key: Name, target: &Target, loader: Rc<Loader>) -> Self {
         let path = match target {
             Target::Path(p) => Some(p.clone()),
@@ -300,7 +307,7 @@ impl Checker {
             .diags
             .iter()
             .filter_map(|d| d.message.strip_prefix("unknown name '")?.strip_suffix('\''))
-            .filter(|n| self.loader.resolve(n, self.path.as_deref()).is_ok())
+            .filter(|n| self.loader.resolve(n, &self.key, self.path.as_deref()).is_ok())
             .map(String::from)
             .collect();
         found.sort();
@@ -926,7 +933,7 @@ impl Checker {
     }
 
     fn use_stmt(&mut self, s: &Stmt, spec: &str, alias: &str) {
-        let module = match self.loader.load(spec, self.path.as_deref()) {
+        let module = match self.loader.load(spec, &self.key, self.path.as_deref()) {
             Ok(m) => m,
             Err(e) => {
                 self.report(s.pos.into(), e.error.message, e.error.hint);

@@ -50,6 +50,13 @@ impl Engine {
         Engine { program, checker }
     }
 
+    /// The source of a package in the binary.
+    pub fn shipped(name: &str) -> Self {
+        let program = Program::shipped(name, monty_std::PACKAGES);
+        let checker = Checker::shipped(name, program.checker().loader().clone());
+        Engine { program, checker }
+    }
+
     /// A session, which grows an entry at a time.
     pub fn entry() -> Self {
         let program = Program::new(None, monty_std::PACKAGES);

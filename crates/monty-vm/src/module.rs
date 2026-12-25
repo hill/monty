@@ -76,7 +76,7 @@ impl Machine {
 impl Linker for Machine {
     fn module(&mut self, path: &str, from: &Globals) -> Result<Rc<Module>> {
         let loader: Rc<Loader> = self.loader.clone();
-        let found = loader.load(path, from.path.as_deref()).map_err(|e| e.error)?;
+        let found = loader.load(path, &from.key, from.path.as_deref()).map_err(|e| e.error)?;
         if let Some(module) = self.modules.get(&found.key) {
             return Ok(module.clone());
         }

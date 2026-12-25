@@ -66,11 +66,11 @@ const COMMANDS: &[Command] = &[
     },
     Command {
         name: "test",
-        syntax: "[filter]",
-        summary: "run the test blocks in all monty files",
+        syntax: "[--packages] [filter]",
+        summary: "run the test blocks in all monty files, or in the shipped packages",
         takes: (0, 1),
-        flag: None,
-        run: |args, _| test::run(args.first().map(String::as_str)),
+        flag: Some("--packages"),
+        run: |args, packages| test::run(args.first().map(String::as_str), packages),
     },
     Command {
         name: "doc",

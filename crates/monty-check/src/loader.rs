@@ -108,8 +108,13 @@ impl Loader {
     }
 
     /// Finds what `spec` means in the file at `importer`, or in the working
-    /// directory when there is no file.
-    pub fn resolve(&self, spec: &str, importer: Option<&Path>) -> Result<Target, Error> {
+    /// directory when there is no file. `from` is the importing module's key.
+    pub fn resolve(&self, spec: &str, from: &str, importer: Option<&Path>) -> Result<Target, Error> {
+        // A package in the binary means the ones it was built with. A folder
+        // of the same name beside somebody's program is not one of them.
+        if from.starts_with("std:") {
+            return self.packaged(spec).ok_or_else(|| Error::new(format!("no package named '{spec}'"), 0));
+        }
         let base = importer_dir(importer);
         if spec.starts_with("./") || spec.starts_with("../") {
             return first_module(&base.join(spec))
@@ -133,18 +138,22 @@ impl Loader {
                 return Ok(Target::Path(p));
             }
         }
-        if let Some((name, _)) = self.shipped.iter().find(|(n, _)| &**n == spec) {
-            return Ok(Target::Shipped(name.clone()));
+        if let Some(found) = self.packaged(spec) {
+            return Ok(found);
         }
         let looked: Vec<_> = roots.iter().map(|r| r.display().to_string()).collect();
         Err(Error::new(format!("no package named '{spec}'"), 0)
             .hint(format!("looked in {}, and a relative import starts with ./", looked.join(", "))))
     }
 
+    fn packaged(&self, spec: &str) -> Option<Target> {
+        self.shipped.iter().find(|(n, _)| &**n == spec).map(|(n, _)| Target::Shipped(n.clone()))
+    }
+
     /// Finds, parses and checks a module. A second request for the same one
     /// gives back the first answer.
-    pub fn load(self: &Rc<Self>, spec: &str, importer: Option<&Path>) -> Result<Rc<Module>, LoadError> {
-        let target = self.resolve(spec, importer)?;
+    pub fn load(self: &Rc<Self>, spec: &str, from: &str, importer: Option<&Path>) -> Result<Rc<Module>, LoadError> {
+        let target = self.resolve(spec, from, importer)?;
         let key = target.key();
         if let Some(found) = self.module(&key) {
             return Ok(found);
