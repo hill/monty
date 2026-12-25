@@ -535,7 +535,7 @@ native fn sam_header(genome: Genome) -> str
 ## What an alignment has to cover. A global one takes both sequences end to
 ## end. A local one finds the best matching stretch. A semiglobal one leaves
 ## gaps at either end free, and fit lays all of the first inside the second.
-type AlignMode = "global" or "local" or "semiglobal" or "fit"
+type AlignMode = str in ["global", "local", "semiglobal", "fit"]
 
 ## Substitution scores for proteins.
 type ProteinMatrix = "blosum62" or "pam250"
@@ -784,19 +784,7 @@ fn as_variant(call: VariantCall) -> Variant {
   let chances = call.chances.map(fn(c) => str(round(c, 6))).join(",")
   let info: Map[str, str] = Map()
   info["DP"] = str(call.depth)
-  return {
-    chrom: call.chrom,
-    start: call.start,
-    end: call.end,
-    id: missing,
-    ref: call.ref,
-    alts: [call.alt],
-    quality: round(call.quality, 2),
-    filters: [],
-    info: info,
-    format: ["GT", "GP"],
-    calls: ["${genotypes[best]}:${chances}"],
-  }
+  return {chrom: call.chrom, start: call.start, end: call.end, id: missing, ref: call.ref, alts: [call.alt], quality: round(call.quality, 2), filters: [], info: info, format: ["GT", "GP"], calls: ["${genotypes[best]}:${chances}"]}
 }
 
 ## What a change does to a protein. [kind] is synonymous, missense, nonsense,
@@ -1014,19 +1002,7 @@ test "an alignment prints" {
 }
 
 test "a call becomes a line of a VCF" {
-  let call: VariantCall = {
-    chrom: "1",
-    start: 9,
-    end: 10,
-    ref: "A",
-    alt: "G",
-    genotype: genotype(dna("AAGG"), [30, 30, 30, 30], "A", "G"),
-    chances: [0.01, 0.98, 0.01],
-    quality: 20,
-    depth: 4,
-    alt_count: 2,
-    alt_reverse: 1,
-  }
+  let call: VariantCall = {chrom: "1", start: 9, end: 10, ref: "A", alt: "G", genotype: genotype(dna("AAGG"), [30, 30, 30, 30], "A", "G"), chances: [0.01, 0.98, 0.01], quality: 20, depth: 4, alt_count: 2, alt_reverse: 1}
   let line = call.as_variant()
   assert line.calls == ["0/1:0.01,0.98,0.01"]
   assert line.alt_copies() == [1]
