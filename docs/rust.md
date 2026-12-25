@@ -292,16 +292,24 @@ test "the top has no boss" {
     field leave every proof standing. A function value nobody can see ends them
     all. A write whose value is there ends no proof that one is there.
 11. An operation writes what the layers in sight can write, in this file and in
-    the modules it uses. A layer that only the importing file has is not seen.
+    the modules it uses. A package cannot see the layers of a file that imports
+    it. So a proof in a package can outlive a write such a layer makes.
 12. A function's body has only the proofs that nothing in the file ever undoes,
     since it runs later. A record whose field was tested has its declared type
     wherever it is passed or kept. `{...q}` is a copy that keeps what was found.
 13. A list under a `where` refuses `push`, and refuses a write to an item unless
     the constraint reads only `len(it)`. A name or a field with a plain list type
-    refuses it too. An argument does not, so a function can still push to one.
-14. A field written before a spread has to be one the spread's type lists.
-    `{b: 5, ...t}` is refused, because `t` may hold a `b` its type leaves out.
-15. A layer uses the operation's parameter names. It may rename one that no other
+    refuses the list too. An argument does not, so a function that takes `num[]`
+    can still push to a constrained list, and nothing judges the list again.
+14. A constraint that reads the fields beside it belongs to the whole record. With
+    `{lo: num, hi: num where it > lo}`, neither field can be assigned by itself.
+    Build the record again with `s = {...s, lo: 2} as Span`, which judges it.
+    Out of the record `hi` is a plain `num`. A second name that would forget the
+    rule is refused, and an argument is not, as with a list.
+15. A spread copies the fields its type lists and no others, so a record's extra
+    fields never replace the ones beside it. A type parameter cannot be spread.
+    Where the type is unknown, every field is copied.
+16. A layer uses the operation's parameter names. It may rename one that no other
     parameter shares a type with, and a leading underscore marks one it ignores.
 
 ## Lists and order

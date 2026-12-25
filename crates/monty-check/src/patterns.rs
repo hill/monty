@@ -1,5 +1,6 @@
 //! What a pattern binds, and whether it can match at all.
 
+use crate::beside::alone;
 use crate::algebra::{boolean, dur, list, num, numeric, text, var, widen};
 use crate::checker::{Checker, Scope};
 use crate::print::literal;
@@ -150,7 +151,7 @@ impl Checker {
                 self.bind_pattern(sub, &var(), refutable, &[]);
                 continue;
             };
-            let mut ft = self.resolve(&left.remove(at).ty);
+            let mut ft = self.resolve(&alone(r, &left.remove(at)));
             if let (true, Type::Opt(inner)) = (narrowed.contains(name), &*ft.clone()) {
                 ft = inner.clone();
             }

@@ -3,6 +3,7 @@
 
 pub mod algebra;
 mod annotate;
+mod beside;
 pub mod builtins;
 mod calls;
 pub mod checker;

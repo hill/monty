@@ -320,7 +320,7 @@ impl Checker {
                 self.reach(service, node.into());
             }
             if CHANGES.contains(&(sig.key, sig.name)) {
-                self.unchanged(node.into(), name, obj, true);
+                let _ = self.unchanged(node.into(), name, obj, true) && self.apart_from(node.into(), obj, None);
             }
             let t = self.table_method(node, &ot, sig, args);
             return self.resolve(&t);

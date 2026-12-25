@@ -1,7 +1,8 @@
 //! The type of every expression that is not a call.
 
+use crate::beside::{alone, joined, only_length};
 use crate::algebra::{
-    any_inner, boolean, contains_param, dist, dur, list, multiply, num, numeric, opaque, open as open_type, opt, orderable, raise, record, short,
+    any_inner, boolean, contains_param, dist, dur, list, multiply, num, numeric, opaque, open as open_type, opt, orderable, raise, short,
     text, var, widen,
 };
 use crate::checker::{literal_value, span_of, Checker, Head, Scope, JSON_HINT};
@@ -58,21 +59,6 @@ fn is_evidence(t: &Ty) -> bool {
 fn list_rule(t: &Ty) -> Option<&Refinement> {
     let Type::Refined(r) = &**t else { return None };
     matches!(*widen(t), Type::List(_)).then_some(r)
-}
-
-/// Whether a constraint asks a list for its length and nothing else.
-fn only_length(e: &Expr) -> bool {
-    match &e.kind {
-        ExprKind::Name(n) => n != "it",
-        ExprKind::Num(_) | ExprKind::Dur(_) | ExprKind::Str(_) | ExprKind::Bool(_) | ExprKind::Missing => true,
-        ExprKind::Unary(_, x) => only_length(x),
-        ExprKind::Binary(_, a, b) => only_length(a) && only_length(b),
-        ExprKind::Call(f, args) if matches!(&f.kind, ExprKind::Name(n) if n == "len") => {
-            let it = |a: &Expr| matches!(&a.kind, ExprKind::Name(n) if n == "it");
-            args.positional.iter().all(|a| it(a) || only_length(a))
-        }
-        _ => false,
-    }
 }
 
 fn is_var(t: &Ty) -> bool {
@@ -356,12 +342,11 @@ impl Checker {
             Some(Type::Map(_, v)) => Some(v.clone()),
             _ => None,
         };
-        let mut out: Vec<(Name, Ty)> = Vec::new();
-        let mut put = |name: Name, t: Ty| match out.iter_mut().find(|(n, _)| *n == name) {
-            Some(slot) => slot.1 = t,
-            None => out.push((name, t)),
+        let mut out: Vec<(Name, Ty, Option<usize>)> = Vec::new();
+        let mut put = |name: Name, t: Ty, from: Option<usize>| match out.iter_mut().find(|(n, ..)| *n == name) {
+            Some(slot) => (slot.1, slot.2) = (t, from),
+            None => out.push((name, t, from)),
         };
-        let mut hidden = None;
         for (at, item) in items.iter().enumerate() {
             match item {
                 RecordItem::Field(name, v) => {
@@ -371,14 +356,13 @@ impl Checker {
                     // Nothing else holds a record being written, so a field
                     // can take the wider type it is wanted at.
                     let wider = want.filter(|w| self.w.subst.assignable(&t, w));
-                    put(name.as_str().into(), wider.map_or(t, |w| self.resolve(&w)));
+                    put(name.as_str().into(), wider.map_or(t, |w| self.resolve(&w)), None);
                 }
                 RecordItem::Spread(v) => {
                     let t = self.known(v);
                     match &*widen(&t) {
                         Type::Record(r) => {
-                            hidden = hidden.or_else(|| self.hidden_by(v, r, &items[..at]));
-                            r.fields.iter().for_each(|f| put(f.name.clone(), f.ty.clone()));
+                            r.fields.iter().for_each(|f| put(f.name.clone(), f.ty.clone(), Some(at)));
                         }
                         Type::Var(_) => {}
                         _ => {
@@ -390,28 +374,7 @@ impl Checker {
                 }
             }
         }
-        if let Some((node, message, hint)) = hidden {
-            self.error_try(node, message, hint);
-        }
-        record(out)
-    }
-
-    /// The mistake in a field written before a spread whose type does not list
-    /// it. The record behind that type can hold more than the type says, and
-    /// what it holds comes last.
-    fn hidden_by<'a>(&self, spread: &Expr, r: &RecordType, before: &'a [RecordItem]) -> Option<(&'a Expr, String, String)> {
-        // Every field of a record written on the spot is in sight.
-        if matches!(spread.kind, ExprKind::Record(_)) {
-            return None;
-        }
-        before.iter().find_map(|item| match item {
-            RecordItem::Field(name, v) if r.get(name).is_none() => {
-                let (from, value) = (print::expr(spread), print::expr(v));
-                let message = format!("{from} may hold a '{name}' of its own, which would replace this one");
-                Some((v, message, format!("write {name} after the spread, {{...{from}, {name}: {value}}}")))
-            }
-            _ => None,
-        })
+        joined(out)
     }
 
     // ── values under a constraint ──────────────────────────────────────
@@ -421,7 +384,7 @@ impl Checker {
     /// A change that keeps every length passes a constraint on nothing else.
     fn constrained(&self, node: &Expr, grows: bool) -> Option<(String, Ty)> {
         let t = self.resolve(&self.type_at(node));
-        if list_rule(&t).is_some_and(|r| grows || !only_length(&r.pred)) {
+        if list_rule(&t).is_some_and(|r| grows || !only_length(r)) {
             return Some((print::expr(node), t));
         }
         match &node.kind {
@@ -446,6 +409,7 @@ impl Checker {
     /// Refuses a second name whose type has forgotten the constraint on the
     /// value, because a change through it would not be judged.
     pub(crate) fn remembers(&mut self, at: Span, name: &str, value: &Expr, want: &Ty) {
+        self.alias_apart(at, name, value, Some(want));
         if !matches!(value.kind, ExprKind::Name(_) | ExprKind::Attr(..) | ExprKind::Index(..)) {
             return;
         }
@@ -512,7 +476,7 @@ impl Checker {
             Type::Record(r) => {
                 let Some(f) = r.get(name) else { return self.error(node, format!("record has no field '{name}'")) };
                 self.field_occurs(node, name, &f.ty);
-                let t = self.resolve(&f.ty);
+                let t = self.resolve(&alone(r, f));
                 self.instantiate(&t)
             }
             Type::Module(m) => {
@@ -788,7 +752,7 @@ impl Checker {
     fn assign_index(&mut self, target: &Expr, obj: &Expr, index: &Expr, value: &Expr, vt: &Ty) {
         let ot = self.plain(obj);
         let at = Span::from(target);
-        if !self.unchanged(at, "this", obj, false) {
+        if !self.unchanged(at, "this", obj, false) || !self.apart_from(at, target, Some(value)) {
             return;
         }
         match &*ot {
@@ -853,7 +817,7 @@ impl Checker {
     fn assign_attr(&mut self, target: &Expr, obj: &Expr, name: &str, value: &Expr, vt: &Ty) {
         let ot = self.plain(obj);
         let at = Span::from(target);
-        if !self.unchanged(at, "this", obj, false) {
+        if !self.unchanged(at, "this", obj, false) || !self.apart_from(at, target, Some(value)) {
             return;
         }
         match &*ot {

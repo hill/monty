@@ -3,6 +3,7 @@
 //! `patterns`, `annotate` and `services`.
 
 use crate::algebra::{self, contains_param, erase, list, nil, stream, text, var, widen, Subst};
+use crate::beside::alone;
 use crate::effects::{DefId, Effects, Span, TOP};
 use crate::exhaustive::check_match;
 use crate::loader::{Loader, Module, Target};
@@ -760,7 +761,7 @@ impl Checker {
             return;
         }
         let message = format!("{what} wants {}, got {}", self.pretty(&want), self.pretty(src));
-        let hint = self.absent_hint(src, &want).or_else(|| self.annotate_hint(node, src, &want));
+        let hint = self.absent_hint(src, &want).or_else(|| self.leaning_hint(node, &want)).or_else(|| self.annotate_hint(node, src, &want));
         self.report(at, message, hint);
     }
 
@@ -851,12 +852,16 @@ impl Checker {
                 // A field nobody asked for is more likely the one that is
                 // absent, spelt wrong.
                 let known = made.fields.iter().all(|g| r.get(&g.name).is_some());
+                let value = |name: &str| {
+                    let default = r.get(name).filter(|_| made.get(name).is_none()).and_then(|f| f.default.as_ref());
+                    Self::in_sight(written(name), default)
+                };
                 let mut filled = Vec::new();
                 let fits = r.fields.iter().all(|f| match (written(&f.name), made.get(&f.name)) {
-                    (Some(v), Some(g)) => self.fits(v, &g.ty, &f.ty),
+                    (Some(v), Some(g)) => self.fits(v, &g.ty, &alone(r, f)) && self.holds_beside(r, f, &value),
                     (None, Some(g)) => self.w.subst.assignable(&g.ty, &f.ty),
                     _ => match &f.default {
-                        Some(d) if known => {
+                        Some(d) if known && self.holds_beside(r, f, &value) => {
                             filled.push((f.name.clone(), d.clone()));
                             true
                         }
@@ -1175,7 +1180,11 @@ impl Checker {
                 }
                 want
             }
-            None => self.expr(value),
+            None => {
+                let t = self.expr(value);
+                self.alias_apart(s.pos.into(), name, value, None);
+                t
+            }
         };
         // A second name for a function reaches what the function does.
         let (needs, def, writes) = match &value.kind {

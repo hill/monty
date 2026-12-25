@@ -117,14 +117,11 @@ fn a_layer_in_sight_that_writes_the_field_ends_a_proof() {
 }
 
 #[test]
-fn a_spread_may_hide_a_field_written_before_it() {
-    let t = "type T = {a: num}\nlet t: T = {a: 1, b: \"x\"}\n";
-    let (message, hint) = only(&format!("{t}let q = {{b: 5, ...t}}\nprint(q.b + 1)"));
-    assert_eq!(message, "t may hold a 'b' of its own, which would replace this one");
-    assert_eq!(hint, "write b after the spread, {...t, b: 5}");
-    passes(&format!("{t}let q = {{...t, b: 5}}\nprint(q.b + 1)"));
-    passes(&format!("{t}let q = {{a: 5, ...t}}\nprint(q.a + 1)"));
-    passes("let q = {b: 5, ...{a: 1}}\nprint(q.b + 1)");
+fn a_spread_has_the_fields_its_type_lists() {
+    let t = "type A = {a: num}\ntype B = {b: num}\nlet a: A = {a: 1}\nlet b: B = {b: 2, a: \"x\"}\n";
+    passes(&format!("{t}let q = {{...a, ...b}}\nprint(q.a + q.b)"));
+    passes(&format!("{t}let q = {{a: 5, ...b}}\nprint(q.a + 1)"));
+    assert_eq!(errors("fn f[R](r: R) -> R {\n let q = {...r}\n return r\n}"), ["can only spread a record, got R"]);
 }
 
 #[test]
@@ -174,4 +171,62 @@ fn a_match_on_many_literals_takes_time_in_step_with_its_arms() {
         "this arm is unreachable, earlier arms cover it"
     ]);
     assert_eq!(errors("fn f(x: num) -> num => match x {\n0 => 1\n1 => 2\n}"), ["match does not cover 2"]);
+}
+
+const SPAN: &str = "type Span = {lo: num, hi: num where it > lo}\nlet s = {lo: 1, hi: 5} as Span\n";
+
+#[test]
+fn a_field_another_is_judged_by_does_not_change_by_itself() {
+    let (message, hint) = only(&format!("{SPAN}s.lo = 9"));
+    assert_eq!(message, "s.lo cannot change by itself, because hi is num where it > lo");
+    assert_eq!(hint, "s = {...s, lo: 9} as Span");
+    passes(&format!("{SPAN}{hint}"));
+    let outer = "type O = {n: num, s: {lo: num, hi: num where it > lo}}\nlet o = {n: 1, s: {lo: 1, hi: 5}} as O\n";
+    let (_, hint) = only(&format!("{outer}o.s.lo = 9"));
+    passes(&format!("{outer}{hint}"));
+    passes(&format!("{outer}o.n = 2"));
+    for bad in ["s.hi = 0", "s.hi = s.hi", "s[\"lo\"] = 9"] {
+        assert_eq!(errors(&format!("{SPAN}{bad}")).len(), 1, "{bad}");
+    }
+    let deep = "type O = {w: {n: num}, xs: num[], hi: num where it > w.n and it > len(xs)}\nlet o = {w: {n: 1}, xs: [1], hi: 5} as O\n";
+    for bad in ["o.w.n = 9", "o.w = {n: 9}", "o.xs.push(3)", "let w = o.w", "let xs = o.xs"] {
+        assert_eq!(errors(&format!("{deep}{bad}")).len(), 1, "{bad}");
+    }
+    passes(&format!("{deep}o.xs[0] = 9\nlet w = {{...o.w}}\nw.n = 9\nlet xs = o.xs[:]\nxs.push(1)\nprint(o.w.n, o.xs.sum())"));
+    let own = "type O = {n: num, xs: num[] where it[0] > n}\nlet o = {n: 1, xs: [5]} as O\n";
+    for bad in ["o.xs[0] = 0", "o.xs.push(3)", "o.n = 9", "let xs = o.xs"] {
+        assert_eq!(errors(&format!("{own}{bad}")).len(), 1, "{bad}");
+    }
+    let rows = "type Span = {lo: num, hi: num where it > lo}\nlet xs = [{lo: 1, hi: 5} as Span]\nlet t = Table(xs)\n";
+    for bad in ["xs[0].lo = 9", "t[0].lo = 9", "t.lo = [9]", "t.lo[0] = 9"] {
+        assert_eq!(errors(&format!("{rows}{bad}")).len(), 1, "{bad}");
+    }
+}
+
+#[test]
+fn a_second_name_does_not_forget_a_rule_between_fields() {
+    let (message, hint) = only(&format!("{SPAN}let r: {{lo: num}} = s"));
+    assert_eq!(message, "r and s would be one value, and a change to r would skip hi, num where it > lo");
+    assert_eq!(hint, "give r the type Span, or copy it, {...s}");
+    passes(&format!("{SPAN}let r: {{lo: num}} = {{...s}}\nr.lo = 9"));
+    passes(&format!("{SPAN}let r = s\nlet q: Span = s\nfn low(r: {{lo: num}}) -> num => r.lo\nprint(low(s))"));
+}
+
+#[test]
+fn a_rule_between_fields_goes_no_further_than_its_record() {
+    let f = format!("{SPAN}fn f(s: Span) {{ print(s) }}\n");
+    for bad in [
+        "f({...s, lo: 9})",
+        "let q = {...s, lo: 9}\nf(q)",
+        "f({lo: 9, hi: s.hi})",
+        "let {hi} = s\nf({lo: 9, hi: hi})",
+        "f({lo: 9, hi: 5})",
+        "let x = 9\nf({lo: x, hi: 5})",
+        "f({...{lo: 9}, hi: 5})",
+    ] {
+        assert_eq!(errors(&format!("{f}{bad}")).len(), 1, "{bad}");
+    }
+    passes(&format!("{f}f({{lo: 1, hi: 5}})\nf({{...s}})\nf({{...s, lo: 2}} as Span)\nlet a: num = s.hi"));
+    let (_, hint) = only(&format!("{f}let x = 9\nf({{lo: x, hi: 5}})"));
+    assert_eq!(hint, "{lo: x, hi: 5} as Span");
 }
