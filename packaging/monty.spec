@@ -11,6 +11,7 @@ a = Analysis(
         ("../math", "math"),
         ("../chroma", "chroma"),
         ("../web", "web"),
+        ("../robot", "robot"),
     ],
     excludes=[
         "torch", "torchvision", "ultralytics", "open_clip", "open_clip_torch",

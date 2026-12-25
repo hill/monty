@@ -301,6 +301,16 @@ A table has `rows`, `push`, `map`, `filter`, `with`, `sort`, `group_by`,
 `mean`, `sd`, `min` and `max`, and one of bools has `any`, `all` and
 `count`. [`docs/tables.md`](docs/tables.md) has the design.
 
+A number can carry a unit, `num[m/s]`. The checker multiplies and divides
+units and refuses to add two that differ. Nothing is left of them at run
+time. [`docs/guide/units.md`](docs/guide/units.md) has the rules.
+
+```
+let far: num[m] = 12
+let took: num[s] = 4
+let speed: num[m/s] = far / took
+```
+
 `&`, `|`, `^`, `<<`, `>>` and prefix `~` are the bitwise operators, over
 whole numbers only. A fraction is refused rather than truncated. `|` on a
 distribution is the conditional bar instead, so a bitwise `|` inside a
@@ -469,8 +479,9 @@ take type parameters, so
 `type Pair[T] = {first: T, second: T}` applies as `Pair[num]`. Inside
 the body a `T` is opaque, and every use of a generic function
 instantiates it fresh, so one program can call `head` on a `num[]` and
-a `str[]` without the two uses touching. A parameter can carry the one
-bound monty has, `ord`, written `fn best[T: ord](xs: T[]) -> T?`. Inside
+a `str[]` without the two uses touching. A parameter can carry a
+bound. `lit` keeps a string argument as the literal type it was written
+as, and `ord` is written `fn best[T: ord](xs: T[]) -> T?`. Inside
 the body a `T: ord` may be sorted, compared and used as a map key, and a
 caller passing a type with no order is refused at the call.
 
@@ -497,7 +508,7 @@ xs.filter(fn(n: num) => seen.add(n))            # unique, in one pass
 
 ### The packages that ship
 
-`sys`, `web`, `math` and `chroma` sit beside the interpreter and are
+`sys`, `web`, `math`, `chroma` and `robot` sit beside the interpreter and are
 ordinary monty packages, so `use "sys"` works with nothing installed.
 `sys` covers the machine outside the program, `sys.env`, `sys.cwd`,
 `sys.write`, `sys.sh`, `sys.random` and the digests `sys.md5`,
@@ -507,7 +518,9 @@ roots, logs and trigonometry. `chroma` is colour spaces: linear light,
 XYZ and chromaticity, OKLab and OKLCH, CIELAB and HSL, each a record,
 with `mix`, `ramp` and `fit` on top, and `paint(w, h, fn(x, y) =>
 Colour)` makes the image to show them in. `examples/colour.mt` is a
-notebook that walks from a hex code to a perceptual picker.
+notebook that walks from a hex code to a perceptual picker. `robot` has
+poses whose frames the checker compares, sensor logs lined up in time,
+LeRobot episodes as tables and a pretend clock to try a policy against.
 
 ```
 use "chroma"

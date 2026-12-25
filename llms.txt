@@ -15,6 +15,8 @@ without running code.
 - `docs/mentat.md` defines the full production protocol.
 - `README.md` introduces the language.
 - `docs/guide/tables.md` covers tables, for numeric, sensor and robot data.
+- `docs/guide/units.md` covers numbers with units, `num[m/s]`.
+- `docs/guide/robots.md` covers frames, LeRobot episodes and learned policies.
 
 ## Start here
 
