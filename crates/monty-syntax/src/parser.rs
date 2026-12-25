@@ -1362,7 +1362,8 @@ impl Parser {
             self.pos += 1;
             path.push(self.field("a name after '.'")?);
         }
-        let brackets = self.at_op("(");
+        // A bracket on the next line starts a statement of its own.
+        let brackets = self.at_op("(") && self.here().line == self.toks[self.pos - 1].line;
         let (mut positional, named) = if brackets { self.call_args()? } else { (vec![], vec![]) };
         positional.insert(0, subject);
         let piped = if brackets { Pipe::Call } else { Pipe::Bare };

@@ -51,3 +51,9 @@ fn a_duration_in_another_unit_says_how_to_write_it() {
         assert_eq!(parse(src).unwrap_err().hint.as_deref(), Some(hint));
     }
 }
+
+#[test]
+fn a_bare_pipe_ends_with_its_line() {
+    assert_eq!(parse("x |> len\n(1, 2)").unwrap().len(), 2);
+    assert_eq!(parse("x |> f(\n1\n)").unwrap().len(), 1);
+}

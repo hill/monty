@@ -1,6 +1,6 @@
 # Uncertainty
 
-`Dist[T]` is a value that is not known exactly. `5 to 9` is a normal distribution with 95% of its weight in that range. Arithmetic on it gives another distribution.
+`Dist[T]` is a value that is not known exactly. `5 to 9` holds 90% of its weight in that range, and leans low when both ends are above zero. Arithmetic on it gives another distribution.
 
 ```monty
 let trips = 900 to 1100

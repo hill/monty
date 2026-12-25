@@ -1178,7 +1178,7 @@ impl Machine {
                 }
                 Op::DidNotFail => fail!(Error::new("this block was expected to fail, and did not", 0)),
                 Op::Hole => fail!(Error::new("cannot run a program with a typed hole", 0)
-                    .hint("ask `monty mentat` what fits here")),
+                    .hint("`monty lint` lists what fits here")),
                 Op::Try { to } => {
                     self.handlers.push(Handler {
                         frames: self.frames.len(),
