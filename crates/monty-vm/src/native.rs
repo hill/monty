@@ -17,6 +17,12 @@ pub trait Host {
     fn next(&mut self, _stream: &Value) -> Result<Option<Value>> {
         Err(crate::Error::new("this host has no streams", 0))
     }
+    /// Calls an operation of a host service such as `Fs`, answered by whatever
+    /// the program provided. A native that uses it is listed in
+    /// `Package::through`.
+    fn op(&mut self, _service: &str, _op: &str, _args: &[Value]) -> Result<Value> {
+        Err(crate::Error::new("this host has no services", 0))
+    }
     /// A distribution's samples, drawn now if nothing has used them yet.
     /// Never `DistSamples::Later`.
     fn draw(&mut self, d: &Dist) -> DistSamples {
@@ -40,4 +46,7 @@ pub struct Package {
     pub name: &'static str,
     pub source: &'static str,
     pub natives: &'static [(&'static str, NativeFn)],
+    /// The natives that declare `needs` and reach the service through
+    /// `Host::op`. Any other stops when the program provides that service.
+    pub through: &'static [&'static str],
 }

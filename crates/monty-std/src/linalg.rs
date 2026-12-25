@@ -12,6 +12,7 @@ use std::any::Any;
 pub static PACKAGE: Package = Package {
     name: "linalg",
     source: include_str!("../packages/linalg.mt"),
+    through: &[],
     natives: &[
         ("matrix", (|_, a| from_rows(&a[0]).map(value)) as NativeFn),
         ("from_columns", |_, a| from_rows(&a[0]).map(|m| value(m.transpose().to_owned()))),

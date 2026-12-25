@@ -21,6 +21,7 @@ use std::sync::mpsc::{sync_channel, SyncSender};
 pub static PACKAGE: Package = Package {
     name: "http",
     source: include_str!("../../packages/http.mt"),
+    through: &[],
     natives: &[
         ("header", header),
         ("param", param),

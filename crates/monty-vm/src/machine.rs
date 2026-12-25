@@ -306,7 +306,7 @@ impl Machine {
             },
             Value::Object(o) => match o.as_any().downcast_ref::<Namespace>() {
                 Some(m) => Some(m.member(&sym::name(name))?),
-                None => None,
+                None => o.as_any().downcast_ref::<Service>().and_then(|s| s.written(&sym::name(name))),
             },
             _ => None,
         };
@@ -362,6 +362,8 @@ impl Machine {
 
     /// Runs the newest frame until it returns or yields. `floor` is how many
     /// frames lie under it.
+    // The register macros nest, and each has to stand on its own elsewhere.
+    #[allow(unused_unsafe)]
     pub(crate) fn run(&mut self, floor: usize) -> Result<Flow> {
         if self.nested >= NESTED {
             self.unwind(floor);
@@ -907,6 +909,12 @@ impl Machine {
                     save!();
                     return Ok(Flow::Yield(unsafe { dup(at!(s)) }));
                 }
+                Op::Guard => {
+                    if self.context.is_some() {
+                        let (native, needs) = &p!().guards[0];
+                        ok!(self.guard(native, needs))
+                    }
+                }
                 Op::CallNative { d, i } => {
                     let args = unsafe { std::slice::from_raw_parts(regs, p!().params.len()) };
                     let v = slow!((p!().natives[i as usize])(self, args));
@@ -1093,7 +1101,14 @@ impl Machine {
                 Op::Use { i } => {
                     let (module, g) = &p!().uses[i as usize];
                     let alias = p!().module.name_of(*g);
-                    p!().module.set(*g, Value::object(Namespace::new(alias, module.clone())))
+                    let held = p!().module.get(*g);
+                    match held.downcast::<Service>() {
+                        // What a derive wrote for a service lives behind it.
+                        Ok(s) if !s.host => {
+                            s.derived.replace(Some(module.clone()));
+                        }
+                        _ => p!().module.set(*g, Value::object(Namespace::new(alias, module.clone()))),
+                    }
                 }
                 Op::Foreign { i } => slow!(self.foreign(&p!().module, &p!().foreign[i as usize])),
                 Op::Service { d, i } => {
@@ -1617,6 +1632,10 @@ impl Host for Machine {
             Some(s) => self.pull(s),
             None => err("only a stream has a next element"),
         }
+    }
+
+    fn op(&mut self, service: &str, op: &str, args: &[Value]) -> Result<Value> {
+        self.world(service, op, args)
     }
 
     fn draw(&mut self, d: &Dist) -> DistSamples {

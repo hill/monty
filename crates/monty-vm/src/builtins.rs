@@ -1,6 +1,7 @@
 //! The functions every program has.
 
 use crate::code::CallSite;
+use crate::foreign::Pointer;
 use crate::host::{self, stdin, tail, watch};
 use crate::json;
 use crate::machine::{row_values, table, Args, Machine, LINELESS};
@@ -217,8 +218,11 @@ static BUILTINS: &[Builtin] = &[
     Builtin::new("cell_ptr", "*", |_, _| absent("cell_ptr")),
     Builtin::new("cell_str", "*", |_, _| absent("cell_str")),
     Builtin::new("ptr_of", "*", |_, _| absent("ptr_of")),
-    Builtin::new("null", "*", |_, _| absent("null")),
-    Builtin::new("is_null", "*", |_, _| absent("is_null")),
+    Builtin::new("null", "", |_, _| Ok(Value::object(Pointer(0)))),
+    Builtin::new("is_null", "pointer", |_, a| match a[0].downcast::<Pointer>() {
+        Ok(p) => Ok(Value::Bool(p.0 == 0)),
+        Err(_) => err("is_null wants a pointer"),
+    }),
     Builtin::new("range", "start stop? step?", |m, a| {
         let args: Vec<Value> = a.iter().filter_map(given).cloned().collect();
         let (start, stop, step) = m.range_bounds(&args)?;
@@ -248,7 +252,7 @@ static BUILTINS: &[Builtin] = &[
         json::parse(text.as_str()?, Some(a[0].as_str()?))
     }),
     Builtin::new("json_text", "text", |_, a| json::parse(a[0].as_str()?, None)),
-    Builtin::new("image", "*", |_, _| absent("image")),
+    Builtin::new("image", "path", media::image),
     Builtin::new("rgb", "r g b a?", media::rgb),
     Builtin::new("colour", "hex", media::colour),
     Builtin::new("paint", "width height f", media::paint),
@@ -351,7 +355,7 @@ static BUILTINS: &[Builtin] = &[
     Builtin::new("MemFs", "files", |m, a| {
         let files = make_map(m, a)?;
         let module = m.inner_module("std:host", host::SOURCE)?;
-        let layer = module.globals.lookup("Memory").unwrap_or(Value::Nil);
+        let layer = module.globals.lookup("MemFs").unwrap_or(Value::Nil);
         Ok(layer.downcast::<Layer>()?.with([files].into_iter().collect()))
     }),
 ];
@@ -439,4 +443,12 @@ pub fn value(name: &str) -> Option<Value> {
         return Some(Value::object(Service::host(name)));
     }
     find(name).map(Value::Builtin)
+}
+
+/// Whether a value is one a program has without declaring it.
+pub fn is_ambient(v: &Value) -> bool {
+    match v {
+        Value::Builtin(_) => true,
+        v => v.downcast::<Service>().is_ok_and(|s| s.host),
+    }
 }

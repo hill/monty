@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 pub static PACKAGE: Package = Package {
     name: "sys",
     source: include_str!("../packages/sys.mt"),
+    through: &[],
     natives: &[
         ("args", args),
         ("env", env),

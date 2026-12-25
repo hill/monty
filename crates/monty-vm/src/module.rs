@@ -1,5 +1,6 @@
 //! Modules at run time: what a `use` binds, and how the compiler finds one.
 
+use crate::builtins::is_ambient;
 use crate::code::{Closure, Globals};
 use crate::compile::{compile, Linker};
 use crate::machine::Machine;
@@ -31,7 +32,7 @@ impl Namespace {
 
     pub fn member(&self, name: &str) -> Result<Value> {
         let found = self.module.globals.lookup(name);
-        match found.filter(|v| !name.starts_with('_') && !matches!(v, Value::Builtin(_))) {
+        match found.filter(|v| !name.starts_with('_') && !is_ambient(v)) {
             Some(v) => Ok(v),
             None => Err(Error::new(format!("module '{}' has no '{name}'", self.alias), 0)),
         }
@@ -93,13 +94,13 @@ impl Linker for Machine {
         self.modules.get(key).map(|m| m.globals.clone())
     }
 
-    fn native(&self, module: &str, name: &str) -> Option<NativeFn> {
+    fn native(&self, module: &str, name: &str) -> Option<(NativeFn, bool)> {
         let package = module.strip_prefix("std:")?;
-        let natives = match self.packages.iter().find(|p| p.name == package) {
-            Some(p) => p.natives,
-            None if package == "host" => crate::host::NATIVES,
+        let (natives, through) = match self.packages.iter().find(|p| p.name == package) {
+            Some(p) => (p.natives, p.through.contains(&name)),
+            None if package == "host" => (crate::host::NATIVES, true),
             None => return None,
         };
-        natives.iter().find(|(n, _)| *n == name).map(|(_, f)| *f)
+        natives.iter().find(|(n, _)| *n == name).map(|(_, f)| (*f, through))
     }
 }

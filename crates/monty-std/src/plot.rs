@@ -14,6 +14,7 @@ use std::any::Any;
 pub static PACKAGE: Package = Package {
     name: "plot",
     source: include_str!("../packages/plot.mt"),
+    through: &[],
     natives: &[
         ("scatter", (|_, a| scatter(a).map(value)) as NativeFn),
         ("line", |_, a| line(a).map(value)),

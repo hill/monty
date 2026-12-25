@@ -593,6 +593,7 @@ fn two_lists(a: &[Value]) -> Result<(Vec<f64>, Vec<f64>)> {
 pub static PACKAGE: Package = Package {
     name: "stats",
     source: include_str!("../packages/stats.mt"),
+    through: &[],
     natives: &[
         ("mean", (|_, a| summary(a, 1, "a mean", describe::mean)) as NativeFn),
         ("median", |_, a| summary(a, 1, "a median", describe::median)),

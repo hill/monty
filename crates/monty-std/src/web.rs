@@ -2,4 +2,4 @@
 
 use monty_vm::native::Package;
 
-pub static PACKAGE: Package = Package { name: "web", source: include_str!("../packages/web.mt"), natives: &[] };
+pub static PACKAGE: Package = Package { name: "web", source: include_str!("../packages/web.mt"), through: &[], natives: &[] };

@@ -8,6 +8,7 @@ use monty_vm::{Error, Result, Value};
 pub static PACKAGE: Package = Package {
     name: "math",
     source: include_str!("../packages/math.mt"),
+    through: &[],
     natives: &[
         ("pow", (|_, a| binary(a, pow)) as NativeFn),
         ("sqrt", |_, a| unary(a, sqrt)),

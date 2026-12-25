@@ -117,6 +117,9 @@ pub enum Op {
     ReturnNil,
     Yield { s: Reg },
     CallNative { d: Reg, i: u16 },
+    /// Refuses a native that works on the real thing while something else
+    /// answers for it.
+    Guard,
 
     /// Turns what `s` holds into something `Next` can walk. `s` and the two
     /// registers after it belong to the loop.
@@ -249,6 +252,8 @@ pub struct Proto {
     pub texts: Vec<[String; 3]>,
     pub uses: Vec<(Rc<crate::module::Module>, u32)>,
     pub natives: Vec<crate::native::NativeFn>,
+    /// A native's full name, and the services it goes around.
+    pub guards: Vec<(String, Vec<Rc<str>>)>,
     pub services: Vec<ServiceCode>,
     pub layers: Vec<LayerCode>,
     pub foreign: Vec<ForeignCode>,
@@ -297,7 +302,7 @@ impl Globals {
     /// when code mentions it, and that does not make it the module's.
     pub fn own_names(&self) -> Vec<Rc<str>> {
         let names = self.names.borrow();
-        names.iter().filter(|(_, s)| !matches!(self.get(**s), Value::Builtin(_))).map(|(n, _)| n.clone()).collect()
+        names.iter().filter(|(_, s)| !crate::builtins::is_ambient(&self.get(**s))).map(|(n, _)| n.clone()).collect()
     }
 
     pub fn name_of(&self, slot: u32) -> Rc<str> {

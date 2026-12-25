@@ -14,6 +14,7 @@ use std::path::Path;
 pub static PACKAGE: Package = Package {
     name: "csv",
     source: include_str!("../packages/csv.mt"),
+    through: &[],
     natives: &[
         ("_open", open),
         ("_next", next),

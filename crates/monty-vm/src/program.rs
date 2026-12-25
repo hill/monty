@@ -185,7 +185,7 @@ impl Program {
 
     /// Runs a test, with its `before` and `after` blocks round it.
     pub fn test(&mut self, test: &Test, case: Option<&Value>) -> Run<()> {
-        self.call(&test.run, case.map_or(&[], std::slice::from_ref)).map(|_| ())
+        self.call(&test.run, &[case.cloned().unwrap_or(Value::Nil)]).map(|_| ())
     }
 
     /// The samples smaller than `case`, smallest first. Each came out of the

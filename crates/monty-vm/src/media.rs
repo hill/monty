@@ -70,6 +70,10 @@ impl Object for Colour {
         other.as_any().downcast_ref::<Colour>() == Some(self)
     }
 
+    fn hash_key(&self) -> Option<u64> {
+        Some(u32::from_le_bytes(self.0).into())
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -111,10 +115,44 @@ pub fn colour(m: &mut Machine, a: &[Value]) -> Result<Value> {
     Ok(Value::object(Colour(out)))
 }
 
-struct Image {
-    pixels: Rc<Vec<Colour>>,
+struct Picture {
+    name: String,
     width: usize,
     height: usize,
+    pixels: Vec<Colour>,
+}
+
+/// A picture, or a rectangle of one. Taking a rectangle copies nothing.
+struct Image {
+    of: Rc<Picture>,
+    /// Left, top, right and bottom in the picture.
+    area: Option<[usize; 4]>,
+}
+
+impl Image {
+    fn area(&self) -> [usize; 4] {
+        self.area.unwrap_or([0, 0, self.of.width, self.of.height])
+    }
+
+    fn size(&self) -> (usize, usize) {
+        let [x0, y0, x1, y1] = self.area();
+        (x1 - x0, y1 - y0)
+    }
+
+    /// The pixels of a part of this view, row by row.
+    fn part(&self, xs: (usize, usize), ys: (usize, usize)) -> impl Iterator<Item = Colour> + '_ {
+        let [x0, y0, ..] = self.area();
+        let row = move |y: usize| {
+            let start = (y0 + y) * self.of.width + x0;
+            &self.of.pixels[start + xs.0..start + xs.1]
+        };
+        (ys.0..ys.1).flat_map(row).copied()
+    }
+
+    fn all(&self) -> impl Iterator<Item = Colour> + '_ {
+        let (w, h) = self.size();
+        self.part((0, w), (0, h))
+    }
 }
 
 impl Object for Image {
@@ -123,32 +161,96 @@ impl Object for Image {
     }
 
     fn present(&self) -> String {
-        format!("<image {}x{}>", self.width, self.height)
+        match self.area {
+            Some([x0, y0, x1, y1]) => format!("<image {}[{x0},{y0} {x1},{y1}]>", self.of.name),
+            None => format!("<image {}>", self.of.name),
+        }
     }
 
     fn attr(&self, name: &str) -> Option<Value> {
-        match name {
-            "width" => Some(Value::Num(self.width as f64)),
-            "height" => Some(Value::Num(self.height as f64)),
-            _ => None,
-        }
+        let (w, h) = self.size();
+        let n = match name {
+            "width" => w,
+            "height" => h,
+            "x" => self.area()[0],
+            "y" => self.area()[1],
+            _ => return None,
+        };
+        Some(Value::Num(n as f64))
     }
 
     fn method(&self, _: &mut dyn Host, name: &str, args: &[Value]) -> Result<Value> {
         match (name, args) {
-            ("pixels", []) => Ok(Value::list(self.pixels.iter().map(|c| Value::object(*c)).collect())),
+            ("pixels", []) => Ok(Value::list(self.all().map(Value::object).collect())),
+            ("near", [other, within]) => {
+                let (other, within) = (other.downcast::<Image>()?, within.as_num()?);
+                let ((w, h), (ow, oh)) = (self.size(), other.size());
+                if (w, h) != (ow, oh) {
+                    return err(format!("these images differ in size, {w}x{h} and {ow}x{oh}"));
+                }
+                let same = self.all().zip(other.all()).all(|(a, b)| f64::from(a.distance(&b)) <= within);
+                Ok(Value::Bool(same))
+            }
             _ => err(format!("an image's {name} is not available in this build of monty")),
         }
     }
 
     fn equals(&self, other: &dyn Object) -> bool {
         let other = other.as_any().downcast_ref::<Image>();
-        other.is_some_and(|o| o.width == self.width && o.pixels == self.pixels)
+        other.is_some_and(|o| Rc::ptr_eq(&o.of, &self.of) && o.area() == self.area())
     }
 
     fn as_any(&self) -> &dyn Any {
         self
     }
+}
+
+/// A picture from a file. The portable pixmap formats need no decoder worth
+/// the name, and are the ones this reads.
+pub fn image(m: &mut Machine, a: &[Value]) -> Result<Value> {
+    let path = a[0].as_str()?;
+    if !m.world("Fs", "exists", a)?.as_bool()? {
+        return err(format!("no such image file: {path}"));
+    }
+    let bytes: Vec<u8> = m.world("Fs", "read_bytes", a)?.to_nums()?.into_iter().map(|b| b as u8).collect();
+    let name = path.rsplit('/').next().unwrap_or(path).to_string();
+    match pixmap(&bytes, name) {
+        Some(of) => Ok(Value::object(Image { of: Rc::new(of), area: None })),
+        None => Err(Error::new(format!("cannot decode {path} in this build of monty"), 0)
+            .hint("it reads 8-bit PPM files, P3 or P6")),
+    }
+}
+
+fn pixmap(bytes: &[u8], name: String) -> Option<Picture> {
+    let mut at = 0;
+    let mut word = || {
+        loop {
+            match bytes.get(at)? {
+                b'#' => at += bytes[at..].iter().position(|b| *b == b'\n')?,
+                b if b.is_ascii_whitespace() => at += 1,
+                _ => break,
+            }
+        }
+        let len = bytes[at..].iter().position(u8::is_ascii_whitespace).unwrap_or(bytes.len() - at);
+        at += len;
+        std::str::from_utf8(&bytes[at - len..at]).ok()
+    };
+    let kind = word()?;
+    let mut number = || word()?.parse::<usize>().ok();
+    let (width, height, most) = (number()?, number()?, number()?);
+    let count = width.checked_mul(height)?.checked_mul(3)?;
+    if !(1..=255).contains(&most) || count == 0 || count > 1 << 31 {
+        return None;
+    }
+    let channels: Vec<usize> = match kind {
+        "P3" => (0..count).map(|_| number()).collect::<Option<_>>()?,
+        // One byte of space parts the header from the pixels.
+        "P6" => bytes.get(at + 1..at + 1 + count)?.iter().map(|b| usize::from(*b)).collect(),
+        _ => return None,
+    };
+    let channel = |v: usize| (v.min(most) * 255 / most) as u8;
+    let pixels = channels.chunks(3).map(|c| Colour([channel(c[0]), channel(c[1]), channel(c[2]), 255])).collect();
+    Some(Picture { name, width, height, pixels })
 }
 
 /// Every pixel from a function of its position.
@@ -169,7 +271,8 @@ pub fn paint(m: &mut Machine, a: &[Value]) -> Result<Value> {
             pixels.push(*c);
         }
     }
-    Ok(Value::object(Image { pixels: Rc::new(pixels), width, height }))
+    let of = Picture { name: format!("{width}x{height}"), width, height, pixels };
+    Ok(Value::object(Image { of: Rc::new(of), area: None }))
 }
 
 impl Machine {
@@ -179,16 +282,19 @@ impl Machine {
     pub(crate) fn pick(&mut self, v: &Value, axes: &[Value], spans: u8) -> Result<Value> {
         let Ok(image) = v.downcast::<Image>() else {
             let shown = self.pretty(v);
-            return err(format!("cannot index {shown}"));
+            return err(format!("cannot read pixels out of {shown}"));
         };
-        let (x0, x1) = self.span(&axes[0], &axes[1], spans & 1 != 0, image.width)?;
-        let (y0, y1) = self.span(&axes[2], &axes[3], spans & 2 != 0, image.height)?;
-        if spans == 0 {
-            return Ok(Value::object(image.pixels[y0 * image.width + x0]));
+        let (w, h) = image.size();
+        let xs = self.span(&axes[0], &axes[1], spans & 1 != 0, w)?;
+        let ys = self.span(&axes[2], &axes[3], spans & 2 != 0, h)?;
+        if spans == 3 {
+            let [x0, y0, ..] = image.area();
+            let area = Some([x0 + xs.0, y0 + ys.0, x0 + xs.1, y0 + ys.1]);
+            return Ok(Value::object(Image { of: image.of.clone(), area }));
         }
-        let row = |y: usize| &image.pixels[y * image.width + x0..y * image.width + x1];
-        let pixels = (y0..y1).flat_map(row).copied().collect();
-        Ok(Value::object(Image { pixels: Rc::new(pixels), width: x1 - x0, height: y1 - y0 }))
+        // An axis given as one position drops out of the result.
+        let mut line: Vec<Value> = image.part(xs, ys).map(Value::object).collect();
+        Ok(if spans == 0 { line.swap_remove(0) } else { Value::list(line) })
     }
 
     fn span(&mut self, a: &Value, b: &Value, slice: bool, extent: usize) -> Result<(usize, usize)> {

@@ -206,7 +206,7 @@ impl Record {
 }
 
 /// A value usable as a map key or set element: a number, string, bool,
-/// duration, or a tuple of them.
+/// duration, a tuple of them, or an object that says what it hashes to.
 #[derive(Clone)]
 pub struct Key(pub Value);
 
@@ -216,6 +216,7 @@ impl Key {
             match v {
                 Value::Num(_) | Value::Str(_) | Value::Bool(_) | Value::Dur(_) | Value::Missing => true,
                 Value::Tuple(parts) => parts.iter().all(fits),
+                Value::Object(o) => o.hash_key().is_some(),
                 _ => false,
             }
         }
@@ -230,6 +231,7 @@ impl PartialEq for Key {
             (Value::Str(a), Value::Str(b)) => a.text == b.text,
             (Value::Bool(a), Value::Bool(b)) => a == b,
             (Value::Missing, Value::Missing) => true,
+            (Value::Object(a), Value::Object(b)) => a.equals(&**b),
             (Value::Tuple(a), Value::Tuple(b)) => {
                 a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| Key(x.clone()) == Key(y.clone()))
             }
@@ -248,6 +250,7 @@ impl Hash for Key {
             Value::Str(s) => s.text.hash(state),
             Value::Bool(b) => b.hash(state),
             Value::Tuple(parts) => parts.iter().for_each(|p| Key(p.clone()).hash(state)),
+            Value::Object(o) => o.hash_key().hash(state),
             _ => 0u8.hash(state),
         }
     }
@@ -448,6 +451,12 @@ pub trait Object: Any {
     /// Equality with another object. Identity is tried first.
     fn equals(&self, _other: &dyn Object) -> bool {
         false
+    }
+
+    /// For an object that may be a map key. Two that are equal have to give
+    /// the same number, and neither may ever change.
+    fn hash_key(&self) -> Option<u64> {
+        None
     }
 
     fn as_any(&self) -> &dyn Any;

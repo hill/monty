@@ -35,7 +35,7 @@ fn text_of(held: Map[str, str], path: str) -> str {
   return held[path]
 }
 
-layer Memory(held: Map[str, str]): Fs {
+layer MemFs(held: Map[str, str]): Fs {
   fn read(path: str) -> str => text_of(held, path)
   fn read_bytes(path: str) -> num[] => bytes(text_of(held, path))
   fn write(path: str, text: str) -> nil {

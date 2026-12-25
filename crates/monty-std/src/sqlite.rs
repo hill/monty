@@ -16,6 +16,7 @@ use std::time::Duration;
 pub static PACKAGE: Package = Package {
     name: "sqlite",
     source: include_str!("../packages/sqlite.mt"),
+    through: &[],
     natives: &[
         ("version", version),
         ("open", open),

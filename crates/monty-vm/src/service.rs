@@ -3,10 +3,11 @@
 use crate::code::{CallSite, Closure, Globals, LayerCode, ServiceCode};
 use crate::host;
 use crate::machine::{bind, Args, Machine};
+use crate::module::{Module, Namespace};
 use crate::value::Object;
 use crate::{Error, Result, Value};
 use std::any::Any;
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 
 /// The providers in force, innermost first. It is a shared list, so a
@@ -15,6 +16,7 @@ pub type Context = Option<Rc<Provider>>;
 
 pub struct Provider {
     service: Rc<str>,
+    layer: Rc<str>,
     ops: Value,
     outer: Context,
 }
@@ -24,7 +26,9 @@ pub struct Service {
     pub name: Rc<str>,
     ops: Vec<Rc<str>>,
     default: Option<(Rc<Globals>, u32)>,
-    host: bool,
+    pub host: bool,
+    /// What the derives above it wrote. An operation of the same name wins.
+    pub derived: RefCell<Option<Rc<Module>>>,
 }
 
 impl Service {
@@ -35,16 +39,26 @@ impl Service {
             ops: code.ops.clone(),
             default: code.default.map(|slot| (globals.clone(), slot)),
             host: false,
+            derived: RefCell::default(),
         }
     }
 
     /// One the host answers when nothing is provided.
     pub fn host(name: &str) -> Service {
-        Service { id: name.into(), name: name.into(), ops: vec![], default: None, host: true }
+        Service { id: name.into(), name: name.into(), ops: vec![], default: None, host: true, derived: RefCell::default() }
     }
 
     fn has(&self, op: &str) -> bool {
         if self.host { host::op(&self.name, op).is_some() } else { self.ops.iter().any(|o| **o == *op) }
+    }
+
+    /// A name a derive wrote.
+    pub fn written(&self, name: &str) -> Option<Value> {
+        if self.has(name) {
+            return None;
+        }
+        let module = self.derived.borrow().clone()?;
+        Namespace::new(self.name.clone(), module).member(name).ok()
     }
 
     fn lacks<T>(&self, op: &str) -> Result<T> {
@@ -161,7 +175,7 @@ impl Machine {
         };
         let ops = self.build_layer(layer)?;
         let outer = self.context.clone();
-        self.context = Some(Rc::new(Provider { service: layer.service.clone(), ops, outer }));
+        self.context = Some(Rc::new(Provider { service: layer.service.clone(), layer: layer.name.clone(), ops, outer }));
         Ok(())
     }
 
@@ -174,6 +188,9 @@ impl Machine {
     /// An operation of a service as a function value.
     pub(crate) fn operation(&mut self, service: &Value, name: &str) -> Result<Value> {
         let s = service.downcast::<Service>()?;
+        if let Some(v) = s.written(name) {
+            return Ok(v);
+        }
         if !s.has(name) {
             return s.lacks(name);
         }
@@ -220,6 +237,30 @@ impl Machine {
         };
         let Some(f) = operation(&ops, op) else { return s.lacks(op) };
         self.call_site(&f, args.into_iter(), n, site)
+    }
+
+    /// Stops a native that would go around a provider.
+    pub(crate) fn guard(&self, native: &str, needs: &[Rc<str>]) -> Result<()> {
+        let mut at = &self.context;
+        while let Some(p) = at {
+            if needs.contains(&p.service) {
+                let (service, layer) = (&p.service, &p.layer);
+                let real = match &**service {
+                    "Fs" => "disk",
+                    "Net" => "network",
+                    "Clock" => "clock",
+                    "Proc" => "process",
+                    "Random" => "random source",
+                    _ => "service",
+                };
+                return Err(Error::new(
+                    format!("{native} works on the real {real}, and {service} is answered by {layer} here"),
+                    0,
+                ));
+            }
+            at = &p.outer;
+        }
+        Ok(())
     }
 
     /// An operation of a host service, for the builtins that touch the world.

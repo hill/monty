@@ -23,7 +23,9 @@ use std::rc::Rc;
 pub trait Linker {
     fn module(&mut self, path: &str, from: &Globals) -> Result<Rc<Module>>;
     fn loaded(&self, key: &str) -> Option<Rc<Globals>>;
-    fn native(&self, module: &str, name: &str) -> Option<NativeFn>;
+    /// A package's function, and whether it reaches services through
+    /// `Host::op`.
+    fn native(&self, module: &str, name: &str) -> Option<(NativeFn, bool)>;
 }
 
 pub struct TestCode {
@@ -96,6 +98,7 @@ struct FnState {
     texts: Vec<[String; 3]>,
     uses: Vec<(Rc<Module>, u32)>,
     natives: Vec<NativeFn>,
+    guards: Vec<(String, Vec<Rc<str>>)>,
     services: Vec<ServiceCode>,
     layers: Vec<LayerCode>,
     foreign: Vec<ForeignCode>,
@@ -131,6 +134,7 @@ impl FnState {
             texts: vec![],
             uses: vec![],
             natives: vec![],
+            guards: vec![],
             services: vec![],
             layers: vec![],
             foreign: vec![],
@@ -146,6 +150,8 @@ enum Place {
     Captured { at: u16, id: usize },
     Me,
     Global(u32),
+    /// A global of the file, seen from what a derive wrote.
+    Outer(u32),
 }
 
 /// Where a new binding goes.
@@ -165,6 +171,13 @@ pub struct Compiler<'a> {
     known: Vec<Flags>,
     line: u32,
     declared: HashSet<String>,
+    /// The file's own names, while compiling what a derive wrote.
+    outer: Option<(Rc<Globals>, HashSet<String>)>,
+    /// The line every instruction carries there, since the text it came from
+    /// is nowhere a reader can look.
+    pinned: Option<u32>,
+    /// How many functions lie outside the module being compiled.
+    floor: usize,
     services: HashMap<String, ServiceDef>,
     before: Vec<&'a Block>,
     after: Vec<&'a Block>,
@@ -191,6 +204,9 @@ pub fn compile<'a>(
         known: vec![],
         line: 0,
         declared: globals.own_names().iter().map(|n| n.to_string()).collect(),
+        outer: None,
+        pinned: None,
+        floor: 0,
         services: HashMap::new(),
         before: vec![],
         after: vec![],
@@ -216,6 +232,9 @@ pub fn predicate(expr: &Expr, names: &[Rc<str>], globals: &Rc<Globals>, linker: 
         known: vec![],
         line: 0,
         declared: HashSet::new(),
+        outer: None,
+        pinned: None,
+        floor: 0,
         services: HashMap::new(),
         before: vec![],
         after: vec![],
@@ -243,11 +262,11 @@ impl<'a> Compiler<'a> {
     }
 
     fn fail<T>(&self, message: impl Into<String>) -> Result<T> {
-        Err(Error::new(message, self.line))
+        Err(Error::new(message, self.pinned.unwrap_or(self.line)))
     }
 
     fn emit(&mut self, op: Op) -> usize {
-        let line = self.line;
+        let line = self.pinned.unwrap_or(self.line);
         let f = self.f();
         f.code.push(op);
         f.lines.push(line);
@@ -351,7 +370,7 @@ impl<'a> Compiler<'a> {
     }
 
     fn at_top(&self) -> bool {
-        self.fns.len() == 1 && self.fns[0].scopes.len() == 1
+        self.fns.len() == self.floor + 1 && self.fns[0].scopes.len() == 1
     }
 
     /// Makes room for a new binding. The second `let` of a name in one scope
@@ -403,7 +422,7 @@ impl<'a> Compiler<'a> {
             }
             Place::Captured { at, id } => (id, Capture::Outer(at)),
             Place::Me => (self.fns[at - 1].me.unwrap_or(usize::MAX), Capture::Me),
-            Place::Global(_) => return Ok(Some(outer)),
+            Place::Global(_) | Place::Outer(_) => return Ok(Some(outer)),
         };
         let f = &mut self.fns[at];
         if let Some(i) = f.captured.iter().position(|c| *c == id) {
@@ -421,7 +440,12 @@ impl<'a> Compiler<'a> {
         if let Some(place) = self.find(self.fns.len() - 1, name)? {
             return Ok(place);
         }
-        if self.declared.contains(name) || builtins::find(name).is_some() || self.globals.slot(name).is_some() {
+        if let Some((globals, declared)) = &self.outer {
+            if !self.declared.contains(name) && declared.contains(name) {
+                return Ok(Place::Outer(globals.declare(name)));
+            }
+        }
+        if self.declared.contains(name) || builtins::value(name).is_some() || self.globals.slot(name).is_some() {
             return Ok(Place::Global(self.globals.declare(name)));
         }
         self.fail(format!("unknown name '{name}'"))
@@ -430,6 +454,7 @@ impl<'a> Compiler<'a> {
     /// Whether a name still means the builtin of that name.
     fn is_builtin(&mut self, name: &str) -> bool {
         !self.declared.contains(name)
+            && !self.outer.as_ref().is_some_and(|(_, d)| d.contains(name))
             && builtins::find(name).is_some()
             && matches!(self.place(name), Ok(Place::Global(_)))
     }
@@ -458,6 +483,7 @@ impl<'a> Compiler<'a> {
             texts: f.texts,
             uses: f.uses,
             natives: f.natives,
+            guards: f.guards,
             services: f.services,
             layers: f.layers,
             foreign: f.foreign,
@@ -547,6 +573,7 @@ impl<'a> Compiler<'a> {
                     self.services.insert(d.name.clone(), (**d).clone());
                 }
                 StmtKind::Layer(d) => self.declare_global(&d.name),
+                StmtKind::Module { name, .. } => self.declare_global(name),
                 StmtKind::Foreign { decls, .. } => {
                     for d in decls {
                         if let ForeignDecl::Fn { name, .. } = d {
@@ -564,11 +591,17 @@ impl<'a> Compiler<'a> {
         for s in stmts.iter().filter(|s| matches!(s.kind, StmtKind::Use { .. })) {
             self.stmt(s)?;
         }
-        for s in stmts.iter().filter(|s| is_declaration(&s.kind) && !matches!(s.kind, StmtKind::Layer(_))) {
+        for s in stmts.iter().filter(|s| is_declaration(&s.kind) && !matches!(s.kind, StmtKind::Layer(_) | StmtKind::Module { .. })) {
             self.stmt(s)?;
         }
         for s in stmts.iter().filter(|s| matches!(s.kind, StmtKind::Layer(_))) {
             self.stmt(s)?;
+        }
+        for s in stmts {
+            if let StmtKind::Module { name, body } = &s.kind {
+                self.line = s.pos.line;
+                self.derived(name, body)?;
+            }
         }
         let d = self.alloc(1)?;
         let rest: Vec<&Stmt> = stmts
@@ -833,6 +866,7 @@ impl<'a> Compiler<'a> {
                 let i = index(self.f().foreign.len(), self.line)?;
                 self.emit(Op::Foreign { i });
             }
+            // Only a derive makes one, and only at the top of a file.
             StmtKind::Module { .. } => {}
             StmtKind::Service(def) => self.service(def)?,
             StmtKind::Layer(def) => self.layer(def)?,
@@ -982,6 +1016,7 @@ impl<'a> Compiler<'a> {
                             self.vars[id].assigned = true;
                         }
                     }
+                    Place::Outer(_) => return self.fail(format!("'{name}' belongs to the file")),
                     Place::Global(g) => {
                         self.emit(Op::SetGlobal { s, g });
                     }
@@ -1077,9 +1112,49 @@ impl<'a> Compiler<'a> {
         }
     }
 
+    fn outer_global(&mut self, g: u32, d: Reg) -> Result<Op> {
+        let globals = self.outer.as_ref().map_or(&self.globals, |(g, _)| g).clone();
+        self.f().module_fns.push((globals, g));
+        let i = index(self.f().module_fns.len(), self.line)?;
+        Ok(Op::ModuleFn { d, i })
+    }
+
+    /// What a derive wrote is a module of its own, which can also see the
+    /// names of the file it sits in.
+    fn derived(&mut self, name: &str, body: &'a [Stmt]) -> Result<()> {
+        let g = self.globals.declare(name);
+        let line = self.line;
+        let globals = Globals::new(&self.globals.key, self.globals.path.clone());
+        let types = TypeEnv::child(&self.types);
+        let module = Rc::new(Module { globals: globals.clone(), types: types.clone() });
+        let file = std::mem::replace(&mut self.globals, globals);
+        let file_types = std::mem::replace(&mut self.types, types);
+        let declared = std::mem::take(&mut self.declared);
+        let blocks = (std::mem::take(&mut self.before), std::mem::take(&mut self.after));
+        self.outer = Some((file, declared));
+        self.pinned = Some(line);
+        self.floor = self.fns.len();
+        let proto = self.program(body, false);
+        self.pinned = None;
+        self.floor = 0;
+        if let Some((file, declared)) = self.outer.take() {
+            self.globals = file;
+            self.declared = declared;
+        }
+        self.types = file_types;
+        (self.before, self.after) = blocks;
+        let s = self.alloc(1)?;
+        self.close_over(proto?, s)?;
+        self.emit(Op::Call { s, n: 0 });
+        self.f().uses.push((module, g));
+        let i = index(self.f().uses.len(), self.line)?;
+        self.emit(Op::Use { i });
+        Ok(())
+    }
+
     fn native(&mut self, sig: &Signature) -> Result<()> {
         let key = self.globals.key.clone();
-        let Some(call) = self.linker.native(&key, &sig.name) else {
+        let Some((call, through)) = self.linker.native(&key, &sig.name) else {
             return Err(Error::new(format!("native fn '{}' has no implementation", sig.name), sig.pos.line)
                 .hint("a native function belongs to a package in the binary"));
         };
@@ -1087,6 +1162,12 @@ impl<'a> Compiler<'a> {
         self.params(&sig.params)?;
         self.f().natives.push(call);
         let d = self.alloc(1)?;
+        let needs: Vec<Rc<str>> = sig.needs.iter().flatten().map(|(n, _)| n.as_str().into()).collect();
+        if !needs.is_empty() && !through {
+            let own = format!("{}.{}", key.trim_start_matches("std:"), sig.name);
+            self.f().guards.push((own, needs));
+            self.emit(Op::Guard);
+        }
         self.emit(Op::CallNative { d, i: 0 });
         self.emit(Op::Return { s: d });
         let proto = self.finish(false, true);
@@ -1499,6 +1580,7 @@ impl<'a> Compiler<'a> {
             Place::Captured { at, .. } => Op::GetCap { d, i: at },
             Place::Me => Op::Me { d },
             Place::Global(g) => Op::GetGlobal { d, g },
+            Place::Outer(g) => self.outer_global(g, d)?,
         };
         self.emit(op);
         Ok(())
@@ -1840,7 +1922,8 @@ impl<'a> Compiler<'a> {
 
     fn method(&mut self, e: &Expr, obj: &Expr, name: &str, args: &Args, d: Reg) -> Result<()> {
         if let Some(Callee::Function { module, name }) = self.checked.calls.get(&e.id) {
-            let globals = if module.is_empty() { Some(self.globals.clone()) } else { self.linker.loaded(module) };
+            let own = || self.outer.as_ref().map_or(&self.globals, |(g, _)| g).clone();
+            let globals = if module.is_empty() { Some(own()) } else { self.linker.loaded(module) };
             let Some(globals) = globals else { return self.fail(format!("the module behind '{name}' is not loaded")) };
             let slot = globals.declare(name);
             self.f().module_fns.push((globals, slot));
@@ -1922,6 +2005,7 @@ fn is_declaration(kind: &StmtKind) -> bool {
             | StmtKind::Foreign { .. }
             | StmtKind::Service(_)
             | StmtKind::Layer(_)
+            | StmtKind::Module { .. }
     )
 }
 
