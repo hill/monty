@@ -9,4 +9,4 @@ pub mod parser;
 
 pub use error::{Error, Result};
 pub use format::format_source;
-pub use parser::parse;
+pub use parser::{parse, parse_from};

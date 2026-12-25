@@ -53,6 +53,29 @@ pub fn expand(program: &Block) -> Result<Vec<(String, String)>> {
     Ok(out)
 }
 
+/// Parses a file and puts what its derives write into the tree, each as a
+/// `Module` after the declaration it came from.
+pub fn parse(src: &str) -> Result<Block> {
+    let (program, mut last_id) = monty_syntax::parse_from(src, 0)?;
+    let derives = |s: &Stmt| s.attrs.iter().find(|a| a.name == "derive").map(|a| a.pos);
+    if !program.iter().any(|s| derives(s).is_some()) {
+        return Ok(program);
+    }
+    let mut written = expand(&program)?.into_iter();
+    let mut out = Vec::with_capacity(program.len());
+    for stmt in program {
+        let at = derives(&stmt);
+        out.push(stmt);
+        let Some(pos) = at else { continue };
+        let Some((name, source)) = written.next() else { continue };
+        let (body, last) = monty_syntax::parse_from(&source, last_id)
+            .map_err(|e| Error::new(format!("what @derive wrote for {name} does not parse: {}", e.message), pos.line))?;
+        last_id = last;
+        out.push(Stmt { pos, kind: StmtKind::Module { name, body }, doc: None, attrs: Vec::new() });
+    }
+    Ok(out)
+}
+
 fn name_of(stmt: &Stmt) -> &str {
     match &stmt.kind {
         StmtKind::Type { name, .. } => name,

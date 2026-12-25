@@ -333,6 +333,10 @@ pub enum StmtKind {
     Assert(Expr),
     AssertFails(Block),
     Use { path: String, alias: String },
+    /// What the derives above a declaration wrote, reached through its name.
+    /// No source spells this. Its body sees the file's own names, and its
+    /// position is the attribute's, which is where any mistake inside belongs.
+    Module { name: String, body: Block },
     NativeType { name: String },
     NativeFn(Box<Signature>),
     Foreign { lib: String, decls: Vec<ForeignDecl> },

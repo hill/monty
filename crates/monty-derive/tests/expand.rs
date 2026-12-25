@@ -2,6 +2,7 @@
 //! derives write. `UPDATE=1 cargo test -p monty-derive` rewrites the second.
 
 use monty_derive::expand;
+use monty_syntax::ast::StmtKind;
 use monty_syntax::{format_source, parse};
 use std::fs;
 use std::path::Path;
@@ -85,4 +86,22 @@ fn programs_expand() {
         assert!(!made.is_empty(), "{}", path.display());
         assert_eq!(format_source(&source).unwrap(), source, "{} is not laid out", path.display());
     }
+}
+
+#[test]
+fn a_derive_joins_the_tree_after_its_declaration() {
+    let src = "@derive(Csv)\ntype A = {x: num}\nlet y = 1\n@derive(Gen)\ntype B = {x: num}\n";
+    let tree = monty_derive::parse(src).unwrap();
+    let shape: Vec<String> = tree
+        .iter()
+        .map(|s| match &s.kind {
+            StmtKind::Type { name, .. } => format!("type {name}"),
+            StmtKind::Module { name, body } => {
+                assert!(!body.is_empty());
+                format!("module {name} at {}", s.pos.line)
+            }
+            _ => "other".into(),
+        })
+        .collect();
+    assert_eq!(shape, ["type A", "module A at 1", "other", "type B", "module B at 4"]);
 }

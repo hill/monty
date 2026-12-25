@@ -1565,5 +1565,13 @@ fn is_name(c: char) -> bool {
 }
 
 pub fn parse(src: &str) -> Result<Block> {
-    Parser::new(lex(src)?).program()
+    parse_from(src, 0).map(|(program, _)| program)
+}
+
+/// Parses with ids that follow `next_id`, and gives back the last one used, so
+/// that several sources can end up in one tree.
+pub fn parse_from(src: &str, next_id: NodeId) -> Result<(Block, NodeId)> {
+    let mut parser = Parser::from_id(lex(src)?, next_id);
+    let program = parser.program()?;
+    Ok((program, parser.next_id))
 }

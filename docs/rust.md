@@ -162,6 +162,13 @@ body, and the rest are query parameters. The types validate all of it, and a
 request that does not fit is a 400 listing every issue. `S.client(url)` is a
 layer, so a caller cannot tell a remote service from a local one.
 
+`monty_derive::parse` is how the loader and the CLI read a file. It puts what
+each derive wrote into the tree as a `StmtKind::Module`, straight after the
+declaration. The module's body sees the file's own types, services and layers,
+its public names are reached through the declaration's name, and every error
+inside it is reported at the `@derive` line. On a service, an operation wins
+over a derived name.
+
 A test may loop over a distribution. `test "round trips" for o in Order.gen()`
 runs 100 seeded samples and reports the smallest failure it can shrink to.
 

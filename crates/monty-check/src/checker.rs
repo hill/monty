@@ -684,6 +684,7 @@ impl Checker {
             StmtKind::Assert(e) => self.condition(e),
             StmtKind::AssertFails(body) => self.block(body),
             StmtKind::Use { path, alias } => self.use_stmt(s, path, alias),
+            StmtKind::Module { .. } => {}
             StmtKind::NativeType { name } => {
                 let ty = Rc::new(Type::Opaque(self.identity(name)));
                 self.bind_type(name, vec![], ty, s.pos);
