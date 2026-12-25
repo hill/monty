@@ -49,7 +49,7 @@ grammar:
     cd editors/tree-sitter-monty && {{tree_sitter}} generate
 
 # The corpus, then every .mt file in the repo. A file that parses under
-# monty/parser.py and not under the grammar is a grammar bug.
+# crates/monty-syntax and not under the grammar is a grammar bug.
 grammar-test: grammar
     #!/usr/bin/env bash
     set -euo pipefail
