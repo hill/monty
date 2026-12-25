@@ -460,3 +460,22 @@ fn an_interval_without_an_end_is_refused_where_it_is_made() {
         assert!(says.starts_with("error (line 2)") && says.contains("finite"), "{source}: {says}");
     }
 }
+
+#[test]
+fn a_spread_copies_the_fields_its_type_lists() {
+    let head = "type A = {a: num}\ntype B = {b: num}\nlet a: A = {a: 1}\nlet wide = {b: 2, a: \"x\"}\nlet b: B = wide\n";
+    for (source, says) in [
+        ("let q = {...a, ...b}\n[q.a + 1, q.b]", "[2, 2]"),
+        ("let q = {...b, ...a}\n[q.a + 1, q.b]", "[2, 2]"),
+        ("fields({...b, c: 1})", r#"["b", "c"]"#),
+        // The type it has where it is spread is the one that counts.
+        ("fields({...wide})", r#"["b", "a"]"#),
+        ("fn f(x: B) => {...x}\nfields(f(wide))", r#"["b"]"#),
+        ("fields({...{b: 1, a: 2}, b: 3})", r#"["b", "a"]"#),
+        ("type P = B where it.b > 0\nlet p: P = {b: 2, a: \"x\"} as P\nfields({...p})", r#"["b"]"#),
+        ("type T = {v: num, next: T?}\nlet w = {v: 1, next: missing, z: 3}\nlet t: T = w\nfields({...t})", r#"["v", "next"]"#),
+        ("let {...rest} = b\nfields({...rest})", r#"["b"]"#),
+    ] {
+        assert_eq!(run(&format!("{head}{source}")), says, "{source}");
+    }
+}

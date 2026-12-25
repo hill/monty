@@ -248,8 +248,7 @@ pub struct Proto {
     pub protos: Vec<Rc<Proto>>,
     pub fields: Vec<FieldSite>,
     pub shapes: Vec<Rc<Shape>>,
-    /// A spread's items: a name, or None for a spread.
-    pub spreads: Vec<Vec<Option<Rc<str>>>>,
+    pub spreads: Vec<Vec<Item>>,
     pub calls: Vec<CallSite>,
     pub casts: Vec<CastSite>,
     pub texts: Vec<[String; 3]>,
@@ -340,6 +339,16 @@ impl Globals {
             v => Some(v),
         }
     }
+}
+
+/// One item of a record that is written with a spread.
+#[derive(Clone)]
+pub enum Item {
+    Field(Rc<str>),
+    /// A spread, and the fields its type lists. The value may hold others,
+    /// and one of those must not cover a field the reader can see. None when
+    /// the type is not known, and then every field is copied.
+    Spread(Option<Rc<Shape>>),
 }
 
 pub struct Closure {

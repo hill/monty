@@ -1259,18 +1259,23 @@ impl Machine {
         Error::new(format!("{whole}\n  left:  {a}\n  right: {b}"), 0)
     }
 
-    fn spread(&mut self, names: &[Option<Rc<str>>], items: Vec<Value>) -> Result<Value> {
+    fn spread(&mut self, names: &[Item], items: Vec<Value>) -> Result<Value> {
         let mut fields: indexmap::IndexMap<Rc<str>, Value> = Default::default();
         for (name, value) in names.iter().zip(items) {
             match (name, value) {
-                (Some(name), value) => {
+                (Item::Field(name), value) => {
                     fields.insert(name.clone(), value);
                 }
-                (None, Value::Record(r)) => {
+                (Item::Spread(listed), Value::Record(r)) => {
                     let values = r.values.borrow();
-                    fields.extend(r.shape.names.iter().cloned().zip(values.iter().cloned()));
+                    let known = |name: &Rc<str>| match listed {
+                        Some(l) => Rc::ptr_eq(l, &r.shape) || l.names.contains(name),
+                        None => true,
+                    };
+                    let held = r.shape.names.iter().zip(values.iter()).filter(|(name, _)| known(name));
+                    fields.extend(held.map(|(name, value)| (name.clone(), value.clone())));
                 }
-                (None, v) => {
+                (Item::Spread(_), v) => {
                     let shown = self.pretty(&v);
                     return err(format!("can only spread a record, got {shown}"));
                 }
@@ -1607,8 +1612,8 @@ fn record_field(rec: &Rc<Record>, site: &FieldSite) -> Result<Value> {
     Ok(copy(&values[site.slot.get() as usize]))
 }
 
-fn rest_of_record(r: &Record, named: &[Option<Rc<str>>]) -> Value {
-    let taken = |n: &Rc<str>| named.iter().flatten().any(|m| m == n);
+fn rest_of_record(r: &Record, named: &[Item]) -> Value {
+    let taken = |n: &Rc<str>| named.iter().any(|m| matches!(m, Item::Field(m) if m == n));
     let values = r.values.borrow();
     let kept = r.shape.names.iter().zip(values.iter()).filter(|(n, _)| !taken(n));
     let (names, values): (Vec<_>, Vec<_>) = kept.map(|(n, v)| (n.clone(), v.clone())).unzip();

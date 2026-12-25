@@ -14,7 +14,7 @@ use crate::native::NativeFn;
 use crate::types::{show, TypeEnv};
 use crate::value::Shape;
 use crate::{sym, Error, Result, Value};
-use monty_check::algebra::open;
+use monty_check::algebra::{open, widen};
 use monty_check::types::Name;
 use monty_check::{Built, Callee, Checked, Ty, Type};
 use monty_syntax::ast::*;
@@ -94,7 +94,7 @@ struct FnState {
     protos: Vec<Rc<Proto>>,
     fields: Vec<FieldSite>,
     shapes: Vec<Rc<Shape>>,
-    spreads: Vec<Vec<Option<Rc<str>>>>,
+    spreads: Vec<Vec<Item>>,
     calls: Vec<CallSite>,
     casts: Vec<CastSite>,
     texts: Vec<[String; 3]>,
@@ -1376,7 +1376,7 @@ impl<'a> Compiler<'a> {
     }
 
     fn rest_of_record(&mut self, fields: &[(String, Pattern)], rest: &Rest, s: Reg, slots: &[(String, Slot)]) -> Result<()> {
-        let names = fields.iter().map(|(n, _)| Some(n.as_str().into())).collect();
+        let names = fields.iter().map(|(n, _)| Item::Field(n.as_str().into())).collect();
         self.f().spreads.push(names);
         let i = index(self.f().spreads.len(), self.line)?;
         let d = self.alloc(1)?;
@@ -1834,11 +1834,11 @@ impl<'a> Compiler<'a> {
 
     fn record(&mut self, items: &[RecordItem], filled: &[(Name, Lit)], d: Reg, line: u32) -> Result<()> {
         let s = self.window(d, items.len() + filled.len())?;
-        let mut names: Vec<Option<Rc<str>>> = vec![];
+        let mut names: Vec<Item> = vec![];
         for (i, item) in items.iter().enumerate() {
             let (name, value) = match item {
-                RecordItem::Field(name, value) => (Some(name.as_str().into()), value),
-                RecordItem::Spread(value) => (None, value),
+                RecordItem::Field(name, value) => (Item::Field(name.as_str().into()), value),
+                RecordItem::Spread(value) => (Item::Spread(self.fields_of(self.checked.types.get(&value.id))), value),
             };
             self.to(value, s + i as u16)?;
             names.push(name);
@@ -1846,10 +1846,11 @@ impl<'a> Compiler<'a> {
         for (i, (name, value)) in filled.iter().enumerate() {
             let k = self.constant(lit(value));
             self.emit(Op::Const { d: s + (items.len() + i) as u16, k });
-            names.push(Some(name.clone()));
+            names.push(Item::Field(name.clone()));
         }
         self.line = line;
-        let plain: Option<Vec<Rc<str>>> = names.iter().cloned().collect();
+        let name = |item: &Item| if let Item::Field(name) = item { Some(name.clone()) } else { None };
+        let plain: Option<Vec<Rc<str>>> = names.iter().map(name).collect();
         match plain.filter(|p| p.iter().collect::<HashSet<_>>().len() == p.len()) {
             Some(plain) => {
                 self.f().shapes.push(Shape::new(&plain));
@@ -1981,9 +1982,15 @@ impl<'a> Compiler<'a> {
         let table = matches!(self.checked.calls.get(&e.id), Some(Callee::Builtin("Table")));
         let ([_], true) = (&args.positional[..], table && args.named.is_empty()) else { return None };
         let Type::Table(row) = &*open(self.checked.types.get(&e.id)?) else { return None };
-        let Type::Record(row) = &*open(row) else { return None };
-        let names: Vec<&str> = row.fields.iter().map(|f| &*f.name).collect();
-        Some(Value::record(&Shape::new(&names), vec![Value::Nil; names.len()]))
+        let shape = self.fields_of(Some(row))?;
+        Some(Value::record(&shape, vec![Value::Nil; shape.names.len()]))
+    }
+
+    /// The fields a record type lists, or None for a type that is not known to
+    /// be one.
+    fn fields_of(&self, t: Option<&Ty>) -> Option<Rc<Shape>> {
+        let Type::Record(r) = &*widen(t?) else { return None };
+        Some(Shape::new(&r.fields.iter().map(|f| &*f.name).collect::<Vec<&str>>()))
     }
 
     /// The named arguments, in the registers after the positional ones.
