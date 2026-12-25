@@ -34,7 +34,7 @@ pub fn loader() -> Rc<Loader> {
 }
 
 pub fn check_with(loader: Rc<Loader>, path: Option<PathBuf>, source: &str) -> (Checked, Checker) {
-    let tree = monty_syntax::parse(source).unwrap_or_else(|e| panic!("{e:?} in\n{source}"));
+    let tree = monty_derive::parse(source).unwrap_or_else(|e| panic!("{e:?} in\n{source}"));
     let mut checker = Checker::new(path, loader);
     let out = checker.check(&tree);
     (out, checker)

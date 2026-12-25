@@ -52,7 +52,10 @@ pub struct Effects {
     defs: Vec<Def>,
     /// A declaration is checked more than once, and keeps its id by where it
     /// is written.
-    at: FxHashMap<(u32, u32), DefId>,
+    at: FxHashMap<(u32, u32, u32), DefId>,
+    /// The line of the derive whose module is being checked, or 0. A module's
+    /// own positions start again from 1.
+    pub region: u32,
     solved: Vec<Needs>,
 }
 
@@ -80,7 +83,7 @@ impl Effects {
 
     pub fn def_at(&mut self, line: u32, col: u32) -> DefId {
         let next = self.defs.len();
-        let id = *self.at.entry((line, col)).or_insert(next);
+        let id = *self.at.entry((self.region, line, col)).or_insert(next);
         if id == next {
             self.defs.push(Def::default());
         }

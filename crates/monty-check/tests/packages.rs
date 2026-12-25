@@ -110,7 +110,7 @@ fn a_broken_module_names_itself() {
 #[test]
 fn an_entry_with_a_mistake_leaves_the_session_alone() {
     let mut checker = monty_check::Checker::new(None, loader());
-    let mut enter = |source: &str| checker.check(&monty_syntax::parse(source).expect("it parses")).diags.len();
+    let mut enter = |source: &str| checker.check(&monty_derive::parse(source).expect("it parses")).diags.len();
     assert_eq!(enter("let x = 1\nfn f() -> num { return x }"), 0);
     assert_eq!(enter("let x = \"s\"\nlet y: num = x"), 1);
     assert_eq!(enter("let z: num = x + f()"), 0);
@@ -120,7 +120,7 @@ fn an_entry_with_a_mistake_leaves_the_session_alone() {
 #[test]
 fn a_session_finds_the_packages_it_names() {
     let mut checker = monty_check::Checker::new(None, loader());
-    let tree = monty_syntax::parse("sys.cwd()\nnothing_here").expect("it parses");
+    let tree = monty_derive::parse("sys.cwd()\nnothing_here").expect("it parses");
     assert_eq!(checker.autouse(&tree), ["sys"]);
 }
 

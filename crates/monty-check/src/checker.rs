@@ -121,6 +121,10 @@ pub(crate) struct Walk {
     pub default_defs: Vec<(Name, DefId)>,
     /// A function being given a name, which costs nothing until it is used.
     pub quiet: Option<NodeId>,
+    /// The declaration whose derived module is being checked, and where its
+    /// `@derive` is. No reader has the module's source in front of them, so
+    /// everything said about it is said there.
+    pub inside: Option<(Name, Span)>,
     hooks: Vec<(bool, Block)>,
     tests: FxHashSet<String>,
 }
@@ -138,6 +142,7 @@ impl Walk {
             effects: Effects::new(),
             default_defs: vec![],
             quiet: None,
+            inside: None,
             hooks: vec![],
             tests: FxHashSet::default(),
         }
@@ -158,6 +163,8 @@ pub struct Checker {
     pub(crate) modules: Vec<(Name, Rc<Module>)>,
     /// Services with a default layer, and what that layer needs.
     pub(crate) defaults: Vec<(Name, Vec<Name>)>,
+    /// What derives wrote, here and in every package in use.
+    pub(crate) derived: Vec<Derived>,
     /// One shared copy of each predicate, since that is what makes two uses of
     /// a constrained type the same type.
     pub(crate) preds: FxHashMap<NodeId, Rc<Expr>>,
@@ -166,7 +173,47 @@ pub struct Checker {
     pub(crate) w: Walk,
 }
 
-type Exports = (Vec<(Name, Binding)>, Vec<(Name, Vec<Name>, Ty)>, Vec<(Name, Vec<Name>)>);
+/// What a module gives to the files that use it. See `Module`.
+pub(crate) struct Exports {
+    pub values: Vec<(Name, Binding)>,
+    pub types: Vec<(Name, Vec<Name>, Ty)>,
+    pub defaults: Vec<(Name, Vec<Name>)>,
+    pub derived: Vec<(Name, Vec<(Name, Binding)>)>,
+}
+
+/// What the derives above one declaration wrote.
+#[derive(Debug, Clone)]
+pub(crate) struct Derived {
+    /// The identity of the type or service.
+    pub id: Name,
+    /// Every name in the module, those that stay inside included.
+    pub scope: Scope,
+}
+
+impl Derived {
+    pub fn get(&self, name: &str) -> Option<&Binding> {
+        self.scope.get(name).filter(|b| public(name, b))
+    }
+
+    fn values(&self) -> Vec<(Name, Binding)> {
+        let mut out: Vec<_> = self.scope.iter().filter(|(n, b)| public(n, b)).map(|(n, b)| (n.clone(), b.clone())).collect();
+        out.sort_by_key(|(_, b)| (b.line, b.col));
+        out
+    }
+
+    pub fn module(&self) -> Ty {
+        let values = self.values().into_iter().map(|(n, b)| (n, b.ty)).collect();
+        Rc::new(Type::Module(Rc::new(ModuleType { name: self.id.clone(), values })))
+    }
+}
+
+/// A package the module uses is its own affair, like a name with a leading
+/// underscore.
+fn public(name: &str, b: &Binding) -> bool {
+    !name.starts_with('_') && !matches!(*b.ty, Type::Module(_))
+}
+
+type Saved = (Scope, TypeDefs, Vec<(Name, Rc<Module>)>, Vec<(Name, Vec<Name>)>, Vec<Derived>);
 
 impl Checker {
     /// `path` is the file being checked, which `use` paths are relative to.
@@ -192,6 +239,7 @@ impl Checker {
             types: TypeDefs::default(),
             modules: vec![],
             defaults: vec![],
+            derived: vec![],
             preds: FxHashMap::default(),
             pure: false,
             w: Walk::new(),
@@ -208,14 +256,14 @@ impl Checker {
 
     /// Checks a program, or the next entry of a session.
     pub fn check(&mut self, stmts: &[Stmt]) -> Checked {
-        let saved = (self.scopes[0].clone(), self.types.clone(), self.modules.clone(), self.defaults.clone());
+        let saved = self.save();
         let mut out = self.walk(stmts);
         if out.diags.is_empty() {
             for t in out.types.values_mut().chain(out.targets.values_mut()).chain(out.coercions.values_mut()) {
                 *t = erase(&self.w.subst.resolve(t));
             }
         } else {
-            (self.scopes[0], self.types, self.modules, self.defaults) = saved;
+            self.restore(saved);
         }
         for occ in &mut out.occs {
             occ.ty = self.w.subst.resolve(&occ.ty);
@@ -226,19 +274,28 @@ impl Checker {
                 *t = self.w.subst.resolve(t);
             }
         }
-        self.scopes[0].values_mut().for_each(|b| b.def = None);
+        let derived = self.derived.iter_mut().flat_map(|d| d.scope.values_mut());
+        self.scopes[0].values_mut().chain(derived).for_each(|b| b.def = None);
         self.w = Walk::new();
         out
+    }
+
+    fn save(&self) -> Saved {
+        (self.scopes[0].clone(), self.types.clone(), self.modules.clone(), self.defaults.clone(), self.derived.clone())
+    }
+
+    fn restore(&mut self, saved: Saved) {
+        (self.scopes[0], self.types, self.modules, self.defaults, self.derived) = saved;
     }
 
     /// The packages an entry reaches without naming them in a `use`. A name
     /// nothing declares and a package answers to is one. Files stay explicit,
     /// so this is for a session and for `monty eval`.
     pub fn autouse(&mut self, stmts: &[Stmt]) -> Vec<String> {
-        let saved = (self.scopes[0].clone(), self.types.clone(), self.modules.clone(), self.defaults.clone());
+        let saved = self.save();
         let out = self.walk(stmts);
         self.w = Walk::new();
-        (self.scopes[0], self.types, self.modules, self.defaults) = saved;
+        self.restore(saved);
         let mut found: Vec<String> = out
             .diags
             .iter()
@@ -253,6 +310,7 @@ impl Checker {
 
     fn walk(&mut self, stmts: &[Stmt]) -> Checked {
         self.preds.clear();
+        self.forget_derived(stmts);
         // Every name at the top level is declared before anything is checked,
         // so a function may call one below it. Twice, because a declaration
         // can lean on another, and the second round sees what the first found.
@@ -283,14 +341,74 @@ impl Checker {
 
     /// Writes what the walk learned into the names that outlive it.
     fn settle(&mut self) {
-        let Checker { scopes, w, .. } = self;
-        for b in scopes[0].values_mut() {
+        let Checker { scopes, w, derived, .. } = self;
+        for b in scopes[0].values_mut().chain(derived.iter_mut().flat_map(|d| d.scope.values_mut())) {
             b.ty = w.subst.resolve(&b.ty);
             if let Some(def) = b.def {
                 b.needs = w.effects.needs(def);
                 b.ty = with_needs(&b.ty, &b.needs);
             }
         }
+        for b in scopes[0].values_mut() {
+            let Type::Module(m) = &*b.ty else { continue };
+            if let Some(d) = derived.iter().find(|d| d.id == m.name) {
+                b.ty = d.module();
+            }
+        }
+    }
+
+    /// A type or service declared again starts without the functions derived
+    /// for the one before it.
+    fn forget_derived(&mut self, stmts: &[Stmt]) {
+        for stmt in stmts {
+            let (name, id) = match &stmt.kind {
+                StmtKind::Type { name, .. } => (name, self.identity(name)),
+                StmtKind::Service(def) => (&def.name, self.service_identity(&def.name)),
+                _ => continue,
+            };
+            self.derived.retain(|d| d.id != id);
+            if self.scopes[0].get(name.as_str()).is_some_and(|b| matches!(&*b.ty, Type::Module(m) if m.name == id)) {
+                self.scopes[0].remove(name.as_str());
+            }
+        }
+    }
+
+    /// Checks what the derives above a declaration wrote, or only declares it.
+    /// It sees the file's own names. What it uses and declares stays inside,
+    /// apart from the public names, which the declaration's name leads to.
+    fn derived_module(&mut self, at: Pos, name: &str, body: &[Stmt], check: bool) {
+        let id = match self.scopes[0].get(name).map(|b| &*b.ty) {
+            Some(Type::Service(s)) => s.name.clone(),
+            _ => self.identity(name),
+        };
+        let known = self.derived.iter().position(|d| d.id == id).map(|i| self.derived.remove(i));
+        let (types, modules) = (self.types.clone(), self.modules.clone());
+        self.w.inside = Some((name.into(), at.into()));
+        self.w.effects.region = at.line;
+        self.scopes.push(known.map(|d| d.scope).unwrap_or_default());
+        for stmt in body {
+            if check { self.stmt(stmt) } else { self.declare_ahead(stmt) }
+        }
+        let scope = self.scopes.pop().unwrap_or_default();
+        self.w.effects.region = 0;
+        self.w.inside = None;
+        (self.types, self.modules) = (types, modules);
+        let derived = Derived { id, scope };
+        // A service's name keeps meaning the service, and `derived_from` finds
+        // the rest. A type's name has no other value to be.
+        if let Some(def) = self.types.get(name) {
+            let binding = Binding::new(derived.module(), def.site);
+            self.declare(name, binding);
+        }
+        self.derived.push(derived);
+    }
+
+    /// What a derive wrote under this name for a service. The receiver is
+    /// recorded as the module, which is how the compiler tells the two apart.
+    pub(crate) fn derived_from(&mut self, obj: &Expr, service: &ServiceType, name: &str) -> Option<Ty> {
+        let t = self.derived.iter().find(|d| d.id == service.name && d.get(name).is_some())?.module();
+        self.w.out.types.insert(obj.id, t.clone());
+        Some(t)
     }
 
     fn declare_ahead(&mut self, stmt: &Stmt) {
@@ -302,6 +420,7 @@ impl Checker {
             StmtKind::Layer(l) => {
                 self.layer_type(l, stmt.pos);
             }
+            StmtKind::Module { name, body } => self.derived_module(stmt.pos, name, body, false),
             _ => {}
         }
     }
@@ -314,7 +433,12 @@ impl Checker {
         }
         values.retain(|(n, _)| !n.starts_with('_'));
         let own = self.types.defs.into_iter().filter(|d| !d.name.contains('.') && !d.name.starts_with('_'));
-        (values, own.map(|d| (d.name, d.tyvars, d.ty)).collect(), self.defaults)
+        Exports {
+            values,
+            types: own.map(|d| (d.name, d.tyvars, d.ty)).collect(),
+            defaults: self.defaults,
+            derived: self.derived.iter().map(|d| (d.id.clone(), d.values())).collect(),
+        }
     }
 
     /// The type a name at the top level has.
@@ -332,7 +456,8 @@ impl Checker {
         let named = |t: &Ty| {
             if let Type::Module(m) = &**t {
                 let found = self.modules.iter().find(|(_, x)| x.key == m.name);
-                return found.map(|(alias, _)| alias.to_string());
+                let derived = || self.derived.iter().any(|d| d.id == m.name).then(|| algebra::short(&m.name).to_string());
+                return found.map(|(alias, _)| alias.to_string()).or_else(derived);
             }
             self.types.defs.iter().find(|d| d.tyvars.is_empty() && d.ty == *t).map(|d| d.name.to_string())
         };
@@ -352,11 +477,18 @@ impl Checker {
     }
 
     fn report(&mut self, at: Span, message: String, hint: Option<String>) -> Ty {
+        let (at, message) = match &self.w.inside {
+            Some((name, derive)) => (*derive, format!("what @derive wrote for {name} does not check: {message}")),
+            None => (at, message),
+        };
         self.w.out.diags.push(Diag { line: at.line, col: at.col, end: at.end, message, hint, cycle: false });
         var()
     }
 
     pub(crate) fn occurs(&mut self, at: Span, name: &str, ty: &Ty, def: Span, kind: OccKind) {
+        if self.w.inside.is_some() {
+            return;
+        }
         self.w.out.occs.push(Occ {
             line: at.line,
             col: at.col,
@@ -411,8 +543,24 @@ impl Checker {
         self.w.subst.resolve(t)
     }
 
+    /// Where a reader would look for `at`.
+    pub(crate) fn place(&self, at: Span) -> Span {
+        self.w.inside.as_ref().map_or(at, |(_, derive)| *derive)
+    }
+
+    /// What a function is called in the path to a service. A derive's private
+    /// helper has no name, since no reader could find it.
+    pub(crate) fn path_name(&self, name: &str) -> String {
+        match &self.w.inside {
+            Some(_) if name.starts_with('_') => String::new(),
+            Some((outer, _)) => format!("{outer}.{name}"),
+            None => name.into(),
+        }
+    }
+
     /// Charges the function being checked with everything a name reaches.
     pub(crate) fn mention(&mut self, name: &str, needs: &[Name], def: Option<DefId>, at: Span) {
+        let at = self.place(at);
         let frame = self.w.frames.last().expect("the top level is always there");
         match def {
             Some(def) => self.w.effects.reach_def(frame.def, def, &frame.provided, at),
@@ -426,6 +574,7 @@ impl Checker {
 
     /// Charges the function being checked with a direct use of a service.
     pub(crate) fn reach(&mut self, service: &str, at: Span) {
+        let at = self.place(at);
         let frame = self.w.frames.last().expect("the top level is always there");
         self.w.effects.reach_service(frame.def, service.into(), None, &frame.provided, at);
     }
@@ -623,7 +772,9 @@ impl Checker {
     }
 
     pub(crate) fn stmt(&mut self, s: &Stmt) {
-        if let Some(doc) = &s.doc {
+        // A derive's doc comments repeat the reader's own, already checked where
+        // they were written.
+        if let Some(doc) = s.doc.as_ref().filter(|_| self.w.inside.is_none()) {
             self.check_doc(s, &doc.text);
         }
         let Pos { line, col, .. } = s.pos;
@@ -645,11 +796,11 @@ impl Checker {
                 self.fn_def(f, true);
             }
             StmtKind::Type { name, tyvars, ty } => {
-                self.derives(&s.attrs, "a type", &["Row", "Csv", "Args", "Gen"]);
+                self.derivable(&s.attrs, "a type");
                 self.type_decl(s, name, tyvars, ty);
             }
             StmtKind::Service(def) => {
-                self.derives(&s.attrs, "a service", &["Http", "Cli"]);
+                self.derivable(&s.attrs, "a service");
                 self.service_def(def, s.pos);
             }
             StmtKind::Layer(def) => {
@@ -684,7 +835,7 @@ impl Checker {
             StmtKind::Assert(e) => self.condition(e),
             StmtKind::AssertFails(body) => self.block(body),
             StmtKind::Use { path, alias } => self.use_stmt(s, path, alias),
-            StmtKind::Module { .. } => {}
+            StmtKind::Module { name, body } => self.derived_module(s.pos, name, body, true),
             StmtKind::NativeType { name } => {
                 let ty = Rc::new(Type::Opaque(self.identity(name)));
                 self.bind_type(name, vec![], ty, s.pos);
@@ -800,6 +951,11 @@ impl Checker {
                 self.defaults.push(d.clone());
             }
         }
+        for (id, values) in &module.derived {
+            if !self.derived.iter().any(|d| d.id == *id) {
+                self.derived.push(Derived { id: id.clone(), scope: values.iter().cloned().collect() });
+            }
+        }
         self.modules.retain(|(n, _)| **n != *alias);
         self.modules.push((alias.into(), module));
     }
@@ -902,10 +1058,11 @@ impl Checker {
     /// Declares a function and checks its body, or only declares it.
     fn fn_def(&mut self, f: &FnDef, with_body: bool) {
         let sig = &f.sig;
-        let def = self.w.effects.enter(&sig.name, sig.pos.line, sig.pos.col);
+        let def = self.w.effects.enter(&self.path_name(&sig.name), sig.pos.line, sig.pos.col);
         if let Some(list) = &sig.needs {
             let needs = self.needs_list(list);
-            self.w.effects.declare(def, needs, span_of(sig.pos.line, sig.pos.col, &sig.name));
+            let at = self.place(span_of(sig.pos.line, sig.pos.col, &sig.name));
+            self.w.effects.declare(def, needs, at);
         }
         let head = Head {
             at: sig.pos.into(),

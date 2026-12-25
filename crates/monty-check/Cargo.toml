@@ -5,4 +5,5 @@ edition.workspace = true
 
 [dependencies]
 monty-syntax.workspace = true
+monty-derive.workspace = true
 rustc-hash = "2"

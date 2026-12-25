@@ -54,6 +54,13 @@ impl Checker {
         self.prelude.as_ref().is_some_and(|p| p.host.iter().any(|h| **h == *service))
     }
 
+    /// The host's names are bare, and so are a program's. Its own Model has to
+    /// stay apart from the host's.
+    pub(crate) fn service_identity(&self, name: &str) -> Name {
+        let id = self.identity(name);
+        if self.is_host(&id) { format!("main::{id}").into() } else { id }
+    }
+
     /// The type a dotted value name has, without mentioning it.
     fn value_at(&self, path: &str) -> Option<Ty> {
         let mut parts = path.split('.');
@@ -109,12 +116,7 @@ impl Checker {
             let ty = self.signature(sig, "parameter");
             ops.push((sig.name.as_str().into(), ty));
         }
-        // The host's names are bare, and so are a program's. Its own Model has
-        // to stay apart from the host's.
-        let mut id = self.identity(&def.name);
-        if self.is_host(&id) {
-            id = format!("main::{id}").into();
-        }
+        let id = self.service_identity(&def.name);
         let ty = Rc::new(Type::Service(Rc::new(ServiceType { name: id.clone(), ops })));
         self.bind(&def.name, &ty, pos.line, pos.col);
         let Some(layer) = &def.default else { return };
@@ -173,7 +175,7 @@ impl Checker {
                 needs: vec![],
             }))
         };
-        let id = self.w.effects.enter(&def.name, pos.line, pos.col);
+        let id = self.w.effects.enter(&self.path_name(&def.name), pos.line, pos.col);
         self.bind(&def.name, &ty, pos.line, pos.col);
         let scope = self.scopes.last_mut().expect("the top level never closes");
         scope.get_mut(def.name.as_str()).into_iter().for_each(|b| b.def = Some(id));
@@ -219,10 +221,11 @@ impl Checker {
             let message = format!("{} has no operation '{}'", def.service, sig.name);
             self.error_try(sig.pos, message, format!("it has {}", have.join(", ")));
         }
-        let id = self.w.effects.enter(&format!("{}.{}", def.name, sig.name), sig.pos.line, sig.pos.col);
+        let id = self.w.effects.enter(&self.path_name(&format!("{}.{}", def.name, sig.name)), sig.pos.line, sig.pos.col);
         if let Some(list) = &sig.needs {
             let needs = self.needs_list(list);
-            self.w.effects.declare(id, needs, span_of(sig.pos.line, sig.pos.col, &sig.name));
+            let at = self.place(span_of(sig.pos.line, sig.pos.col, &sig.name));
+            self.w.effects.declare(id, needs, at);
         }
         self.w.effects.reach_def(own, id, &[], sig.pos.into());
         let expected = wanted.as_ref().and_then(|t| if let Type::Fn(f) = &**t { Some(f.clone()) } else { None });
@@ -339,33 +342,11 @@ impl Checker {
         }
     }
 
-    pub(crate) fn derives(&mut self, attrs: &[Attribute], on: &str, known: &[&str]) {
-        for a in attrs {
-            if a.name != "derive" {
-                self.unknown_attrs(std::slice::from_ref(a), on);
-                continue;
-            }
-            if a.args.is_empty() || !a.named.is_empty() {
-                self.error_try(a.pos, "derive wants the names of what to derive", format!("@derive({})", known[0]));
-            }
-            for arg in &a.args {
-                // `Row(table: "orders")` gives a derive its options, which are
-                // judged by whatever writes the source.
-                let name = match &arg.kind {
-                    ExprKind::Call(f, options) if options.positional.is_empty() => &f.kind,
-                    other => other,
-                };
-                match name {
-                    ExprKind::Name(n) if known.contains(&n.as_str()) => {}
-                    ExprKind::Name(n) => {
-                        let hint = format!("{on} derives {}", known.join(", "));
-                        self.error_try(arg, format!("cannot derive {n} for {on}"), hint);
-                    }
-                    _ => {
-                        self.error(arg, "derive wants names");
-                    }
-                }
-            }
+    /// The same, above a declaration a derive can be on. Whatever writes the
+    /// derived source has already refused one it does not know.
+    pub(crate) fn derivable(&mut self, attrs: &[Attribute], on: &str) {
+        for a in attrs.iter().filter(|a| a.name != "derive") {
+            self.unknown_attrs(std::slice::from_ref(a), on);
         }
     }
 

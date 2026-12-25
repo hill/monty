@@ -879,6 +879,7 @@ dependencies = [
 name = "monty-check"
 version = "0.2.0"
 dependencies = [
+ "monty-derive",
  "monty-syntax",
  "rustc-hash",
 ]

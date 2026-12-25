@@ -30,6 +30,10 @@ use rustc_hash::FxHashMap;
 pub struct Checked {
     /// Every expression. A `Type::Var` left in here is a type nothing pinned
     /// down, and the value can be anything.
+    ///
+    /// The name of a service can mean two things. In `Users.get` it has a
+    /// `Type::Service`, and in `Users.handle`, which a derive wrote, it has a
+    /// `Type::Module`. See `Callee`.
     pub types: FxHashMap<NodeId, Ty>,
     /// The resolved type of each `as`, and of the schema a call such as
     /// `photo.ask(Receipt)` names, under the id of that call.
@@ -45,6 +49,18 @@ pub struct Checked {
     pub occs: Vec<Occ>,
 }
 
+/// `StmtKind::Module` needs no form of its own. Compile its body as nested code
+/// that builds a module value of its public names, and keep that value under
+/// the declaration's name. `Order.insert(db, row)` is then a `Value` call on
+/// it, `Users.handle` alone is an attribute of it, and `shop.Order.insert`
+/// finds it among the values `shop` exports.
+///
+/// A service's name holds the service as well. The type of the receiver in
+/// `Checked::types` says which one is meant, `Type::Service` or
+/// `Type::Module`, both for `Users` and for `shop.Users`.
+///
+/// A function above the declaration may call into the module, so the name has
+/// to be looked up when the call runs.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Callee {
     /// Call whatever the callee evaluates to. On a `Method`, that is the field

@@ -1,7 +1,7 @@
 //! Finding, parsing and checking the modules a program uses. A module is
 //! checked once, however many files name it, and nothing here runs code.
 
-use crate::checker::{Binding, Checker};
+use crate::checker::{Binding, Checker, Exports};
 use crate::types::{Name, Ty};
 use crate::Checked;
 use monty_syntax::ast::Block;
@@ -55,6 +55,9 @@ pub struct Module {
     /// The services whose declaration names a default layer, and what that
     /// layer needs in turn.
     pub defaults: Vec<(Name, Vec<Name>)>,
+    /// The functions and layers derives wrote, by the identity of the type or
+    /// service they are reached through.
+    pub derived: Vec<(Name, Vec<(Name, Binding)>)>,
 }
 
 #[derive(Debug, Clone)]
@@ -166,7 +169,7 @@ impl Loader {
             Error::new(format!("{} does not check: {message}", target.file_name()), 0)
                 .hint("run monty lint for the full report")
         };
-        let tree = monty_syntax::parse(&source).map_err(|e| fails(&e.message))?;
+        let tree = monty_derive::parse(&source).map_err(|e| fails(&e.message))?;
         let mut checker = Checker::for_module(key.clone(), target, self.clone());
         let checked = checker.check(&tree);
         if let Some(first) = checked.diags.first() {
@@ -175,8 +178,8 @@ impl Loader {
             }
             return Err(fails(&first.message).into());
         }
-        let (values, types, defaults) = checker.exports();
-        Ok(Module { key, target: target.clone(), source, tree: Rc::new(tree), checked, values, types, defaults })
+        let Exports { values, types, defaults, derived } = checker.exports();
+        Ok(Module { key, target: target.clone(), source, tree: Rc::new(tree), checked, values, types, defaults, derived })
     }
 
     /// The text of a module. The files of a directory join in name order.

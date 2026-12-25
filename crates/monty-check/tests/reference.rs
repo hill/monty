@@ -67,7 +67,7 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
         if path.is_dir() {
-            if !name.starts_with('.') && !name.starts_with("target") && name != "node_modules" && name != "monty-derive" {
+            if !name.starts_with('.') && !name.starts_with("target") && name != "node_modules" {
                 collect(&path, out);
             }
         } else if name.ends_with(".mt") {
@@ -76,8 +76,7 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// The golden errors are wrong on purpose, and the derive crate's programs call
-/// functions that only exist once a derive has written them. `builtins.mt` describes functions
+/// The golden errors are wrong on purpose. `builtins.mt` describes functions
 /// with a type no program can write, and `prelude.mt` declares the services
 /// every other program starts with.
 #[test]
@@ -95,7 +94,7 @@ fn every_program_here_is_accepted() {
             continue;
         }
         let source = fs::read_to_string(&path).expect("a readable file");
-        let Ok(tree) = monty_syntax::parse(&source) else {
+        let Ok(tree) = monty_derive::parse(&source) else {
             wrong.push(format!("{} does not parse", path.display()));
             continue;
         };

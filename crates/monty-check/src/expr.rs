@@ -1,7 +1,7 @@
 //! The type of every expression that is not a call.
 
 use crate::algebra::{
-    any_inner, boolean, contains_param, dist, dur, list, multiply, num, numeric, opaque, opt, orderable, record, text, var, widen,
+    any_inner, boolean, contains_param, dist, dur, list, multiply, num, numeric, opaque, opt, orderable, record, short, text, var, widen,
 };
 use crate::checker::{literal_value, span_of, Checker, Head, Scope, JSON_HINT};
 use crate::effects::Span;
@@ -336,7 +336,15 @@ impl Checker {
                 self.instantiate(&t)
             }
             Type::Service(s) => {
-                let Some((_, t)) = s.ops.iter().find(|(n, _)| **n == *name) else { return self.no_op(node, s, name) };
+                let Some((_, t)) = s.ops.iter().find(|(n, _)| **n == *name) else {
+                    return match self.derived_from(obj, s, name).as_deref() {
+                        Some(Type::Module(m)) => {
+                            let t = self.module_value(node, m, name).unwrap_or_else(var);
+                            self.instantiate(&t)
+                        }
+                        _ => self.no_op(node, s, name),
+                    };
+                };
                 self.reach(&s.name, node.into());
                 self.field_occurs(node, name, t);
                 self.instantiate(t)
@@ -375,12 +383,19 @@ impl Checker {
 
     pub(crate) fn no_op(&mut self, node: &Expr, s: &ServiceType, name: &str) -> Ty {
         let have: Vec<_> = s.ops.iter().map(|(n, _)| n.to_string()).collect();
-        let service = crate::algebra::short(&s.name);
+        let service = short(&s.name);
         self.error_try(node, format!("{service} has no operation '{name}'"), format!("it has {}", have.join(", ")))
     }
 
     /// One of a module's values, charged with whatever it reaches.
     pub(crate) fn module_value(&mut self, node: &Expr, m: &ModuleType, name: &str) -> Option<Ty> {
+        if let Some(d) = self.derived.iter().find(|d| d.id == m.name) {
+            let b = d.get(name)?.clone();
+            let shown = format!("{}.{name}", short(&m.name));
+            self.field_occurs(node, name, &b.ty);
+            self.mention(&shown, &b.needs, b.def, node.into());
+            return Some(b.ty);
+        }
         let t = m.values.iter().find(|(n, _)| **n == *name)?.1.clone();
         self.field_occurs(node, name, &t);
         if let Type::Fn(f) = &*t {

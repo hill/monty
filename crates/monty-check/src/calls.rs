@@ -288,6 +288,11 @@ impl Checker {
             }
             Type::Service(s) => {
                 let Some((op, t)) = s.ops.iter().find(|(n, _)| **n == *name) else {
+                    if let Some(Type::Module(m)) = self.derived_from(obj, s, name).as_deref() {
+                        let t = self.module_value(node, m, name).unwrap_or_else(var);
+                        let t = self.instantiate(&t);
+                        return self.value_call(node, &t, args);
+                    }
                     self.drop_args(args);
                     return self.no_op(node, s, name);
                 };

@@ -133,7 +133,8 @@ impl PartialEq for Refinement {
 
 #[derive(Debug, PartialEq)]
 pub struct ModuleType {
-    /// The module's key, or the type's name when a derive made it.
+    /// The module's key. What a derive wrote has the identity of the type or
+    /// service it is reached through, as in `std:shop::Order`.
     pub name: Name,
     pub values: Vec<(Name, Ty)>,
 }

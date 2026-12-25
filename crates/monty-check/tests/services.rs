@@ -117,5 +117,5 @@ fn attributes_say_something_or_are_refused() {
     assert_eq!(route("@patch(\"/x\")"), ["@patch means nothing above an operation"]);
     assert!(errors("@derive(Row, Csv)\ntype T = {id: num}").is_empty());
     assert!(errors("@derive(Row(table: \"t\"))\ntype T = {id: num}").is_empty());
-    assert_eq!(errors("@derive(Http)\ntype T = {id: num}"), ["cannot derive Http for a type"]);
+    assert_eq!(errors("@table(\"t\")\ntype T = {id: num}"), ["@table means nothing above a type"]);
 }
