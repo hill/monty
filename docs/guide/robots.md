@@ -86,9 +86,22 @@ fn lag(root: str) -> num[deg] {
 }
 ```
 
-The dataset does not record units, so take them from the robot's own
-documentation. `robot.dataset_stats(root)` has its training statistics under
+The dataset does not record units, so find out what they are before you
+write them. LeRobot's SO arms can store a joint in degrees or as a share of
+its travel from -100 to 100. A smallest or largest value of exactly 100 in
+the statistics means the second. `robot.dataset_stats(root)` has its training statistics under
 the same names. Reading a dataset needs pyarrow.
+
+`frames` gives what a camera saw, one image for each row of the episode. It
+needs ffmpeg.
+
+```monty
+use "robot"
+
+fn first_look(root: str) -> Image {
+  return robot.frames(root, 0, robot.cameras(root)[0], every: 10)[0]
+}
+```
 
 ## The scale a policy was trained in
 
@@ -175,5 +188,34 @@ The names in an observation come from the policy's training config. A server
 compiles its model on the first call, so give that one a minute or two. This
 needs msgpack.
 
-`ask` returns numbers and moves nothing. Check them against the joint limits
-of your robot before you send them to it.
+`ask` returns numbers and moves nothing.
+
+## Moving while the policy thinks
+
+`drive` takes the same plan as `rehearse` and runs it on the real clock. The
+question goes out in the background and the steps already in hand carry on.
+
+```monty
+use "robot"
+
+type Step = {elbow: num[rad]}
+
+fn run(p: robot.Policy, look: fn(num) -> {state: num[]}, send: fn(Step?) -> nil) -> robot.Drive {
+  return robot.drive(
+    300,
+    {rate: 30 as num[1/s], ask_at: 8, deadline: 0.5 as num[s]},
+    p,
+    look,
+    fn(raw: Json) => raw as Table[Step],
+    fn(old: Step, new: Step) => new,
+    send,
+  )
+}
+```
+
+`send` is yours, and it is the only thing here that can move a robot. It gets
+`missing` when there is no step to run, and has to hold the robot still. Check
+each step against the joint limits there too.
+
+`drive` returns how long every answer took. Give those times to `rehearse` to
+try another plan with nothing connected.

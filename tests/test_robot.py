@@ -1,6 +1,8 @@
 """LeRobot episodes read from disk, in the layout LeRobot v3 writes."""
 
 import json
+import shutil
+import subprocess
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -130,3 +132,62 @@ def test_a_mix_up_is_caught_before_the_run(line, message):
         "let x: num[m] = 1\nlet d: num[deg] = 90\n"
     )
     assert any(message in e for e in errors(setup + line)), errors(setup + line)
+
+
+@pytest.fixture
+def filmed(tmp_path):
+    """Episodes of 3 and 4 frames that share one lossless video, in which
+    frame n is a grey of 30 * n."""
+    if shutil.which("ffmpeg") is None:
+        pytest.skip("needs ffmpeg")
+    (tmp_path / "meta").mkdir()
+    (tmp_path / "meta/info.json").write_text(json.dumps({
+        "codebase_version": "v3.0", "fps": 30,
+        "video_path": "videos/{video_key}/chunk-{chunk_index:03d}/file-{file_index:03d}.mkv",
+        "features": {"observation.images.up": {"dtype": "video"}, "action": {"dtype": "float32"}},
+    }))
+    where = "videos/observation.images.up"
+    path = tmp_path / "meta/episodes/chunk-000/file-000.parquet"
+    path.parent.mkdir(parents=True)
+    pq.write_table(pa.table({
+        "episode_index": [0, 1], "length": [3, 4], f"{where}/chunk_index": [0, 0],
+        f"{where}/file_index": [0, 0], f"{where}/from_timestamp": [0.0, 0.1],
+    }), path)
+    video = tmp_path / where / "chunk-000/file-000.mkv"
+    video.parent.mkdir(parents=True)
+    subprocess.run([
+        "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=black:s=16x16:r=30",
+        "-vf", "format=gray,geq=lum=30*N", "-frames:v", "7", "-c:v", "ffv1", str(video),
+    ], check=True)
+    return tmp_path
+
+
+def greys(images):
+    return [image.buffer()[2][0] for image in images]
+
+
+@pytest.mark.parametrize("args, want", [
+    ("0", [0, 30, 60]), ("1", [90, 120, 150, 180]),
+])
+def test_a_frame_goes_with_each_row(filmed, args, want):
+    assert greys(run(filmed, f'robot.frames(root, {args}, "observation.images.up")')) == want
+
+
+def test_every_keeps_one_frame_in_that_many(filmed):
+    got = run(filmed, 'robot.frames(root, 1, "observation.images.up", every: 3)')
+    assert greys(got) == [90, 180]
+
+
+def test_a_camera_that_is_not_there_names_the_ones_that_are(filmed):
+    assert run(filmed, "robot.cameras(root)") == ["observation.images.up"]
+    with pytest.raises(MontyError, match="no video from action"):
+        run(filmed, 'robot.frames(root, 0, "action")')
+
+
+def test_a_video_that_ends_early_is_not_passed_off_as_an_episode(filmed):
+    path = filmed / "meta/episodes/chunk-000/file-000.parquet"
+    held = pq.read_table(path).to_pydict()
+    held["length"] = [3, 9]
+    pq.write_table(pa.table(held), path)
+    with pytest.raises(MontyError, match="episode 1 needs 9 frames and .* gave 4"):
+        run(filmed, 'robot.frames(root, 1, "observation.images.up")')

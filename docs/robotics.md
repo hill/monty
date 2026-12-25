@@ -65,12 +65,22 @@ it knows about a network or a motor.
 5. The bytes are packed in `robot/native.py`. Two camera images are 300,000
    bytes, too many to mask one at a time in monty.
 
+`drive` runs the plan of a `rehearse` on the real clock.
+
+1. The whole question runs on a thread, with any reconnection. The loop never
+   waits for the network.
+2. A tick that passed while `observe` or `act` was busy is skipped, along with
+   its step. Replaying it would leave the robot behind the clock for good.
+3. If the policy fails, `act` gets `missing` before the program stops. An
+   error in `observe` or `act` stops it at once, so the robot's own
+   controller still needs a timeout.
+
 ## Not built
 
 - A client for LeRobot's policy server, which speaks gRPC.
-- A real clock. `rehearse` counts ticks, and `ask` waits for its answer, so
-  nothing yet runs a robot while a policy thinks.
-- Camera frames of an episode. The numbers load and the video does not.
+- Hard timing. `drive` sleeps between ticks in an ordinary process, so the
+  system can wake it late.
+- Datasets that keep camera images in Parquet and not in video.
 - LeRobot datasets older than v3, which are refused by name.
 - A mark on a function that moves hardware.
 

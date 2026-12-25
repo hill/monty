@@ -2,6 +2,7 @@
 does, one scripted reply per observation."""
 
 import base64
+import contextlib
 import hashlib
 import socket
 import struct
@@ -51,7 +52,11 @@ class Server:
                 conn, _ = self.listener.accept()
             except OSError:
                 return
-            threading.Thread(target=self.talk, args=(conn,), daemon=True).start()
+            threading.Thread(target=self.serve, args=(conn,), daemon=True).start()
+
+    def serve(self, conn):
+        with contextlib.suppress(ConnectionError):  # the client may leave at any point
+            self.talk(conn)
 
     def talk(self, conn):
         with conn, conn.makefile("rb") as read:
@@ -244,6 +249,80 @@ def test_an_observation_a_policy_cannot_read_is_never_sent(serve, seen, message)
     with pytest.raises(MontyError, match=message):
         run(server, f"robot.ask(p, {seen})")
     assert server.seen == []
+
+
+def drive(ticks, act="fn(s: Step?) {\n}", rate=50, ask_at=4, deadline=0.3):
+    return (
+        STEP + f"let done = robot.drive({ticks},"
+        f" {{rate: {rate} as num[1/s], ask_at: {ask_at}, deadline: {deadline} as num[s]}}, p,"
+        " fn(tick: num) => {state: [tick]}, fn(raw: Json) => raw as Table[Step],"
+        f" fn(old: Step, new: Step) => new, {act})\n"
+    )
+
+
+def chunk(rows, wait=0.0):
+    def reply(send):
+        time.sleep(wait)
+        return [[row, row] for row in rows]
+
+    return reply
+
+
+def test_a_robot_keeps_moving_while_the_policy_thinks(serve):
+    # The second answer is 5 ticks away, and 6 steps are left when it is asked.
+    server = serve(chunk(range(10)), chunk(range(100, 140), wait=0.09))
+    got = run(
+        server,
+        "let ran: num[] = []\n"
+        + drive(20, act="fn(s: Step?) { ran.push(if s == missing { -1 } else { s.grip }) }",
+                ask_at=6, deadline=1)
+        + "{ran: ran, starved: done.starved, late: done.late, took: len(done.took)}",
+    )
+    ran = [int(v) for v in got["ran"]]
+    held = ran.count(-1)
+    assert held == got["starved"] <= 2 and ran[:held] == [-1] * held
+    old = [v for v in ran if 0 <= v < 100]
+    assert old == list(range(old[0], old[0] + len(old))) and len(old) >= 6
+    # The new chunk starts at the step that is due now, and not at its first.
+    asked_at = server.seen[1]["state"][b"data"]
+    first_new = ran.index(next(v for v in ran if v >= 100))
+    assert ran[first_new] == 100 + first_new - struct.unpack("<d", asked_at)[0]
+    assert (got["late"], got["took"]) == (0, 2)
+
+
+def test_a_late_answer_does_not_stop_the_loop(serve):
+    server = serve(chunk([7] * 9, wait=0.3))
+    got = run(server, drive(20, deadline=0.1) + "[done.late, done.starved]")
+    assert got[0] == 1
+    assert 5 <= got[1] < 20
+    assert len(server.heads) >= 2
+
+
+def test_the_robot_is_told_to_hold_before_a_failure_stops_the_program(serve, capsys):
+    server = serve(chunk(range(8)), lambda send: send(frame(1, b"ValueError: lost camera")))
+    act = 'fn(s: Step?) { print(if s == missing { "hold" } else { "go" }) }'
+    with pytest.raises(MontyError, match="the policy failed: ValueError: lost camera"):
+        run(server, drive(50, act=act))
+    said = capsys.readouterr().out.split()
+    assert "go" in said and said[-1] == "hold"
+
+
+def test_ticks_missed_by_a_slow_robot_are_counted_and_not_replayed(serve):
+    got = run(
+        serve(chunk(range(40))),
+        'use "sys"\nlet ran: num[] = []\n'
+        + drive(20, act="fn(s: Step?) {\nif s != missing { ran.push(s.grip) }\n"
+                'if len(ran) == 3 { sys.sh("sleep 0.1") }\n}')
+        + "{ran: ran, skipped: done.skipped}",
+    )
+    gaps = [b - a for a, b in zip(got["ran"], got["ran"][1:], strict=False)]
+    assert got["skipped"] >= 4
+    assert gaps[2] >= 5 and set(gaps[:2] + gaps[3:]) == {1}
+
+
+def test_ending_with_a_question_open_leaves_the_policy_usable(serve):
+    server = serve(chunk([9] * 9, wait=0.4))
+    assert run(server, drive(3, deadline=5) + f"{ASK} != missing") is True
 
 
 def test_a_server_of_another_kind_is_named(serve):

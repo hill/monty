@@ -2,18 +2,25 @@
 Nothing here knows about robots beyond those two formats, and everything
 leaves as data the caller types."""
 
+import base64
+import hashlib
+import itertools
 import json
 import math
 import os
 import ssl
 import struct
 import sys
+import threading
 import time
 from array import array
 from pathlib import Path
+from socket import SHUT_RDWR
+from urllib.parse import urlsplit
 
 from monty.errors import MontyError
-from monty.media import MImage
+from monty.interp import _connect
+from monty.media import MImage, _run_ffmpeg, _scratch_name, content_hash, scratch
 from monty.table import Column
 from monty.values import MISSING, JsonValue, MontyMap
 
@@ -115,9 +122,9 @@ def _stats_data(root):
     return JsonValue(out)
 
 
-def _where(root: Path, index: int) -> dict:
+def _where(root: Path, index: int, wanted: list) -> dict:
     """The row of episode metadata that says where one episode is stored."""
-    wanted = ["data/chunk_index", "data/file_index", "length"]
+    wanted = [*wanted, "length"]
     for path in sorted((root / "meta" / "episodes").rglob("*.parquet")):
         row = _read(path, wanted, [("episode_index", "==", index)])
         if row["length"]:
@@ -127,7 +134,8 @@ def _where(root: Path, index: int) -> dict:
 
 def _episode_data(root, index):
     root, index = Path(str(root)).expanduser(), int(index)
-    info, at = _info(root), _where(root, index)
+    info = _info(root)
+    at = _where(root, index, ["data/chunk_index", "data/file_index"])
     path = root / info["data_path"].format(
         chunk_index=at["data/chunk_index"], file_index=at["data/file_index"]
     )
@@ -146,6 +154,44 @@ def _episode_data(root, index):
         for i, part in enumerate(_parts(feature, _width(feature))):
             out[f"{_field(name)}_{part}"] = [row[i] for row in values]
     return JsonValue(out)
+
+
+def _cameras(root):
+    features = _info(Path(str(root)).expanduser())["features"]
+    return [name for name, feature in features.items() if feature.get("dtype") == "video"]
+
+
+def _frames(root, index, camera, every):
+    root, index, every = Path(str(root)).expanduser(), int(index), int(every)
+    known = _cameras(root)
+    if camera not in known:
+        raise MontyError(
+            f"{root} has no video from {camera}", hint=f"it has {', '.join(known) or 'none'}"
+        )
+    info, name = _info(root), f"videos/{camera}"
+    at = _where(
+        root, index, [f"{name}/chunk_index", f"{name}/file_index", f"{name}/from_timestamp"]
+    )
+    path = _file(root / info["video_path"].format(
+        video_key=camera,
+        chunk_index=at[f"{name}/chunk_index"], file_index=at[f"{name}/file_index"],
+    ))
+    want = -(-at["length"] // every)
+    # Several episodes share a video. Half a frame early, so that rounding in
+    # the stored time cannot lose the first frame or let in the one before it.
+    start = max(0.0, at[f"{name}/from_timestamp"] - 0.5 / info["fps"])
+    out = scratch() / _scratch_name("episode", content_hash(str(path)), index, every)
+    if not out.exists():
+        out.mkdir()
+        _run_ffmpeg([
+            "ffmpeg", "-y", "-loglevel", "error", "-ss", f"{start:.6f}", "-i", str(path),
+            "-vf", rf"select=not(mod(n\,{every}))", "-fps_mode", "passthrough",
+            "-frames:v", str(want), "-compression_level", "1", str(out / "f%06d.png"),
+        ])
+    found = sorted(out.glob("f*.png"))
+    if len(found) != want:
+        raise MontyError(f"episode {index} needs {want} frames and {path} gave {len(found)}")
+    return [MImage(str(p)) for p in found]
 
 
 # openpi's wire format is msgpack, with a NumPy array written as a map of its
@@ -341,15 +387,55 @@ def _reply(socket, until: float) -> bytes:
     return data
 
 
-def _greeting(socket, seconds):
+def _open(url, key, seconds):
     _msgpack()
-    until = time.monotonic() + seconds
     try:
-        return JsonValue(_unpack(_reply(socket, until), socket.label))
+        return _dial(url, key, time.monotonic() + seconds)
     except TimeoutError:
         raise MontyError(
-            f"{socket.label} did not introduce itself", hint="is it an openpi policy server?"
+            f"{url} did not introduce itself", hint="is it an openpi policy server?"
         ) from None
+
+
+def _dial(url, key, until):
+    """A websocket to a policy server, and what the server says first. A
+    server that is still thinking accepts the connection and says nothing, so
+    running out of time is a TimeoutError here and not a failure."""
+    at = urlsplit(str(url))
+    if at.scheme not in ("ws", "wss") or not at.hostname:
+        raise MontyError(f"{url} is not a ws:// or wss:// address")
+    secure = at.scheme == "wss"
+    socket = _connect(
+        at.hostname, at.port or (443 if secure else 80), timeout=max(0.001, until - time.monotonic()), tls=secure
+    )
+    nonce = base64.b64encode(os.urandom(16)).decode()
+    lines = [
+        f"GET {at.path or '/'} HTTP/1.1", f"Host: {at.netloc}", "Upgrade: websocket",
+        "Connection: Upgrade", f"Sec-WebSocket-Key: {nonce}", "Sec-WebSocket-Version: 13",
+    ]
+    if key:
+        lines.append(f"Authorization: Api-Key {key}")
+    accept = hashlib.sha1((nonce + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()
+    try:
+        socket.raw.sendall(("\r\n".join(lines) + "\r\n\r\n").encode())
+        head = b""
+        while not head.endswith(b"\r\n\r\n"):
+            head += _take(socket, 1, until)
+            if len(head) > 65536:
+                _drop(socket, f"{url} did not answer the websocket handshake")
+        status, *fields = head.decode("latin-1").split("\r\n")
+        given = {k.strip().lower(): v.strip() for k, _, v in (f.partition(":") for f in fields)}
+        if status.split(" ")[1:2] != ["101"]:
+            _drop(socket, f"{url} refused the websocket with {status}")
+        if given.get("sec-websocket-accept") != base64.b64encode(accept).decode():
+            _drop(socket, f"{url} answered the websocket handshake with the wrong key")
+        about = _unpack(_reply(socket, until), socket.label)
+    except TimeoutError:
+        socket.m_close()
+        raise
+    except OSError as error:
+        _drop(socket, f"lost {url}: {error}")
+    return {"about": JsonValue(about), "socket": socket}
 
 
 def _alive(socket) -> bool:
@@ -389,35 +475,110 @@ def _alive(socket) -> bool:
     return True
 
 
-def _infer(socket, seen, channels_first, seconds):
+def _packed(policy, seen) -> bytes:
     if not isinstance(seen, (dict, MontyMap)):
         raise MontyError("an observation is a record", hint='{state: [0, 1], prompt: "lift"}')
-    payload = _msgpack().packb(_outgoing(seen, "the observation", channels_first))
+    return _msgpack().packb(_outgoing(seen, "the observation", policy["channels_first"]))
+
+
+def _exchange(policy, payload: bytes, seconds: float):
+    """One question and its answer, or MISSING when time runs out."""
     start = time.monotonic()
     until = start + seconds
     try:
+        if not _alive(policy["socket"]):
+            policy["socket"] = _dial(policy["url"], policy["key"], until)["socket"]
+        socket = policy["socket"]
         _send(socket, 2, payload, until)
-        data = _reply(socket, until)
+        reply = _unpack(_reply(socket, until), socket.label)
     except TimeoutError:
         return MISSING
     took = time.monotonic() - start
-    return {"reply": JsonValue(_unpack(data, socket.label)), "took": took}
+    steps = _chunk(reply, policy["joints"])
+    rest = {name: value for name, value in reply.items() if name != "actions"}
+    return {"steps": JsonValue(steps), "rest": JsonValue(rest), "took": took}
 
 
-def _chunk(reply, joints):
-    steps = reply.data.get("actions")
+def _infer(policy, seen, seconds):
+    return _exchange(policy, _packed(policy, seen), seconds)
+
+
+def _chunk(reply: dict, joints: list) -> dict:
+    steps = reply.get("actions")
     if not isinstance(steps, list) or not all(isinstance(step, list) for step in steps):
         raise MontyError(
-            "the policy gave no chunk of actions", hint=f"it gave {', '.join(map(str, reply.data))}"
+            "the policy gave no chunk of actions", hint=f"it gave {', '.join(map(str, reply))}"
         )
     for i, step in enumerate(steps):
         if len(step) != len(joints):
-            raise MontyError(f"the policy gives {len(step)} actions a step, and joints names {len(joints)}")
+            raise MontyError(
+                f"the policy gives {len(step)} actions a step, and joints names {len(joints)}"
+            )
         for name, value in zip(joints, step, strict=True):
             if not math.isfinite(value):
                 raise MontyError(f"the policy gave {value} for {name} at step {i}")
-    return JsonValue({name: [step[k] for step in steps] for k, name in enumerate(joints)})
+    return {name: [step[k] for step in steps] for k, name in enumerate(joints)}
 
 
-def _rest(reply):
-    return JsonValue({k: v for k, v in reply.data.items() if k != "actions"})
+class _Call:
+    """An exchange on a thread of its own. The observation is packed before
+    the thread starts, so the thread touches the socket and nothing else."""
+
+    def __init__(self, policy, payload, seconds):
+        self.policy = policy
+        self.answer = None
+        self.failed = ""
+        self.thread = threading.Thread(
+            target=self.work, args=(payload, seconds), daemon=True
+        )
+        self.thread.start()
+
+    def work(self, payload, seconds):
+        try:
+            self.answer = _exchange(self.policy, payload, seconds)
+        except Exception as error:  # noqa: BLE001 - the loop has to hold the robot first
+            self.failed = getattr(error, "message", "") or str(error) or type(error).__name__
+
+
+_calls: dict = {}
+_numbering = itertools.count(1)
+
+
+def _start(policy, seen, seconds):
+    number = float(next(_numbering))
+    _calls[number] = _Call(policy, _packed(policy, seen), seconds)
+    return number
+
+
+def _poll(number):
+    call = _calls[number]
+    if call.thread.is_alive():
+        return MISSING
+    del _calls[number]
+    late = call.answer is MISSING
+    answer = call.answer if isinstance(call.answer, dict) else {}
+    return {
+        "failed": call.failed, "late": late,
+        "steps": answer.get("steps", JsonValue({})), "took": answer.get("took", 0.0),
+    }
+
+
+def _abandon(number):
+    call = _calls.pop(number)
+    held = call.policy["socket"]
+    try:
+        held.raw.shutdown(SHUT_RDWR)  # wakes a thread waiting to read
+    except OSError:
+        pass
+    call.thread.join(2)
+    call.policy["socket"].m_close()
+
+
+def _now():
+    return time.monotonic()
+
+
+def _wait(until):
+    left = until - time.monotonic()
+    if left > 0:
+        time.sleep(left)
