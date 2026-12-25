@@ -14,8 +14,7 @@ use std::path::Path;
 pub static PACKAGE: Package = Package {
     name: "csv",
     source: include_str!("../packages/csv.mt"),
-    // The streaming ones hold a file open, which no operation of `Fs` can do.
-    through: &["_all", "write"],
+    through: &["_open", "_all", "write", "writer", "finish"],
     natives: &[
         ("_open", open),
         ("_next", next),
@@ -185,7 +184,7 @@ fn separator(given: &str, path: &Path) -> Result<u8> {
 
 struct FileReader {
     path: String,
-    inner: RefCell<Reader<BufReader<File>>>,
+    inner: RefCell<Reader<Box<dyn BufRead>>>,
 }
 
 impl Object for FileReader {
@@ -202,18 +201,27 @@ fn within<T>(path: &str, result: Result<T>) -> Result<T> {
     result.map_err(|e| Error { message: format!("{path}: {}", e.message), ..e })
 }
 
-fn reader(args: &[Value]) -> Result<Reader<BufReader<File>>> {
-    let path = args[0].as_str()?;
-    let at = path_of(path);
-    let sep = separator(args[2].as_str()?, &at)?;
-    let kinds = Kind::table(&args[1])?;
-    let file = File::open(&at).map_err(|e| Error::new(format!("cannot read {path}: {e}"), 0))?;
-    within(path, Reader::new(BufReader::with_capacity(1 << 16, file), sep, args[3].as_bool()?, &kinds))
+/// The bytes of a file through `Fs`. `Fs.read` rewrites line endings, and one
+/// inside quotes is data.
+fn bytes_of(host: &mut dyn Host, path: &Value) -> Result<Vec<u8>> {
+    let held = host.op("Fs", "read_bytes", std::slice::from_ref(path))?;
+    Ok(held.to_nums()?.into_iter().map(|b| b as u8).collect())
 }
 
-fn open(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
-    let inner = RefCell::new(reader(args)?);
-    Ok(Value::object(FileReader { path: args[0].as_str()?.to_string(), inner }))
+fn open(host: &mut dyn Host, args: &[Value]) -> Result<Value> {
+    let path = args[0].as_str()?;
+    let sep = separator(args[2].as_str()?, Path::new(path))?;
+    let kinds = Kind::table(&args[1])?;
+    // No operation of `Fs` reads a piece of a file, so only the real disk is
+    // read as it is needed.
+    let from: Box<dyn BufRead> = if host.provided("Fs") {
+        Box::new(std::io::Cursor::new(bytes_of(host, &args[0])?))
+    } else {
+        let file = File::open(path_of(path)).map_err(|e| Error::new(format!("cannot read {path}: {e}"), 0))?;
+        Box::new(BufReader::with_capacity(1 << 16, file))
+    };
+    let inner = RefCell::new(within(path, Reader::new(from, sep, args[3].as_bool()?, &kinds))?);
+    Ok(Value::object(FileReader { path: path.to_string(), inner }))
 }
 
 fn next(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
@@ -226,10 +234,7 @@ fn all(host: &mut dyn Host, args: &[Value]) -> Result<Value> {
     let path = args[0].as_str()?;
     let sep = separator(args[2].as_str()?, Path::new(path))?;
     let kinds = Kind::table(&args[1])?;
-    // `Fs.read` rewrites line endings, and one inside quotes is data.
-    let held = host.op("Fs", "read_bytes", &args[..1])?;
-    let bytes: Vec<u8> = held.to_nums()?.into_iter().map(|b| b as u8).collect();
-    drop(held);
+    let bytes = bytes_of(host, &args[0])?;
     within(path, Reader::new(&bytes[..], sep, args[3].as_bool()?, &kinds).and_then(Reader::all))
 }
 
@@ -299,10 +304,33 @@ impl<W: Write> Rows<W> {
     }
 }
 
+/// Where rows go. `Fs` writes a whole file at once, so under a provider they
+/// wait in memory until the file is finished.
+enum Sink {
+    Disk(BufWriter<File>),
+    Held(Vec<u8>),
+}
+
+impl Write for Sink {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        match self {
+            Sink::Disk(file) => file.write(bytes),
+            Sink::Held(out) => out.write(bytes),
+        }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        match self {
+            Sink::Disk(file) => file.flush(),
+            Sink::Held(_) => Ok(()),
+        }
+    }
+}
+
 struct FileWriter {
     path: String,
     /// None once the file is finished.
-    inner: RefCell<Option<Rows<BufWriter<File>>>>,
+    inner: RefCell<Option<Rows<Sink>>>,
 }
 
 impl Object for FileWriter {
@@ -314,27 +342,22 @@ impl Object for FileWriter {
     }
 }
 
-fn create(path: &str, sep: &str) -> Result<Rows<BufWriter<File>>> {
+fn create(path: &str) -> Result<Sink> {
     let at = path_of(path);
-    let sep = separator(sep, &at)?;
     make_parent(&at)?;
     let file = File::create(&at).map_err(|e| Error::new(format!("cannot write {path}: {e}"), 0))?;
-    Ok(Rows::new(BufWriter::with_capacity(1 << 16, file), sep))
-}
-
-fn close(mut rows: Rows<BufWriter<File>>) -> Result<Value> {
-    match rows.to.flush() {
-        Ok(()) => Ok(Value::Num(rows.written as f64)),
-        Err(e) => fail(format!("cannot write: {e}")),
-    }
+    Ok(Sink::Disk(BufWriter::with_capacity(1 << 16, file)))
 }
 
 /// The text of some records, and how many there were.
 fn text_of(rows: &Value, sep: u8) -> Result<(Value, usize)> {
     let mut out = Rows::new(Vec::new(), sep);
     rows.to_values()?.iter().try_for_each(|r| out.add(r))?;
-    let text = String::from_utf8(out.to).map_err(|_| Error::new("the rows are not UTF-8 text", 0))?;
-    Ok((Value::str(text), out.written))
+    Ok((as_text(out.to)?, out.written))
+}
+
+fn as_text(bytes: Vec<u8>) -> Result<Value> {
+    String::from_utf8(bytes).map(Value::str).map_err(|_| Error::new("the rows are not UTF-8 text", 0))
 }
 
 fn format_rows(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
@@ -349,9 +372,11 @@ fn write(host: &mut dyn Host, args: &[Value]) -> Result<Value> {
     Ok(Value::Num(written as f64))
 }
 
-fn writer(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
+fn writer(host: &mut dyn Host, args: &[Value]) -> Result<Value> {
     let path = args[0].as_str()?;
-    let inner = RefCell::new(Some(create(path, args[1].as_str()?)?));
+    let sep = separator(args[1].as_str()?, Path::new(path))?;
+    let to = if host.provided("Fs") { Sink::Held(Vec::new()) } else { create(path)? };
+    let inner = RefCell::new(Some(Rows::new(to, sep)));
     Ok(Value::object(FileWriter { path: path.to_string(), inner }))
 }
 
@@ -363,12 +388,25 @@ fn add(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
     }
 }
 
-fn finish(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
+fn finish(host: &mut dyn Host, args: &[Value]) -> Result<Value> {
     let writer: &FileWriter = args[0].downcast()?;
-    match writer.inner.borrow_mut().take() {
-        Some(rows) => within(&writer.path, close(rows)),
-        None => fail(format!("{} is already finished", writer.path)),
+    let Some(mut rows) = writer.inner.borrow_mut().take() else {
+        return fail(format!("{} is already finished", writer.path));
+    };
+    let written = Value::Num(rows.written as f64);
+    match rows.to {
+        Sink::Disk(ref mut file) => {
+            file.flush().map_err(|e| Error::new(format!("{}: cannot write: {e}", writer.path), 0))?;
+        }
+        // The layer it was opened under is what keeps it off the disk.
+        Sink::Held(_) if !host.provided("Fs") => {
+            return fail(format!("{} was opened under a layer for Fs, so finish it there too", writer.path));
+        }
+        Sink::Held(out) => {
+            host.op("Fs", "write", &[Value::str(writer.path.as_str()), as_text(out)?])?;
+        }
     }
+    Ok(written)
 }
 
 #[cfg(test)]

@@ -252,6 +252,18 @@ impl Machine {
         self.call_site(&f, args.into_iter(), n, site)
     }
 
+    /// Whether a layer answers a service, rather than its host or its default.
+    pub(crate) fn provides(&self, service: &str) -> bool {
+        let mut at = &self.context;
+        while let Some(p) = at {
+            if *p.service == *service {
+                return true;
+            }
+            at = &p.outer;
+        }
+        false
+    }
+
     /// Stops a native that would go around a provider.
     pub(crate) fn guard(&self, native: &str, needs: &[Rc<str>]) -> Result<()> {
         let mut at = &self.context;

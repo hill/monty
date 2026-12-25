@@ -30,6 +30,23 @@ test "a line that does not fit is refused" {
   }
 }
 
+layer Typed(line: str[]): Proc {
+  fn args() -> str[] => line
+  fn env(name: str) -> str? => missing
+  fn sh(command: str) -> {code: num, out: str, err: str} => {code: 1, out: "", err: "no shell here"}
+}
+
+test "the line comes from Proc" {
+  provide Typed(["Ada", "--loud"]) {
+    assert Greet.parse().loud
+  }
+  provide Typed(["--help"]) {
+    assert fails {
+      Greet.parse()
+    }
+  }
+}
+
 test "the usage names every flag" {
   let usage = Greet.usage()
   assert "how often to say it (default 1)" in usage

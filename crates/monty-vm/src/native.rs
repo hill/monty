@@ -23,6 +23,12 @@ pub trait Host {
     fn op(&mut self, _service: &str, _op: &str, _args: &[Value]) -> Result<Value> {
         Err(crate::Error::new("this host has no services", 0))
     }
+    /// Whether the program answers a host service with a layer of its own. A
+    /// native that can do more with the real thing than an operation offers,
+    /// such as reading a file a piece at a time, asks this first.
+    fn provided(&self, _service: &str) -> bool {
+        false
+    }
     /// A distribution's samples, drawn now if nothing has used them yet.
     /// Never `DistSamples::Later`.
     fn draw(&mut self, d: &Dist) -> DistSamples {

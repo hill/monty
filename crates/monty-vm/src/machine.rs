@@ -1746,6 +1746,10 @@ impl Host for Machine {
         self.world(service, op, args)
     }
 
+    fn provided(&self, service: &str) -> bool {
+        self.provides(service)
+    }
+
     fn draw(&mut self, d: &Dist) -> DistSamples {
         self.drawn(d)
     }

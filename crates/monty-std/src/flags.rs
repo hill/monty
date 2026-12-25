@@ -208,7 +208,12 @@ fn words(value: &Value) -> Result<Vec<String>> {
     value.to_values()?.iter().map(|v| Ok(v.as_str()?.to_string())).collect()
 }
 
-fn leave(host: &mut dyn Host, text: &str) -> ! {
+/// Under a provided `Proc` the process is not the program's to end, so asking
+/// for help stops the program with it.
+fn leave(host: &mut dyn Host, text: &str) -> Result<Value> {
+    if host.provided("Proc") {
+        return fail(text);
+    }
     host.print(&format!("{text}\n"));
     std::process::exit(0)
 }
@@ -253,7 +258,7 @@ pub fn choose(host: &mut dyn Host, args: &[Value]) -> Result<Value> {
         return fail(format!("{name}: a command is missing\n\n{listing}"));
     };
     if word == "--help" || word == "-h" {
-        leave(host, &listing);
+        return leave(host, &listing);
     }
     let asked = word.replace('-', "_");
     // Either spelling is the same command, and the caller gets back its own.

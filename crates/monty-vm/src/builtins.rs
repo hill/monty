@@ -362,7 +362,8 @@ static BUILTINS: &[Builtin] = &[
         c.map(|c| m.letter(c)).ok_or_else(|| Error::new(format!("chr has no character for {}", text::number(n)), 0))
     }),
     Builtin::new("MemFs", "files", |m, a| {
-        let files = make_map(m, a)?;
+        // Shared, so a program can look at the files afterwards.
+        let files = if let Value::Map(_) = &a[0] { a[0].clone() } else { make_map(m, a)? };
         let module = m.inner_module("std:host", host::SOURCE)?;
         let layer = module.globals.lookup("MemFs").unwrap_or(Value::Nil);
         Ok(layer.downcast::<Layer>()?.with([files].into_iter().collect()))

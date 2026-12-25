@@ -76,7 +76,7 @@ native fn writer(path: str, separator: str = "") -> Writer needs { Fs }
 native fn add[R](writer: Writer, row: R) -> nil
 
 ## Close the file, returning how many rows went into it.
-native fn finish(writer: Writer) -> num
+native fn finish(writer: Writer) -> num needs { Fs }
 
 test "text becomes rows and rows become text" {
   let found = parse("name,total\nAda,\"1,200\"\n") as {name: str, total: str}[]
@@ -121,8 +121,28 @@ test "a file can live in memory" {
     assert write("a.csv", [{name: "Ada", note: "two\r\nlines"}]) == 1
     assert Fs.read("a.csv") == "name,note\r\nAda,\"two\r\nlines\"\r\n"
     assert read("a.csv") as {name: str, note: str}[] == [{name: "Ada", note: "two\r\nlines"}]
-    assert fails {
-      rows("a.csv").collect()
-    }
+    assert len(rows("a.csv").collect()) == 1
   }
+}
+
+test "a file written row by row can live in memory" {
+  let held: Map[str, str] = Map()
+  provide MemFs(held) {
+    let out = writer("a.csv")
+    out.add({n: 1})
+    out.add({n: 2})
+    assert out.finish() == 2
+  }
+  assert held["a.csv"] == "n\r\n1\r\n2\r\n"
+}
+
+test "a file begun in memory does not end up on the disk" {
+  let held: Writer[] = []
+  provide MemFs(Map()) {
+    held.push(writer("/tmp/monty-csv-stray.csv"))
+  }
+  assert fails {
+    held[0].finish()
+  }
+  assert not Fs.exists("/tmp/monty-csv-stray.csv")
 }

@@ -19,8 +19,8 @@ native fn exit(code: num where it >= 0) -> nil needs { Proc }
 ## The current working directory.
 native fn cwd() -> str needs { Proc }
 
-## Write [text] to [path], creating or replacing the file. Its directory has
-## to be there already, which [mkdir] sees to.
+## Write [text] to [path], creating or replacing the file and making any
+## directory it needs on the way.
 native fn write(path: str, text: str) -> nil needs { Fs }
 
 ## Whether [path] is there at all, as a file or as a directory.
@@ -188,4 +188,29 @@ test "writing asks whatever answers for the disk" {
     }
   }
   assert not exists("notes/a.txt")
+}
+
+layer _Shell(line: str[]): Proc {
+  fn args() -> str[] => line
+  fn env(name: str) -> str? => if name == "HOME" { "/home/ada" } else { missing }
+  fn sh(command: str) -> {code: num, out: str, err: str} => {code: 3, out: command, err: "e"}
+}
+
+test "a program can be given its command line" {
+  provide _Shell(["a", "b"]) {
+    assert args() == ["a", "b"]
+    assert env("HOME") == "/home/ada"
+    assert env("PATH") == missing
+    assert sh("true") == {code: 3, err: "e", out: "true"}
+    assert fails {
+      flags({about: "", name: "x", options: []}, ["--help"])
+    }
+    assert fails {
+      cwd()
+    }
+  }
+}
+
+test "an odd variable name is only missing" for name in ["", "A=B"] {
+  assert env(name) == missing
 }

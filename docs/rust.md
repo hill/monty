@@ -168,6 +168,46 @@ Rules:
    declares `needs { Fs }` runs only while the host answers `Fs`. Under any
    other provider it either reaches the service through `Host::op`, or it stops
    with `sqlite.open works on the real disk, and Fs is answered by MemFs here`.
+   A native that can do more with the real thing than an operation offers asks
+   `Host::provided` first. `csv.rows` streams the disk, and reads the whole
+   file through any other `Fs`.
+
+8. A layer runs under the services in force where it was provided. A provider
+   further in answers the program and leaves the layer alone.
+
+```monty
+service Dice {
+  fn roll() -> num
+}
+
+service Game {
+  fn turn() -> num
+}
+
+layer Fixed(n: num): Dice {
+  fn roll() -> num => n
+}
+
+layer Pair: Game {
+  fn turn() -> num => Dice.roll() + Dice.roll()
+}
+
+test "a game keeps the dice it was laid with" {
+  provide Fixed(3) {
+    provide Pair {
+      provide Fixed(1) {
+        assert Dice.roll() == 1
+        assert Game.turn() == 6
+      }
+    }
+  }
+}
+```
+
+9. `MemFs(held)` works on the map it is given, so a program can look at `held`
+   for what was written. A record, as in `MemFs({"a.txt": "one"})`, starts a
+   map of its own. A layer that is handed a list or a map shares it in the
+   same way.
    A package lists the natives that go through `Host::op` in
    `Package::through`, and the machine refuses the rest.
 

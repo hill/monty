@@ -1,7 +1,7 @@
 //! The machine outside the program.
 
 use crate::flags;
-use crate::wire::{fail, record};
+use crate::wire::{fail, field, record};
 use monty_vm::native::{Host, Package};
 use monty_vm::{check_interrupt, Error, Result, Value};
 use sha1::Digest;
@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 pub static PACKAGE: Package = Package {
     name: "sys",
     source: include_str!("../packages/sys.mt"),
-    through: &["write", "exists"],
+    through: &["args", "env", "write", "exists", "sh", "flags", "choose"],
     natives: &[
         ("args", args),
         ("env", env),
@@ -47,31 +47,12 @@ pub fn set_args(args: Vec<String>) {
     let _ = ARGS.set(args);
 }
 
-/// The program's own arguments. A host that never called `set_args` was
-/// started as `monty run file.mt ...`, so they follow the file.
-fn program_args() -> Vec<String> {
-    ARGS.get().cloned().unwrap_or_else(|| {
-        let mut rest = std::env::args().skip(1).skip_while(|a| !a.ends_with(".mt"));
-        rest.next();
-        rest.collect()
-    })
+fn args(host: &mut dyn Host, _: &[Value]) -> Result<Value> {
+    host.op("Proc", "args", &[])
 }
 
-fn args(_: &mut dyn Host, _: &[Value]) -> Result<Value> {
-    Ok(Value::list(program_args().into_iter().map(Value::str).collect()))
-}
-
-fn env(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
-    let name = args[0].as_str()?;
-    // These would panic inside the standard library.
-    if name.is_empty() || name.contains(['=', '\0']) {
-        return Ok(Value::Missing);
-    }
-    match std::env::var(name) {
-        Ok(value) => Ok(Value::str(value)),
-        Err(std::env::VarError::NotPresent) => Ok(Value::Missing),
-        Err(_) => fail(format!("{name} is not UTF-8 text")),
-    }
+fn env(host: &mut dyn Host, args: &[Value]) -> Result<Value> {
+    host.op("Proc", "env", args)
 }
 
 fn cwd(_: &mut dyn Host, _: &[Value]) -> Result<Value> {
@@ -164,7 +145,11 @@ fn copy(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
     }
 }
 
-fn sh(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
+fn sh(host: &mut dyn Host, args: &[Value]) -> Result<Value> {
+    if host.provided("Proc") {
+        let ran = host.op("Proc", "sh", args)?;
+        return Ok(record([("code", field(&ran, "code")?), ("err", field(&ran, "err")?), ("out", field(&ran, "out")?)]));
+    }
     let command = args[0].as_str()?;
     run_shell(command, SHELL_LIMIT)
 }
@@ -306,10 +291,5 @@ mod tests {
         copy(host, &[text(&dir.to_string_lossy()), at("whole")]).unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("whole/deep/c")).unwrap(), "one");
         std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn an_odd_variable_name_is_only_missing() {
-        assert!(matches!(env(&mut TestHost::new(), &[text("A=B")]).unwrap(), Value::Missing));
     }
 }

@@ -101,6 +101,34 @@ fn files_in_memory_answer_for_the_disk() {
 }
 
 #[test]
+fn files_in_memory_and_on_disk_agree_about_folders() {
+    let dir = std::env::temp_dir().join(format!("monty-folders-{}", std::process::id()));
+    let source = format!(
+        "fn told(at: str) -> bool[] {{
+  Fs.write(\"${{at}}/a/b.txt\", \"one\")
+  return [\"${{at}}/a/b.txt\", \"${{at}}/a\", \"${{at}}/a/\", \"${{at}}/b\", \"${{at}}/a/b\"].map(fn(p: str) => Fs.exists(p))
+}}
+print(told(\"{0}\"))
+provide MemFs(Map()) {{ print(told(\"{0}\")) }}",
+        dir.display()
+    );
+    let mut p = program();
+    let shown = p.captured(|p| shown(p, &source)).1;
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(shown, "[true, true, true, false, false]\n".repeat(2));
+}
+
+#[test]
+fn files_in_memory_are_the_map_that_was_given() {
+    let source = "let held: Map[str, str] = Map()
+provide MemFs(held) { Fs.write(\"a.txt\", \"one\") }
+print(held)";
+    let mut p = program();
+    let shown = p.captured(|p| shown(p, source)).1;
+    assert!(shown.contains("a.txt") && shown.contains("one"), "{shown}");
+}
+
+#[test]
 fn a_native_does_not_go_around_a_provider() {
     let source = "use \"sqlite\"
 provide MemFs({}) { sqlite.open(\"x.db\") }";

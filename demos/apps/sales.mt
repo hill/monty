@@ -86,3 +86,20 @@ test "an empty export is a short report" {
     assert report("orders.csv", 5).starts_with("0 orders worth 0")
   }
 }
+
+layer Typed(line: str[]): Proc {
+  fn args() -> str[] => line
+  fn env(name: str) -> str? => missing
+  fn sh(command: str) -> {code: num, out: str, err: str} => {code: 1, out: "", err: ""}
+}
+
+test "a line names the file and how many to rank" {
+  provide Typed(["orders.csv", "--top", "2"]) {
+    assert Options.parse() == {path: "orders.csv", top: 2}
+  }
+  provide Typed(["orders.csv", "--top", "0"]) {
+    assert fails {
+      Options.parse()
+    }
+  }
+}
