@@ -251,6 +251,27 @@ fn _resolve(base: {authority: str, host: str, path: str, port: num, tls: bool}, 
   return origin + pieces[:len(pieces) - 1].join("/") + "/" + target
 }
 
+fn _origin(u: {authority: str, host: str, path: str, port: num, tls: bool}) -> str {
+  return "${u.tls} ${u.host.lower()} ${u.port}"
+}
+
+## Whether a header line says who is asking, which only the place it was
+## written for may hear.
+##
+##   _is_secret("Authorization: Bearer x")  #=> true
+##   _is_secret("Accept: text/html")  #=> false
+fn _is_secret(line: str) -> bool {
+  return line.split(":")[0].trim().lower() in ["authorization", "cookie", "proxy-authorization"]
+}
+
+## The header lines that may follow a redirect.
+fn _carried(extra: str[], from: str, to: str) -> str[] {
+  if _origin(_parse_url(from)) == _origin(_parse_url(to)) {
+    return extra
+  }
+  return extra.filter(fn(line: str) => not _is_secret(line))
+}
+
 # ---- reading a message head ----------------------------------------
 
 fn _read_headers(s: Socket) -> {chunked: bool, headers: Json, length: num, location: str} {
@@ -379,7 +400,7 @@ fn _fetch(method: str, url: str, body: str, content_type: str, extra: str[], tim
       next_body = ""
       next_type = ""
     }
-    return _fetch(next_method, target, next_body, next_type, extra, timeout, hops + 1)
+    return _fetch(next_method, target, next_body, next_type, _carried(extra, url, target), timeout, hops + 1)
   }
   return {status: status, ok: status >= 200 and status < 300, headers: meta.headers, body: text, url: url}
 }
@@ -608,7 +629,9 @@ fn ws_messages(s: Socket) -> Stream[str] {
 # ---- a tiny server -------------------------------------------------
 
 ## Requests arriving on a loopback [port], one connection each. Answer
-## every one with [reply].
+## every one with [reply]. A visitor who stalls holds up the rest, and one who
+## hangs up halfway stops the loop, so this is for trying things out. The http
+## package has the server to give to anybody else.
 fn listen(port: num) -> Stream[Request] {
   for peer in serve(port) {
     let first = peer.read_line() ?? ""
@@ -616,10 +639,16 @@ fn listen(port: num) -> Stream[Request] {
     if len(words) >= 2 {
       let meta = _read_headers(peer)
       let body = ""
-      if meta.length > 0 {
+      let whole = meta.length == floor(meta.length) and meta.length <= 10_000_000
+      if whole and meta.length > 0 {
         body = peer.read(meta.length)
       }
-      yield {method: words[0], path: words[1], headers: meta.headers, body: body, peer: peer}
+      let request = {method: words[0], path: words[1], headers: meta.headers, body: body, peer: peer}
+      if whole {
+        yield request
+      } else {
+        reply(request, 400)
+      }
     } else {
       peer.close()
     }
@@ -1021,4 +1050,14 @@ test "html becomes markdown" {
 test "main content wins over chrome" {
   let page = "<body><nav>menu</nav><article><p>story</p></article><footer>legal</footer></body>"
   assert to_markdown(page) == "story"
+}
+
+test "a secret stays with the site it was written for" for {to, kept} in [
+  {to: "https://a.example/next", kept: 2},
+  {to: "https://A.example:443/", kept: 2},
+  {to: "http://a.example/", kept: 1},
+  {to: "https://a.example:8443/", kept: 1},
+  {to: "https://b.example/", kept: 1},
+] {
+  assert len(_carried(["Authorization: Bearer x", "Accept: text/html"], "https://a.example/", to)) == kept
 }

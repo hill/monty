@@ -28,15 +28,8 @@ fn remove(request: http.Request) -> http.Response {
   return http.redirect("/")
 }
 
-# Another site can make a browser post a form here, but cannot hide that it
-# did.
-fn ours(request: http.Request) -> bool {
-  let from = http.header(request, "sec-fetch-site") ?? "none"
-  return request.method == "GET" or from == "same-origin" or from == "none"
-}
-
 fn site(request: http.Request) -> http.Response {
-  if not ours(request) {
+  if http.cross_site(request) {
     return http.error(403, "that came from another site")
   }
   return http.dispatch(request, [

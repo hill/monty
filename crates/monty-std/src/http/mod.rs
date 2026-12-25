@@ -17,6 +17,7 @@ use std::any::Any;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{sync_channel, SyncSender};
+use std::sync::{Arc, Weak};
 
 pub static PACKAGE: Package = Package {
     name: "http",
@@ -28,6 +29,7 @@ pub static PACKAGE: Package = Package {
         ("query", query),
         ("cookie", cookie),
         ("form", form),
+        ("cross_site", cross_site),
         ("input", input),
         ("with_header", with_header),
         ("with_cookie", with_cookie),
@@ -54,6 +56,7 @@ pub static PACKAGE: Package = Package {
         ("call", client::call),
         ("_open", client::open),
         ("_line", client::line),
+        ("_event", client::event),
         ("download", client::download),
     ],
 };
@@ -126,7 +129,7 @@ fn answer_of(response: &Value) -> Result<(Answer, Pull)> {
         Source::File(path) => (Answer::File { status, headers, path: path.clone() }, None),
         Source::Feed(pull) => {
             let (to, from) = sync_channel(BACKLOG);
-            (Answer::Events { status, headers, from }, Some((pull.clone(), to)))
+            (Answer::Events { status, headers, from, here: Arc::default() }, Some((pull.clone(), to)))
         }
         Source::Room(room, first) => {
             let (to, from) = sync_channel(BACKLOG);
@@ -134,8 +137,13 @@ fn answer_of(response: &Value) -> Result<(Answer, Pull)> {
                 // The channel is new and has room, so this cannot fail.
                 let _ = to.try_send(event.clone());
             }
-            room.downcast::<Room>()?.0.borrow_mut().push(to);
-            (Answer::Events { status, headers, from }, None)
+            let here = Arc::default();
+            let mut listeners = room.downcast::<Room>()?.0.borrow_mut();
+            // A room nobody speaks in would otherwise hold everyone who has
+            // ever looked in.
+            listeners.retain(|l| l.here.strong_count() > 0);
+            listeners.push(Listener { to, here: Arc::downgrade(&here) });
+            (Answer::Events { status, headers, from, here }, None)
         }
     })
 }
@@ -179,7 +187,7 @@ fn query(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
 fn cookie(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
     let sent = lookup(&args[0], "headers", "cookie")?.unwrap_or_default();
     let name = args[1].as_str()?;
-    let found = sent.split(';').filter_map(|c| c.trim().split_once('=')).find(|(n, _)| *n == name);
+    let found = sent.split(';').filter_map(|c| message::blank_trimmed(c).split_once('=')).find(|(n, _)| *n == name);
     Ok(text_or_missing(found.map(|(_, v)| decode(v))))
 }
 
@@ -198,6 +206,26 @@ fn form_pairs(request: &Value) -> Result<Pairs> {
 
 fn form(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
     Ok(first(form_pairs(&args[0])?, args[1].as_str()?))
+}
+
+/// A browser says where a request comes from, and nothing else sends either
+/// header. `same-site` is another site too, since a sibling name may be
+/// somebody else's.
+fn cross_site(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
+    let request = &args[0];
+    if matches!(text_field(request, "method")?.as_str(), "GET" | "HEAD" | "OPTIONS") {
+        return Ok(Value::Bool(false));
+    }
+    let said = |name: &str| lookup(request, "headers", name);
+    let foreign = match (said("sec-fetch-site")?, said("origin")?) {
+        (Some(site), _) => !matches!(site.as_str(), "same-origin" | "none"),
+        (None, Some(origin)) => {
+            let from = origin.split_once("://").map(|(_, name)| name.to_ascii_lowercase());
+            from.is_none() || from != said("host")?.map(|h| h.to_ascii_lowercase())
+        }
+        (None, None) => false,
+    };
+    Ok(Value::Bool(foreign))
 }
 
 /// The JSON body. Only a script on the same site may send this content type
@@ -287,7 +315,13 @@ fn feed(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
     Ok(Value::object(Source::Feed(args[0].clone())))
 }
 
-struct Room(RefCell<Vec<SyncSender<String>>>);
+struct Room(RefCell<Vec<Listener>>);
+
+struct Listener {
+    to: SyncSender<String>,
+    /// Gone once the connection is.
+    here: Weak<()>,
+}
 
 impl Object for Room {
     fn type_name(&self) -> &str {
@@ -308,7 +342,7 @@ fn publish(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
     let room: &Room = args[0].downcast()?;
     let event = server::event(&to_json(&args[1])?.to_string());
     let mut listeners = room.0.borrow_mut();
-    listeners.retain(|to| to.try_send(event.clone()).is_ok());
+    listeners.retain(|l| l.to.try_send(event.clone()).is_ok());
     Ok(Value::Num(listeners.len() as f64))
 }
 
@@ -339,11 +373,15 @@ fn find(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
     Ok(record([("allow", Value::str(allow)), ("at", Value::Num(at)), ("params", pairs_value(&params))]))
 }
 
-/// `(port, answer, host, max_body)`, which `serve` and `start` share.
+fn words(value: &Value) -> Result<Vec<String>> {
+    value.to_values()?.iter().map(|v| Ok(v.as_str()?.to_string())).collect()
+}
+
+/// `(port, answer, host, max_body, names)`, which `serve` and `start` share.
 fn begin(args: &[Value]) -> Result<std::rc::Rc<Server>> {
     let port = args[0].as_count("a port")?;
     let port = u16::try_from(port).map_err(|_| Error::new(format!("{port} is not a port"), 0).hint("0 to 65535"))?;
-    Server::start(args[2].as_str()?, port, args[3].as_count("max_body")?, args[1].clone())
+    Server::start(args[2].as_str()?, port, args[3].as_count("max_body")?, words(&args[4])?, args[1].clone())
 }
 
 fn serve(host: &mut dyn Host, args: &[Value]) -> Result<Value> {
@@ -388,6 +426,8 @@ fn in_address(value: &Value) -> Result<Option<String>> {
 
 fn encode_value(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
     match in_address(&args[0])? {
+        // Encoding cannot hide these, and the path would mean another place.
+        Some(text) if text == "." || text == ".." => fail(format!("'{text}' cannot be a segment of an address")),
         Some(text) => Ok(Value::str(encode(&text))),
         None => fail("a missing value has no place in an address"),
     }

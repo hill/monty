@@ -57,6 +57,10 @@ fn attribute(name: &str, value: &Value) -> Result<String> {
         return Err(Error::new(format!("{name} would run its value as a script"), 0)
             .hint("listen for the event in a script of your own"));
     }
+    if name == "srcdoc" {
+        return Err(Error::new("srcdoc is a page of its own, so escaping does not work inside it", 0)
+            .hint("src, with a route that answers with that page"));
+    }
     let text = match value {
         Value::Missing | Value::Bool(false) => return Ok(String::new()),
         Value::Bool(true) => return Ok(format!(" {name}")),
@@ -183,6 +187,7 @@ mod tests {
             assert!(link(good).is_ok(), "{good}");
         }
         assert!(make("p", record([("onclick", Value::str("x"))]), Value::Missing).is_err());
+        assert!(make("iframe", record([("srcdoc", Value::str("<b>x</b>"))]), Value::Missing).is_err());
         assert!(make("script", Value::Missing, Value::str("x")).is_err());
         assert!(make("p onclick=x", Value::Missing, Value::Missing).is_err());
         assert!(make("img", Value::Missing, Value::str("x")).is_err());

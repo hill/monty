@@ -111,6 +111,10 @@ impl Peer {
         loop {
             if let Some(end) = self.held.windows(2).position(|w| w == b"\r\n") {
                 let line = self.take(end + 2, deadline)?;
+                // Some readers end a line at either byte alone.
+                if line[..end].iter().any(|b| matches!(b, b'\r' | b'\n')) {
+                    return bad("the chunked body is malformed");
+                }
                 return String::from_utf8(line[..end].to_vec()).or_else(|_| bad("the chunked body is malformed"));
             }
             if self.held.len() > 4096 {
@@ -122,11 +126,17 @@ impl Peer {
 
     pub fn request(&mut self, body_limit: usize) -> Read1<Request> {
         let deadline = Instant::now() + HEAD_TIME;
+        let mut looked: usize = 0;
         loop {
-            if let Some((request, used, framing)) = parse_head(&self.held)? {
-                self.held.drain(..used);
-                return self.body(request, framing, body_limit);
+            // Parsed once it is whole, so that a head sent a byte at a time
+            // costs no more than any other.
+            if self.held[looked.saturating_sub(3)..].windows(4).any(|w| w == b"\r\n\r\n") {
+                if let Some((request, used, framing)) = parse_head(&self.held)? {
+                    self.held.drain(..used);
+                    return self.body(request, framing, body_limit);
+                }
             }
+            looked = self.held.len();
             if self.held.len() >= HEAD_LIMIT {
                 return Err(Refusal::Status(431, "the request headers are too large"));
             }
@@ -150,7 +160,7 @@ impl Peer {
                 let mut out = Vec::new();
                 loop {
                     let line = self.line(deadline)?;
-                    let digits = line.split(';').next().unwrap_or_default().trim();
+                    let digits = line.split(';').next().unwrap_or_default();
                     let hex = !digits.is_empty() && digits.len() <= 8 && digits.bytes().all(|b| b.is_ascii_hexdigit());
                     let size = hex.then(|| usize::from_str_radix(digits, 16).ok()).flatten();
                     let Some(size) = size else { return bad("the chunked body is malformed") };
@@ -197,14 +207,19 @@ fn parse_head(raw: &[u8]) -> Read1<Option<(Request, usize, Framing)>> {
         Err(httparse::Error::TooManyHeaders) => return Err(Refusal::Status(431, "the request has too many headers")),
         Err(_) => return bad("the request is malformed"),
     };
+    // A line may end in a bare line feed, says the parser, and a proxy may say
+    // it does not.
+    if raw[..used].iter().enumerate().any(|(i, b)| *b == b'\n' && (i == 0 || raw[i - 1] != b'\r')) {
+        return bad("the request is malformed");
+    }
     let headers: Pairs = head
         .headers
         .iter()
-        .map(|h| (h.name.to_ascii_lowercase(), String::from_utf8_lossy(h.value).trim().to_string()))
+        .map(|h| (h.name.to_ascii_lowercase(), blank_trimmed(&String::from_utf8_lossy(h.value)).to_string()))
         .collect();
     let all = |name: &str| headers.iter().filter(|(n, _)| n == name).map(|(_, v)| v.clone()).collect::<Vec<_>>();
     let modern = head.version == Some(1);
-    if modern && all("host").len() != 1 {
+    if all("host").len() > 1 || modern && all("host").is_empty() {
         return bad("the request needs one host header");
     }
     // Two readings of where a body ends let one request hide inside another,
@@ -219,24 +234,58 @@ fn parse_head(raw: &[u8]) -> Read1<Option<(Request, usize, Framing)>> {
     };
     let target = head.path.unwrap_or_default();
     let target = match target.split_once("://") {
-        Some((_, rest)) if !target.starts_with('/') => rest.find('/').map_or("/", |at| &rest[at..]),
+        Some((_, rest)) if !target.starts_with('/') => match rest.find(['/', '?']) {
+            Some(at) if rest[at..].starts_with('/') => &rest[at..],
+            _ => "/",
+        },
         _ => target,
     };
     if !target.starts_with('/') {
         return bad("the request path does not start with /");
+    }
+    if target.contains('#') {
+        return bad("the request path holds a fragment");
     }
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     let connection = all("connection").join(",").to_ascii_lowercase();
     let says = |word: &str| connection.split(',').any(|c| c.trim() == word);
     let request = Request {
         method: head.method.unwrap_or_default().to_string(),
-        path: path.split('#').next().unwrap_or_default().to_string(),
+        path: plain_path(path),
         query: pairs(query),
         keep_alive: if modern { !says("close") } else { says("keep-alive") },
         headers,
         body: String::new(),
     };
     Ok(Some((request, used, framing)))
+}
+
+/// Without the blanks HTTP allows round a value. Unicode has more of them, and
+/// taking those off would read a value that no proxy in front saw.
+pub fn blank_trimmed(text: &str) -> &str {
+    text.trim_matches([' ', '\t'])
+}
+
+/// A path with nothing encoded that has no need to be, as RFC 3986 section
+/// 6.2.2.2 has it. A check such as "does it start with /admin" then sees what
+/// the router sees.
+fn plain_path(path: &str) -> String {
+    let mut parts = path.split('%');
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        let code = part.get(..2).filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()));
+        match code.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+            Some(b) if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') => {
+                out.push(b as char);
+                out += &part[2..];
+            }
+            _ => {
+                out.push('%');
+                out += part;
+            }
+        }
+    }
+    out
 }
 
 /// Percent-encoding undone. A stray `%` stands for itself.
@@ -312,6 +361,7 @@ pub fn reason(status: u16) -> &'static str {
         410 => "Gone",
         413 => "Content Too Large",
         415 => "Unsupported Media Type",
+        421 => "Misdirected Request",
         416 => "Range Not Satisfiable",
         422 => "Unprocessable Content",
         429 => "Too Many Requests",
@@ -388,6 +438,32 @@ mod tests {
         assert_eq!(with("Transfer-Encoding: gzip, chunked\r\n"), 400);
         assert_eq!(status("GET / HTTP/1.1\r\n\r\n"), 400);
         assert_eq!(status("GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n"), 400);
+    }
+
+    /// What a proxy in front reads differently is where a request can hide.
+    #[test]
+    fn a_head_two_readers_would_split_differently_is_refused() {
+        let post = |headers: &str| status(&format!("POST / HTTP/1.1\r\nHost: h\r\n{headers}\r\n"));
+        assert_eq!(post("X: a\nTransfer-Encoding: chunked\r\n"), 400);
+        assert_eq!(status("GET / HTTP/1.1\nHost: h\n\n"), 400);
+        for space in ['\u{85}', '\u{a0}', '\u{2000}'] {
+            assert_eq!(post(&format!("Transfer-Encoding: chunked{space}\r\n")), 400);
+            assert_eq!(post(&format!("Content-Length: {space}3\r\n")), 400);
+        }
+        assert_eq!(status("GET / HTTP/1.0\r\nHost: a\r\nHost: b\r\n\r\n"), 400);
+        assert_eq!(status("GET /a#/b HTTP/1.1\r\nHost: h\r\n\r\n"), 400);
+    }
+
+    #[test]
+    fn a_path_has_one_spelling() {
+        let path = |target: &str| {
+            let raw = format!("GET {target} HTTP/1.1\r\nHost: h\r\n\r\n");
+            parse_head(raw.as_bytes()).unwrap().unwrap().0.path
+        };
+        assert_eq!(path("/%61dmin/%7e%2Fx%20"), "/admin/~%2Fx%20");
+        assert_eq!(path("http://h/a?b"), "/a");
+        assert_eq!(path("http://h?/admin"), "/");
+        assert_eq!(path("http://h"), "/");
     }
 
     #[test]

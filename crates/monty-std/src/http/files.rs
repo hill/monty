@@ -24,9 +24,11 @@ pub fn inside(root: &Path, asked: &str) -> Option<PathBuf> {
     if at.is_dir() {
         at.push("index.html");
     }
-    // A link inside the directory may still point out of it.
+    // A link inside the directory may still point out of it, or at a name that
+    // is not served.
     let (root, real) = (root.canonicalize().ok()?, at.canonicalize().ok()?);
-    (real.starts_with(root) && real.is_file()).then_some(real)
+    let hidden = real.strip_prefix(root).ok()?.iter().any(|name| name.to_string_lossy().starts_with('.'));
+    (!hidden && real.is_file()).then_some(real)
 }
 
 pub fn mime(path: &Path) -> &'static str {
@@ -132,9 +134,11 @@ mod tests {
             std::fs::write(base.join(name), text).unwrap();
         }
         std::os::unix::fs::symlink(base.join("secret.txt"), root.join("link.txt")).unwrap();
+        std::os::unix::fs::symlink(root.join(".env"), root.join("env.txt")).unwrap();
+        std::os::unix::fs::symlink(&base, root.join("up")).unwrap();
         assert!(inside(&root, "").unwrap().ends_with("index.html"));
         assert!(inside(&root, "sub/a.txt").unwrap().ends_with("a.txt"));
-        for bad in ["../secret.txt", "sub/../../secret.txt", "/../secret.txt", "..\\secret.txt", ".env", "link.txt", "sub", "nope", "a\0b"] {
+        for bad in ["../secret.txt", "sub/../../secret.txt", "/../secret.txt", "..\\secret.txt", ".env", "link.txt", "env.txt", "up/secret.txt", "sub", "nope", "a\0b"] {
             assert_eq!(inside(&root, bad), None, "{bad}");
         }
         std::fs::remove_dir_all(base).unwrap();

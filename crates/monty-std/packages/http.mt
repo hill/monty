@@ -59,6 +59,13 @@ native fn cookie(request: Request, name: str) -> str?
 ## A field of a submitted form.
 native fn form(request: Request, name: str) -> str?
 
+## Whether another site made the visitor's browser send this. A GET never
+## counts, so a GET should change nothing. An app that knows its visitors by
+## where they are, or by a cookie, refuses these. `@derive(Http)` already does.
+##
+##     if http.cross_site(r) { return http.error(403, "that came from another site") }
+native fn cross_site(request: Request) -> bool
+
 ## The named values of a request, gathered from its path, its query and its
 ## form, each read as str, num, bool, dur or json. A kind of `body` is the
 ## JSON body. Nothing is checked until `as`, which then lists every issue.
@@ -105,9 +112,16 @@ fn invalid(issues: {message: str, path: str}[]) -> Response {
   return json({error: "the request does not fit", issues: issues}, 400)
 }
 
-## Send the visitor to another address. The browser makes a new GET, which is
-## what should follow a form.
-fn redirect(to: str) -> Response {
+## Send the visitor to another page. The browser makes a new GET, which is
+## what should follow a form. A page of this site starts with one `/`. Anything
+## else stops the program unless [away] is true, so that an address a visitor
+## chose cannot send others somewhere they do not expect.
+fn redirect(to: str, away: bool = false) -> Response {
+  # Browsers drop a tab, and read a backslash as a slash.
+  let seen = to.replace("\t", "").replace("\\", "/")
+  if not away and (not seen.starts_with("/") or seen.starts_with("//")) {
+    fail("${to} is not a page of this site, so a redirect to it needs away: true")
+  }
   return empty() |> _status(303) |> with_header("location", to)
 }
 
@@ -177,7 +191,9 @@ fn route(pattern: str, answer: fn(Request) -> Response) -> Route {
 ## Every request below [prefix] handed to another app, which sees the path
 ## without it.
 fn mount(prefix: str, answer: fn(Request) -> Response) -> Route {
-  let inner = fn(r: Request) -> Response => answer({...r, path: r.path[len(prefix):]})
+  # Counted in segments, since a request may encode the letters of a prefix.
+  let depth = len(prefix.split("/"))
+  let inner = fn(r: Request) -> Response => answer({...r, path: "/" + r.path.split("/")[depth:].join("/")})
   return {answer: inner, pattern: "* ${prefix}/{rest...}"}
 }
 
@@ -230,14 +246,18 @@ native type Server
 ## Serve an app until ctrl-c, which lets the requests in hand finish. Only
 ## this machine can reach it unless [host] says otherwise, and `0.0.0.0` opens
 ## it to the network. A body over [max_body] bytes is refused.
-native fn serve(port: num, answer: fn(Request) -> Response, host: str = "127.0.0.1", max_body: num = 10_000_000) -> nil needs { Net }
+##
+## A server only this machine can reach answers only to requests for localhost,
+## so that a page elsewhere cannot borrow the visitor's browser to read it.
+## Behind a proxy on the same machine, put the public name in [names].
+native fn serve(port: num, answer: fn(Request) -> Response, host: str = "127.0.0.1", max_body: num = 10_000_000, names: str[] = []) -> nil needs { Net }
 
 ## Start a server and carry on. It answers whenever the program is waiting on
 ## a call of its own, or in [run]. Port 0 picks a free one.
 ##
 ##     let server = http.start(0, app)
 ##     http.get("${server.url()}/users/1")
-native fn start(port: num, answer: fn(Request) -> Response, host: str = "127.0.0.1", max_body: num = 10_000_000) -> Server needs { Net }
+native fn start(port: num, answer: fn(Request) -> Response, host: str = "127.0.0.1", max_body: num = 10_000_000, names: str[] = []) -> Server needs { Net }
 
 ## Give the program over to a server until ctrl-c or [stop].
 native fn run(server: Server) -> nil needs { Net }
@@ -321,14 +341,16 @@ fn fetch(url: str, headers: Pair[] = [], timeout: dur = 30s) -> Json {
 
 native type _Lines
 
-native fn _open(method: str, url: str, headers: Pair[], body: str, timeout: dur) -> _Lines needs { Net }
+native fn _open(method: str, url: str, headers: Pair[], body: str, timeout: dur, idle: dur?) -> _Lines needs { Net }
 
 native fn _line(lines: _Lines) -> str?
 
+native fn _event(lines: _Lines) -> str?
+
 ## The lines of a body as they arrive. The body is never held whole, and may
-## never end.
-fn lines(url: str, headers: Pair[] = [], timeout: dur = 30s) -> Stream[str] {
-  let body = _open("GET", url, headers, "", timeout)
+## never end. A silence longer than [idle] stops the program.
+fn lines(url: str, headers: Pair[] = [], timeout: dur = 30s, idle: dur? = missing) -> Stream[str] {
+  let body = _open("GET", url, headers, "", timeout, idle)
   while true {
     let line = _line(body)
     if line == missing {
@@ -339,17 +361,17 @@ fn lines(url: str, headers: Pair[] = [], timeout: dur = 30s) -> Stream[str] {
   }
 }
 
-## The data of each server-sent event at an address, as it arrives.
-fn events(url: str, headers: Pair[] = []) -> Stream[str] {
-  let data: str[] = []
-  for line in lines(url, [{name: "accept", value: "text/event-stream"}] + headers) {
-    if line == "" and len(data) > 0 {
-      yield data.join("\n")
-      data = []
-    } else if line.starts_with("data:") {
-      let rest = line[5:]
-      data.push(if rest.starts_with(" ") { rest[1:] } else { rest })
+## The data of each server-sent event at an address, as it arrives. Going
+## [idle] without one stops the program, even while the server says it is still
+## there. `idle: missing` waits for good.
+fn events(url: str, headers: Pair[] = [], idle: dur? = 60s) -> Stream[str] {
+  let body = _open("GET", url, [{name: "accept", value: "text/event-stream"}] + headers, "", 30s, idle)
+  while true {
+    let data = _event(body)
+    if data == missing {
+      break
     }
+    yield data
   }
 }
 
@@ -444,5 +466,58 @@ test "a room greets a visitor and then speaks to them" {
 test "a stream arrives as events" {
   let server = start(0, app([route("GET /count", fn(r: Request) => feed(_three()))]))
   assert events("${url(server)}/count").collect() == ["0", "1", "2"]
+  stop(server)
+}
+
+test "a visitor is kept on this site" for to in [
+  "https://evil.example",
+  "//evil.example",
+  "/\\evil.example",
+  "/\t/evil.example",
+  "evil",
+  "",
+] {
+  assert fails {
+    redirect(to)
+  }
+}
+
+test "a redirect goes where it is told" {
+  assert header(redirect("/a?to=//b"), "location") == "/a?to=//b"
+  assert header(redirect("https://example.org", away: true), "location") == "https://example.org"
+}
+
+test "a mounted app sees the path below its prefix" for {asked, seen} in [
+  {asked: "/a/b/x", seen: "/x"},
+  {asked: "/a/b", seen: "/"},
+  {asked: "/%61/b/x", seen: "/x"},
+] {
+  let outer = app([mount("/a/b", fn(r: Request) => text(r.path))])
+  assert outer(request("GET", asked)).body == seen
+}
+
+fn _from(method: str, name: str, value: str) -> bool {
+  let headers = [{name: "host", value: "a.example"}, {name: name, value: value}]
+  return cross_site({...request(method, "/"), headers: headers})
+}
+
+test "a request another site made is told apart" {
+  assert _from("POST", "sec-fetch-site", "cross-site")
+  assert _from("DELETE", "sec-fetch-site", "same-site")
+  assert not _from("POST", "sec-fetch-site", "same-origin")
+  assert not _from("POST", "sec-fetch-site", "none")
+  assert not _from("GET", "sec-fetch-site", "cross-site")
+  assert _from("POST", "origin", "https://evil.example")
+  assert _from("POST", "origin", "null")
+  assert not _from("POST", "origin", "https://a.example")
+  assert not cross_site(request("POST", "/"))
+}
+
+test "waiting for an event that never comes ends" {
+  let chat = room()
+  let server = start(0, app([route("GET /chat", fn(r: Request) => subscribe(chat))]))
+  assert fails {
+    events("${url(server)}/chat", idle: 0.2s).collect()
+  }
   stop(server)
 }

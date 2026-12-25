@@ -76,6 +76,14 @@ test "a request that does not fit lists every issue" {
   }
 }
 
+test "another site cannot make a change" {
+  provide Memory(people) {
+    let request = http.request("DELETE", "/users/1")
+    let headers = request.headers + [{name: "sec-fetch-site", value: "cross-site"}]
+    assert Users.handle({...request, headers: headers}).status == 403
+  }
+}
+
 test "a remote service is like a local one" {
   provide Memory(people) {
     let server = http.start(0, Users.handle)

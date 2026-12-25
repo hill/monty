@@ -461,13 +461,13 @@ pub fn derive(types: &Types, service: &ServiceDef, about: Option<&Doc>, ask: &As
         .map(|o| format!("http.route({}, _answer_{})", string(&format!("{} {}", o.method.to_uppercase(), o.path)), o.sig.name))
         .collect();
     module.add(format!(
-        "{}\nfn handle(request: http.Request) -> http.Response {{\n  return http.dispatch(request, {})\n}}",
-        doc(&format!("Answer one request with the {name} that is provided. A request that does not fit is a 400 listing every issue.")),
+        "{}\nfn handle(request: http.Request) -> http.Response {{\n  if http.cross_site(request) {{\n    return http.error(403, \"that came from another site\")\n  }}\n  return http.dispatch(request, {})\n}}",
+        doc(&format!("Answer one request with the {name} that is provided. A request that does not fit is a 400 listing every issue, and a change that another site asked for is a 403.")),
         list(&routes)
     ));
     module.add(format!(
-        "{}\nfn serve(port: num, host: str = \"127.0.0.1\") -> nil {{\n  http.serve(port, handle, host)\n}}",
-        doc("Answer requests until ctrl-c. Only this machine can reach it unless host says otherwise, and \"0.0.0.0\" opens it to the network.")
+        "{}\nfn serve(port: num, host: str = \"127.0.0.1\", names: str[] = []) -> nil {{\n  http.serve(port, handle, host, names: names)\n}}",
+        doc("Answer requests until ctrl-c. Only this machine can reach it unless host says otherwise, and \"0.0.0.0\" opens it to the network. Behind a proxy on this machine, names holds the public name.")
     ));
     let every: Vec<&str> = service.ops.iter().flat_map(|o| o.params.iter().map(|p| p.name.as_str())).collect();
     let (client, base) = (fresh("http", &every), fresh("base", &every));

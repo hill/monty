@@ -72,7 +72,7 @@ fn follow(request: http.Request) -> http.Response {
   if link == missing {
     return http.error(404, "no such link")
   }
-  return http.redirect(link.url)
+  return http.redirect(link.url, away: true)
 }
 
 fn site(request: http.Request) -> http.Response {

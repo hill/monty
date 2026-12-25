@@ -37,8 +37,11 @@ struct Ask {
     headers: Pairs,
     body: String,
     timeout: Duration,
-    /// Whether `timeout` bounds the whole exchange or only each silence in it.
+    /// Whether `timeout` stops at the head of the answer, because the body may
+    /// have no end.
     endless: bool,
+    /// How long an endless body may be silent.
+    idle: Option<Duration>,
 }
 
 impl Ask {
@@ -53,11 +56,16 @@ impl Ask {
         if let Some((name, _)) = headers.iter().find(|(n, v)| !header_fits(n, v)) {
             return fail(format!("the header '{}' would break the request", name.escape_debug()));
         }
+        let idle = match args.get(5) {
+            Some(Value::Dur(s)) if *s > 0.0 && *s < 1e9 => Some(Duration::from_secs_f64(*s)),
+            None | Some(Value::Missing) => None,
+            _ => return fail("idle is a duration above 0s"),
+        };
         let timeout = match &args[4] {
             Value::Dur(s) if *s > 0.0 && *s < 1e9 => Duration::from_secs_f64(*s),
             _ => return fail("a timeout is a duration above 0s"),
         };
-        Ok(Ask { method: args[0].as_str()?.to_uppercase(), url, headers, body: args[3].as_str()?.to_string(), timeout, endless })
+        Ok(Ask { method: args[0].as_str()?.to_uppercase(), url, headers, body: args[3].as_str()?.to_string(), timeout, endless, idle })
     }
 
     fn send(&self) -> Result<http::Response<ureq::Body>> {
@@ -71,12 +79,12 @@ impl Ask {
         let sent = if wants_body {
             let request = request.body(self.body.clone()).map_err(|e| broke(e.to_string()))?;
             let config = agent().configure_request(request).allow_non_standard_methods(true);
-            let config = if self.endless { config.timeout_recv_response(limit).timeout_connect(limit) } else { config.timeout_global(limit) };
+            let config = if self.endless { config.timeout_recv_response(limit).timeout_connect(limit).timeout_per_read(self.idle) } else { config.timeout_global(limit) };
             agent().run(config.build())
         } else {
             let request = request.body(()).map_err(|e| broke(e.to_string()))?;
             let config = agent().configure_request(request).allow_non_standard_methods(true);
-            let config = if self.endless { config.timeout_recv_response(limit).timeout_connect(limit) } else { config.timeout_global(limit) };
+            let config = if self.endless { config.timeout_recv_response(limit).timeout_connect(limit).timeout_per_read(self.idle) } else { config.timeout_global(limit) };
             agent().run(config.build())
         };
         sent.map_err(|e| broke(explain(&e)))
@@ -176,8 +184,11 @@ pub fn call(host: &mut dyn Host, args: &[Value]) -> Result<Value> {
 /// reading from it.
 pub struct Lines {
     place: String,
-    from: RefCell<Option<Box<dyn BufRead + Send>>>,
+    from: RefCell<Option<Reader>>,
+    idle: Option<Duration>,
 }
+
+type Reader = Box<dyn BufRead + Send>;
 
 impl Object for Lines {
     fn type_name(&self) -> &str {
@@ -190,14 +201,14 @@ impl Object for Lines {
 
 pub fn open(host: &mut dyn Host, args: &[Value]) -> Result<Value> {
     let ask = Ask::read(args, true)?;
-    let place = format!("{} {}", ask.method, ask.url);
+    let (place, idle) = (format!("{} {}", ask.method, ask.url), ask.idle);
     let response = while_serving(host, move || ask.send())??;
     let status = response.status().as_u16();
     if !(200..300).contains(&status) {
         return fail(format!("{place} answered {status}"));
     }
     let from = Box::new(BufReader::new(response.into_body().into_reader()));
-    Ok(Value::object(Lines { place, from: RefCell::new(Some(from)) }))
+    Ok(Value::object(Lines { place, from: RefCell::new(Some(from)), idle }))
 }
 
 pub fn line(host: &mut dyn Host, args: &[Value]) -> Result<Value> {
@@ -215,6 +226,80 @@ pub fn line(host: &mut dyn Host, args: &[Value]) -> Result<Value> {
     *lines.from.borrow_mut() = Some(from);
     let text = String::from_utf8(raw).map_err(|_| broke("the body is not UTF-8 text"))?;
     Ok(Value::str(text.trim_end_matches('\n').trim_end_matches('\r')))
+}
+
+/// Reads up to the blank line that ends an event, and gives its data. None at
+/// the end of the body.
+fn read_event(from: &mut Reader) -> std::io::Result<Option<Vec<u8>>> {
+    let mut data: Option<Vec<u8>> = None;
+    let mut left = LINE_LIMIT;
+    loop {
+        let mut raw = Vec::new();
+        let read = from.take(left).read_until(b'\n', &mut raw)? as u64;
+        if read == 0 && left > 0 {
+            return Ok(None);
+        }
+        left -= read;
+        if left == 0 {
+            return Err(std::io::Error::other(format!("an event is over {LINE_LIMIT} bytes")));
+        }
+        let line = raw.strip_suffix(b"\n").unwrap_or(&raw);
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        match (line, line.strip_prefix(b"data:"), &mut data) {
+            ([], _, Some(_)) => return Ok(data),
+            // What came between events, such as a remark that keeps the
+            // connection open, is no part of the next one.
+            ([], _, None) => left = LINE_LIMIT,
+            (_, Some(text), held) => {
+                let text = text.strip_prefix(b" ").unwrap_or(text);
+                match held {
+                    Some(data) => {
+                        data.push(b'\n');
+                        data.extend(text);
+                    }
+                    None => *held = Some(text.to_vec()),
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The data of the next event. The wait is for an event, so a server that only
+/// says it is still there runs out of it too.
+pub fn event(host: &mut dyn Host, args: &[Value]) -> Result<Value> {
+    let lines: &Lines = args[0].downcast()?;
+    let Some(mut from) = lines.from.borrow_mut().take() else { return Ok(Value::Missing) };
+    let idle = lines.idle;
+    let found = while_serving(host, move || {
+        let (done, result) = std::sync::mpsc::sync_channel(1);
+        // A read cannot be called off. One that is given up on ends with the
+        // next event, or with the silence `idle` bounds, and closes its
+        // connection as it goes.
+        std::thread::spawn(move || {
+            let read = read_event(&mut from);
+            let _ = done.send((from, read));
+        });
+        match idle {
+            Some(idle) => result.recv_timeout(idle).ok(),
+            None => result.recv().ok(),
+        }
+    })?;
+    let broke = |why: &str| Error::new(format!("{}: {why}", lines.place), 0);
+    let quiet = || {
+        let idle = lines.idle.unwrap_or_default().as_secs_f64();
+        broke(&format!("no event came for {idle}s")).hint("idle: 300s waits longer, and idle: missing waits for good")
+    };
+    let Some((from, read)) = found else { return Err(quiet()) };
+    match read {
+        Ok(None) => Ok(Value::Missing),
+        Ok(Some(data)) => {
+            *lines.from.borrow_mut() = Some(from);
+            Ok(Value::str(String::from_utf8(data).map_err(|_| broke("the event is not UTF-8 text"))?))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::TimedOut => Err(quiet()),
+        Err(e) => Err(broke(&format!("the events stopped early, {e}"))),
+    }
 }
 
 /// Saves a body to a file, which it only becomes once all of it is there.

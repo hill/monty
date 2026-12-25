@@ -32,7 +32,8 @@ const DRAIN: Duration = Duration::from_secs(5);
 pub enum Answer {
     Text { status: u16, headers: Pairs, body: String },
     File { status: u16, headers: Pairs, path: PathBuf },
-    Events { status: u16, headers: Pairs, from: Receiver<String> },
+    /// `here` lives as long as the connection does.
+    Events { status: u16, headers: Pairs, from: Receiver<String>, here: Arc<()> },
 }
 
 struct Job {
@@ -44,6 +45,26 @@ struct Shared {
     stopping: AtomicBool,
     open: AtomicUsize,
     body_limit: usize,
+    /// The names it answers to, or None when it answers to any. Only a server
+    /// other machines cannot reach has a reason to ask. A page elsewhere may
+    /// point its own name here, and a browser on this machine then lets that
+    /// page read every answer.
+    names: Option<Vec<String>>,
+}
+
+impl Shared {
+    fn answers_to(&self, request: &Request) -> bool {
+        let (Some(names), Some(asked)) = (&self.names, request.header("host")) else { return true };
+        let name = match asked.strip_prefix('[').and_then(|a| a.split_once(']')) {
+            Some((ip, _)) => ip,
+            None => asked.split(':').next().unwrap_or_default(),
+        };
+        let name = name.trim_end_matches('.').to_ascii_lowercase();
+        name == "localhost"
+            || name.ends_with(".localhost")
+            || name.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+            || names.iter().any(|n| n.eq_ignore_ascii_case(&name))
+    }
 }
 
 /// A stream of events with a program at the other end of it.
@@ -82,7 +103,7 @@ impl Object for Handle {
 }
 
 impl Server {
-    pub fn start(host: &str, port: u16, body_limit: usize, answer: Value) -> Result<Rc<Server>> {
+    pub fn start(host: &str, port: u16, body_limit: usize, names: Vec<String>, answer: Value) -> Result<Rc<Server>> {
         let addrs: Vec<SocketAddr> = (host, port)
             .to_socket_addrs()
             .map_err(|e| Error::new(format!("cannot serve on {host}: {e}"), 0))?
@@ -92,7 +113,8 @@ impl Server {
             if e.kind() == io::ErrorKind::AddrInUse { e2.hint("another program has that port, and port 0 picks a free one") } else { e2 }
         })?;
         let addr = listener.local_addr().map_err(|e| Error::new(e.to_string(), 0))?;
-        let shared = Arc::new(Shared { stopping: AtomicBool::new(false), open: AtomicUsize::new(0), body_limit });
+        let names = addr.ip().is_loopback().then_some(names);
+        let shared = Arc::new(Shared { names, stopping: AtomicBool::new(false), open: AtomicUsize::new(0), body_limit });
         let (queue, jobs) = sync_channel(WAITING);
         let ours = shared.clone();
         std::thread::spawn(move || accept(listener, ours, queue));
@@ -150,7 +172,7 @@ impl Server {
         let said = host.call(&self.answer, &[super::request_value(request)]).and_then(|r| self.convert(&r));
         said.unwrap_or_else(|e| {
             // The reason is for whoever runs the server, never for a visitor.
-            eprintln!("{} {}: {e}", request.method, request.path);
+            eprintln!("{} {}: {}", request.method, request.path, loggable(&e.to_string()));
             plain(500, "something went wrong")
         })
     }
@@ -179,7 +201,7 @@ impl Server {
                         v => Ok(Some(event(v.as_str()?))),
                     })
                     .unwrap_or_else(|e| {
-                        eprintln!("events: {e}");
+                        eprintln!("events: {}", loggable(&e.to_string()));
                         None
                     }),
             };
@@ -277,6 +299,20 @@ pub fn plain(status: u16, message: &str) -> Answer {
     Answer::Text { status, headers: vec![("content-type".into(), "application/json".into())], body }
 }
 
+/// An error may quote a visitor. Shown as it is, a control character could
+/// drive the terminal, and a line break could pass for an entry of its own.
+fn loggable(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '\n' => out += "\n  ",
+            c if c.is_control() => out.extend(c.escape_default()),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 fn accept(listener: TcpListener, shared: Arc<Shared>, queue: SyncSender<Job>) {
     for stream in listener.incoming() {
         if shared.stopping.load(SeqCst) {
@@ -320,6 +356,12 @@ fn converse(stream: TcpStream, shared: &Shared, queue: &SyncSender<Job>) {
                 return linger(peer.stream);
             }
         };
+        if !shared.answers_to(&request) {
+            let name = request.header("host").unwrap_or_default();
+            eprintln!("refused a request for {}, which is not in names", name.escape_debug());
+            let _ = respond(&peer.stream, &request, plain(421, "this server does not answer to that name"), false, shared);
+            return linger(peer.stream);
+        }
         let (reply, answer) = sync_channel(1);
         let keep = request.keep_alive;
         let answer = match queue.try_send(Job { request: request.clone(), reply }) {
@@ -343,8 +385,41 @@ fn linger(mut stream: TcpStream) {
     while Instant::now() < deadline && matches!(io::Read::read(&mut stream, &mut sink), Ok(n) if n > 0) {}
 }
 
+/// A visitor who reads a byte now and then never lets one write time out, so
+/// an answer as a whole has a pace to keep up.
+struct Paced<W> {
+    to: W,
+    began: Option<Instant>,
+    sent: u64,
+}
+
+/// Bytes a second, which a poor phone connection still beats.
+const PACE: u64 = 1024;
+
+impl<W: Write> Paced<W> {
+    fn new(to: W, paced: bool) -> Self {
+        Paced { to, began: paced.then(Instant::now), sent: 0 }
+    }
+}
+
+impl<W: Write> Write for Paced<W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let allowed = WRITE_TIME + Duration::from_secs(self.sent / PACE);
+        if self.began.is_some_and(|began| began.elapsed() > allowed) {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        let n = self.to.write(bytes)?;
+        self.sent += n as u64;
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.to.flush()
+    }
+}
+
 fn respond(stream: &TcpStream, request: &Request, answer: Answer, keep: bool, shared: &Shared) -> io::Result<()> {
-    let mut to = BufWriter::new(stream);
+    let mut to = BufWriter::new(Paced::new(stream, !matches!(answer, Answer::Events { .. })));
     let bodiless = request.method == "HEAD";
     match answer {
         Answer::Text { status, headers, body } => {
@@ -356,7 +431,7 @@ fn respond(stream: &TcpStream, request: &Request, answer: Answer, keep: bool, sh
             }
         }
         Answer::File { status, headers, path } => files::send(&mut to, request, &path, status, headers, keep)?,
-        Answer::Events { status, headers, from } => {
+        Answer::Events { status, headers, from, here: _here } => {
             write_head(&mut to, status, &headers, Length::Chunked, false)?;
             to.flush()?;
             if !bodiless {
@@ -381,4 +456,25 @@ fn stream_events(to: &mut impl Write, from: &Receiver<String>, shared: &Shared) 
         quiet = Instant::now();
     }
     to.write_all(b"0\r\n\r\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_answer_read_too_slowly_is_given_up() {
+        let minute = Instant::now().checked_sub(Duration::from_secs(60));
+        let mut slow = Paced { to: Vec::new(), began: minute, sent: 20 * PACE };
+        assert_eq!(slow.write(b"x").unwrap_err().kind(), io::ErrorKind::TimedOut);
+        let mut steady = Paced { to: Vec::new(), began: minute, sent: 40 * PACE };
+        assert!(steady.write(b"x").is_ok());
+        let mut events = Paced { to: Vec::new(), began: None, sent: 0 };
+        assert!(events.write(b"x").is_ok());
+    }
+
+    #[test]
+    fn a_visitor_cannot_write_the_log() {
+        assert_eq!(loggable("no \u{1b}[2Jname\nGET /: ok\r"), "no \\u{1b}[2Jname\n  GET /: ok\\r");
+    }
 }
