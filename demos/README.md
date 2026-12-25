@@ -47,6 +47,16 @@ The reads and the genome are synthetic, and live in `examples/data/bio`.
 | [screening](science/screening.mt) | What a positive test means |
 | [planets](science/planets.mt) | Tables and whole-column arithmetic |
 
+## Robots
+
+No hardware is needed, and the data is synthetic.
+
+| Program | What it does |
+|---|---|
+| [find_crystal](robots/find_crystal.mt) | Finds a crystal from two camera views, with the frames checked before the run |
+| [slow_policy](robots/slow_policy.mt) | Rehearses what a slow or stuck policy does to a plan |
+| [stiffness](robots/stiffness.mt) | Fits how stiff a gel is from two sensors with separate clocks |
+
 ## Apps
 
 | Program | What it does |
