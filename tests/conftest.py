@@ -125,6 +125,7 @@ AREAS = [
     ("remote_provider", "test_remote_provider", "remote provider"),
     ("media", "test_media", "media"),
     ("pixels", "test_pixels", "pixels and colours"),
+    ("tables", "test_tables", "tables and columns"),
     ("schemas", "test_schemas", "schemas and marshalling"),
     ("generics", "test_generics", "generics"),
     ("params", "test_params", "arguments and destructuring"),

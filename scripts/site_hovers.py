@@ -42,6 +42,8 @@ TYPE_PAGES = {
     "Stream": ("/docs/builtins#Stream", "A lazy sequence, pulled one element at a time."),
     "Map": ("/docs/builtins#Map", "Keys to values."),
     "Set": ("/docs/builtins#Set", "Distinct values."),
+    "Table": ("/docs/tables", "Rows of one record type, stored a field at a time."),
+    "Column": ("/docs/tables#columns", "One field of every row. Its operators work a value at a time."),
     "list": ("/docs/values#lists", "A list, written T[]."),
     "record": ("/docs/values#records", "A record, a fixed set of named fields."),
     "optional": ("/docs/types#optionals", "A value that may be missing, written T?."),
@@ -61,6 +63,8 @@ RECEIVER_PAGES = {
     "Json": "/docs/types#reading-untyped-data",
     "Map[K, V]": "/docs/builtins#Map",
     "Set[T]": "/docs/builtins#Set",
+    "Table[T]": "/docs/tables",
+    "Column[T]": "/docs/tables#columns",
     "Stream[T]": "/docs/builtins#Stream",
 }
 
@@ -93,6 +97,8 @@ WRAPPERS = {
     T.StreamT: "Stream",
     T.MapT: "Map",
     T.SetT: "Set",
+    T.TableT: "Table",
+    T.ColumnT: "Column",
     T.FnT: "fn",
     T.RecordT: "record",
 }
@@ -110,7 +116,8 @@ def page_of(t) -> str | None:
 def receiver_label(t) -> str:
     """The receiver a method dispatches on, spelled as signatures.py spells
     it. A subtype answers to its base, so a Region reads as an Image."""
-    labels = {T.ListT: "T[]", T.StreamT: "Stream[T]", T.MapT: "Map[K, V]", T.SetT: "Set[T]", T.DistT: "Dist"}
+    labels = {T.ListT: "T[]", T.StreamT: "Stream[T]", T.MapT: "Map[K, V]", T.SetT: "Set[T]",
+              T.TableT: "Table[T]", T.ColumnT: "Column[T]", T.DistT: "Dist"}
     for cls, label in labels.items():
         if isinstance(t, cls):
             return label

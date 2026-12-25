@@ -10,6 +10,7 @@ from .interp import Interpreter
 from .lexer import KEYWORDS
 from .session import ENTRY_PATH, run_once
 from .signatures import SIGNATURES, for_receiver
+from .table import Column, Table
 from .values import MontyMap, MontySet
 
 VERSION = "0.1"
@@ -114,6 +115,10 @@ def completion_candidates(text: str, buffer: str, interpreter: Interpreter) -> l
             members = set(for_receiver("Map[K, V]"))
         elif isinstance(owner, MontySet):
             members = set(for_receiver("Set[T]"))
+        elif isinstance(owner, Table):
+            members = set(owner.columns) | set(for_receiver("Table[T]"))
+        elif isinstance(owner, Column):
+            members = set(for_receiver("Column[T]"))
         else:
             members = {name for _, name in SIGNATURES}
         return sorted(name for name in members if name.startswith(text))

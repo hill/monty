@@ -80,6 +80,22 @@ class SetT(Type):
 
 
 @dataclass(frozen=True)
+class TableT(Type):
+    """Rows of one record type stored a field at a time, mutable. Reading a
+    field off the table gives that field of every row, as a Column."""
+
+    elem: Type
+
+
+@dataclass(frozen=True)
+class ColumnT(Type):
+    """One field of every row. Its operators work a value at a time, which
+    is why it is not a list: + joins two lists and adds two columns."""
+
+    elem: Type
+
+
+@dataclass(frozen=True)
 class TupleT(Type):
     """A fixed number of positions, each with its own type. A list is one
     type repeated and a record names its parts, so this is what is left
@@ -246,6 +262,8 @@ _PARTS = {
     ListT: (("elem", _ONE),),
     StreamT: (("elem", _ONE),),
     SetT: (("elem", _ONE),),
+    TableT: (("elem", _ONE),),
+    ColumnT: (("elem", _ONE),),
     MapT: (("key", _ONE), ("value", _ONE)),
     DistT: (("payload", _ONE),),
     OptT: (("inner", _ONE),),
@@ -508,7 +526,7 @@ def _schema_assignable(src: Type, dst: Type, subst: dict) -> bool:
 
 
 # The one type each immutable container holds.
-_COVARIANT_ELEM = {StreamT: "elem", DistT: "payload"}
+_COVARIANT_ELEM = {StreamT: "elem", DistT: "payload", ColumnT: "elem"}
 
 
 def _invariant(left: Type, right: Type, subst: dict) -> bool:
@@ -531,7 +549,7 @@ def _shape_assignable(src: Type, dst: Type, subst: dict) -> bool:
     held = _COVARIANT_ELEM.get(type(src))
     if held is not None:
         return assignable(getattr(src, held), getattr(dst, held), subst)
-    if isinstance(src, (ListT, SetT)):
+    if isinstance(src, (ListT, SetT, TableT)):
         return _invariant(src.elem, dst.elem, subst)
     if isinstance(src, MapT):
         return _invariant(src.key, dst.key, subst) and _invariant(src.value, dst.value, subst)
@@ -607,6 +625,14 @@ def _r_set(t: SetT, subst, names) -> str:
     return f"Set[{pretty_type(t.elem, subst, names)}]"
 
 
+def _r_table(t: TableT, subst, names) -> str:
+    return f"Table[{pretty_type(t.elem, subst, names)}]"
+
+
+def _r_column(t: ColumnT, subst, names) -> str:
+    return f"Column[{pretty_type(t.elem, subst, names)}]"
+
+
 def _r_tuple(t: TupleT, subst, names) -> str:
     return "(" + ", ".join(pretty_type(p, subst, names) for p in t.parts) + ")"
 
@@ -677,7 +703,7 @@ def _r_var(t: Var, subst, names) -> str:
 _RENDER = {
     Prim: _r_name, Opaque: _r_name, TVar: _r_name, NamedT: _r_name,
     ListT: _r_list, DistT: _r_dist, StreamT: _r_stream, OptT: _r_opt,
-    MapT: _r_map, SetT: _r_set, TupleT: _r_tuple,
+    MapT: _r_map, SetT: _r_set, TableT: _r_table, ColumnT: _r_column, TupleT: _r_tuple,
     FnT: _r_fn, RecordT: _r_record, LitT: _r_lit, UnionT: _r_union,
     RefinedT: _r_refined, AppT: _r_app, AliasScheme: _r_scheme, AndT: _r_and,
     Var: _r_var,

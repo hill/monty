@@ -1270,7 +1270,8 @@ OPENERS = {"(": Parser.group, "[": Parser.list_literal, "{": Parser.record_liter
 
 PATTERN_LITERALS = {"NUM": "num", "DUR": "dur", "STR": "str"}
 
-WRAPPERS = {"list": T.ListT, "Dist": T.DistT, "Stream": T.StreamT, "Set": T.SetT}
+WRAPPERS = {"list": T.ListT, "Dist": T.DistT, "Stream": T.StreamT, "Set": T.SetT,
+            "Table": T.TableT, "Column": T.ColumnT}
 
 
 def parse(src: str) -> list:

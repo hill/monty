@@ -68,6 +68,20 @@ native fn Map[K: ord, V]() -> Map[K, V]
 ##     let seen = Set([1, 1, 2])
 native fn Set[T: ord](items: T[]) -> Set[T]
 
+## Rows of one record type, stored a field at a time. Build it from a list
+## of records, from a record of columns, or empty and [push] to it. A field
+## read off the table is a whole [Column], and an index gives one row.
+##
+##     let t = Table([{x: 1, y: 2}, {x: 3, y: 4}])
+##     t.x + t.y
+##     Table({x: [1, 3], y: [2, 4]})
+native fn Table[T](rows: T[]) -> Table[T]
+
+## A list as a column, whose operators work a value at a time.
+##
+##     Column([1, 2, 3]) * 2
+native fn Column[T](items: T[]) -> Column[T]
+
 # ---- numbers ------------------------------------------------------------
 
 ## Distance from zero. Lifts over a distribution, so `abs` of a `Dist[num]`

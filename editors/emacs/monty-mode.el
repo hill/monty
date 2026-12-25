@@ -47,21 +47,21 @@
 
 ;; >>> generated: types
 (defconst monty--types
-  '("Audio" "Clip" "Colour" "Dist" "Image" "Json" "Region" "Set" "Socket"
-    "Stream" "Transcript" "Video" "View" "bool" "cell" "cstr" "dur" "f64"
-    "i32" "i64" "list" "nil" "num" "ptr" "str")
+  '("Audio" "Clip" "Colour" "Column" "Dist" "Image" "Json" "Region" "Set"
+    "Socket" "Stream" "Table" "Transcript" "Video" "View" "bool" "cell"
+    "cstr" "dur" "f64" "i32" "i64" "list" "nil" "num" "ptr" "str")
   "Types the language supplies.")
 ;; <<< generated
 
 ;; >>> generated: builtins
 (defconst monty--builtins
-  '("Map" "Set" "abs" "audio" "bernoulli" "boxplot" "cell" "cell_ptr"
-    "cell_str" "choice" "chr" "colour" "connect" "density" "ess" "fail"
-    "fields" "files" "floor" "gauss" "given" "hist" "image" "is_null" "json"
-    "json_object" "json_of" "json_text" "len" "max" "mean" "min" "null"
-    "num" "observe" "ord" "p" "paint" "print" "prob" "ptr_of" "range" "read"
-    "rgb" "round" "sample" "sd" "seed" "serve" "slider" "stdin" "str" "tail"
-    "uniform" "video" "watch")
+  '("Column" "Map" "Set" "Table" "abs" "audio" "bernoulli" "boxplot" "cell"
+    "cell_ptr" "cell_str" "choice" "chr" "colour" "connect" "density" "ess"
+    "fail" "fields" "files" "floor" "gauss" "given" "hist" "image" "is_null"
+    "json" "json_object" "json_of" "json_text" "len" "max" "mean" "min"
+    "null" "num" "observe" "ord" "p" "paint" "print" "prob" "ptr_of" "range"
+    "read" "rgb" "round" "sample" "sd" "seed" "serve" "slider" "stdin" "str"
+    "tail" "uniform" "video" "watch")
   "Functions available without an import.")
 ;; <<< generated
 

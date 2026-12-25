@@ -286,6 +286,21 @@ for (row, col) in [(1, 2), (3, 4)] {
 }
 ```
 
+A `Table[T]` holds records a field at a time, struct of arrays. `t.x` is
+the whole column, `t[0]` is a row, and arithmetic on a column works a value
+at a time. A comparison gives a column of bools, which picks rows out.
+
+```
+let t = Table([{x: 0, v: 1}, {x: 10, v: -2}])
+let moved = t.with(x: t.x + t.v * 0.1)
+moved[moved.x > 1].v.mean()
+```
+
+A table has `rows`, `push`, `map`, `filter`, `with`, `sort`, `group_by`,
+`take`, `drop`, `chunk` and `windows`. A `Column` has `list`, `map`, `sum`,
+`mean`, `sd`, `min` and `max`, and one of bools has `any`, `all` and
+`count`. [`docs/tables.md`](docs/tables.md) has the design.
+
 `&`, `|`, `^`, `<<`, `>>` and prefix `~` are the bitwise operators, over
 whole numbers only. A fraction is refused rather than truncated. `|` on a
 distribution is the conditional bar instead, so a bitwise `|` inside a

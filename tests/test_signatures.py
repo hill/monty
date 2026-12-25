@@ -38,6 +38,10 @@ RECEIVERS = {
     "Stream[T]": ("_stream()", {"T": TName("num")}),
     "Map[K, V]": ("_map()", {"K": TName("str"), "V": TName("num")}),
     "Set[T]": ("_set()", {"T": TName("num")}),
+    "Table[T]": ("Table([{a: 1}])", {"T": TRecord((("a", TName("num")),))}),
+    "Column[T]": ("Column([1])", {"T": TName("num")}),
+    "Column[num]": ("Column([1])", {}),
+    "Column[bool]": ("Column([true])", {}),
     "Image": ('image("a")', {}),
     "Audio": ('audio("a")', {}),
     "Video": ('video("a")', {}),
@@ -93,6 +97,8 @@ def sample(t, binding) -> str:
     if isinstance(t, TFn):
         params = ", ".join(f"p{i}: {render(p)}" for i, p in enumerate(t.params))
         return f"fn({params}) => {sample(t.ret, binding)}"
+    if isinstance(t, TRecord):
+        return "{" + ", ".join(f"{n}: {sample(f, binding)}" for n, f in t.fields) + "}"
     literal = {"num": "1", "str": '"a"', "bool": "true", "dur": "1s"}.get(t.name)
     if literal is None:
         raise AssertionError(f"no sample value for {render(t)}")
@@ -163,7 +169,7 @@ def test_every_declaration_carries_a_doc_line():
 
 
 def test_a_name_with_several_meanings_keeps_all_of_them():
-    assert {sig.recv for sig in by_name("count")} == {"T[]", "str", "Image"}
+    assert {sig.recv for sig in by_name("count")} == {"T[]", "str", "Image", "Column[bool]"}
     assert {sig.recv for sig in by_name("find")} == {
         "T[]", "Image", "Audio", "Video", "Transcript"
     }

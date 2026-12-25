@@ -8,6 +8,7 @@ import re
 from . import ast as A
 from . import types as T
 from .errors import MontyError
+from .table import Table
 from .values import MISSING, Duration, JsonValue, pretty
 
 _interp = None
@@ -153,6 +154,32 @@ def _to_list(value, t: T.ListT, path: str, scope, field):
     return out, issues
 
 
+def table_rows(value):
+    """The rows of a table however it was written down, as a list of
+    records or as a record of equal columns, or None for anything else."""
+    if isinstance(value, Table):
+        return list(value)
+    if (
+        isinstance(value, dict)
+        and all(isinstance(c, list) for c in value.values())
+        and len({len(c) for c in value.values()}) == 1
+    ):
+        return [dict(zip(value, row)) for row in zip(*value.values())]
+    return value if isinstance(value, list) else None
+
+
+def _to_table(value, t: T.TableT, path: str, scope, field):
+    rows = table_rows(value)
+    if rows is None:
+        return MISSING, [(path, "wanted a list of rows, or an object of columns of one length")]
+    out, issues = _to_list(rows, t, path, scope, field)
+    if issues:
+        return MISSING, issues
+    made = Table.of_rows(out)
+    made.wanted = {name for name, _ in t.elem.fields}
+    return made, []
+
+
 def _to_record(value, t: T.RecordT, path: str, scope=None, field=None):
     """A record is its own scope. Its predicates read its own fields, so
     an enclosing scope and field name stop here."""
@@ -207,6 +234,7 @@ _BY_SHAPE = {
     T.UnionT: _to_union,
     T.LitT: _to_lit,
     T.ListT: _to_list,
+    T.TableT: _to_table,
     T.RecordT: _to_record,
 }
 

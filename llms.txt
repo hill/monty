@@ -14,6 +14,7 @@ without running code.
   requests and worked transcripts.
 - `docs/mentat.md` defines the full production protocol.
 - `README.md` introduces the language.
+- `docs/guide/tables.md` covers tables, for numeric, sensor and robot data.
 
 ## Start here
 
