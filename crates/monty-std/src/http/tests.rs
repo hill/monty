@@ -166,7 +166,7 @@ fn a_room_reaches_everyone_in_it() {
     let host = &mut TestHost::new();
     let chat = room(host, &[]).unwrap();
     let join = || {
-        let source = subscribe(&mut TestHost::new(), &[chat.clone()]).unwrap();
+        let source = subscribe(&mut TestHost::new(), &[chat.clone(), text("welcome")]).unwrap();
         match answer_of(&with_source(source)).unwrap().0 {
             Answer::Events { from, .. } => from,
             _ => panic!("a room answers with events"),
@@ -175,6 +175,7 @@ fn a_room_reaches_everyone_in_it() {
     let (a, b) = (join(), join());
     let mut say = |v: Value| publish(host, &[chat.clone(), v]).unwrap().as_num().unwrap();
     assert_eq!(say(text("hi\n")), 2.0);
+    assert_eq!(a.recv().unwrap(), "data: \"welcome\"\n\n");
     assert_eq!(a.recv().unwrap(), "data: \"hi\\n\"\n\n");
     drop(b);
     assert_eq!(say(Value::Num(1.0)), 1.0);

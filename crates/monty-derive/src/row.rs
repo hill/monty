@@ -2,7 +2,7 @@ use crate::module::{article, doc, list, snake, Module};
 use crate::types::Shape;
 use crate::On;
 use monty_syntax::ast::{Lit, TypeField};
-use monty_syntax::format::{number, string, type_source};
+use monty_syntax::format::{number, string};
 use monty_syntax::{Error, Result};
 
 /// Words SQLite reads as its own, from <https://sqlite.org/lang_keywords.html>.
@@ -136,9 +136,12 @@ pub fn derive(on: &On, module: &mut Module) -> Result<()> {
     )?;
     if let Some(key) = key {
         let k = &key.name;
-        let bare = match &key.ty {
-            monty_syntax::ast::TypeExpr::Opt(inner) => type_source(inner),
-            ty => type_source(ty),
+        // A key that breaks its constraint is on no row, so any text or number
+        // may be looked for.
+        let shape = on.types.shape(&key.ty, line)?;
+        let bare = match &shape {
+            Shape::Opt(inner) => on.types.shape(inner, line)?.kind(),
+            shape => shape.kind(),
         };
         let is = format!("where {} = :{k}", sql(k));
         add(

@@ -152,11 +152,12 @@ native fn room() -> Room
 ## Send a value to everyone listening, and return how many that was.
 native fn publish[T](room: Room, value: T) -> num
 
-native fn _subscribe(room: Room) -> Source
+native fn _subscribe[T](room: Room, first: T?) -> Source
 
-## The response that joins a visitor to a room.
-fn subscribe(room: Room) -> Response {
-  return _events(_subscribe(room))
+## The response that joins a visitor to a room. They hear [first] straight
+## away, so a screen that connects late still starts from the present.
+fn subscribe[T](room: Room, first: T? = missing) -> Response {
+  return _events(_subscribe(room, first))
 }
 
 # ---- routes --------------------------------------------------------
@@ -425,6 +426,19 @@ fn _three() -> Stream[num] {
   for n in range(3) {
     yield n
   }
+}
+
+test "a room greets a visitor and then speaks to them" {
+  let chat = room()
+  let server = start(0, app([route("GET /chat", fn(r: Request) => subscribe(chat, "welcome"))]))
+  let heard: str[] = []
+  for event in events("${url(server)}/chat").take(2) {
+    heard.push(event)
+    publish(chat, "hello")
+  }
+  assert heard == ["\"welcome\"", "\"hello\""]
+  assert subscribe(chat).status == 200
+  stop(server)
 }
 
 test "a stream arrives as events" {

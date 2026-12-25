@@ -93,7 +93,8 @@ enum Source {
     File(PathBuf),
     /// A function that gives the next event as JSON text, then missing.
     Feed(Value),
-    Room(Value),
+    /// A room, and the event that greets whoever joins it.
+    Room(Value, Option<String>),
 }
 
 impl Object for Source {
@@ -127,8 +128,12 @@ fn answer_of(response: &Value) -> Result<(Answer, Pull)> {
             let (to, from) = sync_channel(BACKLOG);
             (Answer::Events { status, headers, from }, Some((pull.clone(), to)))
         }
-        Source::Room(room) => {
+        Source::Room(room, first) => {
             let (to, from) = sync_channel(BACKLOG);
+            if let Some(event) = first {
+                // The channel is new and has room, so this cannot fail.
+                let _ = to.try_send(event.clone());
+            }
             room.downcast::<Room>()?.0.borrow_mut().push(to);
             (Answer::Events { status, headers, from }, None)
         }
@@ -309,7 +314,11 @@ fn publish(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
 
 fn subscribe(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
     args[0].downcast::<Room>()?;
-    Ok(Value::object(Source::Room(args[0].clone())))
+    let first = match &args[1] {
+        Value::Missing => None,
+        first => Some(server::event(&to_json(first)?.to_string())),
+    };
+    Ok(Value::object(Source::Room(args[0].clone(), first)))
 }
 
 // ── routing and serving ────────────────────────────────────────────────
