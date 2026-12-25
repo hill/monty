@@ -82,6 +82,29 @@ def _dataset_columns(root):
     return out
 
 
+def _stats_data(root):
+    root = Path(str(root)).expanduser()
+    held = _read_json(root / "meta" / "stats.json").data
+    out = {}
+    for name, feature in _info(root)["features"].items():
+        # A true or false column has statistics too, with true as its largest.
+        if feature.get("dtype") in ("video", "image", "bool") or name not in held:
+            continue
+        width = _width(feature)
+        parts = [f"{_field(name)}_{part}" for part in _parts(feature, width)] or [_field(name)]
+        found = held[name]
+        if len(found["mean"]) != len(parts):
+            raise MontyError(
+                f"{name} has {len(parts)} numbers and statistics for {len(found['mean'])}"
+            )
+        for i, part in enumerate(parts):
+            out[part] = {
+                "mean": found["mean"][i], "std": found["std"][i],
+                "low": found["min"][i], "high": found["max"][i],
+            }
+    return JsonValue(out)
+
+
 def _where(root: Path, index: int) -> dict:
     """The row of episode metadata that says where one episode is stored."""
     wanted = ["data/chunk_index", "data/file_index", "length"]

@@ -128,6 +128,15 @@ test "resample reads between two values" {
   }
 }
 
+test "a time stored in single precision still counts as the last one" {
+  let t = Column([0, 9.979999542236328]) as Column[num[s]]
+  let v = Column([1, 2])
+  assert robot.resample(t, v, Column([9.98]) as Column[num[s]]).list() == [2]
+  assert fails {
+    robot.resample(t, v, Column([9.981]) as Column[num[s]])
+  }
+}
+
 test "ticks are evenly spaced" {
   assert (robot.ticks(3, 10 as num[1/s]) as Column[num]).list() == [0, 0.1, 0.2]
 }

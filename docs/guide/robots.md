@@ -87,7 +87,8 @@ fn lag(root: str) -> num[deg] {
 ```
 
 The dataset does not record units, so take them from the robot's own
-documentation. Reading one needs pyarrow.
+documentation. `robot.dataset_stats(root)` has its training statistics under
+the same names. Reading a dataset needs pyarrow.
 
 ## The scale a policy was trained in
 

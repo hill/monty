@@ -33,11 +33,15 @@ def root(tmp_path):
             "observation.state": {**VECTOR, "names": {"motors": JOINTS}},
             "extra": {**VECTOR, "names": None},
             "timestamp": {"dtype": "float32", **SCALAR},
+            "next.done": {"dtype": "bool", **SCALAR},
             "observation.images.up": {"dtype": "video", "shape": [4, 4, 3], "names": None},
         },
     }))
     (tmp_path / "meta/stats.json").write_text(json.dumps({
         "action": {"mean": [1, 2], "std": [3, 4], "min": [0, 0], "max": [9, 8], "count": [5]},
+        "timestamp": {"mean": [0.1], "std": [0.2], "min": [0], "max": [0.3], "count": [5]},
+        "next.done": {"mean": [0.4], "std": [0.5], "min": [False], "max": [True]},
+        "observation.images.up": {"mean": [[[0.5]]], "std": [[[0.1]]], "min": [], "max": []},
     }))
     write(
         tmp_path / "meta/episodes/chunk-000/file-000.parquet",
@@ -71,7 +75,7 @@ def test_the_columns_can_be_listed_before_typing_them(root):
     assert run(root, "robot.columns(root)") == [
         "action", "action_elbow_pos", "action_gripper_pos",
         "observation_state", "observation_state_elbow_pos", "observation_state_gripper_pos",
-        "extra", "extra_0", "extra_1", "timestamp",
+        "extra", "extra_0", "extra_1", "timestamp", "next_done",
     ]
 
 
@@ -79,9 +83,19 @@ def test_the_dataset_describes_itself(root):
     assert run(root, "robot.info(root).fps") == 10
 
 
-def test_the_training_statistics_come_in_joint_order(root):
-    got = run(root, 'robot.dataset_stats(root, "action")')
-    assert got[1] == {"mean": 2, "std": 4, "low": 0, "high": 8}
+def test_the_training_statistics_go_by_column_name(root):
+    got = run(root, "robot.dataset_stats(root)").items
+    assert list(got) == ["action_elbow_pos", "action_gripper_pos", "timestamp"]
+    assert got["action_gripper_pos"] == {"mean": 2, "std": 4, "low": 0, "high": 8}
+
+
+def test_statistics_of_the_wrong_width_are_refused(root):
+    path = root / "meta/stats.json"
+    held = json.loads(path.read_text())
+    held["action"]["mean"] = [1]
+    path.write_text(json.dumps(held))
+    with pytest.raises(MontyError, match="action has 2 numbers and statistics for 1"):
+        run(root, "robot.dataset_stats(root)")
 
 
 def test_a_missing_episode_is_named(root):

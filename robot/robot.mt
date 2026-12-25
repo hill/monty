@@ -306,10 +306,17 @@ fn resample[U](t: Column[num[s]], values: Column[num[U]], at: Column[num[s]]) ->
   let held = values.list()
   let out: num[U][] = []
   let i = 0
-  for want in at {
-    if len(times) == 0 or want < times[0] or want > times[-1] {
-      fail("${want} s is outside the readings")
+  if len(times) == 0 and len(at) > 0 {
+    fail("there are no readings to draw a line between")
+  }
+  for asked in at {
+    # A log that keeps its times in single precision has its last one a hair
+    # early, so 9.98 s has to count as inside a log ending at 9.9799995.
+    let hair = 0.0000001 * max(abs(times[0]), abs(times[-1]))
+    if asked < times[0] - hair or asked > times[-1] + hair {
+      fail("${asked} s is outside the readings, which run from ${times[0]} s to ${times[-1]} s")
     }
+    let want = max(times[0], min(times[-1], asked))
     while i + 2 < len(times) and times[i + 1] <= want {
       i = i + 1
     }
@@ -398,6 +405,7 @@ native fn parquet(path: str) -> Json
 
 native fn _read_json(path: str) -> Json
 native fn _dataset_columns(root: str) -> str[]
+native fn _stats_data(root: str) -> Json
 native fn _episode_data(root: str, index: num) -> Json
 
 ## What a LeRobot v3 dataset says about itself.
@@ -428,20 +436,14 @@ fn episode(root: str, index: num) -> Json {
   return _episode_data(root, index)
 }
 
-type _RawStats = {mean: num[], std: num[], min: num[], max: num[]}
-
-## The training statistics of every number in a feature, in order, with the
-## smallest and largest values as low and high. feature is the dataset's
-## own name, such as "observation.state".
-fn dataset_stats(root: str, feature: str) -> Stats[num][] {
-  let all = _read_json("${root}/meta/stats.json") as Map[str, Json]
-  let raw = all[feature] as _RawStats
-  return range(len(raw.mean)).map(fn(i: num) => {
-    mean: raw.mean[i],
-    std: raw.std[i],
-    low: raw.min[i],
-    high: raw.max[i],
-  })
+## The training statistics of every number in the dataset, under the names
+## that [columns] gives, with the smallest and largest values as low and
+## high. The dataset records no units, so put one on with `as`.
+##
+##     let all = robot.dataset_stats(root)
+##     let elbow = all["action_elbow_pos"] as robot.Stats[num[deg]]
+fn dataset_stats(root: str) -> Map[str, Stats[num]] {
+  return _stats_data(root) as Map[str, Stats[num]]
 }
 
 # ---- policies that answer in chunks -------------------------------------
