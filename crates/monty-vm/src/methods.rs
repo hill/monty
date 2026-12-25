@@ -195,7 +195,11 @@ impl Machine {
                         return err(format!("{who} wants a single fill character, got {shown}"));
                     }
                 };
-                let pad = fill.repeat(width.min(1 << 32).saturating_sub(s.len()));
+                let short = width.saturating_sub(s.len());
+                if short.saturating_mul(fill.len()) > 1 << 32 {
+                    return err(format!("a string {width} wide does not fit in memory"));
+                }
+                let pad = fill.repeat(short);
                 Value::str(if name == sym::PAD_START { pad + t } else { t.to_string() + &pad })
             }
             (sym::MATCHES, [p]) => Value::Bool(regex(p.as_str()?)?.is_match(t).map_err(tangled)?),

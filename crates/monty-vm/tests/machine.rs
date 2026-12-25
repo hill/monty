@@ -276,3 +276,33 @@ out";
     assert_eq!(shown(&mut p, source), r#"["HEY you.", "HEY Ada.", "HEY you!"]"#);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_pattern_may_take_the_name_it_reads() {
+    for (source, says) in [
+        ("fn f(b: num) -> num { if true { let [b] = [b + 1] return b } return 0 }\nf(1)", "2"),
+        ("fn f(b: num) -> num { if true { let [b] = [b + 1] let g = fn() { b = b * 10 } g() return b } return 0 }\nf(1)", "20"),
+        ("fn f(a: num) -> num { if true { let {a, b} = {a: a + 1, b: a + 2} return a * 10 + b } return 0 }\nf(1)", "23"),
+        ("fn f() -> num { let a = [1, 2] let [b, a] = a return b * 10 + a }\nf()", "12"),
+        ("fn f() -> num { let a = [3, 4] if true { let [a, b] = a return a * 10 + b } return 0 }\nf()", "34"),
+        ("let n = 1\nif true { let [n] = [n + 1] print(n) }\nn", "1"),
+    ] {
+        assert_eq!(run(source), says, "{source}");
+    }
+}
+
+#[test]
+fn a_function_with_too_many_parameters_is_refused() {
+    let names: Vec<_> = (0..70_000).map(|i| format!("p{i}: num")).collect();
+    let says = run(&format!("fn f({}) -> num => 1", names.join(", ")));
+    assert!(says.contains("holds too many values"), "{says}");
+}
+
+#[test]
+fn padding_that_cannot_fit_in_memory_stops_the_program() {
+    for call in ["pad_start(1e11)", "pad_end(1e15, \"é\")"] {
+        let says = run(&format!("\"a\".{call}"));
+        assert!(says.contains("does not fit in memory"), "{call} {says}");
+    }
+    assert_eq!(run("\"abc\".pad_start(2) + \"a\".pad_end(3, \"é\")"), "\"abcaéé\"");
+}

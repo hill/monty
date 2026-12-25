@@ -331,9 +331,9 @@ impl Gen {
             5 => {
                 let list = self.one_in(2);
                 let value = self.expr(if list { Ty::List } else { Ty::Rec }, f);
-                self.names += 2;
-                let (first, second) = (format!("v{}", self.names - 1), format!("v{}", self.names));
+                let first = self.fresh();
                 self.bind(&first, Ty::Num);
+                let second = self.fresh();
                 self.bind(&second, Ty::List);
                 S::Unpack(list, first, second, value)
             }

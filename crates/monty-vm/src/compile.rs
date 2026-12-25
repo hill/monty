@@ -295,6 +295,14 @@ impl<'a> Compiler<'a> {
         }
     }
 
+    /// Registers for as many values as the program wrote.
+    fn row(&mut self, n: usize) -> Result<Reg> {
+        match u16::try_from(n) {
+            Ok(n) => self.alloc(n),
+            Err(_) => self.fail("this function holds too many values"),
+        }
+    }
+
     fn patch(&mut self, jumps: Vec<usize>, target: usize) -> Result<()> {
         let short = u16::try_from(target).ok();
         for at in jumps {
@@ -499,7 +507,7 @@ impl<'a> Compiler<'a> {
     /// Opens a function and binds its parameters. A default is evaluated
     /// where the function was written, so none of them can see a parameter.
     fn params(&mut self, params: &[Param_]) -> Result<()> {
-        let base = self.alloc(params.len() as u16)?;
+        let base = self.row(params.len())?;
         for (i, p) in params.iter().enumerate() {
             let named = Param { name: p.name.as_str().into(), optional: p.default.is_some() };
             self.f().params.push(named);
@@ -725,11 +733,15 @@ impl<'a> Compiler<'a> {
         match &s.kind {
             StmtKind::Let { name, ty, value } => return self.let_(name, ty.as_ref(), value),
             StmtKind::LetPattern { pattern, value } => {
-                let slots = self.slots(pattern)?;
-                let mark = self.f().next;
-                let s = self.operand(value, None)?;
-                self.take_apart(pattern, s, &slots)?;
-                self.f().next = mark;
+                // The names are not in scope while the value is read. The value
+                // has a register of its own, since the pattern may write to
+                // the variable it came from.
+                let s = self.alloc(1)?;
+                self.to(value, s)?;
+                self.destructure(pattern, s)?;
+                if self.at_top() {
+                    self.f().next = s;
+                }
                 return Ok(());
             }
             StmtKind::LetPair { first, second, value, .. } => {
@@ -1218,7 +1230,7 @@ impl<'a> Compiler<'a> {
         self.params(&def.params)?;
         self.open();
         self.block(&def.state)?;
-        let s = self.alloc(def.ops.len() as u16)?;
+        let s = self.row(def.ops.len())?;
         for (i, op) in def.ops.iter().enumerate() {
             self.line = op.sig.pos.line;
             let proto = self.function(&op.sig.name, &op.sig.params, &op.body, None)?;
