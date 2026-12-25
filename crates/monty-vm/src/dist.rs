@@ -97,6 +97,7 @@ impl Machine {
             Sampler::LogNormal(mu, sigma) => nums((0..n).map(|_| rng.normal(*mu, *sigma).exp()).collect()),
             Sampler::Uniform(a, b) => nums((0..n).map(|_| a + (b - a) * rng.random()).collect()),
             Sampler::Bernoulli(p) => DistSamples::Bool(Rc::new((0..n).map(|_| rng.random() < *p).collect())),
+            Sampler::Same(v) => DistSamples::from(vec![v.clone(); n]),
             Sampler::Choice(options) => {
                 DistSamples::from((0..n).map(|_| options[rng.below(options.len())].clone()).collect::<Vec<_>>())
             }
@@ -105,11 +106,29 @@ impl Machine {
     }
 
     pub(crate) fn gauss(&mut self, mu: f64, sigma: f64) -> Result<Value> {
+        if sigma == 0.0 {
+            return Ok(Value::Num(mu));
+        }
         if !(sigma > 0.0) {
-            return err("gauss wants a positive spread");
+            return err("gauss wants a spread of 0 or more");
         }
         let label = format!("gauss({}, {})", general(mu, 6), general(sigma, 6));
         Ok(self.later(Sampler::Gauss(mu, sigma), Some(label)))
+    }
+
+    /// A number or a truth value as the distribution with nothing uncertain.
+    pub(crate) fn certain(&mut self, v: &Value) -> Option<Rc<Dist>> {
+        match v {
+            Value::Dist(d) => Some(d.clone()),
+            Value::Num(_) | Value::Bool(_) => {
+                let label = self.pretty(v);
+                match self.later(Sampler::Same(v.clone()), Some(label)) {
+                    Value::Dist(d) => Some(d),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
     }
 
     pub(crate) fn uniform(&mut self, a: f64, b: f64) -> Result<Value> {
@@ -214,6 +233,33 @@ impl Machine {
         Ok(sum(s.iter().zip(&w).map(|(x, y)| x * y)) / total(&w)?)
     }
 
+    /// The values below which each share of the weight lies, each sample
+    /// counted from the middle of its own weight.
+    pub(crate) fn quantiles(&mut self, d: &Dist, ps: &[f64]) -> Result<Vec<f64>> {
+        let (s, w) = self.weighted(d, "quantile")?;
+        let whole = total(&w)?;
+        let mut pairs: Vec<(f64, f64)> = s.iter().copied().zip(w).filter(|(_, w)| *w > 0.0).collect();
+        pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut run = 0.0;
+        for (_, w) in &mut pairs {
+            let own = *w;
+            *w = (run + own / 2.0) / whole;
+            run += own;
+        }
+        let one = |p: &f64| {
+            if !(0.0..=1.0).contains(p) {
+                return err("quantile wants a share between 0 and 1");
+            }
+            let i = pairs.partition_point(|(_, at)| at < p);
+            Ok(match (i.checked_sub(1).map(|i| pairs[i]), pairs.get(i)) {
+                (Some((x, a)), Some((y, b))) => x + (y - x) * (p - a) / (b - a),
+                (Some((x, _)), None) => x,
+                (None, y) => y.map_or(f64::NAN, |y| y.0),
+            })
+        };
+        ps.iter().map(one).collect()
+    }
+
     pub(crate) fn sd(&mut self, d: &Dist) -> Result<f64> {
         let (s, w) = self.weighted(d, "sd")?;
         let t = total(&w)?;
@@ -247,6 +293,8 @@ impl Machine {
     }
 
     pub(crate) fn given(&mut self, a: &Value, cond: &Value) -> Result<Value> {
+        let (sure, holds) = (self.certain(a), self.certain(cond));
+        let (a, cond) = (&sure.map_or(a.clone(), Value::Dist), &holds.map_or(cond.clone(), Value::Dist));
         let evidence = match cond {
             Value::Dist(c) => match self.drawn(c) {
                 DistSamples::Bool(s) => Some((c.id + 1, s)),

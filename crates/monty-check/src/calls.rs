@@ -32,6 +32,7 @@ fn receiver_key(t: &Ty) -> Option<&str> {
         Type::Set(_) => "Set[T]",
         Type::Table(_) => "Table[T]",
         Type::Col(_) => "Column[T]",
+        Type::Dist(_) => "Dist[T]",
         Type::Json => "Json",
         Type::Opaque(name) => name,
         _ => return None,
@@ -433,6 +434,11 @@ impl Checker {
         // A total, an average and a spread are in the unit of the values.
         if let (Type::Col(x), "sum" | "mean" | "sd") = (&**ot, name) {
             return x.clone();
+        }
+        match (&**ot, name) {
+            (Type::Dist(x), "quantile" | "median") => return x.clone(),
+            (Type::Dist(x), "interval") => return record(vec![("low".into(), x.clone()), ("high".into(), x.clone())]),
+            _ => {}
         }
         to_type(&sig.ret, &mut binding)
     }

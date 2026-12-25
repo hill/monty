@@ -121,6 +121,7 @@ impl Machine {
             Value::Set(s) => self.set_method(s, name, &args)?,
             Value::Table(t) => self.table_method(t, name, &args, &named)?,
             Value::Col(c) => self.column_method(c, name, &args)?,
+            Value::Dist(_) | Value::Num(_) => self.dist_method(&target, name, &args, &named)?,
             Value::Json(_) => self.json_method(&target, name, &args)?,
             Value::Object(o) => {
                 if o.as_any().is::<Stream>() {
@@ -590,6 +591,42 @@ impl Machine {
                 Value::list((size..=len).map(|end| part(end - size, end)).collect())
             }
             _ => return Ok(None),
+        }))
+    }
+
+    /// A number wanted as a distribution stays a number, so it answers too.
+    fn dist_method(
+        &mut self,
+        v: &Value,
+        name: u16,
+        args: &[Value],
+        named: &[(Rc<str>, Value)],
+    ) -> Result<Option<Value>> {
+        let level = args.first().or_else(|| option(named, "level"));
+        let ps = match (name, args) {
+            (sym::QUANTILE, [p]) => vec![p.as_num()?],
+            (sym::QUANTILE, []) => match option(named, "p") {
+                Some(p) => vec![p.as_num()?],
+                None => return Ok(None),
+            },
+            (sym::MEDIAN, []) => vec![0.5],
+            (sym::INTERVAL, [] | [_]) => {
+                let level = level.map_or(Ok(0.9), Value::as_num)?;
+                if !(0.0..=1.0).contains(&level) {
+                    return err("interval wants a level between 0 and 1");
+                }
+                vec![(1.0 - level) / 2.0, (1.0 + level) / 2.0]
+            }
+            _ => return Ok(None),
+        };
+        let d = self.a_dist(v, &sym::name(name))?;
+        Ok(Some(match self.quantiles(&d, &ps)?[..] {
+            [low, high] => {
+                let shape = Shape::new(&[Rc::from("low"), Rc::from("high")]);
+                Value::record(&shape, vec![Value::Num(low), Value::Num(high)])
+            }
+            [x, ..] => Value::Num(x),
+            [] => Value::Missing,
         }))
     }
 

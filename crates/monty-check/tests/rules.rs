@@ -88,3 +88,35 @@ fn a_module_that_does_not_check_is_reported_once() {
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(said[0].1.starts_with("shop does not check: "), "{said:?}");
 }
+
+#[test]
+fn a_default_is_filled_only_where_every_field_is_known() {
+    let line = "type Line = {sku: str, count: num = 1}\n";
+    passes(&format!("{line}let l: Line = {{sku: \"a\"}}"));
+    let typo = format!("{line}let l: Line = {{sku: \"a\", cuont: 2}}");
+    assert_eq!(errors(&typo), ["let l wants Line, got {sku: str, cuont: num}"]);
+    assert_eq!(errors("let m: Map[str, num] = {a: \"x\"}"), ["let m wants Map[str, num], got {a: str}"]);
+}
+
+#[test]
+fn a_name_inferred_too_wide_says_what_to_write() {
+    let types = "type V = {state: str in [\"a\", \"b\"]}\nfn f(v: V) -> num => 1\n";
+    passes(&format!("{types}f({{state: \"a\"}})"));
+    let (message, hint) = only(&format!("{types}let j = {{state: \"a\"}}\nf(j)"));
+    assert_eq!((message.as_str(), hint.as_str()), ("argument wants V, got {state: str}", "let j: V = ..."));
+}
+
+#[test]
+fn a_default_outside_a_constraint_leaves_the_base() {
+    let v = "let v: (num where it >= 0)? = missing\n";
+    passes(&format!("{v}let n: num = v ?? -1"));
+    assert_eq!(errors(&format!("{v}let n: num where it >= 0 = v ?? -1")).len(), 1);
+    assert_eq!(errors(&format!("{v}let n = v ?? \"a\"")), ["?? wants a default of type num where it >= 0, got str"]);
+}
+
+#[test]
+fn only_a_number_stands_for_a_distribution_of_numbers() {
+    passes("fn f(d: Dist[num]) -> num => mean(d)\nf(3)");
+    assert_eq!(errors("fn f(d: Dist[bool]) -> num => p(d)\nf(3)"), ["argument wants Dist[bool], got num"]);
+    assert_eq!(errors("choice([\"a\"]).median()"), ["median wants Dist[num], got Dist[str]"]);
+}

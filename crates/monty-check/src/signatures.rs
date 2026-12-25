@@ -108,7 +108,7 @@ fn line(text: &'static str) -> Sig {
     let key = if recv.ends_with("[]") {
         "T[]"
     } else {
-        ["Stream[T]", "Table[T]", "Column[T]"]
+        ["Stream[T]", "Table[T]", "Column[T]", "Dist[T]"]
             .into_iter()
             .find(|k| recv.starts_with(&k[..k.len() - 2]))
             .unwrap_or(recv)

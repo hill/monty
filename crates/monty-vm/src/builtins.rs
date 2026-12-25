@@ -108,10 +108,10 @@ impl Machine {
         self.pretty(&view.value)
     }
 
-    fn a_dist(&mut self, v: &Value, who: &str) -> Result<Rc<Dist>> {
-        match v {
-            Value::Dist(d) => Ok(d.clone()),
-            v => {
+    pub(crate) fn a_dist(&mut self, v: &Value, who: &str) -> Result<Rc<Dist>> {
+        match self.certain(v) {
+            Some(d) => Ok(d),
+            None => {
                 let shown = self.pretty(v);
                 err(format!("{who} wants a distribution, got {shown}"))
             }
@@ -295,7 +295,10 @@ static BUILTINS: &[Builtin] = &[
         let d = m.a_dist(&a[0], "ess")?;
         m.ess(&d).map(Value::Num)
     }),
-    Builtin::new("hist", "d", |_, a| view("histogram", &a[0])),
+    Builtin::new("hist", "d", |m, a| match &a[0] {
+        Value::Num(_) => view("histogram", &Value::Dist(m.a_dist(&a[0], "hist")?)),
+        v => view("histogram", v),
+    }),
     Builtin::new("boxplot", "d", |_, a| view("boxplot", &a[0])),
     Builtin::new("density", "d", |_, a| view("density", &a[0])),
     // Outside a notebook nobody can move a slider, so it is its value.

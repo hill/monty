@@ -44,11 +44,22 @@ pub struct Checked {
     pub calls: FxHashMap<NodeId, Callee>,
     /// Json values an annotated `let` converts, and the type they become.
     pub coercions: FxHashMap<NodeId, Ty>,
+    /// Record literals that make something other than what is written.
+    pub built: FxHashMap<NodeId, Built>,
     /// The key of the module each `use` path found. See `Loader::module`.
     pub uses: FxHashMap<String, Name>,
     pub diags: Vec<Diag>,
     pub holes: Vec<HoleFact>,
     pub occs: Vec<Occ>,
+}
+
+/// What a record literal makes where the type it is wanted at says more.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Built {
+    /// A record with these fields as well, at their defaults.
+    Filled(Vec<(Name, monty_syntax::ast::Lit)>),
+    /// A Map whose keys are the names.
+    Map,
 }
 
 /// `StmtKind::Module` needs no form of its own. Compile its body as nested code

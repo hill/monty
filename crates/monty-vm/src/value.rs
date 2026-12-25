@@ -423,6 +423,8 @@ pub enum Sampler {
     LogNormal(f64, f64),
     Bernoulli(f64),
     Choice(Vec<Value>),
+    /// A value that is known.
+    Same(Value),
 }
 
 pub struct Native {
@@ -567,6 +569,7 @@ impl Sampler {
             }
             Sampler::Uniform(a, b) => DistSamples::Num(Rc::new((0..n).map(|_| a + (b - a) * random()).collect())),
             Sampler::Bernoulli(p) => DistSamples::Bool(Rc::new((0..n).map(|_| random() < p).collect())),
+            Sampler::Same(ref v) => DistSamples::from(vec![v.clone(); n]),
             Sampler::Choice(ref options) => {
                 let size = options.len();
                 let pick = |_| options[((random() * size as f64) as usize).min(size - 1)].clone();

@@ -10,7 +10,7 @@ use crate::pred::{literal_misfit, Const};
 use crate::recursion::{ties, Tie};
 use crate::services::{prelude, Prelude};
 use crate::types::*;
-use crate::{Callee, Checked, Diag, HoleFact, Occ, OccKind};
+use crate::{Built, Callee, Checked, Diag, HoleFact, Occ, OccKind};
 use monty_syntax::ast::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::{Path, PathBuf};
@@ -34,11 +34,23 @@ pub struct Binding {
     pub(crate) def: Option<DefId>,
     /// A loop's own copy of a table row, where a write would be lost.
     pub(crate) row_copy: bool,
+    /// The type came from the value, with none written beside it.
+    pub(crate) inferred: bool,
 }
 
 impl Binding {
     pub(crate) fn new(ty: Ty, at: Span) -> Self {
-        Binding { ty, declared: None, line: at.line, col: at.col, end: at.end, needs: vec![], def: None, row_copy: false }
+        Binding {
+            ty,
+            declared: None,
+            line: at.line,
+            col: at.col,
+            end: at.end,
+            needs: vec![],
+            def: None,
+            row_copy: false,
+            inferred: false,
+        }
     }
 }
 
@@ -130,6 +142,10 @@ pub(crate) struct Walk {
     pub inside: Option<(Name, Span)>,
     /// Every `use` that found no working module, by its path and its alias.
     broken: Vec<(String, Name)>,
+    /// The expression a string is about to print.
+    pub printed: Option<NodeId>,
+    /// Each `??` whose default fits only the base of a constrained type.
+    pub lenient: FxHashSet<NodeId>,
     /// Whether the loop being checked has a break so far.
     breaks: bool,
     hooks: Vec<(bool, Block)>,
@@ -151,6 +167,8 @@ impl Walk {
             quiet: None,
             inside: None,
             broken: vec![],
+            printed: None,
+            lenient: Default::default(),
             breaks: false,
             hooks: vec![],
             tests: FxHashSet::default(),
@@ -658,7 +676,20 @@ impl Checker {
             return;
         }
         let message = format!("{what} wants {}, got {}", self.pretty(&want), self.pretty(src));
-        self.error(at, message);
+        let hint = self.annotate_hint(node, src, &want);
+        self.report(at, message, hint);
+    }
+
+    /// A name whose value may well have fitted, had its type not been widened
+    /// where it was declared. The value can have changed since, so only a type
+    /// written there can promise it.
+    fn annotate_hint(&mut self, node: &Expr, src: &Ty, want: &Ty) -> Option<String> {
+        let ExprKind::Name(name) = &node.kind else { return None };
+        if !self.lookup(name)?.inferred {
+            return None;
+        }
+        let wide = algebra::widen_all(want);
+        self.w.subst.assignable(src, &wide).then(|| format!("let {name}: {} = ...", self.pretty(want)))
     }
 
     /// None when the node is no literal, or the slot takes any value of its
@@ -719,11 +750,51 @@ impl Checker {
                         _ => None,
                     })
                 };
-                r.fields.iter().all(|f| match (written(&f.name), made.get(&f.name)) {
+                // A field nobody asked for is more likely the one that is
+                // absent, spelt wrong.
+                let known = made.fields.iter().all(|g| r.get(&g.name).is_some());
+                let mut filled = Vec::new();
+                let fits = r.fields.iter().all(|f| match (written(&f.name), made.get(&f.name)) {
                     (Some(v), Some(g)) => self.fits(v, &g.ty, &f.ty),
                     (None, Some(g)) => self.w.subst.assignable(&g.ty, &f.ty),
-                    _ => false,
-                })
+                    _ => match &f.default {
+                        Some(d) if known => {
+                            filled.push((f.name.clone(), d.clone()));
+                            true
+                        }
+                        _ => false,
+                    },
+                });
+                if fits && !filled.is_empty() {
+                    self.w.out.built.insert(node.id, Built::Filled(filled));
+                    self.w.out.types.insert(node.id, want.clone());
+                }
+                fits
+            }
+            (ExprKind::Record(items), Type::Map(key, value)) if matches!(*have, Type::Record(_)) => {
+                let Type::Record(made) = &*have else { return false };
+                let key = self.resolve(key);
+                let fits = made.fields.iter().all(|g| {
+                    let named = literal_misfit(&Const::Str(g.name.clone()), &key).is_none();
+                    let written = items.iter().rev().find_map(|i| match i {
+                        RecordItem::Field(n, v) if **n == *g.name => Some(v),
+                        _ => None,
+                    });
+                    (named || self.w.subst.assignable(&text(), &key))
+                        && match written {
+                            Some(v) => self.fits(v, &g.ty, value),
+                            None => self.w.subst.assignable(&g.ty, value),
+                        }
+                });
+                if fits {
+                    self.w.out.built.insert(node.id, Built::Map);
+                    self.w.out.types.insert(node.id, want.clone());
+                }
+                fits
+            }
+            (ExprKind::Binary(BinOp::Coalesce, _, other), _) if self.w.lenient.contains(&node.id) => {
+                let other_type = self.type_at(other);
+                self.w.subst.assignable(&have, &algebra::widen_all(&want)) && self.fits(other, &other_type, &want)
             }
             (ExprKind::List(items), Type::List(elem)) if !items.is_empty() => items.iter().all(|item| {
                 let have = self.type_at(item);
@@ -761,7 +832,13 @@ impl Checker {
     /// Zero of anything is zero, so it needs no unit. Any other number needs
     /// its unit in sight.
     fn takes_unit(&self, node: &Expr, have: &Ty, want: &Ty) -> bool {
-        matches!(**want, Type::Quantity(_))
+        // An estimate written as `20 to 40` is two numbers written out.
+        if let (Type::Dist(have), Type::Dist(want), ExprKind::Binary(BinOp::To, a, b)) = (&**have, &**want, &node.kind) {
+            let unit = matches!(*self.resolve(want), Type::Quantity(_));
+            return unit && **have == Type::Num && self.w.beside && written_out(a) && written_out(b);
+        }
+        let want = if let Type::Dist(x) = &**want { self.resolve(x) } else { want.clone() };
+        matches!(*want, Type::Quantity(_))
             && **have == Type::Num
             && (literal_value(node) == Some(Const::Num(0.0)) || self.w.beside && written_out(node))
     }
@@ -956,7 +1033,7 @@ impl Checker {
         self.bind(name, &bound, s.pos.line, s.pos.col);
         let scope = self.scopes.last_mut().expect("the top level never closes");
         if let Some(b) = scope.get_mut(name) {
-            (b.needs, b.def) = (needs, def);
+            (b.needs, b.def, b.inferred) = (needs, def, ty.is_none());
         }
     }
 

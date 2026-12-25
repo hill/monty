@@ -14,7 +14,8 @@ use crate::native::NativeFn;
 use crate::types::{show, TypeEnv};
 use crate::value::Shape;
 use crate::{sym, Error, Result, Value};
-use monty_check::{Callee, Checked, Ty, Type};
+use monty_check::types::Name;
+use monty_check::{Built, Callee, Checked, Ty, Type};
 use monty_syntax::ast::*;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -1655,7 +1656,20 @@ impl<'a> Compiler<'a> {
                 self.line = line;
                 self.emit(Op::Tuple { d, s, n });
             }
-            ExprKind::Record(items) => self.record(items, d, line)?,
+            ExprKind::Record(items) => match self.checked.built.get(&e.id) {
+                None => self.record(items, &[], d, line)?,
+                Some(Built::Filled(fields)) => self.record(items, fields, d, line)?,
+                Some(Built::Map) => {
+                    let s = self.window(d, 2)?;
+                    let k = self.constant(builtins::value("Map").expect("Map is a builtin"));
+                    self.emit(Op::Const { d: s, k });
+                    self.record(items, &[], s + 1, line)?;
+                    self.emit(Op::Call { s, n: 1 });
+                    if s != d {
+                        self.emit(Op::Take { d, s });
+                    }
+                }
+            },
             ExprKind::Unary(op, a) => {
                 if let Some(v) = konst(e) {
                     let k = self.constant(v);
@@ -1805,8 +1819,8 @@ impl<'a> Compiler<'a> {
         Ok(s)
     }
 
-    fn record(&mut self, items: &[RecordItem], d: Reg, line: u32) -> Result<()> {
-        let s = self.window(d, items.len())?;
+    fn record(&mut self, items: &[RecordItem], filled: &[(Name, Lit)], d: Reg, line: u32) -> Result<()> {
+        let s = self.window(d, items.len() + filled.len())?;
         let mut names: Vec<Option<Rc<str>>> = vec![];
         for (i, item) in items.iter().enumerate() {
             let (name, value) = match item {
@@ -1815,6 +1829,11 @@ impl<'a> Compiler<'a> {
             };
             self.to(value, s + i as u16)?;
             names.push(name);
+        }
+        for (i, (name, value)) in filled.iter().enumerate() {
+            let k = self.constant(lit(value));
+            self.emit(Op::Const { d: s + (items.len() + i) as u16, k });
+            names.push(Some(name.clone()));
         }
         self.line = line;
         let plain: Option<Vec<Rc<str>>> = names.iter().cloned().collect();

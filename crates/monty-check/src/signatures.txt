@@ -85,6 +85,9 @@ Column[T].max() -> T?                               | the largest, missing when 
 Column[bool].any() -> bool                          | whether at least one is true
 Column[bool].all() -> bool                          | whether every one is true
 Column[bool].count() -> num                         | how many are true
+Dist[num].quantile(p: num) -> num                   | the value a share p of the weight lies below
+Dist[num].median() -> num                           | the value half the weight lies below
+Dist[num].interval(level?: num) -> {low: num, high: num} | the middle share of the weight, 0.9 of it unless level says
 Stream[T].take(count: num) -> Stream[T]             | bound an endless stream to n elements
 Stream[T].map(f: fn(T) -> U) -> Stream[U]           | each element through a function, lazily
 Stream[T].filter(keep: fn(T) -> bool) -> Stream[T]  | the elements a test keeps, lazily

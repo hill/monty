@@ -65,9 +65,9 @@ fn element(t: &Ty) -> Ty {
 /// against the whole slot.
 fn open(e: &Expr) -> bool {
     match &e.kind {
-        ExprKind::Hole | ExprKind::Missing | ExprKind::Record(_) => true,
+        ExprKind::Hole | ExprKind::Missing | ExprKind::Record(_) | ExprKind::List(_) => true,
         ExprKind::Fn(f) => f.params.iter().any(|p| p.ty.is_none()),
-        ExprKind::List(xs) | ExprKind::Tuple(xs) => xs.is_empty() || xs.iter().any(open),
+        ExprKind::Tuple(xs) => xs.is_empty() || xs.iter().any(open),
         ExprKind::Unary(_, x) => open(x),
         ExprKind::Binary(_, a, b) => open(a) || open(b),
         ExprKind::If { then, other, .. } => open(then) || open(other),
@@ -97,8 +97,16 @@ impl Checker {
         if let (true, Some(Type::Opt(inner))) = (literal, expected.as_deref()) {
             expected = Some(self.resolve(inner));
         }
-        let t = self.infer(node, expected.as_ref());
+        let mut t = self.infer(node, expected.as_ref());
         self.w.out.types.insert(node.id, t.clone());
+        // A literal that leaves out a default, or stands for a map, is the
+        // type it is wanted at from here on.
+        if let (ExprKind::Record(_), Some(want)) = (&node.kind, expected) {
+            let made = matches!(*want, Type::Record(_) | Type::Map(..));
+            if made && !self.w.subst.assignable(&t, &want) && self.fits(node, &t, &want) {
+                t = self.resolve(&want);
+            }
+        }
         t
     }
 
@@ -125,6 +133,8 @@ impl Checker {
             ExprKind::FString(parts) => {
                 for part in parts {
                     if let FPart::Expr(e) = part {
+                        // The two sides of a ?? only print, so they need not agree.
+                        self.w.printed = Some(e.id);
                         self.expr(e);
                     }
                 }
@@ -144,7 +154,10 @@ impl Checker {
                 });
                 Rc::new(Type::Tuple(parts.collect()))
             }
-            ExprKind::Record(items) => self.record_expr(items, expected),
+            ExprKind::Record(items) => {
+                self.w.out.built.remove(&node.id);
+                self.record_expr(items, expected)
+            }
             ExprKind::Unary(op, x) => {
                 let t = self.plain(x);
                 self.unary(node, *op, &t)
@@ -169,6 +182,11 @@ impl Checker {
                     let rt = self.in_scope(proved, |c| c.expect_type(b, want.as_ref()));
                     (lt, self.resolve(&rt))
                 };
+                // A name that may be missing takes a default even where a test
+                // or an assignment has just filled it.
+                let known = *op == BinOp::Coalesce && !matches!(*lt, Type::Opt(_) | Type::Missing | Type::Var(_));
+                let filled = known && self.declared(a).is_some_and(|t| matches!(*self.resolve(&t), Type::Opt(_)));
+                let lt = if filled { opt(lt) } else { lt };
                 let (lt, rt) = (self.lend_unit(*op, a, lt.clone(), &rt), self.lend_unit(*op, b, rt, &lt));
                 self.binary(node, *op, &lt, &rt)
             }
@@ -282,6 +300,10 @@ impl Checker {
             Some(Type::Record(r)) => Some(r.clone()),
             _ => None,
         };
+        let held = match expected.map(|t| &**t) {
+            Some(Type::Map(_, v)) => Some(v.clone()),
+            _ => None,
+        };
         let mut out: Vec<(Name, Ty)> = Vec::new();
         let mut put = |name: Name, t: Ty| match out.iter_mut().find(|(n, _)| *n == name) {
             Some(slot) => slot.1 = t,
@@ -290,7 +312,7 @@ impl Checker {
         for item in items {
             match item {
                 RecordItem::Field(name, v) => {
-                    let want = wanted.as_ref().and_then(|r| r.get(name)).map(|f| f.ty.clone());
+                    let want = wanted.as_ref().and_then(|r| r.get(name)).map(|f| f.ty.clone()).or_else(|| held.clone());
                     let t = self.expect_type(v, want.as_ref());
                     let t = self.resolve(&t);
                     // Nothing else holds a record being written, so a field
@@ -972,12 +994,23 @@ impl Checker {
                 if self.w.subst.assignable(r, inner) {
                     return lt.clone();
                 }
+                if self.w.subst.assignable(&widen(r), &widen(inner)) {
+                    return opt(widen(inner));
+                }
             }
             _ => {
                 if self.w.subst.assignable(&widen(rt), inner) {
                     return inner.clone();
                 }
+                // A default outside the constraint leaves only the base type.
+                if self.w.subst.assignable(&widen(rt), &widen(inner)) {
+                    self.w.lenient.insert(node.id);
+                    return widen(inner);
+                }
             }
+        }
+        if self.w.printed == Some(node.id) {
+            return var();
         }
         let (want, have) = (self.pretty(inner), self.pretty(rt));
         self.error(node, format!("?? wants a default of type {want}, got {have}"))

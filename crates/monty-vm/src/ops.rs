@@ -282,7 +282,7 @@ impl Machine {
             }
             BinOp::In => return self.contains(a, b).map(Value::Bool),
             BinOp::To => return self.estimate(a, b),
-            BinOp::Bar if matches!(a, Value::Dist(_)) => return self.given(a, b),
+            BinOp::Bar if matches!(a, Value::Dist(_)) || matches!(b, Value::Dist(_) | Value::Bool(_)) => return self.given(a, b),
             BinOp::Bar | BinOp::BitAnd | BinOp::BitXor | BinOp::Shl | BinOp::Shr => return self.bitwise(op, a, b),
             _ => {}
         }

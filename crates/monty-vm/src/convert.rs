@@ -8,7 +8,7 @@ use crate::json::plain;
 use crate::machine::{table, Machine};
 use crate::ops::eq;
 use crate::types::{literal, union};
-use crate::value::{Col, Json, Key, List, Map, Shape, Table};
+use crate::value::{Col, Dist, DistSamples, Json, Key, List, Map, Shape, Table};
 use crate::{Error, Result, Value};
 use monty_check::algebra::open;
 use monty_check::types::{RecordType, Refinement};
@@ -180,6 +180,33 @@ impl Machine {
         }
     }
 
+    /// A distribution whose every sample could be an `elem`. What it was made
+    /// from says so where it can, since drawing would move the random stream.
+    fn dist_of(&mut self, d: &Rc<Dist>, elem: &Ty, path: &Path, issues: &mut Issues) -> Option<Value> {
+        use crate::value::Sampler::*;
+        let samples = match &d.samples {
+            DistSamples::Later(l) => match &l.sampler {
+                Gauss(..) | Uniform(..) | LogNormal(..) => vec![Value::Num(0.0)],
+                Bernoulli(_) => vec![Value::Bool(true)],
+                Same(v) => vec![v.clone()],
+                Choice(options) => options.clone(),
+            },
+            DistSamples::Num(_) if monty_check::algebra::numeric(elem) => vec![],
+            DistSamples::Bool(_) => vec![Value::Bool(true)],
+            DistSamples::Num(v) => v.iter().map(|n| Value::Num(*n)).collect(),
+            DistSamples::Any(v) => v.to_vec(),
+        };
+        let mut misfits = vec![];
+        let fits = samples.iter().all(|v| self.convert(Data::Value(v), elem, path, None, &mut misfits).is_some());
+        if fits && misfits.is_empty() {
+            return Some(Value::Dist(d.clone()));
+        }
+        let want = monty_check::algebra::pretty(elem, &|_| None);
+        let got = self.dist_text(d);
+        issues.push(path.issue(format!("wanted a distribution of {want}, got {got}")));
+        None
+    }
+
     /// The value as `t`, or None with the reasons added to `issues`.
     fn convert(
         &mut self,
@@ -284,6 +311,11 @@ impl Machine {
                 let out = self.items(v, elem, path, around, issues)?;
                 return Some(Value::Col(Rc::new(Col::from(out))));
             }
+            Type::Dist(elem) => match v {
+                Data::Value(Value::Dist(d)) => return self.dist_of(d, elem, path, issues),
+                Data::Value(Value::Num(n)) if monty_check::algebra::numeric(elem) => return Some(Value::Num(*n)),
+                _ => format!("wanted a distribution, got {}", self.shown(v)),
+            },
             Type::Table(elem) => match rows(v).map(Value::list) {
                 None => "wanted a list of rows, or an object of columns of one length".into(),
                 Some(list) => {

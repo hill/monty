@@ -175,6 +175,11 @@ pub fn widen(t: &Ty) -> Ty {
     }
 }
 
+/// A type with every literal, choice and constraint in it gone.
+pub fn widen_all(t: &Ty) -> Ty {
+    map_inner(&widen(t), &mut |x| widen_all(x))
+}
+
 /// Rebuilds a type with `f` applied to each type it holds, or gives back the
 /// same one when nothing changed.
 pub fn map_inner(t: &Ty, f: &mut dyn FnMut(&Ty) -> Ty) -> Ty {
@@ -468,6 +473,8 @@ impl Subst {
             (Type::Union(a), Type::Union(b)) => a.iter().all(|m| b.contains(m)),
             (Type::Lit(_) | Type::Union(_), _) => self.assignable(&widen(&src), &dst),
             (Type::Opaque(a), Type::Opaque(b)) => supertype(a) == Some(b),
+            // A known number is a distribution with nothing uncertain in it.
+            (_, Type::Dist(b)) if numeric(&src) => self.assignable(&src, b),
             (Type::Stream(a), Type::Stream(b)) | (Type::Dist(a), Type::Dist(b)) | (Type::Col(a), Type::Col(b)) => {
                 self.assignable(a, b)
             }
