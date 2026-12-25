@@ -81,6 +81,15 @@ still join under `+`.
 - In `for r in t`, `r.x = v` is a check error, because the write would be lost.
 - A column value never changes. `let xs = t.x` keeps its numbers when the table
   is written later, which the shared buffer does by copying on write.
+- In `and` and `or` a column goes on the left. `flag and column` is a check
+  error, because a lone bool there can settle the answer by itself.
+- `if` and `assert` on a `Column[bool]` are check errors. Write `.all()` or
+  `.any()`.
+- A column over 12 values prints its first 6 and then `... N more`. `rows()`
+  and `list()` print in full.
+- Two columns of different lengths stop the program. So does a constructor,
+  `with` or assignment that would leave a table's columns uneven.
+- `mean` of an empty column is an error, and `min` of one is `missing`.
 - Column methods are `list`, `map`, `sum`, `mean`, `sd` (over n - 1), `min` and
   `max`, with `any`, `all` and `count` on a `Column[bool]`.
 - Table methods are `rows`, `push`, `map` (which gives a Column), `filter`,
