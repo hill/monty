@@ -187,7 +187,7 @@ fn files(prefix: str, root: str) -> Route {
   return {answer: answer, pattern: "GET ${prefix}/{path...}"}
 }
 
-native fn _file(root: str, path: str) -> Source?
+native fn _file(root: str, path: str) -> Source? needs { Fs }
 
 native fn _find(request: Request, patterns: str[]) -> {allow: str, at: num, params: Pair[]}
 
@@ -229,17 +229,17 @@ native type Server
 ## Serve an app until ctrl-c, which lets the requests in hand finish. Only
 ## this machine can reach it unless [host] says otherwise, and `0.0.0.0` opens
 ## it to the network. A body over [max_body] bytes is refused.
-native fn serve(port: num, answer: fn(Request) -> Response, host: str = "127.0.0.1", max_body: num = 10_000_000) -> nil
+native fn serve(port: num, answer: fn(Request) -> Response, host: str = "127.0.0.1", max_body: num = 10_000_000) -> nil needs { Net }
 
 ## Start a server and carry on. It answers whenever the program is waiting on
 ## a call of its own, or in [run]. Port 0 picks a free one.
 ##
 ##     let server = http.start(0, app)
 ##     http.get("${server.url()}/users/1")
-native fn start(port: num, answer: fn(Request) -> Response, host: str = "127.0.0.1", max_body: num = 10_000_000) -> Server
+native fn start(port: num, answer: fn(Request) -> Response, host: str = "127.0.0.1", max_body: num = 10_000_000) -> Server needs { Net }
 
 ## Give the program over to a server until ctrl-c or [stop].
-native fn run(server: Server) -> nil
+native fn run(server: Server) -> nil needs { Net }
 
 ## Let the requests in hand finish, then close.
 native fn stop(server: Server) -> nil
@@ -283,7 +283,7 @@ fn page(title: str, body: Html[], head: Html[] = [], status: num = 200) -> Respo
 
 # ---- asking --------------------------------------------------------
 
-native fn _send(method: str, url: str, headers: Pair[], body: str, timeout: dur) -> Response
+native fn _send(method: str, url: str, headers: Pair[], body: str, timeout: dur) -> Response needs { Net }
 
 ## One exchange with everything spelt out. A status that is not a success is
 ## data, not a failure, so look at [ok].
@@ -309,7 +309,7 @@ fn ok(response: Response) -> bool {
 
 ## Call a JSON service and give back what it answers. Anything but a success
 ## stops the program with what the service said about it.
-native fn call(method: str, url: str, body: Json = json_of(missing), headers: Pair[] = [], timeout: dur = 30s) -> Json
+native fn call(method: str, url: str, body: Json = json_of(missing), headers: Pair[] = [], timeout: dur = 30s) -> Json needs { Net }
 
 ## GET an address that answers with JSON.
 ##
@@ -320,7 +320,7 @@ fn fetch(url: str, headers: Pair[] = [], timeout: dur = 30s) -> Json {
 
 native type _Lines
 
-native fn _open(method: str, url: str, headers: Pair[], body: str, timeout: dur) -> _Lines
+native fn _open(method: str, url: str, headers: Pair[], body: str, timeout: dur) -> _Lines needs { Net }
 
 native fn _line(lines: _Lines) -> str?
 
@@ -353,7 +353,7 @@ fn events(url: str, headers: Pair[] = []) -> Stream[str] {
 }
 
 ## Save what is at an address to a file, returning its size in bytes.
-native fn download(url: str, path: str, headers: Pair[] = [], timeout: dur = 30s) -> num
+native fn download(url: str, path: str, headers: Pair[] = [], timeout: dur = 30s) -> num needs { Fs, Net }
 
 ## A value made safe for one segment of an address.
 ##

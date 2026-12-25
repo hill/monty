@@ -8,7 +8,7 @@ monty-vm.workspace = true
 serde_json = { version = "1", features = ["preserve_order"] }
 rayon = "1"
 flate2 = "1"
-rusqlite = { version = "0.44", features = ["bundled", "column_decltype"] }
+rusqlite = { version = "0.44", features = ["bundled", "column_decltype", "limits"] }
 ureq = { version = "3.6", default-features = false, features = ["rustls", "gzip"] }
 httparse = "1"
 httpdate = "1"

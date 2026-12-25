@@ -5,6 +5,7 @@ use crate::wire::{brief, entries, fail, json, json_num, text_field, to_json, SAF
 use monty_vm::native::{Host, Package};
 use monty_vm::value::{Json, Object};
 use monty_vm::{Error, Result, Value};
+use rusqlite::limits::Limit;
 use rusqlite::types::{Value as Sql, ValueRef};
 use rusqlite::{Connection, Rows, Statement};
 use std::any::Any;
@@ -18,6 +19,7 @@ pub static PACKAGE: Package = Package {
     natives: &[
         ("version", version),
         ("open", open),
+        ("memory", memory),
         ("close", close),
         ("query", query),
         ("one", one),
@@ -209,18 +211,29 @@ fn version(_: &mut dyn Host, _: &[Value]) -> Result<Value> {
 
 fn open(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
     let path = args[0].as_str()?;
-    let opened = if path == ":memory:" { Connection::open_in_memory() } else { Connection::open(path_of(path)) };
-    let ready = opened.and_then(|db| {
-        db.busy_timeout(Duration::from_secs(5))?;
-        db.execute_batch("pragma foreign_keys = on")?;
-        Ok(db)
-    });
-    match ready {
-        Ok(db) => {
-            Ok(Value::object(Db { connection: RefCell::new(Some(Rc::new(db))), depth: Cell::new(0) }))
-        }
+    match Connection::open(path_of(path)).and_then(ready) {
+        Ok(db) => Ok(db),
         Err(e) => fail(format!("cannot open {path}: {e}")),
     }
+}
+
+/// `memory` declares no services, so SQL must not reach a file from it. Both
+/// `attach` and `vacuum into` count against the limit on attached databases.
+fn memory(_: &mut dyn Host, _: &[Value]) -> Result<Value> {
+    let opened = Connection::open_in_memory().and_then(|db| {
+        db.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0)?;
+        ready(db)
+    });
+    match opened {
+        Ok(db) => Ok(db),
+        Err(e) => fail(format!("cannot open a database in memory: {e}")),
+    }
+}
+
+fn ready(db: Connection) -> rusqlite::Result<Value> {
+    db.busy_timeout(Duration::from_secs(5))?;
+    db.execute_batch("pragma foreign_keys = on")?;
+    Ok(Value::object(Db { connection: RefCell::new(Some(Rc::new(db))), depth: Cell::new(0) }))
 }
 
 fn close(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
@@ -418,8 +431,8 @@ mod tests {
         Value::Missing
     }
 
-    fn memory() -> Value {
-        open(&mut TestHost::new(), &[text(":memory:")]).unwrap()
+    fn fresh() -> Value {
+        memory(&mut TestHost::new(), &[]).unwrap()
     }
 
     fn sql(db: &Value, sql: &str, params: Value) -> Result<Json> {
@@ -431,7 +444,7 @@ mod tests {
     }
 
     fn orders() -> Value {
-        let db = memory();
+        let db = fresh();
         let setup = "create table orders (id text not null, total real, paid boolean, tags json);
             insert into orders values ('a', 129.5, 0, '[1]'), ('b', 12, 1, null), ('c', null, 0, 'x')";
         script(&mut TestHost::new(), &[db.clone(), text(setup)]).unwrap();
@@ -533,15 +546,25 @@ mod tests {
     }
 
     #[test]
+    fn a_database_in_memory_cannot_reach_a_file() {
+        let path = std::env::temp_dir().join(format!("monty-memory-{}.db", std::process::id()));
+        for how in ["attach '{}' as other", "vacuum into '{}'"] {
+            let statement = how.replace("{}", &path.display().to_string());
+            assert!(script(&mut TestHost::new(), &[orders(), text(&statement)]).is_err(), "{how}");
+            assert!(!path.exists(), "{how}");
+        }
+    }
+
+    #[test]
     fn a_closed_database_is_refused() {
-        let db = memory();
+        let db = fresh();
         close(&mut TestHost::new(), &[db.clone()]).unwrap();
         assert_eq!(sql(&db, "select 1", none()).unwrap_err().message, "this database is closed");
     }
 
     #[test]
     fn migrations_run_once_in_order_and_a_broken_one_leaves_no_trace() {
-        let db = memory();
+        let db = fresh();
         let step = |v: f64, up: &str| record([("up", text(up)), ("version", Value::Num(v))]);
         let go = |steps: Vec<Value>| migrate(&mut TestHost::new(), &[db.clone(), Value::list(steps)]);
         let two = step(2.0, "alter table t add column label text");

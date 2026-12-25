@@ -15,11 +15,11 @@ native type _Reader
 ## A file being written a row at a time, from [writer].
 native type Writer
 
-native fn _open[K](path: str, kinds: K, separator: str, header: bool) -> _Reader
+native fn _open[K](path: str, kinds: K, separator: str, header: bool) -> _Reader needs { Fs }
 
 native fn _next(reader: _Reader) -> Json?
 
-native fn _all[K](path: str, kinds: K, separator: str, header: bool) -> Json
+native fn _all[K](path: str, kinds: K, separator: str, header: bool) -> Json needs { Fs }
 
 ## Every row of a file as text. A file without a header gives lists in
 ## place of records.
@@ -66,11 +66,11 @@ native fn parse(text: str, separator: str = ",", header: bool = true) -> Json
 native fn format[R](rows: R[], separator: str = ",") -> str
 
 ## Write records to a file, replacing it, and return how many there were.
-native fn write[R](path: str, rows: R[], separator: str = "") -> num
+native fn write[R](path: str, rows: R[], separator: str = "") -> num needs { Fs }
 
 ## Open a file to write one row at a time with [add]. Nothing is certain to
 ## be on disk until [finish].
-native fn writer(path: str, separator: str = "") -> Writer
+native fn writer(path: str, separator: str = "") -> Writer needs { Fs }
 
 ## Write one record. The first one names the columns.
 native fn add[R](writer: Writer, row: R) -> nil

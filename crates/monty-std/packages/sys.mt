@@ -8,45 +8,45 @@
 #     sys.sh("git rev-parse HEAD")
 
 ## The environment variable [name], or missing when it is unset.
-native fn env(name: str) -> str?
+native fn env(name: str) -> str? needs { Proc }
 
 ## What followed the program's name on the command line.
-native fn args() -> str[]
+native fn args() -> str[] needs { Proc }
 
 ## End the program now with an exit [code], where 0 means it went well.
-native fn exit(code: num where it >= 0) -> nil
+native fn exit(code: num where it >= 0) -> nil needs { Proc }
 
 ## The current working directory.
-native fn cwd() -> str
+native fn cwd() -> str needs { Proc }
 
 ## Write [text] to [path], creating or replacing the file.
-native fn write(path: str, text: str) -> nil
+native fn write(path: str, text: str) -> nil needs { Fs }
 
 ## Whether [path] is there at all, as a file or as a directory.
-native fn exists(path: str) -> bool
+native fn exists(path: str) -> bool needs { Fs }
 
 ## Make [path] a directory, and its parents with it. A directory that is
 ## already there is success, so this needs no guard in front of it.
-native fn mkdir(path: str) -> nil
+native fn mkdir(path: str) -> nil needs { Fs }
 
 ## Move [source] onto [dest], making the parent of [dest] on the way.
 ## An existing [dest] is refused, because the file that would go under
 ## the wheels is not the one the caller named. Ask [exists] first and
 ## pick another name.
-native fn move(source: str, dest: str) -> nil
+native fn move(source: str, dest: str) -> nil needs { Fs }
 
 ## Copy [source] to [dest], under the same rules as [move].
-native fn copy(source: str, dest: str) -> nil
+native fn copy(source: str, dest: str) -> nil needs { Fs }
 
 ## Run [command] through the shell and capture what it did. It is stopped
 ## after two minutes. Never build a command out of text a program was
 ## handed, because the shell runs whatever that text says.
-native fn sh(command: str) -> {code: num, err: str, out: str}
+native fn sh(command: str) -> {code: num, err: str, out: str} needs { Proc }
 
 ## [n] bytes of entropy from the operating system, each 0 to 255. The
 ## in-language distributions are seeded and repeatable on purpose, so a
 ## nonce or key must come from here.
-native fn random(n: num where it >= 1) -> num[]
+native fn random(n: num where it >= 1) -> num[] needs { Random }
 
 ## The MD5 digest of a string's UTF-8 bytes, as lowercase hex. For change
 ## detection, not for security.
@@ -87,7 +87,7 @@ type Choice = {
 ## The values on a command line, ready for `as`. Prints the usage and ends
 ## the program when the line asks for `--help`, and stops with the usage
 ## when the line does not make sense.
-native fn flags(command: Command, args: str[]) -> Json
+native fn flags(command: Command, args: str[]) -> Json needs { Proc }
 
 ## What `--help` prints.
 native fn usage(command: Command) -> str
@@ -96,7 +96,7 @@ native fn usage(command: Command) -> str
 native fn misuse(command: Command, issues: {message: str, path: str}[]) -> str
 
 ## The subcommand a command line asks for, which is its first word.
-native fn choose(name: str, about: str, choices: Choice[], args: str[]) -> str
+native fn choose(name: str, about: str, choices: Choice[], args: str[]) -> str needs { Proc }
 
 # ---- tests ---------------------------------------------------------
 

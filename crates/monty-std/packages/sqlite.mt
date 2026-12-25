@@ -32,12 +32,11 @@ native fn version() -> str
 
 ## Open a database file, creating it if it is not there. Foreign keys are
 ## enforced, and a write waits five seconds for another program's to finish.
-native fn open(path: str) -> Db
+native fn open(path: str) -> Db needs { Fs }
 
-## A database that lives only as long as the program.
-fn memory() -> Db {
-  return open(":memory:")
-}
+## A database that lives only as long as the program. It cannot attach a
+## file, so it reaches nothing outside.
+native fn memory() -> Db
 
 ## Close a database. Using it afterwards is an error.
 native fn close(db: Db) -> nil
