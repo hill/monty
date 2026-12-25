@@ -1,0 +1,379 @@
+//! The server. Threads read and write the sockets, and one queue carries
+//! each request to the interpreter, because a monty value never leaves the
+//! thread that made it.
+
+use super::files;
+use super::message::{write_chunk, write_head, Length, Pairs, Peer, Refusal, Request};
+use crate::wire::fail;
+use monty_vm::native::Host;
+use monty_vm::value::Object;
+use monty_vm::{Error, Result, Value};
+use std::any::Any;
+use std::cell::RefCell;
+use std::io::{self, BufWriter, Write};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
+
+const CONNECTIONS: usize = 256;
+const WAITING: usize = 1024;
+/// Events a slow listener may fall behind by.
+pub const BACKLOG: usize = 64;
+const IDLE: Duration = Duration::from_secs(30);
+const WRITE_TIME: Duration = Duration::from_secs(30);
+const HEARTBEAT: Duration = Duration::from_secs(15);
+const DRAIN: Duration = Duration::from_secs(5);
+
+/// What to send back, in a form that can cross to another thread.
+pub enum Answer {
+    Text { status: u16, headers: Pairs, body: String },
+    File { status: u16, headers: Pairs, path: PathBuf },
+    Events { status: u16, headers: Pairs, from: Receiver<String> },
+}
+
+struct Job {
+    request: Request,
+    reply: SyncSender<Answer>,
+}
+
+struct Shared {
+    stopping: AtomicBool,
+    open: AtomicUsize,
+    body_limit: usize,
+}
+
+/// A stream of events with a program at the other end of it.
+struct Feed {
+    pull: Value,
+    to: SyncSender<String>,
+    /// An event the listener had no room for yet.
+    held: Option<String>,
+}
+
+pub struct Server {
+    shared: Arc<Shared>,
+    addr: SocketAddr,
+    jobs: Receiver<Job>,
+    answer: Value,
+    feeds: RefCell<Vec<Feed>>,
+}
+
+thread_local! {
+    /// Servers this interpreter has to answer for while it waits on anything.
+    static LIVE: RefCell<Vec<Rc<Server>>> = const { RefCell::new(Vec::new()) };
+}
+
+pub struct Handle(pub Rc<Server>);
+
+impl Object for Handle {
+    fn type_name(&self) -> &str {
+        "Server"
+    }
+    fn present(&self) -> String {
+        format!("<Server {}>", self.0.url())
+    }
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+impl Server {
+    pub fn start(host: &str, port: u16, body_limit: usize, answer: Value) -> Result<Rc<Server>> {
+        let addrs: Vec<SocketAddr> = (host, port)
+            .to_socket_addrs()
+            .map_err(|e| Error::new(format!("cannot serve on {host}: {e}"), 0))?
+            .collect();
+        let listener = TcpListener::bind(&addrs[..]).map_err(|e| {
+            let e2 = Error::new(format!("cannot serve on {host}:{port}: {e}"), 0);
+            if e.kind() == io::ErrorKind::AddrInUse { e2.hint("another program has that port, and port 0 picks a free one") } else { e2 }
+        })?;
+        let addr = listener.local_addr().map_err(|e| Error::new(e.to_string(), 0))?;
+        let shared = Arc::new(Shared { stopping: AtomicBool::new(false), open: AtomicUsize::new(0), body_limit });
+        let (queue, jobs) = sync_channel(WAITING);
+        let ours = shared.clone();
+        std::thread::spawn(move || accept(listener, ours, queue));
+        let server = Rc::new(Server { shared, addr, jobs, answer, feeds: RefCell::default() });
+        LIVE.with(|l| l.borrow_mut().push(server.clone()));
+        Ok(server)
+    }
+
+    /// Where a program on this machine reaches it.
+    pub fn url(&self) -> String {
+        format!("http://{}", self.near())
+    }
+
+    fn near(&self) -> SocketAddr {
+        let ip = match self.addr.ip() {
+            IpAddr::V4(ip) if ip.is_unspecified() => Ipv4Addr::LOCALHOST.into(),
+            IpAddr::V6(ip) if ip.is_unspecified() => Ipv6Addr::LOCALHOST.into(),
+            ip => ip,
+        };
+        SocketAddr::new(ip, self.addr.port())
+    }
+
+    /// Answers what is waiting, or waits up to `patience` for something to.
+    pub fn turn(&self, host: &mut dyn Host, patience: Duration) {
+        let moved = self.feed(host);
+        let wait = match () {
+            _ if moved => Duration::ZERO,
+            _ if self.feeds.borrow().is_empty() => patience,
+            _ => patience.min(Duration::from_millis(20)),
+        };
+        let mut next = match self.jobs.recv_timeout(wait) {
+            Ok(job) => Some(job),
+            Err(RecvTimeoutError::Timeout) => None,
+            Err(RecvTimeoutError::Disconnected) => {
+                std::thread::sleep(wait);
+                None
+            }
+        };
+        while let Some(job) = next {
+            let answer = self.answer(host, &job.request);
+            // The visitor may have left while this ran.
+            let _ = job.reply.send(answer);
+            next = match self.jobs.try_recv() {
+                Ok(job) if self.feeds.borrow().is_empty() => Some(job),
+                Ok(job) => {
+                    let _ = job.reply.send(self.answer(host, &job.request));
+                    None
+                }
+                Err(TryRecvError::Empty | TryRecvError::Disconnected) => None,
+            };
+        }
+    }
+
+    fn answer(&self, host: &mut dyn Host, request: &Request) -> Answer {
+        let said = host.call(&self.answer, &[super::request_value(request)]).and_then(|r| self.convert(&r));
+        said.unwrap_or_else(|e| {
+            // The reason is for whoever runs the server, never for a visitor.
+            eprintln!("{} {}: {e}", request.method, request.path);
+            plain(500, "something went wrong")
+        })
+    }
+
+    fn convert(&self, response: &Value) -> Result<Answer> {
+        let (answer, pull) = super::answer_of(response)?;
+        if let Some((pull, to)) = pull {
+            self.feeds.borrow_mut().push(Feed { pull, to, held: None });
+        }
+        Ok(answer)
+    }
+
+    /// Moves every stream on by one event, and says whether any moved.
+    fn feed(&self, host: &mut dyn Host) -> bool {
+        // Taken out first, because pulling an event runs the program, which
+        // may come back here.
+        let feeds = std::mem::take(&mut *self.feeds.borrow_mut());
+        let mut moved = false;
+        for mut feed in feeds {
+            let event = match feed.held.take() {
+                Some(event) => Some(event),
+                None => host
+                    .call(&feed.pull, &[])
+                    .and_then(|v| match v {
+                        Value::Missing => Ok(None),
+                        v => Ok(Some(event(v.as_str()?))),
+                    })
+                    .unwrap_or_else(|e| {
+                        eprintln!("events: {e}");
+                        None
+                    }),
+            };
+            let Some(event) = event else { continue };
+            match feed.to.try_send(event) {
+                Ok(()) => moved = true,
+                Err(TrySendError::Full(event)) => feed.held = Some(event),
+                Err(TrySendError::Disconnected(_)) => continue,
+            }
+            self.feeds.borrow_mut().push(feed);
+        }
+        moved
+    }
+
+    /// Takes no more connections, answers what is in hand, and leaves.
+    pub fn stop(&self, host: &mut dyn Host) {
+        if self.shared.stopping.swap(true, SeqCst) {
+            return;
+        }
+        // The accepting thread is asleep until someone knocks.
+        let _ = TcpStream::connect_timeout(&self.near(), Duration::from_secs(1));
+        self.feeds.borrow_mut().clear();
+        let deadline = Instant::now() + DRAIN;
+        while self.shared.open.load(SeqCst) > 0 && Instant::now() < deadline {
+            self.turn(host, Duration::from_millis(10));
+        }
+        LIVE.with(|l| l.borrow_mut().retain(|s| !std::ptr::eq(&**s, self)));
+    }
+
+    /// Serves until the program is told to stop from outside.
+    pub fn run(&self, host: &mut dyn Host) -> Result<()> {
+        let quit = interrupts()?;
+        quit.store(false, SeqCst);
+        while !quit.load(SeqCst) && !self.shared.stopping.load(SeqCst) {
+            self.turn(host, Duration::from_millis(100));
+        }
+        quit.store(true, SeqCst);
+        self.stop(host);
+        Ok(())
+    }
+}
+
+/// A flag that ctrl-c raises. While it is already up, the signal does what it
+/// does in any other program and ends it.
+fn interrupts() -> Result<&'static Arc<AtomicBool>> {
+    use signal_hook::consts::{SIGINT, SIGTERM};
+    static FLAG: OnceLock<std::result::Result<Arc<AtomicBool>, String>> = OnceLock::new();
+    let flag = FLAG.get_or_init(|| {
+        let flag = Arc::new(AtomicBool::new(true));
+        for signal in [SIGINT, SIGTERM] {
+            signal_hook::flag::register_conditional_default(signal, flag.clone())
+                .and_then(|_| signal_hook::flag::register(signal, flag.clone()))
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(flag)
+    });
+    flag.as_ref().map_err(|e| Error::new(format!("cannot listen for ctrl-c: {e}"), 0))
+}
+
+/// Runs `work` away from the interpreter while it goes on answering for its
+/// own servers, so a program may call a service it is itself providing.
+pub fn while_serving<T: Send + 'static>(host: &mut dyn Host, work: impl FnOnce() -> T + Send + 'static) -> Result<T> {
+    let live: Vec<Rc<Server>> = LIVE.with(|l| l.borrow().clone());
+    if live.is_empty() {
+        return Ok(work());
+    }
+    let (done, result) = sync_channel(1);
+    std::thread::spawn(move || done.send(work()));
+    let patience = Duration::from_millis(1);
+    loop {
+        for server in &live {
+            server.turn(host, patience);
+        }
+        match result.try_recv() {
+            Ok(out) => return Ok(out),
+            Err(TryRecvError::Empty) => {}
+            Err(TryRecvError::Disconnected) => return fail("the request stopped without an answer"),
+        }
+    }
+}
+
+/// One server-sent event. The data is JSON, which never holds a bare line
+/// break, so it is always one line.
+pub fn event(data: &str) -> String {
+    format!("data: {}\n\n", data.replace(['\r', '\n'], " "))
+}
+
+pub fn plain(status: u16, message: &str) -> Answer {
+    let body = serde_json::json!({ "error": message }).to_string();
+    Answer::Text { status, headers: vec![("content-type".into(), "application/json".into())], body }
+}
+
+fn accept(listener: TcpListener, shared: Arc<Shared>, queue: SyncSender<Job>) {
+    for stream in listener.incoming() {
+        if shared.stopping.load(SeqCst) {
+            return;
+        }
+        let Ok(stream) = stream else {
+            // Out of file handles, most likely, and trying at once only spins.
+            std::thread::sleep(Duration::from_millis(50));
+            continue;
+        };
+        let _ = stream.set_write_timeout(Some(WRITE_TIME));
+        let _ = stream.set_nodelay(true);
+        if shared.open.fetch_add(1, SeqCst) >= CONNECTIONS {
+            shared.open.fetch_sub(1, SeqCst);
+            let _ = respond(&stream, &Request::default(), plain(503, "too many connections"), false, &shared);
+            continue;
+        }
+        let (ours, queue) = (Open(shared.clone()), queue.clone());
+        // A thread that cannot start drops its connection with it.
+        let _ = std::thread::Builder::new().spawn(move || converse(stream, &ours.0, &queue));
+    }
+}
+
+/// Counts a connection for as long as it lives, however its thread ends.
+struct Open(Arc<Shared>);
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.0.open.fetch_sub(1, SeqCst);
+    }
+}
+
+fn converse(stream: TcpStream, shared: &Shared, queue: &SyncSender<Job>) {
+    let mut peer = Peer::new(stream);
+    while peer.wait(IDLE, || shared.stopping.load(SeqCst)) {
+        let request = match peer.request(shared.body_limit) {
+            Ok(request) => request,
+            Err(Refusal::Gone) => return,
+            Err(Refusal::Status(status, why)) => {
+                let _ = respond(&peer.stream, &Request::default(), plain(status, why), false, shared);
+                return linger(peer.stream);
+            }
+        };
+        let (reply, answer) = sync_channel(1);
+        let keep = request.keep_alive;
+        let answer = match queue.try_send(Job { request: request.clone(), reply }) {
+            Ok(()) => answer.recv().unwrap_or_else(|_| plain(503, "the server is stopping")),
+            Err(_) => plain(503, "the server is busy"),
+        };
+        let keep = keep && !shared.stopping.load(SeqCst) && !matches!(answer, Answer::Events { .. });
+        if respond(&peer.stream, &request, answer, keep, shared).is_err() || !keep {
+            return;
+        }
+    }
+}
+
+/// Reads off what is still arriving, briefly. Closing on unread bytes resets
+/// the connection, and the visitor would never see why it was refused.
+fn linger(mut stream: TcpStream) {
+    let _ = stream.shutdown(std::net::Shutdown::Write);
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
+    let deadline = Instant::now() + Duration::from_secs(1);
+    let mut sink = [0u8; 16 * 1024];
+    while Instant::now() < deadline && matches!(io::Read::read(&mut stream, &mut sink), Ok(n) if n > 0) {}
+}
+
+fn respond(stream: &TcpStream, request: &Request, answer: Answer, keep: bool, shared: &Shared) -> io::Result<()> {
+    let mut to = BufWriter::new(stream);
+    let bodiless = request.method == "HEAD";
+    match answer {
+        Answer::Text { status, headers, body } => {
+            let never = status < 200 || status == 204 || status == 304;
+            let length = if never { Length::None } else { Length::Known(body.len() as u64) };
+            write_head(&mut to, status, &headers, length, keep)?;
+            if !bodiless && !never {
+                to.write_all(body.as_bytes())?;
+            }
+        }
+        Answer::File { status, headers, path } => files::send(&mut to, request, &path, status, headers, keep)?,
+        Answer::Events { status, headers, from } => {
+            write_head(&mut to, status, &headers, Length::Chunked, false)?;
+            to.flush()?;
+            if !bodiless {
+                stream_events(&mut to, &from, shared)?;
+            }
+        }
+    }
+    to.flush()
+}
+
+fn stream_events(to: &mut impl Write, from: &Receiver<String>, shared: &Shared) -> io::Result<()> {
+    let mut quiet = Instant::now();
+    while !shared.stopping.load(SeqCst) {
+        match from.recv_timeout(Duration::from_millis(250)) {
+            Ok(event) => write_chunk(to, event.as_bytes())?,
+            // A remark is the only way to learn that a silent listener left.
+            Err(RecvTimeoutError::Timeout) if quiet.elapsed() >= HEARTBEAT => write_chunk(to, b": \n\n")?,
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+        to.flush()?;
+        quiet = Instant::now();
+    }
+    to.write_all(b"0\r\n\r\n")
+}
