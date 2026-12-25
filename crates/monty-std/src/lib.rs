@@ -2,12 +2,14 @@
 //! under `packages/` and a Rust module holding its native half.
 
 pub mod bio;
+mod chroma;
 pub mod csv;
 mod flags;
 pub mod http;
 pub mod linalg;
 pub mod math;
 pub mod plot;
+pub mod robot;
 pub mod sqlite;
 pub mod stats;
 pub mod sys;
@@ -27,4 +29,6 @@ pub static PACKAGES: &[&Package] = &[
     &bio::PACKAGE,
     &sys::PACKAGE,
     &web::PACKAGE,
+    &chroma::PACKAGE,
+    &robot::PACKAGE,
 ];
