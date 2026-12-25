@@ -10,6 +10,10 @@ use crate::Callee;
 use monty_syntax::ast::*;
 use std::rc::Rc;
 
+/// The methods that change their receiver in place.
+const CHANGES: [(&str, &str); 5] =
+    [("T[]", "push"), ("Map[K, V]", "remove"), ("Set[T]", "add"), ("Set[T]", "remove"), ("Table[T]", "push")];
+
 /// What a type variable of the table stands for in one call.
 type Bound = Vec<(&'static str, Ty)>;
 
@@ -315,10 +319,19 @@ impl Checker {
             if let Some(service) = reaches(sig.key, sig.name) {
                 self.reach(service, node.into());
             }
+            if CHANGES.contains(&(sig.key, sig.name)) {
+                self.unchanged(node.into(), name, obj, true);
+            }
             let t = self.table_method(node, &ot, sig, args);
             return self.resolve(&t);
         }
-        if let Some((callee, t)) = self.package_method(node, &raw, name) {
+        // A test on a field narrows the record, which is still what it was
+        // declared to be.
+        let found = self.package_method(node, &raw, name).or_else(|| {
+            let declared = self.declared(obj)?;
+            self.package_method(node, &self.resolve(&declared), name)
+        });
+        if let Some((callee, t)) = found {
             self.callee(node, callee);
             return self.apply(node, &t, args, Some((obj, &raw)));
         }
@@ -366,12 +379,14 @@ impl Checker {
             let Some(t) = self.takes(&b.ty, raw, &types) else { continue };
             let shown = format!("{}.{name}", m.key.rsplit([':', '/']).next().unwrap_or(&m.key).trim_end_matches(".mt"));
             self.mention(&shown, &b.needs, None, node.into());
+            self.may_run(b);
             return Some((Callee::Function { module: m.key.clone(), name: name.into() }, t));
         }
         let b = self.scopes[0].get(name).cloned()?;
         let types: Vec<Ty> = self.types.defs.iter().filter(|d| !d.name.contains('.')).map(|d| d.ty.clone()).collect();
         let t = self.takes(&b.ty, raw, &types.iter().collect::<Vec<_>>())?;
         self.mention(name, &b.needs, b.def, node.into());
+        self.may_run(&b);
         Some((Callee::Function { module: "".into(), name: name.into() }, t))
     }
 

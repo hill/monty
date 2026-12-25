@@ -44,7 +44,7 @@ fn build_prelude() -> Prelude {
             f.meta.names = vec!["files".into()];
         }
         let at = Span { line: 0, col: 0, end: 0 };
-        values.insert("MemFs".into(), Binding::new(ty, at));
+        values.insert("MemFs".into(), Binding { writes: Some(Rc::default()), ..Binding::new(ty, at) });
     }
     Prelude { values, host }
 }
@@ -187,7 +187,9 @@ impl Checker {
     pub(crate) fn layer_def(&mut self, def: &LayerDef, pos: Pos) {
         let Some((service, params)) = self.layer_type(def, pos) else { return };
         let own = self.w.effects.def_at(pos.line, pos.col);
-        let frame = crate::checker::Frame { ret: None, yields: None, def: own, provided: vec![], blocked: vec![] };
+        self.w.effects.answers(service.name.clone(), own);
+        let depth = self.scopes.len();
+        let frame = crate::checker::Frame { ret: None, yields: None, def: own, provided: vec![], blocked: vec![], depth };
         self.w.frames.push(frame);
         self.in_scope(Scope::default(), |c| {
             c.bind_params(&def.params, &params);
@@ -250,11 +252,39 @@ impl Checker {
             self.w.subst.rollback(mark);
             let (want, have) = (self.pretty(&want), self.pretty(&have));
             self.error(sig.pos, format!("{}'s {} wants {want}, got {have}", def.name, sig.name));
+            return;
         }
+        self.same_names(def, op, &want);
+    }
+
+    /// A caller names the arguments as the service does, so a layer with other
+    /// names for two of one type could take each for the other. A leading
+    /// underscore says the layer does not read it.
+    fn same_names(&mut self, def: &LayerDef, op: &FnDef, want: &Ty) {
+        let Type::Fn(want) = &**want else { return };
+        let have = &op.sig.params;
+        let alone = |i: usize| want.params.iter().enumerate().all(|(j, t)| i == j || *t != want.params[i]);
+        let names = || want.meta.names.iter().enumerate();
+        let safe = |(p, (i, n)): (&Param, (usize, &Name))| {
+            let moved = names().any(|(j, other)| i != j && *p.name == **other);
+            p.pattern.is_some() || p.name.starts_with('_') || *p.name == **n || !moved && alone(i)
+        };
+        if have.iter().zip(names()).all(safe) {
+            return;
+        }
+        let own = have.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
+        let names = want.meta.names.iter().map(|n| &**n).collect::<Vec<_>>().join(", ");
+        let (layer, name, service) = (&def.name, &op.sig.name, &def.service);
+        self.error_try(
+            op.sig.pos,
+            format!("{layer}'s {name} calls its parameters {own}, and {service} calls them {names}"),
+            format!("fn {name}({names})"),
+        );
     }
 
     pub(crate) fn provide(&mut self, layers: &[Expr], body: &[Stmt], expected: Option<&Ty>) -> Ty {
         let before = self.frame().provided.len();
+        let from = self.w.heard.len();
         for layer in layers {
             let t = self.expr(layer);
             let t = self.resolve(&t);
@@ -278,6 +308,13 @@ impl Checker {
                     self.error(layer, format!("provide wants a layer, got {shown}"));
                 }
             }
+        }
+        if let (Some(first), true) = (layers.first(), self.w.heard.len() > from) {
+            let ran = self.w.heard[from..].to_vec();
+            let line = first.pos.line;
+            self.end_proofs(&ran, &|path| {
+                format!("the layer on line {line} can change {path}, so take its value first")
+            });
         }
         self.frame().blocked.push("a provide block");
         let t = self.in_scope(Scope::default(), |c| c.block_value(body, expected));
@@ -397,6 +434,7 @@ impl Checker {
                     f.meta.names = params.iter().map(|(n, _)| n.as_str().into()).collect();
                 }
                 self.bind(name, &ty, pos.line, pos.col);
+                self.writes_nothing(name);
             }
         }
     }

@@ -4,7 +4,8 @@
 
 use crate::algebra::short;
 use crate::types::Name;
-use rustc_hash::FxHashMap;
+use crate::writes::Writes;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::BTreeMap;
 
 pub type DefId = usize;
@@ -42,6 +43,10 @@ struct Def {
     events: Vec<Event>,
     /// What a written `needs` lists, and where. Callers go by the list.
     declared: Option<(Vec<Name>, Span)>,
+    /// What the body writes by itself.
+    writes: Writes,
+    /// The body runs as somebody takes from a stream.
+    waits: bool,
 }
 
 /// Keyed by service, the event that reaches it first.
@@ -57,6 +62,8 @@ pub struct Effects {
     /// own positions start again from 1.
     pub region: u32,
     solved: Vec<Needs>,
+    /// The layers that answer each service.
+    layers: Vec<(Name, DefId)>,
 }
 
 /// A service reached where nothing answers it.
@@ -94,10 +101,60 @@ impl Effects {
     pub fn forget(&mut self) {
         self.defs.iter_mut().for_each(|d| *d = Def::default());
         self.solved.clear();
+        self.layers.clear();
     }
 
     pub fn declare(&mut self, id: DefId, needs: Vec<Name>, span: Span) {
         self.defs[id].declared = Some((needs, span));
+    }
+
+    pub(crate) fn writes(&mut self, id: DefId) -> &mut Writes {
+        &mut self.defs[id].writes
+    }
+
+    pub(crate) fn waits(&mut self, id: DefId) {
+        self.defs[id].waits = true;
+    }
+
+    pub(crate) fn answers(&mut self, service: Name, id: DefId) {
+        self.layers.push((service, id));
+    }
+
+    /// Everything each function can write, calls followed. `services` and
+    /// `streams` arrive holding what other modules add to them.
+    pub(crate) fn solve_writes(&self, services: &mut FxHashMap<Name, Writes>, streams: &mut Writes) -> Vec<Writes> {
+        let mut out: Vec<Writes> = self.defs.iter().map(|d| d.writes.clone()).collect();
+        let quiet = Writes::default();
+        if *streams == quiet && services.values().chain(&out).all(|w| *w == quiet) {
+            return out;
+        }
+        loop {
+            let mut grew = false;
+            for (service, id) in &self.layers {
+                grew |= services.entry(service.clone()).or_default().merge(&out[*id]);
+            }
+            for (id, _) in self.defs.iter().enumerate().filter(|(_, d)| d.waits) {
+                grew |= streams.merge(&out[id]);
+            }
+            for (id, def) in self.defs.iter().enumerate() {
+                let mut own = std::mem::take(&mut out[id]);
+                let mut met = FxHashSet::default();
+                for event in &def.events {
+                    match &event.reach {
+                        Reach::Def(d) if *d != id && met.insert(*d) => grew |= own.merge_call(&out[*d], id),
+                        Reach::Service(s) => grew |= services.get(s).is_some_and(|w| own.merge_call(w, id)),
+                        Reach::Def(_) => {}
+                    }
+                }
+                if own.streams {
+                    grew |= own.merge_call(streams, id);
+                }
+                out[id] = own;
+            }
+            if !grew {
+                return out;
+            }
+        }
     }
 
     pub fn reach_service(&mut self, from: DefId, service: Name, via: Option<Name>, provided: &[Name], span: Span) {

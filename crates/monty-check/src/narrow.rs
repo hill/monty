@@ -35,9 +35,11 @@ impl Checker {
             // The right side is only asked once the left one has answered, so
             // it builds on what that proved.
             ExprKind::Binary(op @ (BinOp::And | BinOp::Or), a, b) => {
-                let (yes, no) = self.narrowing(a);
                 let is_and = *op == BinOp::And;
-                let mut kept = if is_and { yes } else { no };
+                let mut kept = self.w.survived.get(&cond.id).cloned().unwrap_or_else(|| {
+                    let (yes, no) = self.narrowing(a);
+                    if is_and { yes } else { no }
+                });
                 let (yes, no) = self.in_scope(kept.clone(), |c| c.narrowing(b));
                 kept.extend(if is_and { yes } else { no });
                 if is_and { (kept, Scope::default()) } else { (Scope::default(), kept) }
@@ -58,6 +60,7 @@ impl Checker {
                 let (Some(present), Some(absent)) = (under(true), under(false)) else {
                     return Default::default();
                 };
+                self.proves(root);
                 if *op == BinOp::Eq { (absent, present) } else { (present, absent) }
             }
             _ => Default::default(),
@@ -95,6 +98,15 @@ impl Checker {
         Some(t)
     }
 
+    /// The type a narrowed record has for anything that keeps it. A proof about
+    /// one of its fields belongs to the name that was tested, and whoever else
+    /// holds the record would not hear of it ending.
+    pub(crate) fn given_away(&self, node: &Expr) -> Option<Ty> {
+        let t = self.resolve(&self.declared(node)?);
+        let whole = if let Type::Opt(inner) = &*t { self.resolve(inner) } else { t };
+        (matches!(*whole, Type::Record(_)) && matches!(*self.resolve(&self.type_at(node)), Type::Record(_))).then_some(whole)
+    }
+
     /// The type an assignment to a name or a field is judged against. A value
     /// that only fits the declared one puts an end to what was proved.
     pub(crate) fn assignable_slot(&mut self, target: &Expr, value: &Expr, have: &Ty, now: &Ty) -> Ty {
@@ -128,6 +140,7 @@ impl Checker {
         }
         let declared = Some(b.declared.clone().unwrap_or_else(|| b.ty.clone()));
         self.declare(name, Binding { ty: inner.clone(), declared, ..b });
+        self.proves(name);
     }
 
     fn narrowed(&self) -> Narrowed {
@@ -145,6 +158,34 @@ impl Checker {
             }
         }
         changed
+    }
+
+    /// Leaves each name with only what it and the end of a branch agree on.
+    pub(crate) fn lose(&mut self, lost: Narrowed) {
+        for (i, name, b) in lost {
+            let Some(now) = self.scopes.get(i).and_then(|s| s.get(&name)).map(|s| s.ty.clone()) else { continue };
+            let ty = b.declared.as_ref().map_or_else(|| b.ty.clone(), |d| self.common(&now, &b.ty, d));
+            if let Some(slot) = self.scopes[i].get_mut(&name) {
+                slot.ty = ty;
+            }
+        }
+    }
+
+    /// What two narrowings of one declared type both prove.
+    fn common(&self, a: &Ty, b: &Ty, declared: &Ty) -> Ty {
+        let (a, b, declared) = (self.resolve(a), self.resolve(b), self.resolve(declared));
+        if a == b {
+            return a;
+        }
+        let whole = if let Type::Opt(inner) = &*declared { self.resolve(inner) } else { declared.clone() };
+        let (Type::Record(x), Type::Record(y), Type::Record(d)) = (&*a, &*b, &*whole) else { return declared };
+        let mut fields = d.fields.clone();
+        for f in &mut fields {
+            if let (Some(x), Some(y)) = (x.get(&f.name), y.get(&f.name)) {
+                f.ty = self.common(&x.ty, &y.ty, &f.ty);
+            }
+        }
+        Rc::new(Type::Record(RecordType { fields }))
     }
 
     /// Checks one of several alternatives. What it disproved comes back, and
@@ -181,7 +222,7 @@ impl Checker {
             if lost.is_empty() {
                 return;
             }
-            self.put_back(lost);
+            self.lose(lost);
             let out = &mut self.w.out;
             out.diags.truncate(said.0);
             out.occs.truncate(said.1);

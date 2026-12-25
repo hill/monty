@@ -6,10 +6,13 @@ use crate::algebra::{self, contains_param, erase, list, nil, stream, text, var, 
 use crate::effects::{DefId, Effects, Span, TOP};
 use crate::exhaustive::check_match;
 use crate::loader::{Loader, Module, Target};
+use crate::narrow::Narrowed;
 use crate::pred::{literal_misfit, Const};
+use crate::print;
 use crate::recursion::{ties, Tie};
 use crate::services::{prelude, Prelude};
 use crate::types::*;
+use crate::writes::{Ended, Facts, Ran, Site, Writes};
 use crate::{Built, Callee, Checked, Diag, HoleFact, Occ, OccKind};
 use monty_syntax::ast::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -18,6 +21,10 @@ use std::rc::Rc;
 
 pub(crate) const EVIDENCE_HINT: &str = "if p(d) > 0.9 { } or if (d) @ 0.9 { }";
 pub(crate) const JSON_HINT: &str = "raw as Receipt, or let value, issues = raw as Receipt";
+
+/// How often one file may be read. Each reading after the first knows more
+/// writes than the one before it, and code that needs a third is rare.
+const WALKS: usize = 5;
 
 /// A name in scope, and where it was declared.
 #[derive(Debug, Clone)]
@@ -36,6 +43,10 @@ pub struct Binding {
     pub(crate) row_copy: bool,
     /// The type came from the value, with none written beside it.
     pub(crate) inferred: bool,
+    /// What calling it can write, for a function whose body is elsewhere.
+    pub(crate) writes: Option<Rc<Writes>>,
+    /// The function this is a parameter of.
+    pub(crate) param: Option<DefId>,
 }
 
 impl Binding {
@@ -50,6 +61,8 @@ impl Binding {
             def: None,
             row_copy: false,
             inferred: false,
+            writes: None,
+            param: None,
         }
     }
 }
@@ -100,11 +113,13 @@ pub(crate) struct Frame {
     pub provided: Vec<Name>,
     /// The construct in the way of a yield, innermost last.
     pub blocked: Vec<&'static str>,
+    /// How many scopes were open around it.
+    pub depth: usize,
 }
 
 impl Frame {
     fn top() -> Self {
-        Frame { ret: None, yields: None, def: TOP, provided: vec![], blocked: vec![] }
+        Frame { ret: None, yields: None, def: TOP, provided: vec![], blocked: vec![], depth: 0 }
     }
 }
 
@@ -154,6 +169,23 @@ pub(crate) struct Walk {
     pub lenient: FxHashSet<NodeId>,
     /// Whether the loop being checked has a break so far.
     breaks: bool,
+    /// What the statement being checked has run so far.
+    pub heard: Vec<Ran>,
+    /// Every name a test or an assignment has narrowed.
+    pub proven: Vec<Name>,
+    /// The proofs each call left standing.
+    pub trusted: Vec<(Vec<Ran>, Narrowed)>,
+    pub ended: Vec<Ended>,
+    /// Why something this statement read may be missing.
+    pub lapsed: Option<String>,
+    /// Every variable assigned, whoever does it.
+    pub assigned: FxHashMap<Site, bool>,
+    /// What an earlier walk found out about each function.
+    pub facts: Option<Rc<Facts>>,
+    /// The same from this walk, once it is over.
+    pub solved: Option<Rc<Facts>>,
+    /// What still holds after the right side of each `and` and `or` has run.
+    pub survived: FxHashMap<NodeId, Scope>,
     hooks: Vec<(bool, Block)>,
     tests: FxHashSet<String>,
 }
@@ -178,6 +210,15 @@ impl Walk {
             printed: None,
             lenient: Default::default(),
             breaks: false,
+            heard: vec![],
+            proven: vec![],
+            trusted: vec![],
+            ended: vec![],
+            lapsed: None,
+            assigned: FxHashMap::default(),
+            facts: None,
+            solved: None,
+            survived: FxHashMap::default(),
             hooks: vec![],
             tests: FxHashSet::default(),
         }
@@ -370,10 +411,21 @@ impl Checker {
         let mut effects = std::mem::replace(&mut self.w, Walk::new()).effects;
         // The same ids serve the real pass, so a call to a function further
         // down points at the body it is about to have.
-        effects.forget();
-        self.w.effects = effects;
-        for stmt in stmts {
-            self.stmt(stmt);
+        let saved = self.save();
+        let mut facts = None;
+        for again in (0..WALKS).rev() {
+            effects.forget();
+            self.w = Walk::new();
+            (self.w.effects, self.w.facts) = (effects, facts);
+            for stmt in stmts {
+                self.stmt(stmt);
+            }
+            facts = self.learned().filter(|_| again > 0);
+            if facts.is_none() {
+                break;
+            }
+            effects = std::mem::take(&mut self.w.effects);
+            self.restore(saved.clone());
         }
         self.w.effects.solve();
         let before = self.w.out.diags.len();
@@ -382,6 +434,7 @@ impl Checker {
             self.w.out.diags.sort_by_key(|d| d.line);
         }
         self.settle();
+        self.settle_writes();
         std::mem::take(&mut self.w.out)
     }
 
@@ -412,6 +465,16 @@ impl Checker {
             let Type::Module(m) = &*b.ty else { continue };
             if let Some(d) = derived.iter().find(|d| d.id == m.name) {
                 b.ty = d.module();
+            }
+        }
+    }
+
+    fn settle_writes(&mut self) {
+        let Some(facts) = self.w.solved.take() else { return };
+        let Checker { scopes, derived, .. } = self;
+        for b in scopes[0].values_mut().chain(derived.iter_mut().flat_map(|d| d.scope.values_mut())) {
+            if let Some(writes) = b.def.and_then(|d| facts.defs.get(d)) {
+                b.writes = Some(Rc::new(writes.clone()));
             }
         }
     }
@@ -489,6 +552,10 @@ impl Checker {
         values.sort_by_key(|(_, b)| (b.line, b.col));
         for (_, b) in &mut values {
             b.def = None;
+            // Another file can assign none of this one's variables.
+            if let Some(w) = b.writes.as_mut().filter(|w| !w.vars.is_empty()) {
+                Rc::make_mut(w).vars.clear();
+            }
         }
         values.retain(|(n, _)| !n.starts_with('_'));
         let own = self.types.defs.into_iter().filter(|d| !d.name.contains('.') && !d.name.starts_with('_'));
@@ -543,6 +610,7 @@ impl Checker {
             Some((name, derive)) => (*derive, format!("what @derive wrote for {name} does not check: {message}")),
             None => (at, message),
         };
+        let hint = self.lapse(&message).or(hint);
         self.w.out.diags.push(Diag { line: at.line, col: at.col, end: at.end, message, hint, cycle: false });
         var()
     }
@@ -634,6 +702,7 @@ impl Checker {
             None => {
                 for need in needs {
                     self.w.effects.reach_service(frame.def, need.clone(), Some(name.into()), &frame.provided, at);
+                    self.w.heard.push(Ran::Service(need.clone()));
                 }
             }
         }
@@ -644,6 +713,7 @@ impl Checker {
         let at = self.place(at);
         let frame = self.w.frames.last().expect("the top level is always there");
         self.w.effects.reach_service(frame.def, service.into(), None, &frame.provided, at);
+        self.w.heard.push(Ran::Service(service.into()));
     }
 
     // ── fitting a value to a slot ──────────────────────────────────────
@@ -681,6 +751,12 @@ impl Checker {
                 let have = self.type_at(item);
                 self.expect(item, &have, row, what);
             }
+            return;
+        }
+        if let Some(whole) = self.given_away(node).filter(|_| self.w.subst.assignable(src, &want)) {
+            let (path, want, whole) = (print::expr(node), self.pretty(&want), self.pretty(&whole));
+            let hint = format!("a copy keeps what the test found, {{...{path}}}");
+            self.error_try(at, format!("{what} wants {want}, and {path} is {whole} to whoever holds it next"), hint);
             return;
         }
         let message = format!("{what} wants {}, got {}", self.pretty(&want), self.pretty(src));
@@ -838,6 +914,7 @@ impl Checker {
             }
             // A narrowed name is still what it was declared to be.
             _ => {
+                let have = self.given_away(node).unwrap_or(have);
                 self.w.subst.assignable(&have, &want)
                     || self.declared(node).is_some_and(|t| self.w.subst.assignable(&t, &want))
             }
@@ -953,6 +1030,13 @@ impl Checker {
     }
 
     pub(crate) fn stmt(&mut self, s: &Stmt) {
+        let (heard, lapsed) = (self.w.heard.len(), self.w.lapsed.take());
+        self.stmt_in(s);
+        self.w.heard.truncate(heard);
+        self.w.lapsed = lapsed;
+    }
+
+    fn stmt_in(&mut self, s: &Stmt) {
         // A derive's doc comments repeat the reader's own, already checked where
         // they were written.
         if let Some(doc) = s.doc.as_ref().filter(|_| self.w.inside.is_none()) {
@@ -993,8 +1077,12 @@ impl Checker {
                 let seq = self.expr(iter);
                 let elem = self.loop_element(s.pos.into(), &seq, false);
                 let rows = matches!(*self.resolve(&seq), Type::Table(_));
+                let streams = matches!(*self.resolve(&seq), Type::Stream(_));
                 let breaks = self.w.breaks;
                 self.looped(|c| {
+                    if streams {
+                        c.next_value(line);
+                    }
                     c.in_scope(Scope::default(), |c| {
                         c.bind_pattern(target, &elem, false, &[]);
                         if let (true, PatternKind::Bind(name)) = (rows, &target.kind) {
@@ -1043,6 +1131,7 @@ impl Checker {
                     None => native_needs(&self.key, &sig.name),
                 };
                 self.set_needs(&sig.name, needs);
+                self.writes_nothing(&sig.name);
             }
             StmtKind::Foreign { decls, .. } => decls.iter().for_each(|d| self.foreign(d)),
             StmtKind::Expr(e) => {
@@ -1060,6 +1149,13 @@ impl Checker {
         }
     }
 
+    /// Notes that a name's function is not written in the language, and only
+    /// ever writes through a function handed to it.
+    pub(crate) fn writes_nothing(&mut self, name: &str) {
+        let scope = self.scopes.last_mut().expect("the top level never closes");
+        scope.get_mut(name).into_iter().for_each(|b| b.writes = Some(Rc::default()));
+    }
+
     /// A name unique across modules. A program's own names stand alone.
     pub(crate) fn identity(&self, name: &str) -> Name {
         if self.key.is_empty() { name.into() } else { format!("{}::{name}", self.key).into() }
@@ -1075,24 +1171,34 @@ impl Checker {
                     self.w.out.coercions.insert(value.id, want.clone());
                 } else {
                     self.expect_beside(value, &have, &want, &format!("let {name}"));
+                    self.remembers(s.pos.into(), name, value, &want);
                 }
                 want
             }
             None => self.expr(value),
         };
         // A second name for a function reaches what the function does.
-        let (needs, def) = match &value.kind {
-            ExprKind::Name(n) => self.lookup(n).map(|b| (b.needs.clone(), b.def)).unwrap_or_default(),
-            ExprKind::Fn(_) => (vec![], Some(self.w.effects.def_at(value.pos.line, value.pos.col))),
+        let (needs, def, writes) = match &value.kind {
+            ExprKind::Name(n) => {
+                self.lookup(n).map(|b| (b.needs.clone(), b.def, b.writes.clone())).unwrap_or_default()
+            }
+            ExprKind::Fn(_) => (vec![], Some(self.w.effects.def_at(value.pos.line, value.pos.col)), None),
             _ => match &*self.resolve(&bound) {
-                Type::Fn(f) => (f.needs.clone(), None),
-                _ => (vec![], None),
+                Type::Fn(f) => (f.needs.clone(), None, None),
+                _ => (vec![], None, None),
             },
         };
         self.bind(name, &bound, s.pos.line, s.pos.col);
         let scope = self.scopes.last_mut().expect("the top level never closes");
         if let Some(b) = scope.get_mut(name) {
-            (b.needs, b.def, b.inferred) = (needs, def, ty.is_none());
+            (b.needs, b.def, b.writes, b.inferred) = (needs, def, writes, ty.is_none());
+        }
+        // A second name for a narrowed record is proved no longer than the
+        // first, since they are one record.
+        if let (None, Some(declared), Type::Record(_)) = (ty, self.declared(value), &*self.resolve(&bound)) {
+            self.proves(name);
+            let scope = self.scopes.last_mut().expect("the top level never closes");
+            scope.get_mut(name).into_iter().for_each(|b| b.declared = Some(declared.clone()));
         }
     }
 
@@ -1187,6 +1293,10 @@ impl Checker {
         if !self.w.tests.insert(name.into()) {
             self.error(s.pos, format!("duplicate test name '{name}'"));
         }
+        self.later(s.pos.into(), |c| c.test_body(s, cases, body));
+    }
+
+    fn test_body(&mut self, s: &Stmt, cases: Option<&(Pattern, Expr)>, body: &[Stmt]) {
         self.in_scope(Scope::default(), |c| {
             if let Some((target, cases)) = cases {
                 let seq = c.expr(cases);
@@ -1327,11 +1437,18 @@ impl Checker {
         }
         if with_body {
             let generator = yields.is_some();
-            let frame = Frame { ret: Some(ret.clone()), yields, def: h.def, provided: vec![], blocked: vec![] };
+            let depth = self.scopes.len();
+            let frame = Frame { ret: Some(ret.clone()), yields, def: h.def, provided: vec![], blocked: vec![], depth };
             self.w.frames.push(frame);
-            self.in_scope(Scope::default(), |c| {
-                c.bind_params(h.params, &params);
-                c.stmts(body);
+            if generator {
+                self.w.effects.waits(h.def);
+            }
+            self.later(h.at, |c| {
+                c.in_scope(Scope::default(), |c| {
+                    c.bind_params(h.params, &params);
+                    c.lend_params(h.params, h.def);
+                    c.stmts(body);
+                });
             });
             self.w.frames.pop();
             let settled = self.resolve(&ret);
@@ -1386,6 +1503,14 @@ impl Checker {
                 Some(pattern) => self.bind_pattern(pattern, t, false, &[]),
                 None => self.bind(&p.name, t, p.pos.line, p.pos.col),
             }
+        }
+    }
+
+    /// Marks the parameters that hold a function as the caller's to answer for.
+    fn lend_params(&mut self, params: &[Param], def: DefId) {
+        let scope = self.scopes.last_mut().expect("the top level never closes");
+        for p in params {
+            scope.get_mut(p.name.as_str()).into_iter().for_each(|b| b.param = Some(def));
         }
     }
 
@@ -1451,10 +1576,10 @@ impl Checker {
         // agree on holds.
         let (then_leaves, other_leaves) = (self.leaves(then), other.is_some_and(|o| self.leaves(o)));
         if !then_leaves {
-            self.put_back(then_lost);
+            self.lose(then_lost);
         }
         if !other_leaves {
-            self.put_back(other_lost);
+            self.lose(other_lost);
         }
         let known = match (then_leaves, other_leaves) {
             (true, false) => other_end,
@@ -1544,7 +1669,7 @@ impl Checker {
                 }
             }
         }
-        self.put_back(lost);
+        self.lose(lost);
         self.frame().blocked.pop();
         let result = self.arms_agree(arms, &types);
         if patterns_ok && !matches!(*self.resolve(&st), Type::Var(_)) {

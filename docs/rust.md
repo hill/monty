@@ -303,6 +303,24 @@ test "the top has no boss" {
     `{b: 5, ...t}` is refused, because `t` may hold a `b` its type leaves out.
 15. A layer uses the operation's parameter names. It may rename one that no other
     parameter shares a type with, and a leading underscore marks one it ignores.
+10. A proof ends when something may undo it. Writing `r.v` ends what is known of
+    the field `v` of every record, because `r` may be another name for the same
+    one. A call ends whatever the function can write, and calls inside it count.
+    A builtin, a package's native function and a function that writes no such
+    field leave every proof standing. A function value nobody can see ends them
+    all. A write whose value is there ends no proof that one is there.
+11. An operation writes what the layers in sight can write, in this file and in
+    the modules it uses. A layer that only the importing file has is not seen.
+12. A function's body has only the proofs that nothing in the file ever undoes,
+    since it runs later. A record whose field was tested has its declared type
+    wherever it is passed or kept. `{...q}` is a copy that keeps what was found.
+13. A list under a `where` refuses `push`, and refuses a write to an item unless
+    the constraint reads only `len(it)`. A name or a field with a plain list type
+    refuses it too. An argument does not, so a function can still push to one.
+14. A field written before a spread has to be one the spread's type lists.
+    `{b: 5, ...t}` is refused, because `t` may hold a `b` its type leaves out.
+15. A layer uses the operation's parameter names. It may rename one that no other
+    parameter shares a type with, and a leading underscore marks one it ignores.
 
 ## Lists and order
 

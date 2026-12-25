@@ -9,6 +9,7 @@ use crate::algebra::{open, var, Subst};
 use crate::print;
 use crate::types::{Name, Ty, Type};
 use monty_syntax::ast::{Arm, Lit, Pattern, PatternKind, Pos, Rest};
+use rustc_hash::FxHashSet;
 use std::rc::Rc;
 
 /// A pattern without its bindings, guards and positions.
@@ -174,14 +175,46 @@ fn render(ctor: &Ctor, t: &Ty, subs: Vec<Pattern>) -> Pattern {
 
 /// A literal no row mentions, as the witness for a column with no end.
 fn fresh_literal(t: &Ty, rows: &[Row]) -> Pattern {
-    let seen: Vec<&Lit> = rows.iter().filter_map(|r| if let Pat::Lit(l) = &r[0] { Some(l) } else { None }).collect();
+    let seen: FxHashSet<Key> =
+        rows.iter().filter_map(|r| if let Pat::Lit(l) = &r[0] { Some(key(l)) } else { None }).collect();
     let found = match &*strip(t) {
         _ if seen.is_empty() => None,
-        Type::Num | Type::Quantity(_) => (0..).map(|n| Lit::Num(n as f64)).find(|l| !seen.contains(&l)),
-        Type::Str => ["x", "y", "z"].into_iter().map(|s| Lit::Str(s.into())).find(|l| !seen.contains(&l)),
+        Type::Num | Type::Quantity(_) => (0..).map(|n| Lit::Num(n as f64)).find(|l| !seen.contains(&key(l))),
+        Type::Str => ["x", "y", "z"].into_iter().map(|s| Lit::Str(s.into())).find(|l| !seen.contains(&key(l))),
         _ => None,
     };
     pattern(found.map_or(PatternKind::Wild, PatternKind::Lit))
+}
+
+/// A literal as something to look up.
+#[derive(PartialEq, Eq, Hash)]
+enum Key<'a> {
+    Num(u64),
+    Str(&'a str),
+    Bool(bool),
+    Dur(u64),
+}
+
+fn key(l: &Lit) -> Key<'_> {
+    // Adding 0 makes the two zeros one, as `==` has them.
+    match l {
+        Lit::Num(n) => Key::Num((n + 0.0).to_bits()),
+        Lit::Str(s) => Key::Str(s),
+        Lit::Bool(b) => Key::Bool(*b),
+        Lit::Dur(d) => Key::Dur((d + 0.0).to_bits()),
+    }
+}
+
+/// The literals of a pattern that is one, or a choice of them.
+fn literals<'a>(p: &'a Pattern, out: &mut Vec<Key<'a>>) -> bool {
+    match &p.kind {
+        PatternKind::Lit(l) => {
+            out.push(key(l));
+            true
+        }
+        PatternKind::Or(options) => options.iter().all(|o| literals(o, out)),
+        _ => false,
+    }
 }
 
 /// A witness row that matches the query and none of the rows, or None.
@@ -244,12 +277,28 @@ pub fn check_match(subject: &Ty, arms: &[Arm], subst: &Subst) -> (Option<String>
     let types = [subst.resolve(subject)];
     let mut unreachable = Vec::new();
     let mut covering: Vec<Row> = Vec::new();
+    // Only the same literal, or a pattern that is no literal, can take a
+    // literal's value first. So a long run of them needs no matrix.
+    let mut taken = FxHashSet::default();
+    let mut others: Vec<Row> = Vec::new();
     for (i, arm) in arms.iter().enumerate() {
         let query = vec![norm(&arm.pattern)];
-        if useful(&covering, &query, &types).is_none() {
+        let mut written = Vec::new();
+        let plain = literals(&arm.pattern, &mut written);
+        let reached = if plain {
+            written.iter().any(|k| !taken.contains(k)) && useful(&others, &query, &types).is_some()
+        } else {
+            useful(&covering, &query, &types).is_some()
+        };
+        if !reached {
             unreachable.push(i);
         }
         if arm.guard.is_none() {
+            if plain {
+                taken.extend(written);
+            } else {
+                others.push(query.clone());
+            }
             covering.push(query);
         }
     }

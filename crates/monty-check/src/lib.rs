@@ -18,6 +18,7 @@ mod recursion;
 pub mod services;
 pub mod signatures;
 pub mod types;
+mod writes;
 
 pub use checker::{Binding, Checker};
 pub use loader::{LoadError, Loader, Module, Target};
