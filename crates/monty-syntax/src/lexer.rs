@@ -151,6 +151,22 @@ impl Scanner {
             self.emit(Tok::Dur(value), start);
             j += 1;
         } else {
+            let mut end = j;
+            while is_word(self.at(end)) {
+                end += 1;
+            }
+            let suffix = self.text(j, end);
+            let seconds = match suffix.as_str() {
+                "ms" => 0.001,
+                "min" => 60.0,
+                "h" => 3600.0,
+                "d" => 86400.0,
+                _ => 0.0,
+            };
+            if seconds > 0.0 {
+                let message = format!("a duration is written in seconds, and {text}{suffix} is not");
+                return Err(Error::new(message, self.line).hint(format!("{}s", value * seconds)));
+            }
             self.emit(Tok::Num(value), start);
         }
         self.i = j;

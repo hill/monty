@@ -34,9 +34,20 @@ fn these_format_to_themselves() {
         "x |> f(\n  1,\n)",
         "{\n  a: 1, b: 2,\n  c: {d: 3},\n}",
         "{a: 1, b: 2}",
+        "let css = \"\n  a {\n    b: \\\\n;\n  }\n\"",
+        "let t = \"${f(\"x\")}\n${y}\"",
+        "let s = \"a\\nb\"",
+        "let m = match x {\n  1 => {...r, a: 2}\n  2 => {a: 1}\n  _ => ({})\n}",
         "let r = {\n  ...base,\n  \"odd key\": [1, 2],\n}",
     ] {
         let src = format!("{src}\n");
         assert_eq!(format_source(&src).unwrap(), src);
+    }
+}
+
+#[test]
+fn a_duration_in_another_unit_says_how_to_write_it() {
+    for (src, hint) in [("1h", "3600s"), ("250ms", "0.25s"), ("2d", "172800s")] {
+        assert_eq!(parse(src).unwrap_err().hint.as_deref(), Some(hint));
     }
 }

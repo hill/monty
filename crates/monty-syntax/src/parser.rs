@@ -1522,7 +1522,7 @@ impl Parser {
             let pattern = self.pattern(true)?;
             let guard = if self.eat_kw("if") { Some(self.expression()?) } else { None };
             self.expect_op("=>")?;
-            let body = if self.at_op("{") {
+            let body = if self.at_op("{") && !self.at_record() {
                 let block = self.block()?;
                 at.end = self.block_end;
                 ArmBody::Block(block)
@@ -1539,6 +1539,17 @@ impl Parser {
             return Err(Error::new("match wants at least one arm", pos.line));
         }
         Ok(self.mk(pos, ExprKind::Match(boxed(subject), arms)))
+    }
+
+    /// Whether a brace opens a record and not a block, which no statement
+    /// starts like.
+    fn at_record(&self) -> bool {
+        let ahead = |n: usize| self.toks.get(self.pos + n).map(|t| &t.tok);
+        match ahead(1) {
+            Some(Tok::Op("...")) => true,
+            Some(Tok::Name(_) | Tok::Str(_)) => ahead(2) == Some(&Tok::Op(":")),
+            _ => false,
+        }
     }
 
     fn if_expr(&mut self, pos: Pos) -> Result<Expr> {

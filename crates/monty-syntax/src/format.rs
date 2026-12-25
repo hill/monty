@@ -108,17 +108,20 @@ pub fn number(v: f64) -> String {
 pub fn string(value: &str) -> String {
     let mut out = String::with_capacity(value.len() + 2);
     out.push('"');
-    escape_into(&mut out, value);
+    escape_into(&mut out, value, false);
     out.push('"');
     out
 }
 
-fn escape_into(out: &mut String, value: &str) {
+/// `broken` keeps a line break as one, for a string its author wrote across
+/// lines.
+fn escape_into(out: &mut String, value: &str, broken: bool) {
     let mut chars = value.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
+            '\n' if broken => out.push('\n'),
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
@@ -908,16 +911,21 @@ impl<'a> Formatter<'a> {
             ExprKind::Dur(v) => {
                 self.spelled(e, &Tok::Dur(*v)).unwrap_or_else(|| format!("{}s", number(*v)))
             }
-            ExprKind::Str(s) => string(s),
+            ExprKind::Str(s) => {
+                let mut out = String::from("\"");
+                escape_into(&mut out, s, self.runs_over(e));
+                out + "\""
+            }
             ExprKind::Bool(b) => b.to_string(),
             ExprKind::Missing => "missing".into(),
             ExprKind::Hole => "?".into(),
             ExprKind::Name(n) => n.clone(),
             ExprKind::FString(parts) => {
                 let mut out = String::from("\"");
+                let broken = self.runs_over(e);
                 for part in parts {
                     match part {
-                        FPart::Text(t) => escape_into(&mut out, t),
+                        FPart::Text(t) => escape_into(&mut out, t, broken),
                         FPart::Expr(x) => out += &format!("${{{}}}", self.expr(x)?),
                     }
                 }
@@ -974,6 +982,17 @@ impl<'a> Formatter<'a> {
             ExprKind::Unary(..) | ExprKind::Binary(..) | ExprKind::Near { .. }
             | ExprKind::As { .. } | ExprKind::Fn(_) => self.expr(e)?,
         })
+    }
+
+    /// Whether the string that starts here ends on a later line.
+    fn runs_over(&self, e: &Expr) -> bool {
+        let Some(line) = (e.pos.line as usize).checked_sub(1).and_then(|i| self.source.get(i)) else { return false };
+        let rest: String = line.chars().skip((e.pos.col as usize).saturating_sub(1)).collect();
+        // Some prefix is the whole string unless the line ends first.
+        let closes = |(i, _): (usize, char)| {
+            matches!(scan(&rest[..=i]).as_ref().map(|(t, _)| t.as_slice()), Ok([t, _]) if matches!(t.tok, Tok::Str(_) | Tok::FStr(_)))
+        };
+        rest.starts_with('"') && !rest.char_indices().filter(|(_, c)| *c == '"').any(closes)
     }
 
     /// The text of a literal whose author chose a spelling worth keeping,
@@ -1166,8 +1185,8 @@ impl<'a> Formatter<'a> {
                 }
                 ArmBody::Expr(body) => {
                     let mut text = self.expr(body)?;
-                    // A brace after the arrow opens a block.
-                    if text.starts_with('{') {
+                    // Empty braces after the arrow are an empty block.
+                    if text.starts_with("{}") {
                         text = format!("({text})");
                     }
                     // A line break does not end an expression before a minus,

@@ -53,3 +53,9 @@ www/.cache/
 # Rust build output
 /target/
 /target-*/
+
+# What the app demos write
+/links.db
+/todo.db
+/events.db
+/spend.csv
