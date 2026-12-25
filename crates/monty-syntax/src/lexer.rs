@@ -347,6 +347,10 @@ pub fn scan(src: &str) -> Result<(Vec<Token>, Vec<Comment>)> {
         toks: Vec::new(),
         comments: Vec::new(),
     };
+    // Some editors open a file with a byte order mark.
+    if s.at(0) == '\u{feff}' {
+        (s.i, s.line_start) = (1, 1);
+    }
     while s.i < s.src.len() {
         s.step()?;
     }

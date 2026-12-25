@@ -203,3 +203,10 @@ fn formatting_nested_functions_takes_no_longer_with_each_level() {
         }
     });
 }
+
+#[test]
+fn a_byte_order_mark_is_no_part_of_the_program() {
+    becomes("\u{feff}let a=1\n", "let a = 1\n");
+    becomes("\u{feff}## Why.\nlet a=1_000\n", "## Why.\nlet a = 1_000\n");
+    assert!(parse("let a\u{feff} = 1").is_err());
+}

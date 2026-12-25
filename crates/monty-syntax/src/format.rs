@@ -1405,6 +1405,7 @@ fn format_code(src: &str) -> Result<String> {
 }
 
 fn format_once(src: &str) -> Result<String> {
+    let src = src.strip_prefix('\u{feff}').unwrap_or(src);
     let mut out = String::with_capacity(src.len());
     let mut copied = 0;
     for cell in cells(src).into_iter().filter(|c| c.kind == CellKind::Code) {
