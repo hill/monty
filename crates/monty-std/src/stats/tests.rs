@@ -2,7 +2,7 @@
 //! lifelines, unless a test names a book or a paper.
 
 use super::regression::*;
-use super::{cluster, describe, dist, hypothesis, PACKAGE};
+use super::{cluster, describe, dist, hypothesis, record, PACKAGE};
 use monty_vm::native::Host;
 use monty_vm::{Result, Value};
 
@@ -581,18 +581,73 @@ fn posteriors_have_the_moments_of_their_laws() {
 #[test]
 fn a_model_labels_its_predictors() {
     let words = |ws: &[&str]| Value::list(ws.iter().map(|w| Value::str(*w)).collect());
-    let x = super::record(
+    let x = record(
         &["dose", "strain"],
         vec![Value::nums(vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]), words(&["wt", "ko", "wt", "ko", "wt", "ko"])],
     );
     let y = Value::nums(vec![1.0, 2.5, 3.1, 4.4, 4.9, 6.2]);
-    let m = call("ols", &[y.clone(), x, Value::Bool(true), Value::Num(0.95)]).unwrap();
+    let m = call("ols", &[y.clone(), x, Value::list(vec![]), Value::Bool(true), Value::Num(0.95)]).unwrap();
     let names: Vec<String> =
         field(&m, "terms").to_values().unwrap().iter().map(|t| field(t, "name").as_str().unwrap().to_string()).collect();
     assert_eq!(names, ["intercept", "dose", "strain[wt]"]);
-    let short = super::record(&["dose"], vec![Value::nums(vec![1.0])]);
-    let error = call("ols", &[y, short, Value::Bool(true), Value::Num(0.95)]).err().unwrap();
+    let short = record(&["dose"], vec![Value::nums(vec![1.0])]);
+    let error = call("ols", &[y, short, Value::list(vec![]), Value::Bool(true), Value::Num(0.95)]).err().unwrap();
     assert!(error.message.contains("'dose'"));
+}
+
+fn all_of(v: &Value, i: usize) -> [f64; 3] {
+    ["value", "low", "high"].map(|name| field(v, name).to_nums().unwrap()[i])
+}
+
+/// The intervals are from statsmodels' `get_prediction`.
+#[test]
+fn predictions_match_statsmodels() {
+    let nums = |v: &[f64]| Value::nums(v.to_vec());
+    let words = |ws: &[&str]| Value::list(ws.iter().map(|w| Value::str(*w)).collect());
+    let (none, level) = (|| Value::list(vec![]), || Value::Num(0.95));
+    let predict = |m: &Value, x: Value, exposure: Value, single: bool| {
+        call("predict", &[m.clone(), x, exposure, Value::Bool(single), level()])
+    };
+    let x = record(&["dose", "strain"], vec![nums(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]), words(&["wt", "ko", "wt", "ko", "wt", "ko"])]);
+    let m = call("ols", &[nums(&[1.0, 2.5, 3.1, 4.4, 4.9, 6.2]), x, none(), Value::Bool(true), level()]).unwrap();
+    let new = |strains: &[&str]| record(&["strain", "dose"], vec![words(strains), nums(&[7.0, 2.5])]);
+    let mean = predict(&m, new(&["wt", "ko"]), none(), false).unwrap();
+    all_near(&all_of(&mean, 0), &[6.800000000000005, 6.453539129699975, 7.146460870300035], 1e-10);
+    all_near(&all_of(&mean, 1), &[2.941666666666666, 2.735102537956522, 3.14823079537681], 1e-10);
+    let single = predict(&m, new(&["wt", "ko"]), none(), true).unwrap();
+    all_near(&all_of(&single, 0), &[6.800000000000005, 6.341675349085564, 7.258324650914446], 1e-10);
+    assert!(predict(&m, new(&["wt", "other"]), none(), false).err().unwrap().message.contains("'other'"));
+    assert!(predict(&m, record(&["dose"], vec![nums(&[1.0])]), none(), false).is_err());
+
+    let hours = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0, 3.25, 3.5, 4.0, 4.25, 4.5, 4.75, 5.0, 5.5];
+    let pass = [0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1].map(|p| Value::Bool(p == 1)).to_vec();
+    let studied = nums(&hours);
+    let hours = |v: Value| record(&["hours"], vec![v]);
+    let m = call("logistic", &[Value::list(pass), hours(studied), none(), level()]).unwrap();
+    let chance = predict(&m, hours(nums(&[2.0, 4.0])), none(), false).unwrap();
+    all_near(&all_of(&chance, 0), &[0.25570318264090997, 0.07485840602093836, 0.5932707744614868], 1e-7);
+
+    let x = |v: &[f64]| record(&["x"], vec![nums(v)]);
+    let counts = nums(&[18.0, 17.0, 15.0, 20.0, 10.0, 20.0]);
+    let over = nums(&[1.0, 2.0, 1.0, 3.0, 1.0, 2.0]);
+    let m = call("poisson", &[counts, x(&[0.0, 1.0, 2.0, 3.0, 4.0, 5.0]), none(), over, level()]).unwrap();
+    let count = predict(&m, x(&[2.5]), nums(&[4.0]), false).unwrap();
+    all_near(&all_of(&count, 0), &[40.300204041042456, 33.12626034843222, 49.02776313012101], 1e-7);
+}
+
+#[test]
+fn a_relative_hazard_is_one_at_the_average() {
+    let (time, event, treated) = leukaemia();
+    let bools = |v: &[bool]| Value::list(v.iter().map(|b| Value::Bool(*b)).collect());
+    let none = || Value::list(vec![]);
+    let data = record(&["treated"], vec![bools(&treated)]);
+    let m = call("cox", &[Value::nums(time), bools(&event), data, none(), Value::Num(0.95)]).unwrap();
+    let at = |v: f64| {
+        let x = record(&["treated"], vec![Value::nums(vec![v])]);
+        all_of(&call("predict", &[m.clone(), x, none(), Value::Bool(false), Value::Num(0.95)]).unwrap(), 0)
+    };
+    assert_eq!(at(0.5), [1.0; 3]);
+    near(at(1.0)[0] / at(0.0)[0], (-1.572125148829067_f64).exp(), 1e-10);
 }
 
 #[test]
@@ -617,8 +672,8 @@ fn degenerate_input_is_an_error() {
         ("chi_squared_test", vec![Value::list(vec![nums(&[0.0, 1.0]), nums(&[0.0, 2.0])]), Value::Bool(false), level()]),
         ("benjamini_hochberg", vec![nums(&[0.5, 1.5])]),
         ("normal_cdf", vec![Value::Num(0.0), Value::Num(0.0), Value::Num(0.0), Value::Bool(false)]),
-        ("kmeans", vec![Value::list(vec![nums(&[1.0])]), Value::Num(2.0), Value::Num(1.0)]),
-        ("pca", vec![Value::list(vec![nums(&[1.0]), nums(&[1.0])]), Value::Missing, Value::Bool(false)]),
+        ("kmeans", vec![Value::list(vec![nums(&[1.0])]), Value::Num(2.0), Value::Num(1.0), Value::list(vec![])]),
+        ("pca", vec![Value::list(vec![nums(&[1.0]), nums(&[1.0])]), Value::Missing, Value::Bool(false), Value::list(vec![])]),
         ("t_test", vec![nums(&[1.0, 2.0]), Value::Num(0.0), Value::Num(1.0)]),
     ];
     for (name, args) in cases {

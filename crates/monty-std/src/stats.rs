@@ -8,6 +8,7 @@ pub mod hypothesis;
 pub mod regression;
 pub mod resample;
 
+use crate::linalg::Matrix;
 use dist::{Tails, Urn};
 use monty_vm::native::{Host, NativeFn, Package};
 use monty_vm::value::{Col, DistSamples, Dist, Shape};
@@ -124,16 +125,67 @@ fn bools(v: &Value) -> Result<Vec<bool>> {
     elements(v)?.iter().map(Value::as_bool).collect()
 }
 
-/// Rows of one length, as clustering and components want them.
-pub fn table(v: &Value, what: &str) -> Result<Vec<Vec<f64>>> {
-    let rows = elements(v)?.iter().map(nums).collect::<Result<Vec<_>>>()?;
-    let width = rows.first().map_or(0, Vec::len);
+/// The columns to work on, by name, in the order asked for.
+fn chosen(all: Vec<(String, Value)>, using: &Value, what: &str) -> Result<Vec<(String, Value)>> {
+    let wanted = elements(using)?;
+    if wanted.is_empty() {
+        return Ok(all);
+    }
+    wanted.iter().map(|w| find(&all, w.as_str()?, what)).collect()
+}
+
+fn find(all: &[(String, Value)], name: &str, what: &str) -> Result<(String, Value)> {
+    all.iter().find(|(n, _)| n == name).cloned().ok_or_else(|| {
+        let names: Vec<&str> = all.iter().map(|(n, _)| n.as_str()).collect();
+        Error::new(format!("{what} has no column '{name}'"), 0).hint(format!("it has {}", names.join(", ")))
+    })
+}
+
+/// Numbers in rows of one length, with the name of each column.
+pub struct Grid {
+    pub rows: Vec<Vec<f64>>,
+    /// Empty when the rows came as plain lists.
+    pub names: Vec<String>,
+}
+
+/// The rows of a list of lists, a matrix, a table or a record of lists.
+pub fn grid_of(v: &Value, using: &Value, what: &str) -> Result<Grid> {
+    let grid = match v {
+        Value::Table(_) | Value::Record(_) | Value::Map(_) => {
+            let columns = chosen(named(v, what)?, using, what)?;
+            let mut lists: Vec<Vec<f64>> = Vec::with_capacity(columns.len());
+            for (name, column) in &columns {
+                let list = nums(column).map_err(|e| {
+                    Error::new(format!("column '{name}': {}", e.message), 0).hint("name the columns to use, as in using: [\"x\", \"y\"]")
+                })?;
+                if lists.first().is_some_and(|first| first.len() != list.len()) {
+                    return fail(format!("column '{name}' has {} numbers and the one before it {}", list.len(), lists[0].len()));
+                }
+                lists.push(list);
+            }
+            let n = lists.first().map_or(0, Vec::len);
+            Grid {
+                rows: (0..n).map(|i| lists.iter().map(|c| c[i]).collect()).collect(),
+                names: columns.into_iter().map(|(n, _)| n).collect(),
+            }
+        }
+        _ if !elements(using)?.is_empty() => {
+            return Err(Error::new(format!("{what} has no names to choose by, since its rows are lists"), 0)
+                .hint("a table has column names"));
+        }
+        Value::Object(_) => {
+            let m = &v.downcast::<Matrix>()?.0;
+            Grid { rows: (0..m.nrows()).map(|i| (0..m.ncols()).map(|j| m[(i, j)]).collect()).collect(), names: vec![] }
+        }
+        _ => Grid { rows: elements(v)?.iter().map(nums).collect::<Result<_>>()?, names: vec![] },
+    };
+    let width = grid.rows.first().map_or(0, Vec::len);
     if width == 0 {
         return fail(format!("{what} needs at least one row and one column"));
     }
-    match rows.iter().position(|r| r.len() != width) {
-        Some(i) => fail(format!("{what} wants rows of one length, and row {i} has {} where row 0 has {width}", rows[i].len())),
-        None => Ok(rows),
+    match grid.rows.iter().position(|r| r.len() != width) {
+        Some(i) => fail(format!("{what} wants rows of one length, and row {i} has {} where row 0 has {width}", grid.rows[i].len())),
+        None => Ok(grid),
     }
 }
 
@@ -176,10 +228,15 @@ pub fn groups(v: &Value, what: &str) -> Result<(Vec<String>, Vec<Vec<f64>>)> {
     Ok((names, lists))
 }
 
+type Named = Vec<(String, Vec<f64>)>;
+
 /// The numeric columns a named predictor stands for. A bool is 0 or 1. A
 /// category becomes one column for each level after the first in sorted
 /// order, so every coefficient reads against that first level.
-fn predictor(name: &str, v: &Value) -> Result<Vec<(String, Vec<f64>)>> {
+///
+/// `known` holds the levels of a model that is already fitted, which new data
+/// has to keep to.
+fn predictor(name: &str, v: &Value, known: Option<&[String]>) -> Result<(Vec<String>, Named)> {
     let bad = |why: String| fail(format!("predictor '{name}' {why}"));
     let Ok(items) = elements(v) else {
         return bad("is not a list".into());
@@ -196,27 +253,153 @@ fn predictor(name: &str, v: &Value) -> Result<Vec<(String, Vec<f64>)>> {
             _ => return bad("wants numbers, bools or strings".into()),
         }
     }
-    if words.is_empty() {
-        return Ok(vec![(name.to_string(), numbers)]);
+    if !words.is_empty() && !numbers.is_empty() {
+        return bad("mixes strings with numbers".into());
     }
-    let mut levels = words.clone();
-    levels.sort_unstable();
-    levels.dedup();
+    if known.is_some_and(|k| k.is_empty() != words.is_empty()) && !items.is_empty() {
+        return bad(format!("held {} when the model was fitted", if words.is_empty() { "strings" } else { "numbers" }));
+    }
+    if words.is_empty() && known.is_none_or(<[String]>::is_empty) {
+        return Ok((vec![], vec![(name.to_string(), numbers)]));
+    }
+    let levels = match known {
+        Some(k) => {
+            if let Some(w) = words.iter().find(|w| !k.contains(w)) {
+                return bad(format!("has the level '{w}', which the model never saw"));
+            }
+            k.to_vec()
+        }
+        None => {
+            let mut levels = words.clone();
+            levels.sort_unstable();
+            levels.dedup();
+            levels
+        }
+    };
     if levels.len() < 2 {
         return bad(format!("has one level, '{}', so it explains nothing", levels[0]));
     }
-    Ok(levels[1..]
+    let columns = levels[1..]
         .iter()
         .map(|l| (format!("{name}[{l}]"), words.iter().map(|w| f64::from(w == l)).collect()))
-        .collect())
+        .collect();
+    Ok((levels, columns))
 }
 
-fn design(v: &Value, n: usize, intercept: bool) -> Result<Design> {
-    let mut columns = Vec::new();
-    for (name, list) in named(v, "a model")? {
-        columns.extend(predictor(&name, &list)?);
+/// A predictor as a fitted model remembers it. The levels are in the order
+/// their coefficients are read, the first being the one the rest compare with,
+/// and there are none for a predictor made of numbers.
+struct Predictor {
+    name: String,
+    levels: Vec<String>,
+}
+
+impl Predictor {
+    fn value(&self) -> Value {
+        let levels = self.levels.iter().map(|l| Value::str(l.as_str())).collect();
+        record(&["name", "levels"], vec![Value::str(self.name.as_str()), Value::list(levels)])
     }
-    Design::new(columns, n, intercept)
+
+    fn read(v: &Value) -> Result<Predictor> {
+        Ok(Predictor {
+            name: part(v, "name")?.as_str()?.to_string(),
+            levels: elements(&part(v, "levels")?)?.iter().map(|l| l.as_str().map(str::to_string)).collect::<Result<_>>()?,
+        })
+    }
+}
+
+/// The outcome of a model and its predictors, ready to fit.
+struct Setup {
+    /// The outcomes, or the times and then the events.
+    outcomes: Vec<Value>,
+    columns: Vec<(String, Vec<f64>)>,
+    predictors: Vec<Predictor>,
+}
+
+/// An outcome given as a string names one of the columns. The model then
+/// takes every other column, or only those in `using`.
+fn setup(outcomes: &[Value], data: &Value, using: &Value) -> Result<Setup> {
+    let all = named(data, "a model")?;
+    let mut taken = Vec::new();
+    let mut found = Vec::with_capacity(outcomes.len());
+    for v in outcomes {
+        found.push(match v {
+            Value::Str(name) => {
+                taken.push(name.as_str());
+                find(&all, name.as_str(), "the data")?.1
+            }
+            _ => v.clone(),
+        });
+    }
+    let rest = all.iter().filter(|(n, _)| !taken.contains(&n.as_str())).cloned().collect();
+    let mut out = Setup { outcomes: found, columns: vec![], predictors: vec![] };
+    for (name, list) in chosen(rest, using, "the data")? {
+        let (levels, columns) = predictor(&name, &list, None)?;
+        out.columns.extend(columns);
+        out.predictors.push(Predictor { name, levels });
+    }
+    Ok(out)
+}
+
+fn predictors(ps: &[Predictor]) -> Value {
+    Value::list(ps.iter().map(Predictor::value).collect())
+}
+
+fn part(v: &Value, name: &str) -> Result<Value> {
+    match v {
+        Value::Record(r) => r.get(name),
+        _ => None,
+    }
+    .ok_or_else(|| Error::new("this is not a fitted model", 0).hint("ols, logistic, poisson, negative_binomial and cox fit one"))
+}
+
+/// What a fitted model expects of new rows. The kind of model shows in the
+/// fields it has.
+fn predict(a: &[Value]) -> Result<Value> {
+    let model = &a[0];
+    let known = elements(&part(model, "predictors")?)?.iter().map(Predictor::read).collect::<Result<Vec<_>>>()?;
+    let data = named(&a[1], "a prediction")?;
+    let mut columns: Vec<Vec<f64>> = Vec::new();
+    for p in &known {
+        let (name, list) = find(&data, &p.name, "the new data")?;
+        columns.extend(predictor(&name, &list, Some(&p.levels))?.1.into_iter().map(|(_, c)| c));
+    }
+    let beta = elements(&part(model, "terms")?)?
+        .iter()
+        .map(|t| part(t, "estimate")?.as_num())
+        .collect::<Result<Vec<_>>>()?;
+    let exposure = nums(&a[2])?;
+    let n = columns.first().map_or(exposure.len().max(1), Vec::len);
+    if let Some((p, c)) = known.iter().zip(&columns).find(|(_, c)| c.len() != n) {
+        return fail(format!("'{}' has {} values and the predictor before it {n}", p.name, c.len()));
+    }
+    if beta.len() > columns.len() {
+        columns.insert(0, vec![1.0; n]);
+    }
+    let covariance = elements(&part(model, "covariance")?)?.iter().map(nums).collect::<Result<Vec<_>>>()?;
+    let mut rows: Vec<Vec<f64>> = (0..n).map(|i| columns.iter().map(|c| c[i]).collect()).collect();
+    let (level, single) = (level(&a[4])?, a[3].as_bool()?);
+    let field = |name: &str| if let Value::Record(r) = model { r.get(name) } else { None };
+    let counts = matches!(field("family"), Some(Value::Str(f)) if f.as_str() != "binomial");
+    if !exposure.is_empty() && !counts {
+        return fail("only a model of counts has an exposure");
+    }
+    let offset = offset(&a[2], n)?;
+    let (noise, reach, link): (f64, f64, fn(f64) -> f64) = if let Some(sigma) = field("sigma") {
+        let reach = dist::t_quantile(0.5 + level / 2.0, part(model, "df")?.as_num()?);
+        (if single { sigma.as_num()?.powi(2) } else { 0.0 }, reach, |e| e)
+    } else if single {
+        return fail("only a linear model gives an interval for one new outcome");
+    } else {
+        if let Some(centre) = field("centre") {
+            let centre = nums(&centre)?;
+            rows.iter_mut().for_each(|r| r.iter_mut().zip(&centre).for_each(|(x, c)| *x -= c));
+        }
+        let link: fn(f64) -> f64 = if field("family").is_some() && !counts { |e| 1.0 / (1.0 + (-e).exp()) } else { f64::exp };
+        (0.0, hypothesis::critical(level), link)
+    };
+    let found = regression::predict(&rows, &offset, &beta, &covariance, noise, reach, link)?;
+    Ok(record(&["value", "low", "high"], vec![Value::nums(found.value), Value::nums(found.low), Value::nums(found.high)]))
 }
 
 /// The log of the exposure of each row, or zeros when none was given.
@@ -281,12 +464,12 @@ fn terms(ts: &[Term]) -> Value {
     )
 }
 
-fn linear(m: Linear) -> Value {
+fn linear(m: Linear, ps: &[Predictor]) -> Value {
     let (f, p) = m.f.unzip();
     record(
         &[
             "terms", "n", "df", "sigma", "r_squared", "adjusted_r_squared", "f", "p", "log_likelihood", "aic", "fitted",
-            "residuals",
+            "residuals", "predictors", "covariance",
         ],
         vec![
             terms(&m.terms),
@@ -301,14 +484,17 @@ fn linear(m: Linear) -> Value {
             num(m.aic),
             Value::nums(m.fitted),
             Value::nums(m.residuals),
+            predictors(ps),
+            grid(m.covariance),
         ],
     )
 }
 
-fn generalised(m: Glm) -> Value {
+fn generalised(m: Glm, ps: &[Predictor]) -> Value {
     record(
         &[
             "family", "terms", "n", "df", "deviance", "null_deviance", "log_likelihood", "aic", "dispersion", "fitted",
+            "predictors", "covariance",
         ],
         vec![
             Value::str(m.family),
@@ -321,14 +507,16 @@ fn generalised(m: Glm) -> Value {
             num(m.aic),
             opt(m.dispersion),
             Value::nums(m.fitted),
+            predictors(ps),
+            grid(m.covariance),
         ],
     )
 }
 
-fn hazards(m: Cox) -> Value {
+fn hazards(m: Cox, ps: &[Predictor]) -> Value {
     let ratio = 2.0 * (m.log_likelihood - m.null_log_likelihood);
     record(
-        &["terms", "n", "events", "log_likelihood", "statistic", "p", "concordance"],
+        &["terms", "n", "events", "log_likelihood", "statistic", "p", "concordance", "predictors", "covariance", "centre"],
         vec![
             terms(&m.terms),
             num(m.n as f64),
@@ -337,6 +525,9 @@ fn hazards(m: Cox) -> Value {
             num(ratio),
             num(dist::chi_squared(ratio, m.terms.len() as f64).1),
             num(m.concordance),
+            predictors(ps),
+            grid(m.covariance),
+            Value::nums(m.centres),
         ],
     )
 }
@@ -575,7 +766,16 @@ fn shape(a: &[Value], what: &str, f: fn(&[f64]) -> f64) -> Result<Value> {
 fn adjust(a: &[Value], f: fn(&[f64]) -> Vec<f64>) -> Result<Value> {
     let ps = a[0].to_nums()?;
     hypothesis::check_p_values(&ps)?;
-    Ok(Value::nums(f(&ps)))
+    Ok(like(&a[0], f(&ps)))
+}
+
+/// Numbers in the shape the argument had, a list for a list and a column for
+/// a column.
+fn like(given: &Value, xs: Vec<f64>) -> Value {
+    match given {
+        Value::Col(_) => Value::Col(Rc::new(Col::Num(Rc::new(xs)))),
+        _ => Value::nums(xs),
+    }
 }
 
 fn tested(t: Result<Test>) -> Result<Value> {
@@ -611,7 +811,22 @@ pub static PACKAGE: Package = Package {
             let at = a[1].to_nums()?.into_iter().map(|q| probability(q).map(|q| describe::quantile_sorted(&xs, q)));
             Ok(Value::nums(at.collect::<Result<_>>()?))
         }),
-        ("ranks", |_, a| Ok(Value::nums(describe::ranks(&nums(&a[0])?).0))),
+        ("ranks", |_, a| Ok(like(&a[0], describe::ranks(&nums(&a[0])?).0))),
+        ("zscores", |_, a| {
+            let xs = sample(&a[0], 2, "a z-score")?;
+            let (mean, sd) = (describe::mean(&xs), describe::sd(&xs));
+            if sd == 0.0 {
+                return fail("the sample has no spread, so it has no z-scores");
+            }
+            Ok(like(&a[0], xs.iter().map(|x| (x - mean) / sd).collect()))
+        }),
+        ("sem", |_, a| summary(a, 2, "a standard error", |xs| describe::sd(xs) / (xs.len() as f64).sqrt())),
+        ("describe", |_, a| {
+            let xs = describe::sorted(&sample(&a[0], 2, "a summary")?);
+            let [min, q1, median, q3, max] = [0.0, 0.25, 0.5, 0.75, 1.0].map(|q| describe::quantile_sorted(&xs, q));
+            let found = [xs.len() as f64, describe::mean(&xs), describe::sd(&xs), min, q1, median, q3, max];
+            Ok(record(&["n", "mean", "sd", "min", "q1", "median", "q3", "max"], found.map(num).to_vec()))
+        }),
         ("cor", |_, a| {
             let (x, y) = two_lists(a)?;
             Ok(num(hypothesis::correlation(&x, &y, a[2].as_str()?)?))
@@ -730,28 +945,36 @@ pub static PACKAGE: Package = Package {
         ("benjamini_hochberg", |_, a| adjust(a, hypothesis::benjamini_hochberg)),
         // models
         ("ols", |_, a| {
-            let y = sample(&a[0], 1, "a model")?;
-            let x = design(&a[1], y.len(), a[2].as_bool()?)?;
-            Ok(linear(regression::ols(&y, &x, level(&a[3])?)?))
+            let s = setup(&a[..1], &a[1], &a[2])?;
+            let y = sample(&s.outcomes[0], 1, "a model")?;
+            let x = Design::new(s.columns, y.len(), a[3].as_bool()?)?;
+            Ok(linear(regression::ols(&y, &x, level(&a[4])?)?, &s.predictors))
         }),
         ("logistic", |_, a| {
-            let y: Vec<f64> = bools(&a[0])?.into_iter().map(f64::from).collect();
+            let s = setup(&a[..1], &a[1], &a[2])?;
+            let y: Vec<f64> = bools(&s.outcomes[0])?.into_iter().map(f64::from).collect();
             if y.iter().all(|v| *v == 0.0) || y.iter().all(|v| *v == 1.0) {
                 return fail("a logistic model needs both outcomes to occur");
             }
-            let x = design(&a[1], y.len(), true)?;
-            Ok(generalised(regression::glm(&y, &x, &vec![0.0; y.len()], Family::Binomial, level(&a[2])?)?))
+            let x = Design::new(s.columns, y.len(), true)?;
+            let fit = regression::glm(&y, &x, &vec![0.0; y.len()], Family::Binomial, level(&a[3])?)?;
+            Ok(generalised(fit, &s.predictors))
         }),
         ("poisson", |_, a| {
-            let y = outcome_counts(&a[0])?;
-            let x = design(&a[1], y.len(), true)?;
-            Ok(generalised(regression::glm(&y, &x, &offset(&a[2], y.len())?, Family::Poisson, level(&a[3])?)?))
+            let s = setup(&a[..1], &a[1], &a[2])?;
+            let y = outcome_counts(&s.outcomes[0])?;
+            let x = Design::new(s.columns, y.len(), true)?;
+            let fit = regression::glm(&y, &x, &offset(&a[3], y.len())?, Family::Poisson, level(&a[4])?)?;
+            Ok(generalised(fit, &s.predictors))
         }),
         ("negative_binomial", |_, a| {
-            let y = outcome_counts(&a[0])?;
-            let x = design(&a[1], y.len(), true)?;
-            Ok(generalised(regression::negative_binomial(&y, &x, &offset(&a[2], y.len())?, level(&a[3])?)?))
+            let s = setup(&a[..1], &a[1], &a[2])?;
+            let y = outcome_counts(&s.outcomes[0])?;
+            let x = Design::new(s.columns, y.len(), true)?;
+            let fit = regression::negative_binomial(&y, &x, &offset(&a[3], y.len())?, level(&a[4])?)?;
+            Ok(generalised(fit, &s.predictors))
         }),
+        ("predict", |_, a| predict(a)),
         // survival
         ("kaplan_meier", |_, a| {
             let (time, event) = follow_up(&a[0], &a[1])?;
@@ -779,9 +1002,10 @@ pub static PACKAGE: Package = Package {
             tested(regression::log_rank(&time, &event, &treated, level(&a[3])?))
         }),
         ("cox", |_, a| {
-            let (time, event) = follow_up(&a[0], &a[1])?;
-            let x = design(&a[2], time.len(), false)?;
-            Ok(hazards(regression::cox(&time, &event, &x, level(&a[3])?)?))
+            let s = setup(&a[..2], &a[2], &a[3])?;
+            let (time, event) = follow_up(&s.outcomes[0], &s.outcomes[1])?;
+            let x = Design::new(s.columns, time.len(), false)?;
+            Ok(hazards(regression::cox(&time, &event, &x, level(&a[4])?)?, &s.predictors))
         }),
         // resampling
         ("bootstrap", |host, a| {
@@ -799,7 +1023,7 @@ pub static PACKAGE: Package = Package {
         ("posterior_mean", posterior_mean),
         // clustering
         ("kmeans", |host, a| {
-            let rows = table(&a[0], "k-means")?;
+            let rows = grid_of(&a[0], &a[3], "k-means")?.rows;
             let (k, starts) = (a[1].as_count("the number of clusters")?, a[2].as_count("the number of starts")?);
             let found = cluster::kmeans(&rows, k, starts, &mut || host.random())?;
             Ok(record(
@@ -808,7 +1032,7 @@ pub static PACKAGE: Package = Package {
             ))
         }),
         ("hierarchical", |_, a| {
-            let merges = cluster::hierarchical(&table(&a[0], "clustering")?, a[1].as_str()?)?;
+            let merges = cluster::hierarchical(&grid_of(&a[0], &a[2], "clustering")?.rows, a[1].as_str()?)?;
             let order = cluster::leaf_order(&merges).into_iter().map(|i| i as f64).collect();
             let shape = Shape::new(&["a", "b", "height", "size"]);
             let rows = merges
@@ -834,14 +1058,14 @@ pub static PACKAGE: Package = Package {
             Ok(Value::nums(cluster::cut(&pairs, a[1].as_count("the number of clusters")?)?))
         }),
         ("pca", |_, a| {
-            let rows = table(&a[0], "principal components")?;
+            let Grid { rows, names } = grid_of(&a[0], &a[3], "principal components")?;
             let k = match &a[1] {
                 Value::Missing => None,
                 k => Some(k.as_count("the number of components")?),
             };
             let found = cluster::pca(&rows, k, a[2].as_bool()?)?;
             Ok(record(
-                &["scores", "loadings", "variance", "explained", "centre", "scale"],
+                &["scores", "loadings", "variance", "explained", "centre", "scale", "columns"],
                 vec![
                     grid(found.scores),
                     grid(found.loadings),
@@ -849,6 +1073,7 @@ pub static PACKAGE: Package = Package {
                     Value::nums(found.explained),
                     Value::nums(found.centre),
                     Value::nums(found.scale),
+                    Value::list(names.iter().map(|n| Value::str(n.as_str())).collect()),
                 ],
             ))
         }),

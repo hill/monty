@@ -38,8 +38,9 @@ native fn bar(labels: str[], values: num[], low: num[] = [], high: num[] = [], t
 native fn box[G](groups: G, title: str = "", x_label: str = "", y_label: str = "") -> Plot
 
 ## A coloured cell for each entry. Values on both sides of 0 take two hues
-## that meet at 0.
-native fn heatmap(rows: num[][], row_names: str[] = [], column_names: str[] = [], title: str = "") -> Plot
+## that meet at 0. The rows are a list of lists, a `linalg.Matrix` or a table,
+## whose own names label the columns. [using] picks columns of a table.
+native fn heatmap[R](rows: R, row_names: str[] = [], column_names: str[] = [], title: str = "", using: str[] = []) -> Plot
 
 ## Effects against the strength of their evidence. A point counts as up or
 ## down when its p-value is at most [alpha] and its effect is at least
@@ -88,6 +89,16 @@ test "every chart draws" for chart in [
 test "a fit lies over its points" {
   let chart = scatter([1, 2, 3], [2, 4, 5]).over(line([1, 3], [2, 5])).rule(y: 3, label: "limit")
   assert chart.svg().contains("limit")
+}
+
+test "charts are equal when they draw the same" {
+  assert histogram([1, 2, 2]) == histogram([1, 2, 2])
+  assert histogram([1, 2, 2]) != histogram([1, 2, 3])
+}
+
+test "a table labels a heatmap" {
+  let t = Table([{name: "a", x: 1, y: 2}, {name: "b", x: 3, y: 4}])
+  assert heatmap(t, using: ["x", "y"], row_names: t.name.list()) == heatmap([[1, 2], [3, 4]], ["a", "b"], ["x", "y"])
 }
 
 test "text in a chart cannot end the markup" {

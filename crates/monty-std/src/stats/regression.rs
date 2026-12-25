@@ -91,6 +91,7 @@ pub fn terms(names: &[String], beta: &[f64], covariance: &[Vec<f64>], df: Option
 
 pub struct Linear {
     pub terms: Vec<Term>,
+    pub covariance: Vec<Vec<f64>>,
     pub n: usize,
     pub df: f64,
     pub sigma: f64,
@@ -134,6 +135,7 @@ pub fn ols(y: &[f64], design: &Design, level: f64) -> Result<Linear> {
     let log_likelihood = -n / 2.0 * ((2.0 * std::f64::consts::PI * rss / n).ln() + 1.0);
     Ok(Linear {
         terms: terms(&design.names, &beta, &covariance, Some(df), level),
+        covariance,
         n: y.len(),
         df,
         sigma: noise.sqrt(),
@@ -146,6 +148,42 @@ pub fn ols(y: &[f64], design: &Design, level: f64) -> Result<Linear> {
         fitted,
         residuals,
     })
+}
+
+/// What a model says about new rows, on the scale of its outcome.
+pub struct Prediction {
+    pub value: Vec<f64>,
+    pub low: Vec<f64>,
+    pub high: Vec<f64>,
+}
+
+/// Each row's linear predictor with its interval, taken through `link`. The
+/// interval is built on the scale the model is linear in, so one for a chance
+/// stays between 0 and 1. `noise` is the variance of a single outcome, for an
+/// interval that has to hold one.
+pub fn predict(
+    rows: &[Vec<f64>],
+    offset: &[f64],
+    beta: &[f64],
+    covariance: &[Vec<f64>],
+    noise: f64,
+    reach: f64,
+    link: fn(f64) -> f64,
+) -> Result<Prediction> {
+    let mut out = Prediction { value: vec![], low: vec![], high: vec![] };
+    for (x, o) in rows.iter().zip(offset) {
+        let middle = o + x.iter().zip(beta).map(|(x, b)| x * b).sum::<f64>();
+        let spread: f64 = x.iter().zip(covariance).map(|(a, r)| a * r.iter().zip(x).map(|(c, b)| c * b).sum::<f64>()).sum();
+        let half = reach * (spread.max(0.0) + noise).sqrt();
+        let ends = [middle, middle - half, middle + half].map(link);
+        if ends.iter().any(|v| !v.is_finite()) {
+            return fail("a prediction this far from the data has no finite interval");
+        }
+        out.value.push(ends[0]);
+        out.low.push(ends[1]);
+        out.high.push(ends[2]);
+    }
+    Ok(out)
 }
 
 #[derive(Clone, Copy)]
@@ -199,6 +237,7 @@ impl Family {
 pub struct Glm {
     pub family: &'static str,
     pub terms: Vec<Term>,
+    pub covariance: Vec<Vec<f64>>,
     pub n: usize,
     pub df: f64,
     pub deviance: f64,
@@ -322,6 +361,7 @@ fn finish(y: &[f64], design: &Design, offset: &[f64], family: Family, fit: Fit, 
     Ok(Glm {
         family: name,
         terms: terms(&design.names, &fit.beta, &fit.covariance, None, level),
+        covariance: fit.covariance,
         n: y.len(),
         df: (y.len() - design.names.len()) as f64,
         deviance: fit.deviance,
@@ -413,6 +453,9 @@ fn most_likely_theta(y: &[f64], mu: &[f64]) -> Option<f64> {
 
 pub struct Cox {
     pub terms: Vec<Term>,
+    pub covariance: Vec<Vec<f64>>,
+    /// The mean of each covariate, where the relative hazard is 1.
+    pub centres: Vec<f64>,
     pub n: usize,
     pub events: usize,
     pub log_likelihood: f64,
@@ -527,6 +570,8 @@ pub fn cox(time: &[f64], event: &[bool], design: &Design, level: f64) -> Result<
             let risk: Vec<f64> = x.iter().map(|r| r.iter().zip(&beta).map(|(v, b)| v * b).sum()).collect();
             return Ok(Cox {
                 terms: terms(&design.names, &beta, &covariance, None, level),
+                covariance,
+                centres,
                 n,
                 events,
                 log_likelihood: value,

@@ -83,7 +83,7 @@ fn gallery() -> Vec<(&'static str, Value)> {
         ("bar", call("bar", &[strs(&["control", "low dose", "high dose", "washout"]), list(&[12.0, 18.5, -7.2, 14.0]),
             list(&[10.0, 16.0, -9.0, 11.0]), list(&[14.0, 21.0, -5.0, 17.0]), s("Response"), s(""), s("change, %")]).unwrap()),
         ("box", call("box", &[groups, s("Expression"), s(""), s("log2 counts")]).unwrap()),
-        ("heatmap", call("heatmap", &[Value::list(grid.clone()), strs(&tissue), strs(&sample_names), s("Relative expression")]).unwrap()),
+        ("heatmap", call("heatmap", &[Value::list(grid.clone()), strs(&tissue), strs(&sample_names), s("Relative expression"), strs(&[])]).unwrap()),
         ("volcano", call("volcano", &[list(&effect), list(&ps), strs(&names), Value::Num(0.001), Value::Num(1.0),
             s("Knockout against wild type"), s("log2 fold change"), s("-log10 p")]).unwrap()),
         ("manhattan", call("manhattan", &[strs(&chromosome), list(&place), list(&scan), strs(&tags), Value::Num(5e-8), s("Genome-wide scan")]).unwrap()),

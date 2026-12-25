@@ -5,7 +5,7 @@ mod svg;
 mod text;
 
 use crate::stats::describe::{quantile_sorted, sorted};
-use crate::stats::{elements, fail, nums, table};
+use crate::stats::{Grid, elements, fail, grid_of, nums};
 use monty_vm::native::{Host, NativeFn, Package};
 use monty_vm::value::Object;
 use monty_vm::{Error, Result, Value};
@@ -47,7 +47,7 @@ pub static PACKAGE: Package = Package {
 /// Colours that stay apart for every reader run out after this many.
 const MOST_GROUPS: usize = 8;
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Axis {
     pub label: String,
     pub low: f64,
@@ -139,7 +139,7 @@ fn tick_name(at: f64, step: f64, largest: f64) -> String {
     format!("{at:.*}", places(step))
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Summary {
     pub at: f64,
     pub low: f64,
@@ -150,7 +150,7 @@ pub struct Summary {
     pub outliers: Vec<f64>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub enum Mark {
     Points(Vec<(f64, f64)>),
     Line(Vec<(f64, f64)>),
@@ -173,13 +173,13 @@ pub enum Tone {
     Alternate,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Layer {
     pub tone: Tone,
     pub mark: Mark,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Rule {
     pub at: f64,
     /// Whether it runs across at a height, or up at a place along x.
@@ -187,7 +187,7 @@ pub struct Rule {
     pub label: String,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Heat {
     pub rows: Vec<Vec<f64>>,
     pub row_names: Vec<String>,
@@ -198,7 +198,7 @@ pub struct Heat {
     pub diverging: bool,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Chart {
     pub title: String,
     pub x: Axis,
@@ -225,6 +225,10 @@ impl Object for Plot {
 
     fn method(&self, _host: &mut dyn Host, name: &str, _args: &[Value]) -> Result<Value> {
         fail(format!("Plot has no method '{name}'"))
+    }
+
+    fn equals(&self, other: &dyn Object) -> bool {
+        other.as_any().downcast_ref::<Plot>().is_some_and(|o| o.0 == self.0)
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -438,10 +442,13 @@ fn boxes(a: &[Value]) -> Result<Chart> {
     })
 }
 
-/// rows, row_names, column_names, title
+/// rows, row_names, column_names, title, using
 fn heatmap(a: &[Value]) -> Result<Chart> {
-    let rows = table(&a[0], "a heatmap")?;
-    let (row_names, column_names) = (strings(&a[1])?, strings(&a[2])?);
+    let Grid { rows, names } = grid_of(&a[0], &a[4], "a heatmap")?;
+    let (row_names, mut column_names) = (strings(&a[1])?, strings(&a[2])?);
+    if column_names.is_empty() {
+        column_names = names;
+    }
     if !row_names.is_empty() {
         paired("the rows", rows.len(), "row_names", row_names.len())?;
     }

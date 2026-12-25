@@ -168,6 +168,10 @@ impl Object for Matrix {
         fail(format!("Matrix has no method '{name}'"))
     }
 
+    fn equals(&self, other: &dyn Object) -> bool {
+        other.as_any().downcast_ref::<Matrix>().is_some_and(|o| o.0 == self.0)
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

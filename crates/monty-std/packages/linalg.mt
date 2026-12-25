@@ -153,6 +153,11 @@ test "rows and columns" {
   assert m.apply([1, 0, 1]) == [4, 10]
 }
 
+test "matrices are equal entry by entry" {
+  assert matrix([[1, 2]]) == matrix([[1, 2]])
+  assert matrix([[1, 2]]) != matrix([[1], [2]])
+}
+
 test "factors multiply back" {
   let m = matrix([[4, 2, 1], [2, 5, 3], [1, 3, 6]])
   let l = m.cholesky()
