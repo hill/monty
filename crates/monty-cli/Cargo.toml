@@ -1,0 +1,15 @@
+[package]
+name = "monty-cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "monty"
+path = "src/main.rs"
+
+[dependencies]
+monty-syntax.workspace = true
+monty-check.workspace = true
+monty-derive.workspace = true
+serde_json = { version = "1", features = ["preserve_order"] }
+libc = "0.2"
