@@ -67,6 +67,12 @@ def _type_data(type_: T.Type, names: dict | None = None) -> dict:  # noqa: C901
         return {"display": display, "kind": "stream", "element": _type_data(type_.elem, names)}
     if isinstance(type_, T.SetT):
         return {"display": display, "kind": "set", "element": _type_data(type_.elem, names)}
+    if isinstance(type_, T.QuantityT):
+        return {"display": display, "kind": "quantity", "unit": display[4:-1]}
+    if isinstance(type_, T.TableT):
+        return {"display": display, "kind": "table", "row": _type_data(type_.elem, names)}
+    if isinstance(type_, T.ColumnT):
+        return {"display": display, "kind": "column", "element": _type_data(type_.elem, names)}
     if isinstance(type_, T.MapT):
         return {
             "display": display,
@@ -689,8 +695,11 @@ def _candidate_values(hole: Hole, names: dict) -> list[dict]:
                 }
             )
         widened = T.widen(type_)
-        if isinstance(widened, RecordT):
-            for field_name, field_type in widened.fields:
+        row = widened.elem if isinstance(widened, T.TableT) else widened
+        if isinstance(row, RecordT):
+            for field_name, field_type in row.fields:
+                if row is not widened:
+                    field_type = T.ColumnT(T.widen(field_type))
                 if _fits(field_type, required):
                     candidates.append(
                         {
@@ -698,7 +707,7 @@ def _candidate_values(hole: Hole, names: dict) -> list[dict]:
                             "type": pretty_type(field_type, names=names),
                             "kind": "field",
                             "rank": 1,
-                            "reason": f"field of {name}",
+                            "reason": f"{'field' if row is widened else 'column'} of {name}",
                         }
                     )
     available = [(name, type_) for name, type_ in values if not isinstance(type_, FnT)]

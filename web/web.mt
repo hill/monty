@@ -514,11 +514,13 @@ fn events(url: str, headers: str[] = [], timeout: dur = 300s) -> Stream[Event] {
 ## Open a websocket at a ws:// or wss:// [url]. The handshake is HTTP
 ## and the accept key is verified with [_accept_key]. What comes back
 ## is the plain socket; talk through [ws_send] and [ws_messages].
-fn ws(url: str, timeout: dur = 10s) -> Socket {
+## [headers] are extra "Name: value" lines on the handshake.
+fn ws(url: str, headers: str[] = [], timeout: dur = 10s) -> Socket {
   let u = _parse_url(url)
   let s = connect(u.host, u.port, timeout: timeout, tls: u.tls)
   let key = _b64(sys.random(16))
-  s.send("GET ${u.path} HTTP/1.1\r\nHost: ${u.authority}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n\r\n")
+  let extra = headers.map(fn(line: str) => line + "\r\n").join("")
+  s.send("GET ${u.path} HTTP/1.1\r\nHost: ${u.authority}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n${extra}\r\n")
   let status = _read_status(s, url)
   let meta = _read_headers(s)
   if status != 101 {
@@ -547,7 +549,7 @@ fn _ws_frame(s: Socket, opcode: num, payload: num[]) -> nil {
   frame = frame + mask
   let i = 0
   while i < n {
-    frame = frame + [payload[i] ^ mask[i % 4]]
+    frame.push(payload[i] ^ mask[i % 4])
     i = i + 1
   }
   s.send_raw(frame)

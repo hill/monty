@@ -41,20 +41,20 @@ syn keyword montyConstant missing
 syn match montyHook "^\s*\%(before\|after\)\ze\s*{"
 
 " >>> generated: types
-syn keyword montyType Audio Clip Colour Dist Image Json Region Set Socket Stream
-syn keyword montyType Transcript Video View bool cell cstr dur f64 i32 i64 list nil num
-syn keyword montyType ptr str
+syn keyword montyType Audio Clip Colour Column Dist Image Json Region Set Socket Stream
+syn keyword montyType Table Transcript Video View bool cell cstr dur f64 i32 i64 list
+syn keyword montyType nil num ptr str
 " <<< generated
 
 syn match montyUserType "\<\u\w*\>"
 
 " >>> generated: builtins
-syn keyword montyBuiltin Map Set abs audio bernoulli boxplot cell cell_ptr cell_str
-syn keyword montyBuiltin choice chr colour connect density ess fail fields files floor
-syn keyword montyBuiltin gauss given hist image is_null json json_object json_of
-syn keyword montyBuiltin json_text len max mean min null num observe ord p paint print
-syn keyword montyBuiltin prob ptr_of range read rgb round sample sd seed serve slider
-syn keyword montyBuiltin stdin str tail uniform video watch
+syn keyword montyBuiltin Column Map Set Table abs audio bernoulli boxplot cell cell_ptr
+syn keyword montyBuiltin cell_str choice chr colour connect density ess fail fields
+syn keyword montyBuiltin files floor gauss given hist image is_null json json_object
+syn keyword montyBuiltin json_of json_text len max mean min null num observe ord p paint
+syn keyword montyBuiltin print prob ptr_of range read rgb round sample sd seed serve
+syn keyword montyBuiltin slider stdin str tail uniform video watch
 " <<< generated
 
 " Core constructors the generated list does not carry.

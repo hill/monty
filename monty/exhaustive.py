@@ -271,7 +271,7 @@ def _fresh_literal(t, rows):
                 seen.add(expanded[0].value)
     if not seen:
         return A.PWild()
-    if t == T.NUM:
+    if T.numeric(t):
         value = 0.0
         while value in seen:
             value += 1

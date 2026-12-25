@@ -16,7 +16,7 @@ from .builtins import (
     PURE_PRED_BUILTINS,
 )
 from .errors import MontyError
-from .methods import check_method, keyable
+from .methods import check_method, keyable, lookup
 from .parser import TYPE_NAMES
 from .signatures import by_name
 from .types import (
@@ -66,6 +66,7 @@ class Binding:
     line: int = 0
     col: int = 0
     end: int = 0
+    row_copy: bool = False  # a loop's own copy of a table row
 
 
 @dataclass
@@ -106,6 +107,12 @@ class CheckResult:
 
 
 MEDIA_SIM = (IMAGE, REGION, AUDIO, TRANSCRIPT, VIDEO, CLIP)
+#: The operators whose two sides must be in the same unit.
+UNIT_SHARING = frozenset({"+", "-", "%", "==", "!=", "<", "<=", ">", ">=", "??"})
+#: The operators that work through a column a value at a time.
+COLUMN_OPS = frozenset(
+    {"+", "-", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=", "and", "or"}
+)
 EVIDENCE_HINT = "if p(d) > 0.9 { } or if (d) @ 0.9 { }"
 
 
@@ -128,13 +135,22 @@ def _literal_value(node):
     return _NO_LITERAL
 
 
+def _written_out(node) -> bool:
+    """Whether an expression is numbers and arithmetic on them, 180 / 3.14."""
+    if isinstance(node, A.Binary):
+        return node.op in "+-*/%" and _written_out(node.left) and _written_out(node.right)
+    if isinstance(node, A.Unary):
+        return node.op == "-" and _written_out(node.operand)
+    return isinstance(node, A.Num)
+
+
 #: What a failed conversion reports, one entry per field that did not fit.
 ISSUE = T.record({"path": STR, "message": STR})
 
 
 def _num_dist(t: T.Type) -> bool:
     """A number, or a distribution over one."""
-    return t == NUM or t == DistT(NUM)
+    return T.numeric(t.payload if isinstance(t, DistT) else t)
 
 
 def _lift(lt: T.Type, rt: T.Type) -> tuple:
@@ -145,6 +161,29 @@ def _lift(lt: T.Type, rt: T.Type) -> tuple:
         rt.payload if isinstance(rt, DistT) else rt,
         isinstance(lt, DistT) or isinstance(rt, DistT),
     )
+
+
+def _unit_clash(have: T.Type, want: T.Type):
+    """The first place `as` would relabel one unit as another. Giving a
+    bare number a unit is fine, and so is taking the unit off."""
+    have, want = T.widen(have), T.widen(want)
+    if isinstance(have, T.QuantityT) and isinstance(want, T.QuantityT):
+        return (have, want) if have != want else None
+    if isinstance(have, OptT) or isinstance(want, OptT):
+        return _unit_clash(*(t.inner if isinstance(t, OptT) else t for t in (have, want)))
+    if isinstance(have, RecordT) and isinstance(want, RecordT):
+        held = dict(have.fields)
+        pairs = [(held[name], ft) for name, ft in want.fields if name in held]
+    elif type(have) is type(want) and isinstance(have, (ListT, T.ColumnT, T.TableT)):
+        pairs = [(have.elem, want.elem)]
+    else:
+        return None
+    return next((c for h, w in pairs if (c := _unit_clash(h, w)) is not None), None)
+
+
+def _conversion_hint(have: T.Type, want: T.Type) -> str:
+    per = T.pretty_type(T.multiply(want, have, -1))
+    return f"multiply by a rate, let per: {per} = ..."
 
 
 def _access_path(node) -> list | None:
@@ -217,6 +256,7 @@ class Checker:
         # Outlives _reset because register runs before it, over the same
         # statements, and the ids are only stable while they are alive.
         self.hole_ids: set = set()
+        self.in_constraint = False  # inside a where predicate
 
     # public API
 
@@ -329,7 +369,11 @@ class Checker:
     def expect(self, node, src: T.Type, dst: T.Type, what: str):
         if self._literal_against(node, resolve(dst, self.subst), what):
             return
+        if _literal_value(node) == 0 and T.numeric(resolve(dst, self.subst)):
+            return  # zero of anything is zero, so it needs no unit
         if self._fresh_record_against(node, src, dst, what):
+            return
+        if self._fresh_table_against(node, src, dst, what):
             return
         if not assignable(src, dst, self.subst):
             self.error(node, f"{what} wants {self.pretty(dst)}, got {self.pretty(src)}")
@@ -359,6 +403,78 @@ class Checker:
         self.subst.clear()
         self.subst.update(trial)
         return True
+
+    def _fresh_table_against(self, node, src: T.Type, dst: T.Type, what: str) -> bool:
+        """Check `Table(...)` against a declared table a field at a time.
+        The call copies what it is given, so nothing else can hold the rows
+        and a num may fill a num? column."""
+        rsrc, rdst = resolve(src, self.subst), resolve(dst, self.subst)
+        if not (
+            isinstance(node, A.Call) and isinstance(node.fn, A.Name) and node.fn.ident == "Table"
+            and self.lookup("Table") is None and node.args
+            and isinstance(rsrc, T.TableT) and isinstance(rdst, T.TableT)
+            and isinstance(rsrc.elem, RecordT) and isinstance(rdst.elem, RecordT)
+        ):
+            return False
+        source = node.args[0]
+        if isinstance(source, A.ListLit):
+            for item in source.items:
+                self.expect(item, self.result.node_types[id(item)], rdst.elem, what)
+            return True
+        have = dict(rsrc.elem.fields)
+        if not all(
+            name in have and assignable(have[name], wanted, self.subst)
+            for name, wanted in rdst.elem.fields
+        ):
+            self.error(node, f"{what} wants {self.pretty(rdst)}, got {self.pretty(rsrc)}")
+        return True
+
+    def under_annotation(self, node, src: T.Type, dst: T.Type) -> T.Type:
+        """The type of a value whose own type is written beside it. A
+        number written out there takes the unit it is annotated with. An
+        argument does not, because its unit is out of sight in the
+        signature and that is where degrees get passed for radians."""
+        want = resolve(dst, self.subst)
+        if isinstance(want, OptT):
+            want = want.inner
+        want, have = T.widen(want), resolve(src, self.subst)
+        if isinstance(want, T.QuantityT) and have == NUM:
+            out = want if _written_out(node) else have
+        elif isinstance(node, A.ListLit) and isinstance(want, ListT) and node.items:
+            held = [self.under_annotation(i, self.node_type(i), want.elem) for i in node.items]
+            out = ListT(want.elem) if all(h == T.widen(want.elem) for h in held) else have
+        elif isinstance(node, A.RecordLit) and isinstance(have, RecordT):
+            wanted = dict(want.fields) if isinstance(want, RecordT) else {}
+            out = T.record({**dict(have.fields), **{
+                name: self.under_annotation(value, self.node_type(value), wanted[name])
+                for name, value in node.fields if name in wanted
+            }})
+        elif isinstance(node, A.Call) and isinstance(have, (T.TableT, T.ColumnT)) and node.args:
+            out = self._made_under(node.args[0], have, want)
+        else:
+            return src
+        self.result.node_types[id(node)] = out
+        return out
+
+    def _made_under(self, source, have: T.Type, want: T.Type) -> T.Type:
+        """Table(...) or Column(...) written out under an annotation. Every
+        value is judged against the one element type."""
+        if type(have) is not type(want):
+            return have
+        if isinstance(source, A.ListLit):
+            held = self.under_annotation(source, self.node_type(source), ListT(want.elem))
+            rows = [self.node_type(item) for item in source.items]
+            if isinstance(want, T.TableT) and rows and all(row == rows[0] for row in rows):
+                return T.TableT(rows[0])
+            return type(have)(held.elem)
+        if isinstance(source, A.RecordLit) and isinstance(want.elem, RecordT):
+            columns = T.record({name: ListT(ft) for name, ft in want.elem.fields})
+            held = self.under_annotation(source, self.node_type(source), columns)
+            return T.TableT(T.record({name: ft.elem for name, ft in held.fields}))
+        return have
+
+    def node_type(self, node) -> T.Type:
+        return resolve(self.result.node_types[id(node)], self.subst)
 
     def _fresh_field_fits(self, node, src: T.Type, dst: T.Type, subst: dict) -> bool:
         resolved = resolve(dst, subst)
@@ -434,6 +550,19 @@ class Checker:
         self.type_occ(t.name, t.line, t.col, resolved)
         return resolved
 
+    def ann_quantity(self, t, node):
+        """A name in the brackets is a type parameter if one is in scope,
+        and a unit otherwise. Units need no declaring."""
+        factors = []
+        for atom, power in t.factors:
+            if isinstance(atom, str):
+                if atom in self.type_defs:
+                    return self.error(node, f"{atom} is a type, and num[...] wants a unit")
+                scopes = (s[atom] for s in reversed(self.tyvar_scopes) if atom in s)
+                atom = next(scopes, atom)
+            factors.append((atom, power))
+        return T.quantity(factors)
+
     def ann_and(self, t, node):
         left = self.resolve_ann(t.left, node)
         right = self.resolve_ann(t.right, node)
@@ -490,10 +619,12 @@ class Checker:
                 scope[name] = Binding(bt)
         saved_scopes = self.scopes
         self.scopes = [scope]
+        self.in_constraint = True
         try:
             pt = resolve(self.expr(refined.pred), self.subst)
         finally:
             self.scopes = saved_scopes
+            self.in_constraint = False
         if pt != BOOL and not isinstance(pt, Var):
             self.error(node, f"a where constraint must be a bool, got {self.pretty(pt)}")
         self._pure_pred(refined.pred)
@@ -554,7 +685,7 @@ class Checker:
         a failed conversion from raising."""
         self.expr(value.expr)
         t = self.resolve_ann(value.type, value)
-        if isinstance(t, ListT):
+        if isinstance(t, (ListT, T.TableT)):
             first_type = t  # the rows that fit, in order
         else:
             first_type = OptT(t) if not isinstance(t, OptT) else t
@@ -570,7 +701,8 @@ class Checker:
         import re
 
         candidates = None
-        for m in re.finditer(r"\[([A-Za-z_][\w.]*|@|~|\?\?|&|\|>)\](?!\()", doc):
+        # A bracket straight after a name is monty code, num[deg] or xs[i].
+        for m in re.finditer(r"(?<!\w)\[([A-Za-z_][\w.]*|@|~|\?\?|&|\|>)\](?!\()", doc):
             name = m.group(1)
             head = name.split(".")[0]
             if self.lookup(head) is not None or head in self.type_defs:
@@ -630,7 +762,7 @@ class Checker:
             case A.Let(name=name, value=value, ann=ann):
                 self.let_stmt(s, name, value, ann)
             case A.Assign(target=target, value=value):
-                self.assign(target, self.expr(value))
+                self.assign(target, self.zero_for(target, value, self.expr(value)))
             case A.FnDef():
                 self.fn_def(s)
             case A.If():
@@ -674,7 +806,7 @@ class Checker:
     def let_stmt(self, s, name: str, value, ann) -> None:
         if ann is not None:
             ann = self.resolve_ann(ann, s)
-            vt = self.expr(value, ann)
+            vt = self.under_annotation(value, self.expr(value, ann), ann)
             if not self.json_fits(vt, ann):
                 self.expect(value, vt, ann, f"let {name}")
             vt = ann
@@ -683,9 +815,12 @@ class Checker:
         self.bind_name(name, vt, s)
 
     def for_stmt(self, s, iterable, body: list) -> None:
-        elem = self.loop_element(s, self.expr(iterable))
+        seq = self.expr(iterable)
+        elem = self.loop_element(s, seq)
         self.scopes.append({})
         self.bind_pattern(s.target, elem)
+        if isinstance(resolve(seq, self.subst), T.TableT) and isinstance(s.target, A.PBind):
+            self.scopes[-1][s.target.name].row_copy = True
         for inner in body:
             self.stmt(inner)
         self.scopes.pop()
@@ -826,7 +961,7 @@ class Checker:
     def loop_element(self, node, iterable_type: T.Type) -> T.Type:
         """The element type of something a `for` or a test's cases iterate."""
         it = T.widen(resolve(iterable_type, self.subst))
-        if isinstance(it, (ListT, StreamT, T.SetT)):
+        if isinstance(it, (ListT, StreamT, T.SetT, T.TableT, T.ColumnT)):
             return it.elem
         if isinstance(it, T.MapT):
             return it.key
@@ -909,7 +1044,9 @@ class Checker:
                 if min_args is None:
                     min_args = i
                 self.expect(
-                    p.default, self.expr(p.default), resolved[i],
+                    p.default,
+                    self.under_annotation(p.default, self.expr(p.default), resolved[i]),
+                    resolved[i],
                     f"the default for {p.name!r}",
                 )
         return tuple(names), min_args
@@ -1223,6 +1360,12 @@ class Checker:
                 f"branching on a distribution ({self.pretty(ct)}) without a confidence level",
                 hint=EVIDENCE_HINT,
             )
+        elif isinstance(ct, T.ColumnT) and ct.elem == BOOL:
+            self.error(
+                node,
+                "a column of bools is many answers, and a condition wants one",
+                hint="(t.x > 0).all() or (t.x > 0).any()",
+            )
         elif ct in (REGION, CLIP):
             self.error(
                 node,
@@ -1283,7 +1426,9 @@ class Checker:
                 self._use_occ(target, ident, b)
             case A.Index(obj=obj, index=index):
                 ot = resolve(self.expr(obj), self.subst)
-                if isinstance(ot, ListT):
+                if isinstance(ot, (T.TableT, T.ColumnT)):
+                    self.table_index_assign(target, ot, obj, index, vt)
+                elif isinstance(ot, ListT):
                     self.expect(index, self.expr(index), NUM, "list index")
                     self.expect(target, vt, ot.elem, "list element")
                 elif isinstance(ot, T.MapT):
@@ -1305,14 +1450,76 @@ class Checker:
                         target, "Json has no fields until it is converted",
                         hint="raw as Receipt, or let value, issues = raw as Receipt",
                     )
+                elif isinstance(ot, T.TableT):
+                    self.column_assign(target, ot, name, vt)
                 elif isinstance(ot, RecordT):
                     ft = dict(ot.fields).get(name)
-                    if ft is None:
+                    if isinstance(obj, A.Name) and self.lookup(obj.ident).row_copy:
+                        self.error(
+                            target,
+                            f"{obj.ident} is a copy of a table row, so this write would be lost",
+                            hint=f"t[i].{name} = ..., or a whole column at once, t.{name} = t.{name} * 2",
+                        )
+                    elif ft is None:
                         self.error(target, f"record has no field {name!r}")
                     else:
                         self.expect(target, vt, ft, name)
                 else:
                     self.error(target, f"cannot assign into {self.pretty(ot)}")
+
+    def zero_for(self, target, value, vt: T.Type) -> T.Type:
+        """The type a value is assigned as. A 0 takes the target's unit,
+        which means reading the target once before it is judged, so what
+        that reading reported is dropped."""
+        if vt != NUM or _literal_value(value) != 0:
+            return vt
+        diags, occs = len(self.result.diags), len(self.result.occs)
+        held = T.widen(resolve(self.expr(target), self.subst))
+        del self.result.diags[diags:], self.result.occs[occs:]
+        return held if isinstance(held, T.QuantityT) else vt
+
+    def table_index_assign(self, target, ot, obj, index, vt) -> None:
+        """`t[i] = row` and `t.x[i] = v` write into the table. A column
+        held by any other name shares nothing, so there the write is
+        refused rather than lost."""
+        self.expect(index, self.expr(index), NUM, "table index")
+        if isinstance(ot, T.TableT):
+            self.expect(target, vt, ot.elem, "table row")
+            return
+        owner = self.result.node_types.get(id(obj.obj)) if isinstance(obj, A.Attr) else None
+        if not isinstance(resolve(owner, self.subst) if owner else None, T.TableT):
+            self.error(target, "a column cannot be written to", hint="t.x[i] = v writes into the table")
+            return
+        self.expect(target, vt, ot.elem, "table value")
+
+    def column_assign(self, target, ot, name: str, vt) -> None:
+        ft = self.column_field(target, ot, name)
+        if ft is None:
+            return
+        held = resolve(vt, self.subst)
+        if not isinstance(held, (T.ColumnT, ListT, Var)):
+            self.error(
+                target, f"{name} wants a column or a list, got {self.pretty(held)}",
+                hint=f"t[i].{name} = v for one row",
+            )
+        elif not isinstance(held, Var) and not assignable(held.elem, ft, self.subst):
+            self.error(target, f"{name} wants {self.pretty(T.ColumnT(ft))}, got {self.pretty(held)}")
+
+    def column_field(self, node, ot, name: str):
+        """The type of one field of a table's rows, or None once the
+        mistake is reported."""
+        row = resolve(ot.elem, self.subst)
+        if isinstance(row, Var):
+            return Var()
+        ft = dict(row.fields).get(name) if isinstance(row, RecordT) else None
+        if ft is None:
+            have = ", ".join(n for n, _ in row.fields) if isinstance(row, RecordT) else "none known"
+            method = lookup(ot, name) is not None
+            self.error(
+                node, f"table has no column {name!r}",
+                hint=f"{name} is a method, so write t.{name}(...)" if method else f"columns: {have}",
+            )
+        return ft
 
     def record_key_assign(self, ot: RecordT, index, vt, target):
         if not isinstance(index, A.Str):
@@ -1389,6 +1596,7 @@ class Checker:
                     rt = resolve(
                         self.expr(right, self.binary_operand_type(op, lt, expected)), self.subst
                     )
+                lt, rt = self.lend_unit(op, left, lt, rt), self.lend_unit(op, right, rt, lt)
                 return self.binary(node, op, lt, rt)
             case A.Call(fn=fn, args=args, named=named):
                 return self.call(node, fn, args, named)
@@ -1409,6 +1617,19 @@ class Checker:
             case A.Slice(obj=obj, start=start, stop=stop):
                 return self.slice(node, obj, start, stop)
         return self.error(node, f"cannot type {type(node).__name__}")
+
+    def lend_unit(self, op: str, node, t: T.Type, peer: T.Type) -> T.Type:
+        """The type of one side of an operator. A written-out 0 takes the
+        other side's unit, and so does any number in a where constraint,
+        whose unit is written just before it."""
+        if t != NUM or op not in UNIT_SHARING:
+            return t
+        value = _literal_value(node)
+        if value is _NO_LITERAL or (value != 0 and not self.in_constraint):
+            return t
+        peer = peer.inner if isinstance(peer, OptT) else T.widen(peer)
+        peer = T.widen(peer.elem if isinstance(peer, T.ColumnT) else peer)
+        return peer if isinstance(peer, T.QuantityT) else t
 
     def name_expr(self, node, ident: str) -> T.Type:
         b = self.lookup(ident)
@@ -1461,11 +1682,19 @@ class Checker:
         return T.record(out)
 
     def as_expr(self, node, inner, ann, optional: bool) -> T.Type:
-        self.expr(inner)
+        held = resolve(self.expr(inner), self.subst)
         t = self.resolve_ann(ann, node)
         if isinstance(t, Var):
             return t
-        if T.contains_tvar(t):
+        clash = _unit_clash(held, t)
+        if clash is not None:
+            have, want = clash
+            return self.error(
+                node, f"as does not convert {self.pretty(have)} to {self.pretty(want)}",
+                hint=_conversion_hint(have, want),
+            )
+        # A unit is gone by run time, so an open one converts nothing.
+        if T.contains_tvar(t) and not isinstance(t, T.QuantityT):
             return self.error(
                 node,
                 "cannot convert to a type parameter; conversion needs a concrete type",
@@ -1481,6 +1710,15 @@ class Checker:
                 node, "Json has no fields until it is converted",
                 hint="raw as Receipt, or let value, issues = raw as Receipt",
             )
+        if isinstance(ot, T.TableT):
+            ft = self.column_field(node, ot, name)
+            if ft is None:
+                return Var()
+            # A constraint judges values going in. What comes out is a num
+            # that arithmetic and sum() can take.
+            column = T.ColumnT(ft.base if isinstance(ft, T.RefinedT) else ft)
+            self.field_occ(node, name, column)
+            return column
         if isinstance(ot, RecordT):
             ft = dict(ot.fields).get(name)
             if ft is None:
@@ -1506,8 +1744,12 @@ class Checker:
 
     def unary(self, node, op: str, vt: T.Type) -> T.Type:
         if op == "-":
-            if vt == NUM or vt == DistT(NUM) or isinstance(vt, Var):
+            if _num_dist(vt) or isinstance(vt, Var):
                 return vt if not isinstance(vt, Var) else NUM
+            if isinstance(vt, T.ColumnT) and (
+                T.numeric(T.widen(vt.elem)) or vt.elem == DUR
+            ):
+                return vt
             return self.error(node, f"cannot negate {self.pretty(vt)}")
         if op == "~":
             if T.widen(vt) == NUM or isinstance(vt, Var):
@@ -1515,8 +1757,8 @@ class Checker:
             return self.error(node, f"~ flips the bits of a number, got {self.pretty(vt)}")
         if vt == BOOL or isinstance(vt, Var):
             return BOOL
-        if vt == DistT(BOOL):
-            return DistT(BOOL)
+        if vt in (DistT(BOOL), T.ColumnT(BOOL)):
+            return vt
         return self.error(node, f"'not' wants a bool, got {self.pretty(vt)}")
 
     def binary(self, node, op: str, lt: T.Type, rt: T.Type) -> T.Type:
@@ -1525,6 +1767,8 @@ class Checker:
         if op == "??":
             return self.coalesce_t(node, lt, rt)
         lt, rt = T.widen(lt), T.widen(rt)
+        if isinstance(lt, T.ColumnT) or isinstance(rt, T.ColumnT):
+            return self.column_binary(node, op, lt, rt)
         if op == "@":
             return self.at_op(node, lt, rt)
         if op == "|":
@@ -1545,11 +1789,38 @@ class Checker:
             return self.estimate(node, lt, rt)
         if op in ("+", "-", "*", "/", "%"):
             return self.arith(node, op, lt, rt)
+        return self.comparison(node, op, lt, rt)
+
+    def comparison(self, node, op: str, lt: T.Type, rt: T.Type) -> T.Type:
         if op in ("==", "!="):
             return self.equality(node, lt, rt)
         if op in ("<", "<=", ">", ">="):
             return self.ordering(node, lt, rt)
         return self.error(node, f"unknown operator {op!r}")
+
+    def column_binary(self, node, op: str, lt: T.Type, rt: T.Type) -> T.Type:
+        """The operator typed on one value from each side, and the answer
+        a column of those."""
+        if op == "in" and not isinstance(lt, T.ColumnT):
+            self.expect(node, lt, rt.elem, "'in'")
+            return BOOL
+        if op not in COLUMN_OPS:
+            return self.error(node, f"{op} does not work on a column")
+        if isinstance(lt, ListT) or isinstance(rt, ListT):
+            return self.error(
+                node, f"cannot {op} {self.pretty(lt)} and {self.pretty(rt)}",
+                hint="Column(xs) makes a list a column, t.x.list() makes a column a list",
+            )
+        if op in ("and", "or") and not isinstance(lt, T.ColumnT):
+            # A lone bool can settle the answer before the right side runs,
+            # and the answer would then be one bool and not a column.
+            return self.error(
+                node, f"{op} wants its column on the left, got {self.pretty(lt)}",
+                hint=f"t.ok {op} flag",
+            )
+        left = lt.elem if isinstance(lt, T.ColumnT) else lt
+        right = rt.elem if isinstance(rt, T.ColumnT) else rt
+        return T.ColumnT(resolve(self.binary(node, op, left, right), self.subst))
 
     def estimate(self, node, lt, rt) -> T.Type:
         if lt == NUM and rt == NUM:
@@ -1561,11 +1832,18 @@ class Checker:
         )
 
     def near_op(self, node, left, right, within) -> T.Type:
-        lt, rt = T.widen(self.expr(left)), T.widen(self.expr(right))
+        lt, rt = (T.widen(resolve(self.expr(side), self.subst)) for side in (left, right))
         if isinstance(lt, Var) or isinstance(rt, Var):
             if within is not None:
                 self.expr(within)
             return Var()
+        if isinstance(lt, T.ColumnT) or isinstance(rt, T.ColumnT):
+            sides = {T.widen(t.elem if isinstance(t, T.ColumnT) else t) for t in (lt, rt)}
+            if within is not None and not self.bare_tolerance(within, *sides):
+                sides.add(T.widen(self.expr(within)))
+            if len(sides) > 1 or not all(T.numeric(t) or t == DUR for t in sides):
+                return self.error(node, f"near cannot compare {self.pretty(lt)} and {self.pretty(rt)}")
+            return T.ColumnT(BOOL)
         lp, rp, lifted = _lift(lt, rt)
         if lp == STR and rp == STR:
             return self.error(
@@ -1586,12 +1864,19 @@ class Checker:
             self.expect(left, lp, IMAGE, "near")
             self.expect(right, rp, IMAGE, "near")
             return self.tolerance(node, within, "two images", "near golden within 2", lifted)
-        kind = DUR if (lp == DUR and rp == DUR) else NUM
+        kind = DUR if (lp == DUR and rp == DUR) else lp if T.numeric(lp) else NUM
         self.expect(left, lp, kind, "near")
         self.expect(right, rp, kind, "near")
-        if within is not None:
+        if within is not None and not self.bare_tolerance(within, kind):
             self.expect(within, self.expr(within), kind, "near's within")
         return DistT(BOOL) if lifted else BOOL
+
+    def bare_tolerance(self, within, *sides) -> bool:
+        """A number written out after `within` is in the unit of the two
+        things compared, which are on the same line."""
+        return _literal_value(within) is not _NO_LITERAL and any(
+            isinstance(t, T.QuantityT) for t in sides
+        ) and self.expr(within) == NUM
 
     def tolerance(self, node, within, what: str, hint: str, lifted: bool) -> T.Type:
         """Pixels have no default tolerance. A float's error is a
@@ -1645,7 +1930,7 @@ class Checker:
 
     def arith(self, node, op, lt, rt) -> T.Type:
         if _num_dist(lt) and _num_dist(rt):
-            return DistT(NUM) if DistT(NUM) in (lt, rt) else NUM
+            return self.number_arith(node, op, lt, rt)
         if lt == STR and rt == STR and op == "+":
             return STR
         if (
@@ -1662,10 +1947,35 @@ class Checker:
             out = allowed.get((op, lt, rt))
             if out is not None:
                 return out
+            if T.numeric(lt) or T.numeric(rt):
+                return self.error(
+                    node, f"cannot {op} {self.pretty(lt)} and {self.pretty(rt)}",
+                    hint="d / 1s is a duration as a plain number of seconds",
+                )
         hint = None
         if isinstance(lt, OptT) or isinstance(rt, OptT):
             hint = "give the optional a default first, x ?? 0"
         return self.error(node, f"cannot {op} {self.pretty(lt)} and {self.pretty(rt)}", hint)
+
+    def number_arith(self, node, op: str, lt, rt) -> T.Type:
+        left, right, lifted = _lift(lt, rt)
+        if op in ("*", "/"):
+            out = T.multiply(left, right, 1 if op == "*" else -1)
+        elif assignable(left, right, self.subst):
+            out = resolve(left, self.subst)
+        else:
+            return self.unit_error(node, op, lt, rt)
+        return DistT(out) if lifted else out
+
+    def unit_error(self, node, op: str, lt, rt) -> T.Type:
+        left, right, _ = _lift(lt, rt)
+        unit = right if left == NUM else left
+        bare = NUM in (left, right)
+        return self.error(
+            node, f"cannot {op} {self.pretty(lt)} and {self.pretty(rt)}",
+            hint=f"give the bare number its unit, x as {self.pretty(unit)}" if bare
+            else _conversion_hint(right, left),
+        )
 
     def is_missing(self, t: T.Type) -> bool:
         """The literal `missing`, or an optional nothing has been assigned
@@ -1703,7 +2013,10 @@ class Checker:
 
     def ordering(self, node, lt, rt) -> T.Type:
         if _num_dist(lt) and _num_dist(rt):
-            return DistT(BOOL) if DistT(NUM) in (lt, rt) else BOOL
+            left, right, lifted = _lift(lt, rt)
+            if not assignable(left, right, self.subst):
+                return self.unit_error(node, node.op, lt, rt)
+            return DistT(BOOL) if lifted else BOOL
         if lt == rt and isinstance(lt, T.TupleT):
             return BOOL if orderable(lt) else self.error(
                 node, f"{self.pretty(lt)} has no order, so it cannot be compared"
@@ -1772,6 +2085,15 @@ class Checker:
         keyable(self, node, elem, "set element")
         return T.SetT(elem)
 
+    def ann_table(self, t, node) -> T.Type:
+        row = self.resolve_ann(t.elem, node)
+        if not isinstance(row, (RecordT, T.TVar, Var)):
+            return self.error(
+                node, f"a table's rows must be records, got {self.pretty(row)}",
+                hint=f"{self.pretty(row)}[] is a list of them",
+            )
+        return T.TableT(row)
+
     def map_key(self, node, ot, index) -> None:
         self.expect(index, self.expr(index), ot.key, "map key")
         keyable(self, node, ot.key, "map key")
@@ -1783,6 +2105,12 @@ class Checker:
                 node, "Json cannot be indexed until it is converted",
                 hint="raw as Receipt, or let value, issues = raw as Receipt",
             )
+        if isinstance(ot, (T.TableT, T.ColumnT)):
+            it = resolve(self.expr(index), self.subst)
+            if it in (T.ColumnT(BOOL), T.ColumnT(NUM)):
+                return ot
+            self.expect(index, it, NUM, "table index" if isinstance(ot, T.TableT) else "column index")
+            return ot.elem
         if isinstance(ot, ListT):
             self.expect(index, self.expr(index), NUM, "list index")
             return ot.elem
@@ -1845,7 +2173,7 @@ class Checker:
 
     def slice(self, node, obj, start, stop) -> T.Type:
         ot = T.widen(resolve(self.expr(obj), self.subst))
-        if isinstance(ot, ListT) or ot == STR:
+        if isinstance(ot, (ListT, T.TableT, T.ColumnT)) or ot == STR:
             for bound in (start, stop):
                 if bound is not None:
                     self.expect(bound, self.expr(bound), NUM, "slice bound")
@@ -1931,7 +2259,11 @@ class Checker:
                 missing = ft.names[i] if i < len(ft.names) and ft.names[i] else str(i + 1)
                 self.error(node, f"missing argument {missing!r}")
         for i, a in sorted(assigned.items()):
-            self.expect(a, self.expr(a, ft.params[i]), ft.params[i], "argument")
+            at = self.expr(a, ft.params[i])
+            want = resolve(ft.params[i], self.subst)
+            if isinstance(want, Var) and want.bound == "lit" and isinstance(a, A.Str):
+                at = T.lit(a.value)
+            self.expect(a, at, ft.params[i], "argument")
         self.check_bounds(node, ft)
         return ft.ret
 
@@ -1943,7 +2275,12 @@ class Checker:
             T.bounded_vars(p, found)
         for v in found.values():
             got = resolve(v, self.subst)
-            if not orderable(got):
+            if v.bound == "lit":
+                if not (isinstance(got, (T.LitT, Var)) or getattr(got, "bound", "") == "lit"):
+                    self.error(
+                        node, f"{v.tyvar} wants one written-out string, got {self.pretty(got)}"
+                    )
+            elif not orderable(got):
                 self.error(
                     node,
                     f"{v.tyvar} must have an order, and {self.pretty(got)} has none",
@@ -1979,6 +2316,7 @@ class Checker:
 ANNOTATIONS = {
     T.NamedT: Checker.ann_named,
     T.AppT: Checker.ann_app,
+    T.QuantityT: Checker.ann_quantity,
     T.AndT: Checker.ann_and,
     T.RefinedT: Checker.ann_refined,
     RecordT: Checker.ann_record,
@@ -1988,6 +2326,8 @@ ANNOTATIONS = {
     OptT: lambda self, t, node: OptT(self.resolve_ann(t.inner, node)),
     T.MapT: Checker.ann_map,
     T.SetT: Checker.ann_set,
+    T.TableT: Checker.ann_table,
+    T.ColumnT: lambda self, t, node: T.ColumnT(self.resolve_ann(t.elem, node)),
     FnT: lambda self, t, node: FnT(
         tuple(self.resolve_ann(p, node) for p in t.params),
         self.resolve_ann(t.ret, node),

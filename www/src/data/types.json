@@ -71,6 +71,14 @@
     "href": "/docs/builtins#Set",
     "hint": "Set\nDistinct values."
   },
+  "Table": {
+    "href": "/docs/tables",
+    "hint": "Table\nRows of one record type, stored a field at a time."
+  },
+  "Column": {
+    "href": "/docs/tables#columns",
+    "hint": "Column\nOne field of every row. Its operators work a value at a time."
+  },
   "list": {
     "href": "/docs/values#lists",
     "hint": "list\nA list, written T[]."

@@ -44,11 +44,18 @@ def _simple(param_types, ret):
     return handler
 
 
+def _numbers(t) -> bool:
+    """A number, or a distribution or a column of them, in any unit."""
+    if isinstance(t, (DistT, T.ColumnT)):
+        t = t.elem if isinstance(t, T.ColumnT) else t.payload
+    return T.numeric(t)
+
+
 def _numeric_lift(c, node, args, arg_types):
     if len(arg_types) != 1:
         return c.error(node, "wanted 1 argument")
     at = arg_types[0]
-    if at in (NUM, DistT(NUM)):
+    if _numbers(at):
         return at
     return c.error(node, f"wanted num or Dist[num], got {c.pretty(at)}")
 
@@ -57,7 +64,7 @@ def _round_builtin(c, node, args, arg_types):
     if len(arg_types) not in (1, 2):
         return c.error(node, "round wants (value) or (value, places)")
     at = arg_types[0]
-    if at not in (NUM, DistT(NUM)):
+    if not _numbers(at):
         return c.error(node, f"round wants num or Dist[num], got {c.pretty(at)}")
     if len(args) == 2:
         c.expect(args[1], arg_types[1], NUM, "round's places")
@@ -78,10 +85,10 @@ def _sample(c, node, args, arg_types):
 
 def _mean(name):
     def handler(c, node, args, arg_types):
-        if len(arg_types) != 1 or arg_types[0] != DistT(NUM):
+        if len(arg_types) != 1 or not (isinstance(arg_types[0], DistT) and _numbers(arg_types[0])):
             got = c.pretty(arg_types[0]) if arg_types else "nothing"
             return c.error(node, f"{name} wants a numeric distribution, got {got}")
-        return NUM
+        return arg_types[0].payload
 
     return handler
 
@@ -163,16 +170,18 @@ def _json_of_builtin(c, node, args, arg_types):
 def _fields(c, node, args, arg_types):
     # A type parameter may well be a record: `fn insert[R](row: R)` is how a
     # function accepts any shape, so trust it and let the runtime check.
-    if len(arg_types) != 1 or not isinstance(arg_types[0], (RecordT, T.TVar, Var)):
+    if len(arg_types) != 1 or not isinstance(
+        arg_types[0], (RecordT, T.TableT, T.TVar, Var)
+    ):
         return c.error(node, "fields wants a record")
     return ListT(STR)
 
 
 def _len(c, node, args, arg_types):
-    holders = (ListT, RecordT, T.MapT, T.SetT)
+    holders = (ListT, RecordT, T.MapT, T.SetT, T.TableT, T.ColumnT)
     if len(arg_types) == 1 and (isinstance(arg_types[0], holders) or arg_types[0] == STR):
         return NUM
-    return c.error(node, "len wants a list, string, record, map or set")
+    return c.error(node, "len wants a list, string, record, map, set, table or column")
 
 
 def _range(c, node, args, arg_types):
@@ -191,9 +200,11 @@ def _minmax(name):
     def handler(c, node, args, arg_types):
         if len(arg_types) < 2:
             return c.error(node, f"{name} wants two or more numbers", hint=f"xs.{name}() for a list")
+        # The first says which unit the rest have to be in.
+        want = arg_types[0] if T.numeric(arg_types[0]) else NUM
         for a, at in zip(args, arg_types):
-            c.expect(a, at, NUM, name)
-        return NUM
+            c.expect(a, at, want, name)
+        return want
 
     return handler
 
@@ -225,6 +236,28 @@ def _set_of(c, node, args, arg_types):
     return T.SetT(arg_types[0].elem)
 
 
+TABLE_HINT = "Table([{x: 1, y: 2}]) from rows, or Table({x: [1], y: [2]}) from columns"
+
+
+def _table_of(c, node, args, arg_types):
+    if not args:
+        return T.TableT(Var())
+    got = arg_types[0]
+    if len(args) == 1 and isinstance(got, ListT) and isinstance(got.elem, (RecordT, T.TVar, Var)):
+        return T.TableT(got.elem)
+    if len(args) == 1 and isinstance(got, RecordT):
+        held = {name: ft for name, ft in got.fields if isinstance(ft, (ListT, T.ColumnT))}
+        if len(held) == len(got.fields) and held:
+            return T.TableT(T.record({name: ft.elem for name, ft in held.items()}))
+    return c.error(node, "Table wants a list of records, or a record of columns", hint=TABLE_HINT)
+
+
+def _column_of(c, node, args, arg_types):
+    if len(arg_types) != 1 or not isinstance(arg_types[0], ListT):
+        return c.error(node, "Column wants one list", hint="Column([1, 2, 3]) * 2")
+    return T.ColumnT(arg_types[0].elem)
+
+
 def _connect_builtin(c, node, args, arg_types):
     if len(args) != 2:
         return c.error(
@@ -251,6 +284,8 @@ BUILTINS = {
     "print": _print,
     "Map": _map_of,
     "Set": _set_of,
+    "Table": _table_of,
+    "Column": _column_of,
     "len": _len,
     "fields": _fields,
     "fail": _fail_builtin,

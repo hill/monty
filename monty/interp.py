@@ -7,6 +7,7 @@ import re
 import socket as socketlib
 import sys
 import time
+from array import array
 from pathlib import Path
 
 from . import ast as A
@@ -23,6 +24,18 @@ from .parser import TYPE_NAMES, parse
 from .providers import base as providers
 from .runtime import runtime
 from .signatures import SIGNATURES
+from .table import (
+    COLUMN_BODIES,
+    TABLE_BODIES,
+    Column,
+    Table,
+    gather,
+    lift,
+    make_column,
+    make_table,
+    packed,
+    spots,
+)
 from .values import (
     MISSING,
     Builtin,
@@ -57,6 +70,15 @@ class Env:
     def __init__(self, parent=None):
         self.vars: dict = {}
         self.parent = parent
+        self.types: dict | None = None  # set on a file's outermost scope
+
+    def declared_types(self) -> dict:
+        """The types of the file this scope was written in, which for a
+        package's function is not the file that called it."""
+        env = self
+        while env.types is None:
+            env = env.parent
+        return env.types
 
     def find(self, name: str):
         """The value bound to a name, or _UNBOUND. nil is a value in its
@@ -150,7 +172,7 @@ def similarity(a, b, line: int) -> float:
 
 
 def contains(item, container, line: int):
-    if isinstance(container, list):
+    if isinstance(container, (list, Column)):
         return any(monty_eq(item, x) for x in container)
     if isinstance(container, str):
         return str(item) in container
@@ -235,7 +257,23 @@ SPECIAL = {
 }
 
 
+def column_binary(op: str, left, right, line: int) -> Column:
+    if op in ("and", "or"):
+        combine = operator.and_ if op == "and" else operator.or_
+        return lift(combine, left, right, line)
+    if packed(left) and packed(right):
+        plain = ARITH.get(op) or COMPARE[op]
+        try:
+            return lift(plain, left, right, line)
+        except ZeroDivisionError:
+            raise MontyError("division by zero", line) from None
+    each = arith if op in ARITH else compare
+    return lift(lambda a, b: each(op, a, b, line), left, right, line)
+
+
 def binary(op: str, left, right, line: int):
+    if (isinstance(left, Column) or isinstance(right, Column)) and op != "in":
+        return column_binary(op, left, right, line)
     special = SPECIAL.get(op)
     if special is not None:
         return special(left, right, line)
@@ -362,6 +400,7 @@ class Interpreter:
         self.globals = Env()
         install_builtins(self.globals)
         self.types: dict[str, T.Type] = {}
+        self.globals.types = self.types
         # None means "skip test blocks"; monty test sets it to a list.
         self.collect_tests: list | None = None
         self.hooks: list = []  # (kind, body) for before/after, in source order
@@ -504,8 +543,21 @@ class Interpreter:
     def exec_let(self, stmt, env: Env):
         result = self.eval(stmt.value, env)
         if stmt.ann is not None and isinstance(result, JsonValue):
-            result = self.coerce(result, stmt.ann, stmt.value, stmt.line)
+            result = self.coerce(result, stmt.ann, stmt.value, stmt.line, env)
+        if isinstance(result, Table) and stmt.ann is not None and not result.columns:
+            # A row pushed later may carry more than the declared type, and
+            # an empty table has no columns to say which fields to keep.
+            result.wanted = self.declared_fields(stmt.ann, stmt.line, env)
         env.declare(stmt.name, result)
+
+    def declared_fields(self, ann, line: int, env: Env) -> set | None:
+        """The fields a Table annotation names. None where the row is a type
+        parameter, which stands for no particular fields here."""
+        try:
+            row = self.resolve_type(ann, line, env).elem
+        except MontyError:
+            return None
+        return {name for name, _ in row.fields} if isinstance(row, T.RecordT) else None
 
     def exec_let_pair(self, stmt, env: Env):
         got, issues = self.eval_pair(stmt.value, env)
@@ -552,7 +604,7 @@ class Interpreter:
         """What a for loop walks. A string walks its characters."""
         if isinstance(seq, str):
             return list(seq)
-        if not isinstance(seq, (list, Stream, MontyMap, MontySet)):
+        if not isinstance(seq, (list, Stream, MontyMap, MontySet, Table, Column)):
             raise MontyError(f"cannot loop over {pretty(seq)}", line)
         return seq
 
@@ -684,9 +736,16 @@ class Interpreter:
             case A.Name(ident=ident):
                 env.set(ident, value)
             case A.Index(obj=obj, index=index):
+                cell = self.table_cell(obj, index, env, target.line)
+                if cell is not None:
+                    table, name, spot = cell
+                    table.put(name, spot, value)
+                    return
                 container = self.eval(obj, env)
                 key = self.eval(index, env)
-                if isinstance(container, list):
+                if isinstance(container, Table):
+                    container.put_row(self.list_index(container, key, target.line), value)
+                elif isinstance(container, list):
                     container[self.list_index(container, key, target.line)] = value
                 elif isinstance(container, MontyMap):
                     container.items[key] = value
@@ -695,7 +754,20 @@ class Interpreter:
                 else:
                     raise MontyError(f"cannot assign into {pretty(container)}", target.line)
             case A.Attr(obj=obj, name=name):
-                container = self.eval(obj, env)
+                if isinstance(obj, A.Index):
+                    # `t[i].x` would write into a row built for the asking,
+                    # so the table takes the write itself.
+                    owner = self.eval(obj.obj, env)
+                    key = self.eval(obj.index, env)
+                    if isinstance(owner, Table):
+                        owner.put(name, self.list_index(owner, key, target.line), value)
+                        return
+                    container = self.item(owner, key, obj.line)
+                else:
+                    container = self.eval(obj, env)
+                if isinstance(container, Table):
+                    container.put_column(name, value, target.line)
+                    return
                 if isinstance(container, Namespace):
                     raise MontyError(
                         f"cannot assign into the module {container.name!r}", target.line
@@ -704,6 +776,23 @@ class Interpreter:
                     container[name] = value
                 else:
                     raise MontyError(f"cannot assign into {pretty(container)}", target.line)
+
+    def table_cell(self, obj, index, env: Env, line: int):
+        """The table, field and row that `t.x[i]` or `t[i]["x"]` names, or
+        None when it names something else. Going through the column instead
+        would lend its buffer, and the next write would copy all of it."""
+        if isinstance(obj, A.Attr) and isinstance(obj.obj, A.Name):
+            table, name, spot = env.find(obj.obj.ident), obj.name, index
+        elif isinstance(obj, A.Index) and isinstance(obj.obj, A.Name) and isinstance(index, A.Str):
+            table, name, spot = env.find(obj.obj.ident), index.value, obj.index
+        else:
+            return None
+        if not isinstance(table, Table) or name not in table.columns:
+            return None
+        key = self.eval(spot, env)
+        if isinstance(key, Column):
+            return None
+        return table, name, self.list_index(table, key, line)
 
     def list_index(self, seq, key, line: int) -> int:
         if not isinstance(key, (int, float)) or (isinstance(key, float) and not key.is_integer()):
@@ -801,9 +890,15 @@ class Interpreter:
         if node.op != "-":
             if isinstance(value, D.Dist):
                 return D.lift1(operator.not_, value)
+            if isinstance(value, Column):
+                return Column([not v for v in value])
             return not truthy(value, node.line)
         if isinstance(value, D.Dist):
             return D.lift1(operator.neg, value)
+        if isinstance(value, Column):
+            return lift(operator.mul, value, -1.0, node.line) if packed(value) else lift(
+                lambda v, by: duration_arith("*", v, by, node.line), value, -1.0, node.line
+            )
         if isinstance(value, (int, float)):
             return -value
         raise MontyError(f"cannot negate {pretty(value)}", node.line)
@@ -812,6 +907,8 @@ class Interpreter:
         left = self.eval(node.left, env)
         right = self.eval(node.right, env)
         within = self.eval(node.within, env) if node.within is not None else None
+        if isinstance(left, Column) or isinstance(right, Column):
+            return lift(lambda a, b: _near(a, b, within), left, right, node.line)
         if lifted(left, right):
             return D.lift2(lambda a, b: _near(a, b, within), left, right)
         return _near(left, right, within)
@@ -836,6 +933,8 @@ class Interpreter:
                 else (lambda a, b: bool(a) or bool(b))
             )
             return D.lift2(combine, left, self.eval(node.right, env))
+        if isinstance(left, Column):
+            return column_binary(node.op, left, self.eval(node.right, env), node.line)
         if truthy(left, node.line) != wants:
             return not wants
         right = self.eval(node.right, env)
@@ -869,6 +968,8 @@ class Interpreter:
             if node.name not in target:
                 raise MontyError(f"record has no field {node.name!r}", node.line)
             return target[node.name]
+        if isinstance(target, Table):
+            return target.column(node.name)
         if isinstance(target, (M.MImage, M.Colour)):
             try:
                 return target.attr(node.name)
@@ -877,21 +978,34 @@ class Interpreter:
         raise MontyError(f"{pretty(target)} has no field {node.name!r}", node.line)
 
     def eval_index(self, node, env: Env):
-        container = self.eval(node.obj, env)
-        key = self.eval(node.index, env)
+        cell = self.table_cell(node.obj, node.index, env, node.line)
+        if cell is not None:
+            table, name, spot = cell
+            return table.columns[name][spot]
+        return self.item(self.eval(node.obj, env), self.eval(node.index, env), node.line)
+
+    def item(self, container, key, line: int):
+        if isinstance(container, (Table, Column)):
+            if isinstance(key, Column):
+                kept = spots(key, len(container), line)
+                return container.at(kept) if isinstance(container, Table) else Column(
+                    gather(container.data, kept)
+                )
+            spot = self.list_index(container, key, line)
+            return container.row(spot) if isinstance(container, Table) else container.data[spot]
         if isinstance(container, (list, str, tuple)):
-            return container[self.list_index(container, key, node.line)]
+            return container[self.list_index(container, key, line)]
         if isinstance(container, MontyMap):
             if key not in container.items:
-                raise MontyError(f"the map has no key {pretty(key)}", node.line)
+                raise MontyError(f"the map has no key {pretty(key)}", line)
             return container.items[key]
         if isinstance(container, dict):
             if key not in container:
-                raise MontyError(f"record has no field {key!r}", node.line)
+                raise MontyError(f"record has no field {key!r}", line)
             return container[key]
         if isinstance(container, M.MImage):
             return container.index(key)
-        raise MontyError(f"cannot index {pretty(container)}", node.line)
+        raise MontyError(f"cannot index {pretty(container)}", line)
 
     def eval_pick(self, node, env: Env):
         """Two keys read an image. An axis given as an index drops out of
@@ -955,6 +1069,12 @@ class Interpreter:
             # That is what take and drop already do.
             return container[whole_or_none(start, "a slice bound", node.line):
                              whole_or_none(stop, "a slice bound", node.line)]
+        if isinstance(container, (Table, Column)):
+            cut = slice(whole_or_none(start, "a slice bound", node.line),
+                        whole_or_none(stop, "a slice bound", node.line))
+            if isinstance(container, Column):
+                return Column(container.data[cut])
+            return container.part(lambda data: data[cut])
         if isinstance(container, (M.MAudio, M.MVideo)):
             return container.slice(start, stop)
         raise MontyError(f"cannot slice {pretty(container)}", node.line)
@@ -968,21 +1088,22 @@ class Interpreter:
             return None
         except MontyError:
             pass
-        if node.ident in self.types:
-            return self.types[node.ident]
+        declared = env.declared_types()
+        if node.ident in declared:
+            return declared[node.ident]
         return TYPE_NAMES.get(node.ident)
 
-    def resolve_type(self, t, line: int) -> T.Type:
+    def resolve_type(self, t, line: int, env: Env) -> T.Type:
         try:
-            return T.resolve_named(t, self.types)
+            return T.resolve_named(t, env.declared_types())
         except ValueError as error:
             raise MontyError(str(error), line)
 
-    def coerce(self, value, ann, expr, line: int, optional: bool = False):
+    def coerce(self, value, ann, expr, line: int, env: Env, optional: bool = False):
         """The conversion behind `as`, shared with an annotated let, so both
         report the same failure."""
-        t = self.resolve_type(ann, line)
-        if t == T.NUM and isinstance(value, str):
+        t = self.resolve_type(ann, line, env)
+        if T.numeric(t) and isinstance(value, str):
             # x as num parses a string at the top level only; a string in
             # a number field still fails.
             try:
@@ -1000,14 +1121,19 @@ class Interpreter:
 
     def eval_as(self, node: A.As, env: Env):
         value = self.eval(node.expr, env)
-        return self.coerce(value, node.type, node.expr, node.line, node.optional)
+        return self.coerce(value, node.type, node.expr, node.line, env, node.optional)
 
     def eval_sift(self, expr, t, env: Env, line: int):
         value = self.eval(expr, env)
-        resolved = self.resolve_type(t, line)
-        elem = resolved.elem if isinstance(resolved, T.ListT) else resolved
+        resolved = self.resolve_type(t, line, env)
+        elem = resolved.elem if isinstance(resolved, (T.ListT, T.TableT)) else resolved
         try:
-            return V.sift(value, elem)
+            if not isinstance(resolved, T.TableT):
+                return V.sift(value, elem)
+            data = value.data if isinstance(value, JsonValue) else value
+            rows = V.table_rows(data)
+            good, issues = V.sift(data if rows is None else rows, elem)
+            return Table.of_rows(good), issues
         except MontyError as error:
             raise MontyError(error.message, line, error.hint)
 
@@ -1015,8 +1141,8 @@ class Interpreter:
         """let value, issues = expr as T. A list type converts row by row
         and keeps the good ones; any other type converts once and yields
         missing when it does not fit."""
-        resolved = self.resolve_type(node.type, node.line)
-        if isinstance(resolved, T.ListT):
+        resolved = self.resolve_type(node.type, node.line, env)
+        if isinstance(resolved, (T.ListT, T.TableT)):
             return self.eval_sift(node.expr, node.type, env, node.line)
         value = self.eval(node.expr, env)
         converted, issues = V.convert(value, resolved)
@@ -1155,6 +1281,11 @@ class Interpreter:
                 return entry[1](target, name, args, line)
         if isinstance(target, list):
             entry = LIST_METHODS.get(name)
+            if entry is not None and len(args) in entry[0]:
+                return entry[1](self, target, name, args, kwargs, line)
+        if isinstance(target, (Table, Column)):
+            table = TABLE_METHODS if isinstance(target, Table) else COLUMN_METHODS
+            entry = table.get(name)
             if entry is not None and len(args) in entry[0]:
                 return entry[1](self, target, name, args, kwargs, line)
         if isinstance(target, Stream):
@@ -1551,6 +1682,33 @@ LIST_METHODS = dispatch(
 )
 
 
+def table_sort(interp, target, name, args, kwargs, line):
+    keys = [order_key(interp.call(kwargs["by"], [row], {}, line)) for row in target]
+    order = sorted(range(len(keys)), key=keys.__getitem__, reverse=kwargs.get("desc") is True)
+    return target.at(order)
+
+
+def table_group_by(interp, target, name, args, kwargs, line):
+    groups: dict = {}
+    for spot, row in enumerate(target):
+        groups.setdefault(interp.call(args[0], [row], {}, line), []).append(spot)
+    return MontyMap({key: target.at(kept) for key, kept in groups.items()})
+
+
+TABLE_METHODS = dispatch(
+    "Table[T]", {**TABLE_BODIES, "sort": table_sort, "group_by": table_group_by}
+)
+
+
+def column_extreme(interp, target, name, args, kwargs, line):
+    return list_extreme(interp, target.data, name, args, kwargs, line)
+
+
+COLUMN_METHODS = dispatch(
+    "Column[T]", {**COLUMN_BODIES, "min": column_extreme, "max": column_extreme}
+)
+
+
 # A stream method returns another stream and pulls nothing until that one
 # is pulled, so a chain over an endless source stays lazy to the end.
 
@@ -1640,7 +1798,7 @@ def _json_of(value):
             if any(not isinstance(k, str) for k in v.items):
                 raise MontyError(f"cannot turn {pretty(v)} into Json", hint="a JSON object's names are strings")
             return {k: plain(x) for k, x in v.items.items()}
-        if isinstance(v, (list, tuple, MontySet)):
+        if isinstance(v, (list, tuple, MontySet, Table, Column)):
             return [plain(x) for x in v]
         if isinstance(v, (bool, int, float, str)):
             return v
@@ -1728,6 +1886,10 @@ def _chr(code):
     return chr(n)
 
 
+def each(f, column: Column) -> Column:
+    return Column(array("d", map(f, column.data)))
+
+
 def _round(value, places=None):
     if places is not None:
         digits = places
@@ -1735,10 +1897,26 @@ def _round(value, places=None):
             raise MontyError(f"round wants a whole number of places, got {pretty(places)}")
         if isinstance(value, D.Dist):
             return D.lift1(lambda v: round(v, int(digits)), value)
+        if isinstance(value, Column):
+            return lift(round, value, int(digits), None)
         return float(round(value, int(digits)))
     if isinstance(value, D.Dist):
         return D.lift1(round, value)
+    if isinstance(value, Column):
+        return each(round, value)
     return float(round(value))
+
+
+def _abs(value):
+    if isinstance(value, Column):
+        return each(abs, value)
+    return D.lift1(abs, value) if isinstance(value, D.Dist) else abs(value)
+
+
+def _floor(value):
+    if isinstance(value, Column):
+        return each(math.floor, value)
+    return D.lift1(math.floor, value) if isinstance(value, D.Dist) else float(math.floor(value))
 
 
 def _near(a, b, within=None):
@@ -1845,7 +2023,9 @@ def install_builtins(env: Env):
     reg("len", lambda v: float(len(v)))
     reg("Map", MontyMap)
     reg("Set", MontySet)
-    reg("fields", lambda r: list(r.keys()))
+    reg("Table", make_table)
+    reg("Column", make_column)
+    reg("fields", lambda r: list(r.columns if isinstance(r, Table) else r))
     reg("fail", _fail)
     reg("json_of", _json_of)
     reg("json_object", _json_object)
@@ -1890,9 +2070,9 @@ def install_builtins(env: Env):
     reg("seed", lambda n: D.set_seed(int(n)))
     reg("min", lambda *a: min(a))
     reg("max", lambda *a: max(a))
-    reg("abs", lambda v: D.lift1(abs, v) if isinstance(v, D.Dist) else abs(v))
+    reg("abs", _abs)
     reg("round", _round)
-    reg("floor", lambda v: D.lift1(math.floor, v) if isinstance(v, D.Dist) else float(math.floor(v)))
+    reg("floor", _floor)
     reg("str", lambda v: v if isinstance(v, str) else pretty(v))
     reg("num", lambda v: float(v))
     reg("ord", _ord)

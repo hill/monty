@@ -443,7 +443,7 @@ def _frontend_script(static: bool) -> str:
     words = json.dumps({
         "keywords": sorted(KEYWORDS | {"to", "near", "within", "where", "before", "after"}),
         "builtins": sorted(BUILTINS),
-        "types": sorted(set(TYPE_NAMES) | set(WRAPPERS) | {"Map", "Set"}),
+        "types": sorted(set(TYPE_NAMES) | set(WRAPPERS) | {"Map"}),
     })
     return (
         f"const WORDS = {words};\n"
