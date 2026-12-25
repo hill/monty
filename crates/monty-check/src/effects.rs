@@ -61,6 +61,8 @@ pub struct Unmet {
     pub service: Name,
     /// The functions between, outermost first.
     pub path: Vec<String>,
+    /// Every service provided somewhere along that path.
+    pub provided: Vec<Name>,
     pub span: Span,
 }
 
@@ -144,14 +146,16 @@ impl Effects {
         }
     }
 
-    fn path(&self, event: &Event, service: &Name) -> Vec<String> {
+    fn path(&self, event: &Event, service: &Name) -> (Vec<String>, Vec<Name>) {
         let mut out = Vec::new();
+        let mut provided = Vec::new();
         let mut event = event;
         loop {
+            provided.extend(event.provided.iter().cloned());
             match &event.reach {
                 Reach::Service(_) => {
                     out.extend(event.via.iter().map(|v| v.to_string()));
-                    return out;
+                    return (out, provided);
                 }
                 Reach::Def(d) => {
                     if !self.defs[*d].name.is_empty() {
@@ -161,7 +165,7 @@ impl Effects {
                     // reaches, and the path ends there.
                     match self.solved[*d].get(service) {
                         Some(i) if out.len() <= self.defs.len() => event = &self.defs[*d].events[*i],
-                        _ => return out,
+                        _ => return (out, provided),
                     }
                 }
             }
@@ -174,8 +178,8 @@ impl Effects {
         for event in &self.defs[TOP].events {
             for service in self.reached(event) {
                 if !event.provided.contains(&service) {
-                    let path = self.path(event, &service);
-                    out.push(Unmet { service, path, span: event.span });
+                    let (path, provided) = self.path(event, &service);
+                    out.push(Unmet { service, path, provided, span: event.span });
                 }
             }
         }
@@ -190,7 +194,7 @@ impl Effects {
             let Some((list, span)) = &def.declared else { continue };
             let extra: Vec<_> = self.solved[id].iter().filter(|(s, _)| !list.contains(s)).collect();
             for (service, i) in &extra {
-                let path = self.path(&def.events[**i], service);
+                let (path, _) = self.path(&def.events[**i], service);
                 let through = if path.is_empty() { String::new() } else { format!(" through {}", path.join(" -> ")) };
                 let message = format!("{} reaches {}{through}, and its needs does not list it", def.name, short(service));
                 let mut all: Vec<&str> = list.iter().chain(extra.iter().map(|(s, _)| *s)).map(|s| short(s)).collect();

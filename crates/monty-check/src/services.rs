@@ -292,16 +292,10 @@ impl Checker {
             let needs = self.w.effects.needs(def);
             self.defaults.iter_mut().filter(|(n, _)| *n == service).for_each(|d| d.1 = needs.clone());
         }
-        let mut known: FxHashMap<Name, Option<Vec<String>>> = FxHashMap::default();
         for unmet in self.w.effects.unmet() {
-            let answer = match known.get(&unmet.service) {
-                Some(a) => a.clone(),
-                None => {
-                    let a = self.unanswered(&unmet.service, &mut Vec::new());
-                    known.insert(unmet.service.clone(), a.clone());
-                    a
-                }
-            };
+            // A default layer runs where its service was called, so it finds
+            // whatever is provided there.
+            let answer = self.unanswered(&unmet.service, &mut unmet.provided.clone());
             let Some(beyond) = answer else { continue };
             let mut path = unmet.path;
             let service = beyond.last().map_or_else(|| short(&unmet.service).to_string(), |s| s.clone());
@@ -318,8 +312,9 @@ impl Checker {
         }
     }
 
-    /// None when a service has an answer with nothing around it. Otherwise the
-    /// services between it and the one that has none, that one last.
+    /// None when a service has an answer among `seen`, from the host or by
+    /// default. Otherwise the services between it and the one that has none,
+    /// that one last.
     fn unanswered(&self, service: &Name, seen: &mut Vec<Name>) -> Option<Vec<String>> {
         if self.is_host(service) || seen.contains(service) {
             return None;
@@ -354,7 +349,13 @@ impl Checker {
                 self.error_try(a.pos, "derive wants the names of what to derive", format!("@derive({})", known[0]));
             }
             for arg in &a.args {
-                match &arg.kind {
+                // `Row(table: "orders")` gives a derive its options, which are
+                // judged by whatever writes the source.
+                let name = match &arg.kind {
+                    ExprKind::Call(f, options) if options.positional.is_empty() => &f.kind,
+                    other => other,
+                };
+                match name {
                     ExprKind::Name(n) if known.contains(&n.as_str()) => {}
                     ExprKind::Name(n) => {
                         let hint = format!("{on} derives {}", known.join(", "));

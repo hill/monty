@@ -1,0 +1,6979 @@
+let x = 3
+%%
+x: num
+%%%%
+let s = "hi"
+%%
+s: str
+%%%%
+let d = gauss(1, 2)
+%%
+d: Dist[num]
+%%%%
+let t = 3s
+%%
+t: dur
+%%%%
+let xs = [1, 2]
+%%
+xs: num[]
+%%%%
+let r = {a: 1, b: true}
+%%
+r: {a: num, b: bool}
+%%%%
+fn f(x: num) -> num { return x + 1 }
+%%
+f: fn(x: num) -> num
+%%%%
+fn f(x: num) { return x > 0 }
+%%
+f: fn(x: num) -> bool
+%%%%
+fn f(x: num) { print(x) }
+%%
+f: fn(x: num) -> nil
+%%%%
+fn f(x: bool) -> num {
+  if x {
+    return 1
+  }
+}
+%%
+error (line 1, col 4): function 'f' can finish without returning num
+%%%%
+fn f(x: bool) -> num {
+  match x {
+    true => { return 1 }
+    false => { return 0 }
+  }
+}
+%%
+f: fn(x: bool) -> num
+%%%%
+fn f(x: bool) {
+  if x {
+    return 1
+  }
+}
+%%
+error (line 1, col 4): function 'f' can finish without returning num
+%%%%
+let f = fn(x: bool) {
+  if x {
+    return 1
+  }
+}
+%%
+error (line 1, col 9): function can finish without returning num
+%%%%
+fn fib(n: num) { if n < 2 { return n } return fib(n - 1) + fib(n - 2) }
+%%
+fib: fn(n: num) -> num
+%%%%
+fn f(x) { return x }
+%%
+error (line 1, col 4): parameter 'x' of 'f' needs a type annotation
+  try: fn f(x: num, ...)
+%%%%
+let d = choice(["a", "b"])
+%%
+d: Dist[str]
+%%%%
+let s = sample(choice([1, 2]))
+%%
+s: num
+%%%%
+fn d(x: num) -> num { return x * 2 }
+let ys = [1].map(d)
+%%
+d: fn(x: num) -> num
+ys: num[]
+%%%%
+nope
+%%
+error (line 1, col 1): unknown name 'nope'
+%%%%
+if 1 { }
+%%
+error (line 1, col 4): condition must be a bool, got num
+%%%%
+if gauss(0, 1) > 0 { }
+%%
+error (line 1, col 16): branching on a distribution (Dist[bool]) without a confidence level
+  try: if p(d) > 0.9 { } or if (d) @ 0.9 { }
+%%%%
+1 + "a"
+%%
+error (line 1, col 3): cannot + num and str
+%%%%
+1s + 2
+%%
+error (line 1, col 4): cannot + dur and num
+  try: d / 1s is a duration as a plain number of seconds
+%%%%
+2s % 2s
+%%
+error (line 1, col 4): cannot % dur and dur
+%%%%
+let a = 1s + 2s
+let b = 2s * 3
+let c = 4s / 2s
+let d = c + 1
+%%
+a: dur
+b: dur
+c: num
+d: num
+%%%%
+let x: num = "hi"
+%%
+error (line 1, col 14): let x wants num, got str
+%%%%
+type Positive = num where it > 0
+let n: num = -2
+fn take(x: Positive) -> num { return x }
+take(n)
+%%
+error (line 4, col 6): argument wants Positive, got num
+%%%%
+gauss("a", 1)
+%%
+error (line 1, col 7): argument wants num, got str
+%%%%
+nope
+also_nope
+if 1 { }
+%%
+error (line 1, col 1): unknown name 'nope'
+error (line 2, col 1): unknown name 'also_nope'
+error (line 3, col 4): condition must be a bool, got num
+%%%%
+mean(bernoulli(0.5))
+%%
+error (line 1, col 5): mean wants a numeric distribution, got Dist[bool]
+%%%%
+boxplot(bernoulli(0.5))
+%%
+error (line 1, col 8): boxplot wants a numeric distribution
+%%%%
+density(choice(["a", "b"]))
+%%
+error (line 1, col 8): density wants a numeric distribution
+%%%%
+gauss(0, 1) @ 0.9
+%%
+error (line 1, col 13): @ wants evidence, got Dist[num]
+  try: compare first, (d > 3) @ 0.9
+%%%%
+choice(["a"]) + "b"
+%%
+error (line 1, col 15): cannot + Dist[str] and str
+%%%%
+let r = {a: 1}
+r.b
+%%
+error (line 2, col 3): record has no field 'b'
+%%%%
+let r = {a: 1}
+r.b = 2
+%%
+error (line 2, col 3): record has no field 'b'
+%%%%
+let x = missing
+print(x == missing)
+%%
+x: missing
+%%%%
+let x = 1
+x == missing
+%%
+error (line 2, col 3): num can never be missing
+%%%%
+fn f(t: num?) -> num {
+  if t == missing { return 0 }
+  else { return t + 1 }
+}
+%%
+f: fn(t: num?) -> num
+%%%%
+fn f(t: num?) -> num { return t + 1 }
+%%
+error (line 1, col 33): cannot + num? and num
+  try: give the optional a default first, x ?? 0
+%%%%
+let ghost = 1
+nope
+%%
+error (line 2, col 1): unknown name 'nope'
+%%%%
+let x = 2
+%%
+x: num
+%%%%
+let x: Unknown[num] = 1
+%%
+error (line 1, col 5): unknown type 'Unknown'
+  try: type Unknown[T] = ...
+%%%%
+type R = {a: num}
+let x: Nope & R = {a: 1}
+%%
+error (line 2, col 5): unknown type 'Nope'
+  try: type Nope = ...
+%%%%
+let x: num & {a: num} = 1
+%%
+error (line 1, col 5): & composes records, got num and {a: num}
+%%%%
+type A = {a: num}
+type B = {a: str}
+let x: A & B = {a: 1}
+%%
+error (line 3, col 5): field 'a' is num on one side of & and str on the other
+%%%%
+fn outer[T](x: T) -> T {
+  fn inner[U](y: U) -> T {
+    return x
+  }
+  return x
+}
+%%
+outer: fn[T](x: T) -> T
+%%%%
+native fn pick[T](xs: T[]) -> T
+%%
+pick: fn[T](xs: T[]) -> T
+%%%%
+native fn touch(path)
+%%
+error (line 1, col 11): native parameter 'path' needs a type
+%%%%
+fn g(x: num) {
+  match x {
+    1 => {
+      yield 1
+    }
+    _ => {
+      yield 2
+    }
+  }
+}
+%%
+error (line 4, col 7): yield inside a match arm cannot suspend, use if
+error (line 7, col 7): yield inside a match arm cannot suspend, use if
+%%%%
+return 1
+%%
+error (line 1, col 1): return outside a function
+%%%%
+let x = 1
+match x {
+  missing => 1
+  _ => 2
+}
+%%
+error (line 3, col 3): num can never be missing
+%%%%
+type S = "a"
+let s: S = "a"
+match s {
+  "b" => 1
+  _ => 2
+}
+%%
+error (line 4, col 3): "b" can never match S
+%%%%
+let x = 1
+match x {
+  "a" => 1
+  _ => 2
+}
+%%
+error (line 3, col 3): a str literal can never match num
+%%%%
+type P = num where it > 0
+let p: P = 1
+match p {
+  1 => 1
+  _ => 2
+}
+%%
+p: P
+%%%%
+fn f(r: {a: num}?) -> num {
+  return match r {
+    {a} => a
+    _ => 0
+  }
+}
+%%
+f: fn(r: {a: num}?) -> num
+%%%%
+fn f(xs: num[]?) -> num {
+  return match xs {
+    [a] => a
+    _ => 0
+  }
+}
+%%
+f: fn(xs: num[]?) -> num
+%%%%
+let x = 1
+let {a} = x
+%%
+error (line 2, col 5): cannot destructure num as a record
+%%%%
+let x = 1
+let [a] = x
+%%
+error (line 2, col 5): cannot destructure num as a list
+%%%%
+type S = "a"
+let s: S = "a"
+match s {
+  "a" => 1
+}
+%%
+s: S
+%%%%
+let {a} = len
+%%
+a: ?
+%%%%
+let [a] = len
+%%
+a: ?
+%%%%
+let {a, ...rest} = len
+%%
+a: ?
+rest: ?
+%%%%
+let x = 1
+let {a, ...rest} = x
+%%
+error (line 2, col 5): cannot destructure num as a record
+%%%%
+let xs = [1, "a"]
+%%
+error (line 1, col 14): list elements must share a type, got str in a list[num]
+%%%%
+let r = {...len}
+%%
+r: {}
+%%%%
+len.a
+%%
+
+%%%%
+let x = 1 as Nope
+%%
+error (line 1, col 11): unknown type 'Nope'
+  try: type Nope = ...
+%%%%
+let r = image("a").find("cat")[0]
+match r {
+  _ => 1
+}
+%%
+error (line 2, col 1): match on perceptual evidence needs a confidence level first
+  try: match r @ 0.8 { true => ... }
+%%%%
+let z = 1
+%%
+z: num
+%%%%
+let d = 1 to 10
+%%
+d: Dist[num]
+%%%%
+let d = 1 to 10
+let q = p(d > 5)
+%%
+d: Dist[num]
+q: num
+%%%%
+"a" to 1
+%%
+error (line 1, col 5): 'to' wants two numbers, got str and num
+  try: 10 to 100
+%%%%
+let d = gauss(0, 1) to 2
+%%
+error (line 1, col 21): 'to' wants two numbers, got Dist[num] and num
+  try: 10 to 100
+%%%%
+type Order = {id: str, total: num}
+let orders: Order[] = [{id: "a", total: 1}]
+let sorted = orders.sort(by: fn(o: Order) => o.total)
+%%
+orders: Order[]
+sorted: Order[]
+%%%%
+let rows = [{flag: true}]
+rows.sort(by: fn(r: {flag: bool}) => r.flag)
+%%
+error (line 2, col 6): sort's by returns bool, which has no order
+%%%%
+let xs = [1, 2]
+let head = xs.first()
+%%
+xs: num[]
+head: num?
+%%%%
+let xs = [1, 2]
+let tail = xs.last()
+%%
+xs: num[]
+tail: num?
+%%%%
+let xs = ["a"]
+let hit = xs.find(fn(s: str) => s == "a")
+%%
+xs: str[]
+hit: str?
+%%%%
+let xs = [1]
+let at = xs.index_of(1)
+%%
+xs: num[]
+at: num?
+%%%%
+let xs = [3s]
+let low = xs.min()
+%%
+xs: dur[]
+low: dur?
+%%%%
+let xs = [{a: 1}]
+xs.max()
+%%
+error (line 2, col 4): cannot take the max of {a: num}[]
+  try: xs.max_by(fn(o) => o.total)
+%%%%
+let xs = [1, 2]
+let out = xs.flat_map(fn(n: num) => ["${n}"])
+%%
+xs: num[]
+out: str[]
+%%%%
+let xs = [[1], [2]]
+let flat = xs.flatten()
+%%
+xs: num[][]
+flat: num[]
+%%%%
+let xs = [[[1]]]
+let flat = xs.flatten()
+%%
+xs: num[][][]
+flat: num[][]
+%%%%
+let xs = [1, 2]
+let total = xs.sum()
+%%
+xs: num[]
+total: num
+%%%%
+let xs = ["a"]
+xs.sum()
+%%
+error (line 2, col 4): sum wants num[], got str[]
+%%%%
+let hits = ["a"].map(fn(s: str) -> str? => s)
+let out = hits.compact()
+%%
+hits: str?[]
+out: str[]
+%%%%
+[1, 2].compact()
+%%
+error (line 1, col 8): compact wants T?[], got num[]
+%%%%
+let xs = [1]
+let w = xs.windows(2)
+%%
+xs: num[]
+w: num[][]
+%%%%
+let xs = ["a"]
+let p = xs.pairs()
+%%
+xs: str[]
+p: str[][]
+%%%%
+let xs = [1]
+let s = xs.stride(2)
+%%
+xs: num[]
+s: num[]
+%%%%
+type Order = {id: str, total: num}
+let orders: Order[] = [{id: "a", total: 1}]
+let out = orders.unique(by: fn(o: Order) => o.total)
+%%
+orders: Order[]
+out: Order[]
+%%%%
+let rows = [{flag: true}]
+rows.unique(by: fn(r: {flag: bool}) => r.flag)
+%%
+rows: {flag: bool}[]
+%%%%
+let rows = [{flag: true}]
+rows.chunk(by: fn(r: {flag: bool}) => r.flag)
+%%
+rows: {flag: bool}[]
+%%%%
+[1].chunk(2, by: fn(n: num) => n)
+%%
+error (line 1, col 5): chunk wants a size or a by, and not both
+  try: xs.chunk(3) or xs.chunk(by: fn(o) => o.grade)
+%%%%
+[1].chunk()
+%%
+error (line 1, col 5): chunk wants a size or a by, and not both
+  try: xs.chunk(3) or xs.chunk(by: fn(o) => o.grade)
+%%%%
+let xs = [1, 2]
+let out = xs.chunk(by: fn(n: num) => n)
+%%
+xs: num[]
+out: num[][]
+%%%%
+range(10)
+%%
+
+%%%%
+range(0, 10)
+%%
+
+%%%%
+range(0, 10, 2)
+%%
+
+%%%%
+range(0, 10, 2, 3)
+%%
+error (line 1, col 6): range wants one to three numbers
+%%%%
+range("a")
+%%
+error (line 1, col 6): range wants one to three numbers
+%%%%
+let xs = [3, 1]
+let out = xs.sort(desc: true)
+%%
+xs: num[]
+out: num[]
+%%%%
+let xs = ["b"]
+let out = xs.sort(by: fn(s: str) => len(s), desc: true)
+%%
+xs: str[]
+out: str[]
+%%%%
+[1].sort(1)
+%%
+error (line 1, col 5): sort takes by: and desc:
+  try: xs.sort(by: fn(o) => o.total, desc: true)
+%%%%
+[1].sort(reverse: true)
+%%
+error (line 1, col 5): sort has no argument 'reverse'
+  try: xs.sort(by: fn(o) => o.total, desc: true)
+%%%%
+[1].sort(desc: 1)
+%%
+error (line 1, col 16): sort's desc wants bool, got num
+%%%%
+type Order = {id: str, total: num}
+let orders: Order[] = [{id: "a", total: 1}]
+let out = orders.sum_by(fn(o: Order) => o.total)
+%%
+orders: Order[]
+out: num
+%%%%
+[1].sum_by()
+%%
+error (line 1, col 5): sum_by wants (key: fn(T) -> num)
+  try: xs.sum_by(fn(o) => o.total)
+%%%%
+let n = "a1".count_matches("[0-9]")
+%%
+n: num
+%%%%
+let xs = "a1".find_all("[0-9]")
+%%
+xs: str[]
+%%%%
+let k = json_text("1").kind()
+%%
+k: str
+%%%%
+let xs = json_text("[]").items()
+%%
+xs: Json[]
+%%%%
+fn f(s: str?) -> num {
+  if s == missing {
+    return 0
+  }
+  return len(s)
+}
+%%
+f: fn(s: str?) -> num
+%%%%
+fn f(s: str?) -> num {
+  if s == missing {
+    fail("no")
+  }
+  return len(s)
+}
+%%
+f: fn(s: str?) -> num
+%%%%
+let m: Map[num, str] = Map()
+for k in [1] {
+  let s = m.get(k)
+  if s == missing {
+    continue
+  }
+  print(len(s))
+}
+%%
+m: Map[num, str]
+%%%%
+fn f(s: str?) -> num {
+  if s == missing {
+    return 0
+  } else {
+    return 1
+  }
+}
+%%
+f: fn(s: str?) -> num
+%%%%
+let p = (3, -1)
+%%
+p: (num, num)
+%%%%
+let m = ("a", 2s, true)
+%%
+m: (str, dur, bool)
+%%%%
+let n = ((1, 2), 3)
+%%
+n: ((num, num), num)
+%%%%
+let g = (3)
+%%
+g: num
+%%%%
+let p = (3, "a")
+let s = p[1]
+%%
+p: (num, str)
+s: str
+%%%%
+let p = (3, "a")
+print(p[2])
+%%
+error (line 2, col 9): (num, str) has no position 2
+%%%%
+let p = (3, "a")
+let i = 0
+print(p[i])
+%%
+error (line 3, col 9): a tuple position must be a whole number written out
+%%%%
+print((1, 2) < (1, 3))
+%%
+
+%%%%
+let s: Set[(num, str)] = Set()
+%%
+s: Set[(num, str)]
+%%%%
+let m: Map[(num, num), str] = Map()
+%%
+m: Map[(num, num), str]
+%%%%
+print(({a: 1}, 2) < ({a: 1}, 3))
+%%
+error (line 1, col 19): ({a: num}, num) has no order, so it cannot be compared
+%%%%
+let p = (3, "a")
+let (x, y) = p
+%%
+p: (num, str)
+x: num
+y: str
+%%%%
+let p = (3, "a")
+let (x, y, z) = p
+%%
+error (line 2, col 5): (num, str) has 2 positions and the pattern names 3
+%%%%
+let (x, y) = 5
+%%
+error (line 1, col 5): cannot destructure num as a tuple
+%%%%
+let p = (1, 2)
+print(match p {
+  (0, _) => "a"
+  (_, _) => "b"
+})
+%%
+p: (num, num)
+%%%%
+let p = (1, 2)
+print(match p {
+  (0, _) => "a"
+})
+%%
+error (line 2, col 7): match does not cover (1, _)
+  try: add an arm, or end with _ => ...
+%%%%
+fn sort(xs: num[]) -> str {
+  return "free"
+}
+let a = [2, 1].sort()
+%%
+sort: fn(xs: num[]) -> str
+a: num[]
+%%%%
+fn sort(xs: num[]) -> str {
+  return "free"
+}
+let a = [2, 1] |> sort()
+%%
+sort: fn(xs: num[]) -> str
+a: str
+%%%%
+let len = 3
+print([1, 2].len())
+%%
+error (line 2, col 14): num[] has no method 'len'
+%%%%
+let total = 3
+print([1, 2].total())
+%%
+error (line 2, col 14): num[] has no method 'total'
+%%%%
+print([1, 2].nope())
+%%
+error (line 1, col 14): num[] has no method 'nope'
+%%%%
+fn tag(r: {name: str}) -> str {
+  return "scope"
+}
+let r = {name: "a", tag: fn() -> str { return "field" }}
+let a = r.tag()
+%%
+tag: fn(r: {name: str}) -> str
+r: {name: str, tag: fn() -> str}
+a: str
+%%%%
+fn f(r: {tax: num?}) -> num {
+  if r.tax != missing {
+    return r.tax
+  }
+  return 0
+}
+%%
+f: fn(r: {tax: num?}) -> num
+%%%%
+fn g(r: {tax: num?}) -> num {
+  if r.tax == missing {
+    return 0
+  } else {
+    return r.tax
+  }
+}
+%%
+g: fn(r: {tax: num?}) -> num
+%%%%
+fn f(r: {tax: num?}) -> num {
+  if r.tax == missing {
+    return 0
+  }
+  return r.tax
+}
+%%
+f: fn(r: {tax: num?}) -> num
+%%%%
+fn f(o: {bill: {tax: num?}}) -> num {
+  if o.bill.tax != missing {
+    return o.bill.tax
+  }
+  return 0
+}
+%%
+f: fn(o: {bill: {tax: num?}}) -> num
+%%%%
+fn f(a: num?, b: num?) -> num {
+  if a != missing and b != missing {
+    return a + b
+  }
+  return 0
+}
+%%
+f: fn(a: num?, b: num?) -> num
+%%%%
+fn g(a: num?) -> num {
+  if not (a == missing) {
+    return a
+  }
+  return 0
+}
+%%
+g: fn(a: num?) -> num
+%%%%
+fn h(a: num?, b: num?) -> num {
+  if a == missing or b == missing {
+    return 0
+  }
+  return a + b
+}
+%%
+h: fn(a: num?, b: num?) -> num
+%%%%
+fn f(r: {tax: num?}) -> num {
+  if r.total != missing {
+    return 1
+  }
+  return r.tax
+}
+%%
+error (line 2, col 8): record has no field 'total'
+error (line 5, col 3): return type mismatch, this function returns num, got num?
+%%%%
+{ok: true, time: 90s}
+%%
+
+%%%%
+print(unknown_name)
+%%
+error (line 1, col 7): unknown name 'unknown_name'
+%%%%
+sys.cwd()
+%%
+error (line 1, col 1): unknown name 'sys'
+%%%%
+#!/usr/bin/env monty
+print(2 + 2)
+%%
+
+%%%%
+let x = nope
+%%
+error (line 1, col 9): unknown name 'nope'
+%%%%
+let x = 1
+%%
+x: num
+%%%%
+test "a" { assert true }
+%%
+
+%%%%
+test "fine" { assert true }
+test "cases" for n in [1 / 0] { assert n > 0 }
+%%
+
+%%%%
+gauss(10, 2)
+%%
+
+%%%%
+hist(bernoulli(0.75))
+%%
+
+%%%%
+boxplot(gauss(0, 1))
+%%
+
+%%%%
+density(gauss(0, 1))
+%%
+
+%%%%
+slider(0, 1, value: 0.8, step: 0.1, label: "Confidence") + 0.1
+%%
+
+%%%%
+slider(1, 0)
+%%
+
+%%%%
+slider(0, 1, value: 2)
+%%
+
+%%%%
+slider(0, 1, step: 0)
+%%
+
+%%%%
+image("examples/note.png")
+%%
+
+%%%%
+gauss(5, 1) + 3
+%%
+
+%%%%
+let d = gauss(5, 1)
+d - d
+%%
+d: Dist[num]
+%%%%
+gauss(0, 1) > 0
+%%
+
+%%%%
+p(bernoulli(0.8))
+%%
+
+%%%%
+let d = gauss(10, 1)
+if p(d > 5) > 0.9 { "yes" } else { "no" }
+%%
+d: Dist[num]
+%%%%
+uniform(0, 1)
+%%
+
+%%%%
+let d = gauss(0, 1)
+d | d > 0
+%%
+d: Dist[num]
+%%%%
+let d = uniform(0, 1)
+p(d > 0.75 | d > 0.5)
+%%
+d: Dist[num]
+%%%%
+p(true | bernoulli(0.5))
+%%
+error (line 1, col 8): the left side of | must be a distribution, got bool
+%%%%
+bernoulli(0.5)
+%%
+
+%%%%
+-gauss(5, 1)
+%%
+
+%%%%
+let bias = uniform(0, 1)
+let flip1 = uniform(0, 1) < bias
+let flip2 = uniform(0, 1) < bias
+let one = mean(bias | flip1)
+let twice = mean(bias | flip1 | flip1)
+let two = mean(bias | flip1 | flip2)
+{one: one, twice: twice, two: two}
+%%
+bias: Dist[num]
+flip1: Dist[bool]
+flip2: Dist[bool]
+one: num
+twice: num
+two: num
+%%%%
+let bias = uniform(0, 1)
+let flip1 = uniform(0, 1) < bias
+let flip2 = uniform(0, 1) < bias
+mean(bias | (flip1 and flip2))
+%%
+bias: Dist[num]
+flip1: Dist[bool]
+flip2: Dist[bool]
+%%%%
+let x = gauss(0, 1)
+mean(x | observe(x, 0.3, sd: 0.1))
+%%
+x: Dist[num]
+%%%%
+let x = gauss(0, 1)
+mean(x | x > 100)
+%%
+x: Dist[num]
+%%%%
+10 to 100
+%%
+
+%%%%
+-5 to 5
+%%
+
+%%%%
+p((20 to 40) > 35)
+%%
+
+%%%%
+5 to 1
+%%
+
+%%%%
+bernoulli(-0.1)
+%%
+
+%%%%
+bernoulli(1.1)
+%%
+
+%%%%
+gauss(0, -1)
+%%
+
+%%%%
+uniform(2, 1)
+%%
+
+%%%%
+## Doubles [n] with [mean], [take], [Image], [match] and [@],
+## then calls [helper].
+fn double(n: num) -> num { return helper(n) }
+fn helper(n: num) -> num { return n * 2 }
+%%
+double: fn(n: num) -> num
+helper: fn(n: num) -> num
+%%%%
+## Uses [mena].
+fn f(n: num) -> num { return n }
+%%
+error (line 2, col 4): doc reference [mena] is unknown
+  try: [mean]
+%%%%
+## See [the notes](https://example.org).
+let n = 1
+%%
+n: num
+%%%%
+## Adds one.
+##
+##   inc(1)  #=> 2
+##   inc(41)  #=> 41
+fn inc(n: num) -> num {
+  return n + 1
+}
+%%
+inc: fn(n: num) -> num
+%%%%
+## A sample.
+##
+##   mean(gauss(10, 2))  #=> 10
+let g = 1
+%%
+g: num
+%%%%
+## A sample.
+##
+##   mean(gauss(10, 2))  #=> 9.92412
+let g = 1
+%%
+g: num
+%%%%
+foreign "c" {
+  fn strtol(text: cstr, rest: out, base: i32) -> i64
+}
+let rest = cell()
+let n = strtol("42abc", rest, 10)
+(n, is_null(cell_ptr(rest)))
+%%
+strtol: fn(text: str, rest: cell, base: num) -> num
+rest: cell
+n: num
+%%%%
+cell_str(cell())
+%%
+
+%%%%
+is_null(cell_ptr(cell()))
+%%
+
+%%%%
+foreign "c" {
+  fn strtol(text: cstr, rest: out, base: i32) -> i64
+}
+let n = strtol("42", ptr_of(0), 10)
+%%
+error (line 4, col 28): argument wants cell, got ptr
+%%%%
+is_null(ptr_of(0))
+%%
+
+%%%%
+is_null(ptr_of(0 - 1))
+%%
+
+%%%%
+is_null(null())
+%%
+
+%%%%
+1 + 2 near 4 - 1
+%%
+
+%%%%
+let name = "Ada"
+"hi ${name}, ${1 + 2}"
+%%
+name: str
+%%%%
+"${[1, 2]} and ${true} and ${missing}"
+%%
+
+%%%%
+"cost $5k {not an expr} ${1}"
+%%
+
+%%%%
+"\${1 + 1}"
+%%
+
+%%%%
+"a\n${"b" + "c"}"
+%%
+
+%%%%
+let x = 7
+"outer ${"inner ${x}"}"
+%%
+x: num
+%%%%
+"${ {a: 1}.a }"
+%%
+
+%%%%
+let s: str = "${1}"
+%%
+s: str
+%%%%
+"${nope}"
+%%
+error (line 1, col 4): unknown name 'nope'
+%%%%
+["a", "bb"].map(fn(s: str) -> num { return len(s) })
+%%
+
+%%%%
+[1, 2, 3, 4].filter(fn(x: num) -> bool { return x > 2 })
+%%
+
+%%%%
+[1, 2, 3, 4].reduce(fn(a: num, x: num) -> num { return a + x }, 0)
+%%
+
+%%%%
+[1, 2].reduce(fn(a: str, x: num) -> str { return a + str(x) }, "")
+%%
+
+%%%%
+let factor = 3
+let xs = [1, 2]
+xs.map(fn(x: num) -> num { return x * factor })
+%%
+factor: num
+xs: num[]
+%%%%
+[1].map(fn(x) { return x })
+%%
+
+%%%%
+let f: fn(num) -> num = fn(x: num) { return x + 1 }
+%%
+f: fn(num) -> num
+%%%%
+let f: fn(num) -> num = fn(x: num) { return "s" }
+%%
+error (line 1, col 25): let f wants fn(num) -> num, got fn(x: num) -> str
+%%%%
+[1, 2].reduce(fn(a: num, x: num) -> num { return a + x }, "zero")
+%%
+error (line 1, col 59): reduce's start wants num, got str
+%%%%
+"http://x".starts_with("http")
+%%
+
+%%%%
+"a,b,c".index_of(",")
+%%
+
+%%%%
+"a:b:c".index_of(":")
+%%
+
+%%%%
+"-".repeat(5)
+%%
+
+%%%%
+"x".repeat(1.5)
+%%
+
+%%%%
+"7".pad_start(3)
+%%
+
+%%%%
+"x".pad_start(3, "ab")
+%%
+
+%%%%
+"  a  ".trim_start()
+%%
+
+%%%%
+"x".starts_with()
+%%
+error (line 1, col 5): starts_with wants (prefix: str)
+%%%%
+"x".ends_with(1)
+%%
+error (line 1, col 15): ends_with wants str, got num
+%%%%
+"x".index_of()
+%%
+error (line 1, col 5): index_of wants (part: str)
+%%%%
+"x".index_of(2)
+%%
+error (line 1, col 14): index_of wants str, got num
+%%%%
+"x".repeat("3")
+%%
+error (line 1, col 12): repeat wants num, got str
+%%%%
+"x".pad_start()
+%%
+error (line 1, col 5): pad_start wants (width: num, fill?: str)
+%%%%
+"x".pad_start("wide")
+%%
+error (line 1, col 15): pad_start's width wants num, got str
+%%%%
+"x".pad_end(3, 0)
+%%
+error (line 1, col 16): pad_end's fill wants str, got num
+%%%%
+"x".trim_start(1)
+%%
+error (line 1, col 5): trim_start takes no arguments
+%%%%
+"x".trim_end(1)
+%%
+error (line 1, col 5): trim_end takes no arguments
+%%%%
+let hit: num? = "ab".index_of("b")
+%%
+hit: num?
+%%%%
+let flag: bool = "ab".starts_with("a")
+%%
+flag: bool
+%%%%
+[1].repeat(2)
+%%
+error (line 1, col 5): num[] has no method 'repeat'
+%%%%
+let n = 3
+n.pad_start(2)
+%%
+error (line 2, col 3): num has no method 'pad_start'
+%%%%
+round(3.14159, 2)
+%%
+
+%%%%
+sample(round(gauss(10, 0.001), 1))
+%%
+
+%%%%
+round(3.14, 0.5)
+%%
+
+%%%%
+round(3.14, 1, 2)
+%%
+error (line 1, col 6): round wants (value) or (value, places)
+%%%%
+round(3.14, "2")
+%%
+error (line 1, col 13): round's places wants num, got str
+%%%%
+round("x")
+%%
+error (line 1, col 6): round wants num or Dist[num], got str
+%%%%
+fn head[T](xs: T[]) -> T {
+  return xs[0]
+}
+head([1, 2]) + len(head([["a"], ["b"]]))
+%%
+head: fn[T](xs: T[]) -> T
+%%%%
+fn head[T](xs: T[]) -> T {
+  return xs[0]
+}
+let a: num = head([1])
+let b: str = head(["x"])
+%%
+head: fn[T](xs: T[]) -> T
+a: num
+b: str
+%%%%
+fn head[T](xs: T[]) -> T {
+  return xs[0]
+}
+let a: num = head(["x"])
+%%
+error (line 4, col 18): let a wants num, got str
+%%%%
+type Pair[T] = {first: T, second: T}
+let p: Pair[num] = {first: 1, second: 2}
+p.first + p.second
+%%
+p: {first: num, second: num}
+%%%%
+type Pair[T] = {first: T, second: T}
+json_text("{\"first\": 3, \"second\": 4}") as Pair[num]
+%%
+
+%%%%
+type Pair[T] = {first: T, second: T}
+fn swap[T](p: Pair[T]) -> Pair[T] {
+  return {first: p.second, second: p.first}
+}
+swap({first: "a", second: "b"})
+%%
+swap: fn[T](p: {first: T, second: T}) -> {first: T, second: T}
+%%%%
+fn each[T](xs: T[]) -> Stream[T] {
+  for x in xs {
+    yield x
+  }
+}
+let got = []
+for s in each(["a", "b"]).take(1) {
+  got = got + [s]
+}
+got
+%%
+each: fn[T](xs: T[]) -> Stream[T]
+got: str[]
+%%%%
+fn ident[T](x: T) -> T {
+  return x
+}
+let xs = [1, 2]
+let ys: num[] = xs.map(ident)
+%%
+ident: fn[T](x: T) -> T
+xs: num[]
+ys: num[]
+%%%%
+fn bad[T](x: T) -> num {
+  return x + 1
+}
+%%
+error (line 2, col 12): cannot + T and num
+%%%%
+type Pair[T] = {first: T, second: T}
+let p: Pair = {first: 1, second: 2}
+%%
+error (line 2, col 5): Pair wants 1 type argument
+  try: Pair[num]
+%%%%
+type Pair[T] = {first: T, second: T}
+let p: Pair[num, str] = {first: 1, second: 2}
+%%
+error (line 2, col 5): Pair wants 1 type arguments, got 2
+%%%%
+type Box = {n: num}
+let b: Box[num] = {n: 1}
+%%
+error (line 2, col 5): Box is not generic and takes no type arguments
+%%%%
+fn f[T](x: Json) -> T {
+  return x as T
+}
+%%
+error (line 2, col 12): cannot convert to a type parameter; conversion needs a concrete type
+%%%%
+fn head[T](xs: T[]) -> T {
+  return xs[0]
+}
+%%
+head: fn[T](xs: T[]) -> T
+%%%%
+let cutoff = slider(0, 1, value: 0.5, step: 0.1)
+cutoff
+%%
+cutoff: num
+%%%%
+1 + 1
+%%
+
+%%%%
+1 / 0
+%%
+
+%%%%
+let x = 2
+x = x + 3
+x
+%%
+x: num
+%%%%
+let r = {a: 1}
+r.a = 5
+r["a"]
+%%
+r: {a: num}
+%%%%
+fn adder(n: num) {
+  fn add(x: num) { return x + n }
+  return add
+}
+let add2 = adder(2)
+add2(5)
+%%
+adder: fn(n: num) -> fn(x: num) -> num
+add2: fn(x: num) -> num
+%%%%
+fn fib(n: num) {
+  if n < 2 { return n }
+  return fib(n - 1) + fib(n - 2)
+}
+fib(10)
+%%
+fib: fn(n: num) -> num
+%%%%
+fn grade(x: num) {
+  if x > 90 { return "a" }
+  else if x > 80 { return "b" }
+  else { return "c" }
+}
+grade(85)
+%%
+grade: fn(x: num) -> str
+%%%%
+let t = 0
+for x in range(5) { t = t + x }
+t
+%%
+t: num
+%%%%
+3.5s
+%%
+
+%%%%
+fn double(x: num) { return x * 2 }
+[1, 2, 3].map(double)
+%%
+double: fn(x: num) -> num
+%%%%
+let to = 1
+to + 1
+%%
+to: num
+%%%%
+"a\"b\n\t"
+%%
+
+%%%%
+let p = 0.5
+p(gauss(0, 1) > 0)
+%%
+error (line 2, col 2): 'p' is a num here, shadowing the builtin 'p'
+  try: rename the binding
+%%%%
+ord("A")
+%%
+
+%%%%
+json_of({a: 1, b: "x"}).text()
+%%
+
+%%%%
+0.1 + 0.2 near 0.3
+%%
+
+%%%%
+p((1 to 9) near 5 within 100)
+%%
+
+%%%%
+2s near 2
+%%
+error (line 1, col 1): near wants num, got dur
+%%%%
+assert 0.31 near 0.3
+%%
+
+%%%%
+match 3 { x if x > 2 => "guard"
+3 => "literal"
+_ => "rest" }
+%%
+
+%%%%
+fn word(n: num) -> str { return match n { 0 => "zero"
+1 => "one"
+_ => "lots" } }
+word(1)
+%%
+word: fn(n: num) -> str
+%%%%
+fn route(r: {vendor: str, total: num}) -> str {
+  return match r {
+    {vendor: "ACME", total: t} if t > 10000 => "acme-large"
+    {vendor: "ACME"} => "acme"
+    _ => "auto"
+  }
+}
+route({vendor: "ACME", total: 20000})
+%%
+route: fn(r: {vendor: str, total: num}) -> str
+%%%%
+fn shape(xs: num[]) -> str {
+  return match xs {
+    [] => "none"
+    [only] => "just ${only}"
+    [first, ...rest] => "${first} then ${len(rest)}"
+  }
+}
+shape([])
+%%
+shape: fn(xs: num[]) -> str
+%%%%
+match 2 { 1 or 2 or 3 => "small"
+_ => "big" }
+%%
+
+%%%%
+fn f(t: num?) -> num { return match t { missing => 0
+x => x + 1 } }
+f(missing)
+%%
+f: fn(t: num?) -> num
+%%%%
+match 1 { _ => {
+let x = 2
+x * 3
+} }
+%%
+
+%%%%
+let label = match true { true => "yes"
+false => "no" }
+label
+%%
+label: str
+%%%%
+let order = {id: 1, items: [{qty: 2}]}
+match order {
+  {items: []} => 0
+  {items: [{qty: q}, ...more]} => q
+}
+%%
+order: {id: num, items: {qty: num}[]}
+%%%%
+fn f(b: bool) -> num { return match b { true => 1 } }
+%%
+error (line 1, col 31): match does not cover false
+  try: add an arm, or end with _ => ...
+%%%%
+fn f(t: num?) -> num { return match t { x if x == missing => 0
+_ if true => 1 } }
+%%
+error (line 1, col 31): match does not cover missing
+  try: add an arm, or end with _ => ...
+%%%%
+fn f(b: bool) -> num { return match b { true => 1
+false => 0 } }
+%%
+f: fn(b: bool) -> num
+%%%%
+type C = "USD" or "AUD"
+fn f(c: C) -> num { return match c { "USD" => 1
+"AUD" => 2 } }
+%%
+f: fn(c: C) -> num
+%%%%
+type C = "USD" or "AUD"
+fn f(c: C) -> num { return match c { "USD" => 1 } }
+%%
+error (line 2, col 28): match does not cover "AUD"
+  try: add an arm, or end with _ => ...
+%%%%
+fn f(t: num?) -> num { return match t { missing => 0
+x => x
+5 => 9 } }
+%%
+error (line 3, col 1): this arm is unreachable, earlier arms cover it
+%%%%
+fn f(r: {tax: num?, total: num}) -> num {
+  return match r { {tax: missing} => 0
+{tax: t} => t }
+}
+%%
+f: fn(r: {tax: num?, total: num}) -> num
+%%%%
+let d = gauss(0, 1)
+match d { _ => 0 }
+%%
+error (line 2, col 1): match on a distribution (Dist[num]) needs a confidence level first
+  try: match (d > 3) @ 0.9 { true => ... }
+%%%%
+fn f(xs: num[]) -> num { return match xs { [a] or [] => 1
+_ => 0 } }
+%%
+error (line 1, col 44): every side of an or pattern must bind the same names
+%%%%
+match 1 { x if x + 1 => 0
+_ => 1 }
+%%
+error (line 1, col 18): condition must be a bool, got num
+%%%%
+match 1 { 1 => "one"
+_ => 2 }
+%%
+error (line 2, col 1): match arms disagree: str and num
+%%%%
+type C = "USD" or "AUD"
+fn f(c: C) -> num { return match c { "EUR" => 1
+_ => 0 } }
+%%
+error (line 2, col 38): "EUR" can never match C
+%%%%
+image("nope.jpg")
+%%
+
+%%%%
+let before = 1
+let after = 2
+before + after
+%%
+before: num
+after: num
+%%%%
+test "x" {
+  assert nope == 1
+}
+%%
+error (line 2, col 10): unknown name 'nope'
+%%%%
+test "same" {
+  assert true
+}
+test "same" {
+  assert true
+}
+%%
+error (line 4, col 1): duplicate test name 'same'
+%%%%
+test "x" for {a} in [{a: 1}] {
+  assert a + "s" == 1
+}
+%%
+error (line 2, col 12): cannot + num and str
+%%%%
+test "x" {
+  assert 3
+}
+%%
+error (line 2, col 10): condition must be a bool, got num
+%%%%
+test "x" {
+  assert gauss(1, 1) > 0
+}
+%%
+error (line 2, col 22): branching on a distribution (Dist[bool]) without a confidence level
+  try: if p(d) > 0.9 { } or if (d) @ 0.9 { }
+%%%%
+test "x" {
+  assert true
+}
+before {
+  let a = 1
+}
+%%
+error (line 4, col 1): 'before' must come before the tests it wraps
+  try: move it above the first test in the file
+%%%%
+before {
+  let base = 3
+}
+test "x" {
+  assert base == 3
+}
+%%
+
+%%%%
+print("ran")
+test "x" {
+  assert false
+}
+%%
+
+%%%%
+test "passes" {
+  assert 1 + 1 == 2
+}
+%%
+
+%%%%
+test "fails" {
+  assert 1 + 1 == 3
+}
+%%
+
+%%%%
+test "adds" for {a, want} in [
+  {a: 1, want: 1},
+  {a: 2, want: 99},
+] {
+  assert a == want
+}
+%%
+
+%%%%
+test "catches" {
+  assert fails {
+    json_text("{nope")
+  }
+}
+test "wrongly expects failure" {
+  assert fails {
+    let x = 1
+  }
+}
+%%
+
+%%%%
+before {
+  let base = [1, 2]
+}
+test "one" {
+  assert len(base) == 2
+}
+test "two" {
+  assert base[0] == 1
+}
+%%
+
+%%%%
+before {
+  let n = 1
+}
+after {
+  print("cleaned")
+}
+test "fails" {
+  assert n == 2
+}
+%%
+
+%%%%
+test "first" {
+  assert false
+}
+test "second" {
+  assert true
+}
+%%
+
+%%%%
+test "alpha" {
+  assert true
+}
+test "beta" {
+  assert true
+}
+%%
+
+%%%%
+test "draws" {
+  print(sample(gauss(0, 1)))
+  assert true
+}
+%%
+
+%%%%
+# a new comment
+test "draws" {
+  print(sample(gauss(0, 1)))
+  assert false
+}
+%%
+
+%%%%
+test "draws" {
+  print(sample(gauss(0, 1)))
+  assert false
+}
+%%
+
+%%%%
+test "sizes" for n in [1, 2] {
+  assert n > 0
+}
+%%
+
+%%%%
+fn deep(n: num) -> num {
+  return deep(n + 1)
+}
+test "deep" {
+  assert deep(1) > 0
+}
+%%
+deep: fn(n: num) -> num
+%%%%
+## Adds one.
+##
+##   inc(1)  #=> 2
+fn inc(n: num) -> num {
+  return n + 1
+}
+test "keep" {
+  assert true
+}
+%%
+inc: fn(n: num) -> num
+%%%%
+## A note.
+##
+##   nope  #=> 1
+let x = 1
+%%
+x: num
+%%%%
+## Recurses.
+##
+##   deep(1)  #=> 1
+fn deep(n: num) -> num {
+  return deep(n + 1)
+}
+%%
+deep: fn(n: num) -> num
+%%%%
+test "one" {
+  assert true
+}
+test "two" {
+  assert true
+}
+%%
+
+%%%%
+test "good" {
+  assert true
+}
+test "bad" {
+  assert 1 == 2
+}
+%%
+
+%%%%
+test "fine" {
+  assert true
+}
+%%
+
+%%%%
+test "one" {
+  assert true
+}
+%%
+
+%%%%
+native type Handle
+native fn make(label: str) -> Handle
+native fn label(h: Handle) -> str
+native fn apply(h: Handle, body: fn() -> nil) -> nil
+%%
+make: fn(label: str) -> Handle
+label: fn(h: Handle) -> str
+apply: fn(h: Handle, body: fn() -> nil) -> nil
+%%%%
+native type Handle
+native fn make(label: str) -> Handle
+native fn label(h: Handle) -> str
+native fn apply(h: Handle, body: fn() -> nil) -> nil
+native fn absent() -> num
+%%
+make: fn(label: str) -> Handle
+label: fn(h: Handle) -> str
+apply: fn(h: Handle, body: fn() -> nil) -> nil
+absent: fn() -> num
+%%%%
+native fn nope() -> num
+%%
+nope: fn() -> num
+%%%%
+foreign "c" {
+  fn strlen(text: cstr) -> i64
+}
+let n = strlen(text: "abc")
+%%
+strlen: fn(text: str) -> num
+n: num
+%%%%
+foreign "c" {
+  fn strlen(cstr) -> i64
+}
+let n = strlen("abc")
+%%
+strlen: fn(str) -> num
+n: num
+%%%%
+foreign "c" {
+  fn strlen(text: cstr) -> i64
+}
+let n = strlen(nope: "a")
+%%
+error (line 4, col 15): this function has no parameter 'nope'
+error (line 4, col 15): missing argument 'text'
+%%%%
+foreign "c" {
+  struct Point { x: f64, y: f64 }
+  fn nothing(p: Point) -> f64
+}
+fn use_it(p: Point) -> num {
+  return p.x
+}
+%%
+nothing: fn(p: Point) -> num
+use_it: fn(p: Point) -> num
+%%%%
+foreign "c" {
+  struct Point { x: f64, y: f64 }
+  fn nothing(p: Point) -> f64
+}
+let d = nothing({x: 1})
+%%
+error (line 5, col 17): argument wants Point, got {x: num}
+%%%%
+foreign "c" {
+  fn takes(f: fn(i32) -> i32, n: i32) -> i32
+}
+let r = takes(fn(n: num) -> num {
+  return n
+}, 1)
+%%
+takes: fn(f: fn(num) -> num, n: num) -> num
+r: num
+%%%%
+foreign "c" {
+  fn takes(f: fn(i32) -> i32, n: i32) -> i32
+}
+let r = takes(fn(s: str) -> str {
+  return s
+}, 1)
+%%
+error (line 4, col 15): argument wants fn(num) -> num, got fn(s: str) -> str
+%%%%
+foreign "c" {
+  fn takes(f: fn(i32) -> i32, n: i32) -> i32
+}
+let r = takes(5, 1)
+%%
+error (line 4, col 15): argument wants fn(num) -> num, got num
+%%%%
+foreign "c" {
+  fn takes(f: fn(i32) -> cstr) -> i32
+}
+%%
+error (line 2, col 6): takes: a callback cannot return 'cstr'
+  try: one of i32, i64, f64, ptr, nil; a returned string has no owner
+%%%%
+foreign "c" {
+  fn takes(f: fn(fn(i32) -> i32) -> i32) -> i32
+}
+%%
+error (line 2, col 6): takes: a callback takes plain C values
+  try: pass a pointer and unpack it on the other side
+%%%%
+let cutoff = slider(0, 1, value: 0.5, step: 0.1, label: "Cutoff")
+cutoff
+%%
+cutoff: num
+%%%%
+let cutoff = slider(0, 1, value: 0.5)
+cutoff
+%%
+cutoff: num
+%%%%
+gauss(0, 1)
+%%
+
+%%%%
+gauss(100, 20)
+%%
+
+%%%%
+let x = 2
+x
+%%
+x: num
+%%%%
+hist(bernoulli(0.8))
+%%
+
+%%%%
+unknown_name
+%%
+error (line 1, col 1): unknown name 'unknown_name'
+%%%%
+print("hello")
+print("again")
+42
+%%
+
+%%%%
+fn f(n: num) -> num {
+  return f(n + 1)
+}
+f(1)
+%%
+f: fn(n: num) -> num
+%%%%
+let a = 40
+%%
+a: num
+%%%%
+let crowd = 40
+let receipt = {vendor: "a", total: 2}
+%%
+crowd: num
+receipt: {vendor: str, total: num}
+%%%%
+fn total(base: num, rate: num = 0, bonus: num = 1) -> num {
+  return base * (1 + rate) * bonus
+}
+total(100)
+%%
+total: fn(base: num, rate: num = ..., bonus: num = ...) -> num
+%%%%
+fn total(base: num, rate: num = 0, bonus: num = 1) -> num {
+  return base * (1 + rate) * bonus
+}
+total(100, rate: 0.5)
+%%
+total: fn(base: num, rate: num = ..., bonus: num = ...) -> num
+%%%%
+fn total(base: num, rate: num = 0, bonus: num = 1) -> num {
+  return base * (1 + rate) * bonus
+}
+total(100, 0.5, 2)
+%%
+total: fn(base: num, rate: num = ..., bonus: num = ...) -> num
+%%%%
+let base_rate = 0.5
+fn f(x: num, rate: num = base_rate) -> num {
+  return x * rate
+}
+f(10)
+%%
+base_rate: num
+f: fn(x: num, rate: num = ...) -> num
+%%%%
+fn total(base: num, rate: num = 0, bonus: num = 1) -> num {
+  return base * (1 + rate) * bonus
+}
+total()
+%%
+error (line 4, col 6): missing argument 'base'
+%%%%
+fn total(base: num, rate: num = 0, bonus: num = 1) -> num {
+  return base * (1 + rate) * bonus
+}
+total(1, ratee: 2)
+%%
+error (line 4, col 6): this function has no parameter 'ratee'
+%%%%
+fn total(base: num, rate: num = 0, bonus: num = 1) -> num {
+  return base * (1 + rate) * bonus
+}
+total(1, 2, rate: 3)
+%%
+error (line 4, col 6): parameter 'rate' is given twice
+%%%%
+fn total(base: num, rate: num = 0, bonus: num = 1) -> num {
+  return base * (1 + rate) * bonus
+}
+total(1, rate: "x")
+%%
+error (line 4, col 16): argument wants num, got str
+%%%%
+fn f(rate: num = "x") { }
+%%
+error (line 1, col 18): the default for 'rate' wants num, got str
+%%%%
+fn total(base: num, rate: num = 0, bonus: num = 1) -> num {
+  return base * (1 + rate) * bonus
+}
+let g: fn(num, num, num) -> num = total
+g(1, 2, 3)
+%%
+total: fn(base: num, rate: num = ..., bonus: num = ...) -> num
+g: fn(num, num, num) -> num
+%%%%
+fn apply(f: fn(num) -> num, x: num) -> num { return f(x) }
+apply(fn(v: num) -> num { return v }, 1)
+%%
+apply: fn(f: fn(num) -> num, x: num) -> num
+%%%%
+let {a, b: renamed} = {a: 1, b: 2}
+a + renamed
+%%
+a: num
+renamed: num
+%%%%
+let {a, ...rest} = {a: 1, b: 2, c: 3}
+rest
+%%
+a: num
+rest: {b: num, c: num}
+%%%%
+let [x, y] = [1, 2]
+x * 10 + y
+%%
+x: num
+y: num
+%%%%
+let [first, ...rest] = [1, 2, 3]
+rest
+%%
+first: num
+rest: num[]
+%%%%
+let {a: [x, y]} = {a: [1, 2]}
+x + y
+%%
+x: num
+y: num
+%%%%
+let [x, y] = [1, 2, 3]
+%%
+x: num
+y: num
+%%%%
+let {b} = {a: 1}
+%%
+error (line 1, col 5): record has no field 'b'
+%%%%
+let {z} = {a: 1}
+%%
+error (line 1, col 5): record has no field 'z'
+%%%%
+let {a} = {a: 1}
+let s: str = a
+%%
+error (line 2, col 14): let s wants str, got num
+%%%%
+fn line_total({qty, unit}: {qty: num, sku: str, unit: num}) -> num {
+  return qty * unit
+}
+line_total({qty: 2, sku: "A", unit: 5})
+%%
+line_total: fn(: {qty: num, sku: str, unit: num}) -> num
+%%%%
+let t = 0
+for {qty, unit} in [{qty: 2, unit: 10}, {qty: 1, unit: 5}] {
+  t = t + qty * unit
+}
+t
+%%
+t: num
+%%%%
+let kept = "a\nbb\n\nccc".split("\n").filter(fn(line: str) => len(line) > 0)
+kept
+%%
+kept: str[]
+%%%%
+fn double(n: num) => n * 2
+double(21)
+%%
+double: fn(n: num) -> num
+%%%%
+let make = fn(n: num) => {value: n}
+make(3)
+%%
+make: fn(n: num) -> {value: num}
+%%%%
+fn bad(n: num) -> num => "text"
+%%
+error (line 1, col 23): return type mismatch, this function returns num, got str
+%%%%
+image("examples/chart.ppm")[0, 0]
+%%
+
+%%%%
+image("examples/chart.ppm")[0:3, 0]
+%%
+
+%%%%
+image("examples/chart.ppm")[1, 0:3]
+%%
+
+%%%%
+image("examples/chart.ppm")[2:5, 1:4]
+%%
+
+%%%%
+image("examples/chart.ppm")[:, 0]
+%%
+
+%%%%
+let img = image("examples/chart.ppm")
+let pixel = img[0, 0]
+let row = img[0:2, 0]
+let view = img[0:2, 0:2]
+%%
+img: Image
+pixel: Colour
+row: Colour[]
+view: Image
+%%%%
+let n = 1
+print(n[0, 0])
+%%
+error (line 2, col 8): cannot read pixels out of num
+  try: two keys read an image, like img[x, y]
+%%%%
+image("examples/chart.ppm").width
+%%
+
+%%%%
+image("examples/chart.ppm")[2:5, 1:4].x
+%%
+
+%%%%
+image("examples/chart.ppm")[2:8, 0:6][0, 0]
+%%
+
+%%%%
+image("examples/chart.ppm")[2:8, 1:6][1:3, 1:3].x
+%%
+
+%%%%
+image("examples/chart.ppm")[0:2, 0:2].width
+%%
+
+%%%%
+image("examples/chart.ppm")[0:99, 0:99].width
+%%
+
+%%%%
+image("examples/chart.ppm")[-1, -1]
+%%
+
+%%%%
+image("examples/chart.ppm")[1.5, 0]
+%%
+
+%%%%
+image("examples/chart.ppm")[99, 0]
+%%
+
+%%%%
+print(image("examples/chart.ppm")["x", 0])
+%%
+error (line 1, col 35): a pixel coordinate wants num, got str
+%%%%
+rgb(30, 30, 46)
+%%
+
+%%%%
+colour("#abc")
+%%
+
+%%%%
+image("examples/chart.ppm")[0, 0].r
+%%
+
+%%%%
+rgb(300, 0, 0)
+%%
+
+%%%%
+colour("#zz")
+%%
+
+%%%%
+colour("#1e1e2e") == colour("#1e1e2e")
+%%
+
+%%%%
+print(image("examples/chart.ppm")[0, 0].lum)
+%%
+error (line 1, col 41): Colour has no field 'lum'
+%%%%
+print(colour("#1e1e2e") near colour("#1e1e30"))
+%%
+error (line 1, col 25): two colours have no default tolerance, state one
+  try: near colour("#1e1e2e") within 3
+%%%%
+colour("#1e1e2e") near colour("#1e1e30") within 2
+%%
+
+%%%%
+print(image("examples/chart.ppm") near image("examples/chart.ppm"))
+%%
+error (line 1, col 35): two images have no default tolerance, state one
+  try: near golden within 2
+%%%%
+let a = image("examples/chart.ppm")
+print(a == a)
+%%
+error (line 2, col 9): two images do not compare with ==
+  try: a near b within 0
+%%%%
+image("examples/chart.ppm")[0:3, 0:2].pixels()
+%%
+
+%%%%
+image("examples/chart.ppm").pixels()
+%%
+
+%%%%
+image("examples/chart.ppm").pixels().tally()
+%%
+
+%%%%
+["b", "a", "b", "a"].tally()
+%%
+
+%%%%
+[].tally()
+%%
+
+%%%%
+print([{a: 1}].tally())
+%%
+error (line 1, col 16): tally wants values that compare by value, got {a: num}
+  try: num, str, bool, dur and Colour do
+%%%%
+let counts = ["a"].tally()
+%%
+counts: {count: num, value: str}[]
+%%%%
+image("examples/note.png").find("bar")[0].x
+%%
+
+%%%%
+image("examples/chart.ppm").find("bar")[0].width
+%%
+
+%%%%
+print(image("examples/chart.ppm").find("bar")[0].label)
+%%
+error (line 1, col 50): a detection's label is not open yet, docs/proposals/spatial.md has the plan
+  try: r.x, r.y, r.width and r.height are open
+%%%%
+image("examples/note.png").find("bar")[0][0, 0]
+%%
+
+%%%%
+type Currency = "USD" or "AUD" or "EUR"
+type Item = {label: str, qty: num where it >= 1}
+type Receipt = {
+  vendor: str,
+  currency: Currency = "AUD",
+  total: num where it >= 0,
+  tax: num?,
+  items: Item[],
+}
+json_text("{\"vendor\": \"ACME\", \"total\": 42.5, \"items\": [{\"label\": \"widget\", \"qty\": 2}]}") as Receipt
+%%
+
+%%%%
+type Currency = "USD" or "AUD" or "EUR"
+type Item = {label: str, qty: num where it >= 1}
+type Receipt = {
+  vendor: str,
+  currency: Currency = "AUD",
+  total: num where it >= 0,
+  tax: num?,
+  items: Item[],
+}
+json_text("{\"total\": -4, \"currency\": \"GBP\", \"items\": []}") as Receipt
+%%
+
+%%%%
+type R = {vendor: str}
+json_text("{}") as? R
+%%
+
+%%%%
+type Currency = "USD" or "AUD" or "EUR"
+type Item = {label: str, qty: num where it >= 1}
+type Receipt = {
+  vendor: str,
+  currency: Currency = "AUD",
+  total: num where it >= 0,
+  tax: num?,
+  items: Item[],
+}
+let value, issues = json_text("{}") as Receipt
+issues
+%%
+value: Receipt?
+issues: {path: str, message: str}[]
+%%%%
+type R = {n: num}
+let value, issues = json_text("{\"n\": 3}") as R
+value
+%%
+value: R?
+issues: {path: str, message: str}[]
+%%%%
+type Span = {start: num, end: num where it > start}
+json_text("{\"start\": 5, \"end\": 3}") as? Span
+%%
+
+%%%%
+type R = {n: num}
+let value, issues = json_text("{\"n\": \"3\"}") as R
+issues
+%%
+value: R?
+issues: {path: str, message: str}[]
+%%%%
+"42.5" as num
+%%
+
+%%%%
+type Tight = {n: num where it <= 10}
+let r = {n: 3}
+r as Tight
+%%
+r: {n: num}
+%%%%
+type R = {n: num}
+type S = R & {d: dur}
+json_text("{\"n\": 1, \"d\": 3}") as S
+%%
+
+%%%%
+type R = {tax: num?}
+let r = json_text("{}") as R
+r.tax ?? 0
+%%
+r: R
+%%%%
+type R = {tax: num?}
+let r = {tax: 3} as R
+let hits = [0]
+r.tax ?? hits[9]
+%%
+r: R
+hits: num[]
+%%%%
+let r = {a: 1, b: 2}
+{...r, b: 3, c: 4}
+%%
+r: {a: num, b: num}
+%%%%
+let r: Receipt = 1
+%%
+error (line 1, col 5): unknown type 'Receipt'
+  try: type Receipt = ...
+%%%%
+type C = "USD" or "AUD"
+let c: C = "GBP"
+%%
+error (line 2, col 12): let c wants C: "GBP" is not "USD" or "AUD"
+%%%%
+type C = "USD" or "AUD"
+fn f(s: str) -> C { return s }
+%%
+error (line 2, col 21): return type mismatch, this function returns C, got str
+%%%%
+fn pay(total: num where it >= 0) { }
+pay(-4)
+%%
+error (line 2, col 5): argument wants num where it >= 0: -4 fails it >= 0
+%%%%
+type C = "USD" or "AUD"
+let c: C = "USD"
+if c == "USD" { }
+%%
+c: C
+%%%%
+let raw = json("x.json")
+raw.total
+%%
+error (line 2, col 5): Json has no fields until it is converted
+  try: raw as Receipt, or let value, issues = raw as Receipt
+%%%%
+json("x.json").map(1)
+%%
+error (line 1, col 16): Json has no method 'map'
+  try: raw as Receipt, or let value, issues = raw as Receipt
+%%%%
+let x = 1
+x ?? 2
+%%
+error (line 2, col 3): the left side of ?? can never be missing, it is num
+%%%%
+type R = {tax: num?}
+fn f(r: R) -> num { return r.tax ?? 0 }
+%%
+f: fn(r: R) -> num
+%%%%
+type R = {tax: num?}
+fn f(r: R) -> num { return r.tax ?? "x" }
+%%
+error (line 2, col 34): ?? wants a default of type num, got str
+%%%%
+let x = {...3}
+%%
+error (line 1, col 13): can only spread a record, got num
+  try: {...receipt, seen: 3s}
+%%%%
+type R = {p: str where image(it).text() == "x"}
+%%
+error (line 1, col 34): a where constraint cannot call methods; constraints are pure
+%%%%
+type R = {n: num where it + 1}
+%%
+error (line 1, col 6): a where constraint must be a bool, got num
+%%%%
+type C = "USD" or "AUD"
+type R = {c: C = "GBP"}
+%%
+error (line 2, col 6): the default for 'c' does not fit: "GBP" is not "USD" or "AUD"
+%%%%
+fn f(n: num where it >= 0) -> num { return n + 1 }
+%%
+f: fn(n: num where it >= 0) -> num
+%%%%
+type Currency = "USD" or "AUD" or "EUR"
+type Item = {label: str, qty: num where it >= 1}
+type Receipt = {
+  vendor: str,
+  currency: Currency = "AUD",
+  total: num where it >= 0,
+  tax: num?,
+  items: Item[],
+}
+audio("call.m4a").ask(Receipt)
+%%
+error (line 10, col 19): schema extraction works on images only
+%%%%
+fn f(xs: num[]) -> num { return xs[0] }
+%%
+f: fn(xs: num[]) -> num
+%%%%
+fn f(xs: list[num]) -> num { return xs[0] }
+%%
+f: fn(xs: num[]) -> num
+%%%%
+fn f(xs: num?[]) -> num { return xs[0] ?? 0 }
+%%
+f: fn(xs: num?[]) -> num
+%%%%
+type R = {n: num}
+%%
+
+%%%%
+type R = {id: str, n: num where it >= 0}
+let good, bad = json_text("[{\"id\": \"A\", \"n\": 5}, {\"id\": \"B\", \"n\": -1}]") as R[]
+len(good) * 10 + len(bad)
+%%
+good: R[]
+bad: {path: str, message: str}[]
+%%%%
+type R = {id: str, n: num where it >= 0}
+let good, bad = json_text("[{\"id\": \"A\", \"n\": 5}, {\"id\": \"B\", \"n\": -1}]") as R[]
+bad[0].path + " " + bad[0].message
+%%
+good: R[]
+bad: {path: str, message: str}[]
+%%%%
+type R = {id: str, n: num where it >= 0}
+let good, _ = json_text("[{\"id\": \"A\", \"n\": 5}, {\"id\": \"B\", \"n\": -1}]") as R[]
+good[0].id
+%%
+good: R[]
+_: {path: str, message: str}[]
+%%%%
+type R = {n: num}
+let g, b = json_text("{}") as R[]
+%%
+g: R[]
+b: {path: str, message: str}[]
+%%%%
+type R = {n: num}
+let x = json_text("[{}]") as R[]
+%%
+x: R[]
+%%%%
+(gauss(10, 1) > 0) @ 0.5
+%%
+
+%%%%
+type Currency = str in ["USD", "AUD", "EUR", "GBP", "JPY"]
+type R = {c: Currency}
+json_text("{\"c\": \"GBP\"}") as R
+%%
+
+%%%%
+type A = str in ["x", "y"]
+type B = "x" or "y"
+fn f(a: A) -> B { return a }
+fn g(b: B) -> A { return b }
+%%
+f: fn(a: A) -> A
+g: fn(b: A) -> A
+%%%%
+type Currency = str in ["USD", "AUD", "EUR", "GBP", "JPY"]
+type R = {c: Currency}
+let value, issues = json_text("{\"c\": \"XXX\"}") as R
+issues
+%%
+value: R?
+issues: {path: str, message: str}[]
+%%%%
+type D = num in [1, 2, 3, 4, 5, 6]
+let d: D = 7
+%%
+error (line 2, col 12): let d wants D: 7 is not num in [1, 2, 3, 4, 5, 6]
+%%%%
+let raw = json_text("{}")
+raw.total = 1
+%%
+error (line 2, col 5): Json has no fields until it is converted
+  try: raw as Receipt, or let value, issues = raw as Receipt
+%%%%
+type Currency = "USD" or "AUD" or "EUR"
+type Item = {label: str, qty: num where it >= 1}
+type Receipt = {
+  vendor: str,
+  currency: Currency = "AUD",
+  total: num where it >= 0,
+  tax: num?,
+  items: Item[],
+}
+let r: Receipt = json_text("{\"vendor\": \"ACME\", \"total\": 42.5, \"items\": [{\"label\": \"widget\", \"qty\": 2}]}")
+r
+%%
+r: Receipt
+%%%%
+type Currency = "USD" or "AUD" or "EUR"
+type Item = {label: str, qty: num where it >= 1}
+type Receipt = {
+  vendor: str,
+  currency: Currency = "AUD",
+  total: num where it >= 0,
+  tax: num?,
+  items: Item[],
+}
+let r: Receipt = json_text("{\"vendor\": \"ACME\", \"total\": 42.5, \"items\": [{\"label\": \"widget\", \"qty\": 2}]}")
+%%
+r: Receipt
+%%%%
+type Currency = "USD" or "AUD" or "EUR"
+type Item = {label: str, qty: num where it >= 1}
+type Receipt = {
+  vendor: str,
+  currency: Currency = "AUD",
+  total: num where it >= 0,
+  tax: num?,
+  items: Item[],
+}
+let r: Receipt = json_text("{\"vendor\": \"ACME\", \"items\": []}")
+%%
+r: Receipt
+%%%%
+type Currency = "USD" or "AUD" or "EUR"
+type Item = {label: str, qty: num where it >= 1}
+type Receipt = {
+  vendor: str,
+  currency: Currency = "AUD",
+  total: num where it >= 0,
+  tax: num?,
+  items: Item[],
+}
+fn f(r: Receipt) -> str { return r.vendor }
+f(json_text("{}"))
+%%
+error (line 11, col 12): argument wants Receipt, got Json
+%%%%
+type Currency = "USD" or "AUD" or "EUR"
+type Item = {label: str, qty: num where it >= 1}
+type Receipt = {
+  vendor: str,
+  currency: Currency = "AUD",
+  total: num where it >= 0,
+  tax: num?,
+  items: Item[],
+}
+fn f() -> Receipt { return json_text("{}") }
+%%
+error (line 10, col 21): return type mismatch, this function returns Receipt, got Json
+%%%%
+let j: Json = json_text("{\"a\": 1}")
+j
+%%
+j: Json
+%%%%
+let x: num = "a"
+%%
+error (line 1, col 14): let x wants num, got str
+%%%%
+json_text("{\"a\": 1, \"b\": 2}") as Map[str, num]
+%%
+
+%%%%
+let m, issues = json_text("{\"a\": 1, \"b\": true}") as Map[str, num]
+issues
+%%
+m: Map[str, num]?
+issues: {path: str, message: str}[]
+%%%%
+fn answer() -> num { return ? }
+%%
+answer: fn() -> num
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = audio("a").describe()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = audio("a").find("a")
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: dur[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = audio("a").text()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: Transcript
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Column([true]).all()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: bool
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Column([true]).any()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: bool
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Column([true]).count()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Column([1]).list()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Column([1]).map(fn(p0: num) => "a")
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: Column[str]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Column([1]).max()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num?
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Column([1]).mean()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Column([1]).min()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num?
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Column([1]).sd()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Column([1]).sum()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = image("a").count("a")
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: Dist[num]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = image("a").describe()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = image("a").find("a")
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: Region[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = image("a").pixels()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: Colour[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = image("a").text()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = json_text("{}").at("a")
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: Json?
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = json_text("{}").items()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: Json[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = json_text("{}").kind()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = json_text("{}").names()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = json_text("{}").text()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _map().get("a")
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num?
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _map().has("a")
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: bool
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _map().keys()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _map().remove("a")
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: bool
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _map().values()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _set().add(1)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: bool
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _set().has(1)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: bool
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _set().items()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _set().remove(1)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: bool
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = connect("h", 1).close()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: nil
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = connect("h", 1).lines()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: Stream[str]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = connect("h", 1).read(1)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = connect("h", 1).read_all()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = connect("h", 1).read_line()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str?
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = connect("h", 1).read_raw(1)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = connect("h", 1).send("a")
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: nil
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = connect("h", 1).send_raw([1])
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: nil
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _stream().collect()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _stream().drop_while(fn(p0: num) => true)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: Stream[num]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _stream().enumerate()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: Stream[{at: num, value: num}]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _stream().filter(fn(p0: num) => true)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: Stream[num]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _stream().map(fn(p0: num) => "a")
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: Stream[str]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _stream().take(1)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: Stream[num]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _stream().take_while(fn(p0: num) => true)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: Stream[num]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].all(fn(p0: num) => true)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: bool
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].any(fn(p0: num) => true)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: bool
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].chunk(1)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num[][]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].map(fn(n: num) -> num? => n).compact()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].contains(1)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: bool
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].count(fn(p0: num) => true)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].drop(1)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].filter(fn(p0: num) => true)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].find(fn(p0: num) => true)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num?
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].first()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num?
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].flat_map(fn(p0: num) => ["a"])
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [[1], [2]].flatten()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].index_of(1)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num?
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = ["a", "b"].join("a")
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].last()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num?
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].map(fn(p0: num) => "a")
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].max()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num?
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].max_by(fn(p0: num) => 1)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num?
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].min()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num?
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].min_by(fn(p0: num) => 1)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num?
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].pairs()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num[][]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].push(1)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: nil
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].reduce(fn(p0: str, p1: num) => "a", "a")
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].reverse()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].sort()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].stride(1)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].sum()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].sum_by(fn(p0: num) => 1)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].take(1)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].tally()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: {count: num, value: num}[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].unique()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].windows(1)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num[][]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Table([{a: 1}]).chunk(1)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: Table[{a: num}][]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Table([{a: 1}]).drop(1)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: Table[{a: num}]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Table([{a: 1}]).filter(fn(p0: {a: num}) => true)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: Table[{a: num}]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Table([{a: 1}]).group_by(fn(p0: {a: num}) => 1)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: Map[num, Table[{a: num}]]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Table([{a: 1}]).map(fn(p0: {a: num}) => "a")
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: Column[str]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Table([{a: 1}]).push({a: 1})
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: nil
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Table([{a: 1}]).rows()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: {a: num}[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Table([{a: 1}]).sort(by: fn(p0: {a: num}) => 1)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: Table[{a: num}]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Table([{a: 1}]).take(1)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: Table[{a: num}]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Table([{a: 1}]).windows(1)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: Table[{a: num}][]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Table([{a: 1}]).with()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: Table[{a: num}]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = audio("a").text().find("a")
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: dur[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = video("a").describe()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = video("a").find("a")
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: Clip[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = video("a").frames()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: Image[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = video("a").text()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: Transcript
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".chars()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".contains("a")
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: bool
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".count("a")
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".count_matches("a")
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".ends_with("a")
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: bool
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".find_all("a")
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".index_of("a")
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: num?
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".lines()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".lower()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".matches("a")
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: bool
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".pad_end(1)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".pad_start(1)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".repeat(1)
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".replace("a", "a")
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".reverse()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".search("a")
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str?
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".split("a")
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".starts_with("a")
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: bool
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".title()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".trim()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".trim_end()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".trim_start()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".upper()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".words()
+%%
+_stream: fn() -> Stream[num]
+_map: fn() -> Map[str, num]
+_set: fn() -> Set[num]
+_out: str[]
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = audio("a").ask(1, "a")
+%%
+error (line 10, col 23): ask wants one question or one schema record
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = audio("a").describe(1, )
+%%
+error (line 10, col 23): describe takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = audio("a").find(1, "a")
+%%
+error (line 10, col 23): find wants (query: str)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = audio("a").text(1, )
+%%
+error (line 10, col 23): text takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Column([true]).all(1, )
+%%
+error (line 10, col 27): all takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Column([true]).any(1, )
+%%
+error (line 10, col 27): any takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Column([true]).count(1, )
+%%
+error (line 10, col 27): count takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Column([1]).list(1, )
+%%
+error (line 10, col 24): list takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Column([1]).map(1, fn(p0: num) => "a")
+%%
+error (line 10, col 24): map wants (f: fn(T) -> U)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Column([1]).max(1, )
+%%
+error (line 10, col 24): max takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Column([1]).mean(1, )
+%%
+error (line 10, col 24): mean takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Column([1]).min(1, )
+%%
+error (line 10, col 24): min takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Column([1]).sd(1, )
+%%
+error (line 10, col 24): sd takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Column([1]).sum(1, )
+%%
+error (line 10, col 24): sum takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = image("a").ask(1, "a")
+%%
+error (line 10, col 23): ask wants one question or one schema record
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = image("a").count(1, "a")
+%%
+error (line 10, col 23): count wants (query: str)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = image("a").describe(1, )
+%%
+error (line 10, col 23): describe takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = image("a").find(1, "a")
+%%
+error (line 10, col 23): find wants (query: str)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = image("a").pixels(1, )
+%%
+error (line 10, col 23): pixels takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = image("a").text(1, )
+%%
+error (line 10, col 23): text takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = json_text("{}").at(1, "a")
+%%
+error (line 10, col 28): at wants (name: str)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = json_text("{}").items(1, )
+%%
+error (line 10, col 28): items takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = json_text("{}").kind(1, )
+%%
+error (line 10, col 28): kind takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = json_text("{}").names(1, )
+%%
+error (line 10, col 28): names takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = json_text("{}").text(1, )
+%%
+error (line 10, col 28): text takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _map().get(1, "a")
+%%
+error (line 10, col 19): get wants (key: K)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _map().has(1, "a")
+%%
+error (line 10, col 19): has wants (key: K)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _map().keys(1, )
+%%
+error (line 10, col 19): keys takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _map().remove(1, "a")
+%%
+error (line 10, col 19): remove wants (key: K)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _map().values(1, )
+%%
+error (line 10, col 19): values takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _set().add(1, 1)
+%%
+error (line 10, col 19): add wants (item: T)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _set().has(1, 1)
+%%
+error (line 10, col 19): has wants (item: T)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _set().items(1, )
+%%
+error (line 10, col 19): items takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _set().remove(1, 1)
+%%
+error (line 10, col 19): remove wants (item: T)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = connect("h", 1).close(1, )
+%%
+error (line 10, col 28): close takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = connect("h", 1).lines(1, )
+%%
+error (line 10, col 28): lines takes idle:
+  try: lines(idle: 5s)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = connect("h", 1).read(1, 1)
+%%
+error (line 10, col 28): read wants (count: num)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = connect("h", 1).read_all(1, )
+%%
+error (line 10, col 28): read_all takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = connect("h", 1).read_line(1, )
+%%
+error (line 10, col 28): read_line takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = connect("h", 1).read_raw(1, 1)
+%%
+error (line 10, col 28): read_raw wants (count: num)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = connect("h", 1).send(1, "a")
+%%
+error (line 10, col 28): send wants (text: str)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = connect("h", 1).send_raw(1, [1])
+%%
+error (line 10, col 28): send_raw wants (bytes: num[])
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _stream().collect(1, )
+%%
+error (line 10, col 22): collect takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _stream().drop_while(1, fn(p0: num) => true)
+%%
+error (line 10, col 22): drop_while wants (skip: fn(T) -> bool)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _stream().enumerate(1, )
+%%
+error (line 10, col 22): enumerate takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _stream().filter(1, fn(p0: num) => true)
+%%
+error (line 10, col 22): filter wants (keep: fn(T) -> bool)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _stream().map(1, fn(p0: num) => "a")
+%%
+error (line 10, col 22): map wants (f: fn(T) -> U)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _stream().take(1, 1)
+%%
+error (line 10, col 22): take wants (count: num)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = _stream().take_while(1, fn(p0: num) => true)
+%%
+error (line 10, col 22): take_while wants (keep: fn(T) -> bool)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].all(1, fn(p0: num) => true)
+%%
+error (line 10, col 19): all wants (match: fn(T) -> bool)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].any(1, fn(p0: num) => true)
+%%
+error (line 10, col 19): any wants (match: fn(T) -> bool)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].chunk(1, 1)
+%%
+error (line 10, col 19): chunk wants (size?: num) by:
+  try: xs.chunk(3) or xs.chunk(by: fn(o) => o.grade)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].map(fn(n: num) -> num? => n).compact(1, )
+%%
+error (line 10, col 48): compact takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].contains(1, 1)
+%%
+error (line 10, col 19): contains wants (value: T)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].count(1, fn(p0: num) => true)
+%%
+error (line 10, col 19): count wants (match: fn(T) -> bool)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].drop(1, 1)
+%%
+error (line 10, col 19): drop wants (count: num)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].filter(1, fn(p0: num) => true)
+%%
+error (line 10, col 19): filter wants (keep: fn(T) -> bool)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].find(1, fn(p0: num) => true)
+%%
+error (line 10, col 19): find wants (match: fn(T) -> bool)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].first(1, )
+%%
+error (line 10, col 19): first takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].flat_map(1, fn(p0: num) => ["a"])
+%%
+error (line 10, col 19): flat_map wants (f: fn(T) -> U[])
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [[1], [2]].flatten(1, )
+%%
+error (line 10, col 23): flatten takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].index_of(1, 1)
+%%
+error (line 10, col 19): index_of wants (value: T)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = ["a", "b"].join(1, "a")
+%%
+error (line 10, col 23): join wants (separator: str)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].last(1, )
+%%
+error (line 10, col 19): last takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].map(1, fn(p0: num) => "a")
+%%
+error (line 10, col 19): map wants (f: fn(T) -> U)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].max(1, )
+%%
+error (line 10, col 19): max takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].max_by(1, fn(p0: num) => 1)
+%%
+error (line 10, col 19): max_by wants (key: fn(T) -> K)
+  try: xs.max_by(fn(o) => o.total)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].min(1, )
+%%
+error (line 10, col 19): min takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].min_by(1, fn(p0: num) => 1)
+%%
+error (line 10, col 19): min_by wants (key: fn(T) -> K)
+  try: xs.min_by(fn(o) => o.total)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].pairs(1, )
+%%
+error (line 10, col 19): pairs takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].push(1, 1)
+%%
+error (line 10, col 19): push wants (value: T)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].reduce(1, fn(p0: str, p1: num) => "a", "a")
+%%
+error (line 10, col 19): reduce wants (f: fn(U, T) -> U, start: U)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].reverse(1, )
+%%
+error (line 10, col 19): reverse takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].sort(1, )
+%%
+error (line 10, col 19): sort takes by: and desc:
+  try: xs.sort(by: fn(o) => o.total, desc: true)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].stride(1, 1)
+%%
+error (line 10, col 19): stride wants (step: num)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].sum(1, )
+%%
+error (line 10, col 19): sum takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].sum_by(1, fn(p0: num) => 1)
+%%
+error (line 10, col 19): sum_by wants (key: fn(T) -> num)
+  try: xs.sum_by(fn(o) => o.total)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].take(1, 1)
+%%
+error (line 10, col 19): take wants (count: num)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].tally(1, )
+%%
+error (line 10, col 19): tally takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].unique(1, )
+%%
+error (line 10, col 19): unique takes by:
+  try: xs.unique(by: fn(o) => o.id)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = [1, 2].windows(1, 1)
+%%
+error (line 10, col 19): windows wants (size: num)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Table([{a: 1}]).chunk(1, 1)
+%%
+error (line 10, col 28): chunk wants (size: num)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Table([{a: 1}]).drop(1, 1)
+%%
+error (line 10, col 28): drop wants (count: num)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Table([{a: 1}]).filter(1, fn(p0: {a: num}) => true)
+%%
+error (line 10, col 28): filter wants (keep: fn(T) -> bool)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Table([{a: 1}]).group_by(1, fn(p0: {a: num}) => 1)
+%%
+error (line 10, col 28): group_by wants (key: fn(T) -> K)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Table([{a: 1}]).map(1, fn(p0: {a: num}) => "a")
+%%
+error (line 10, col 28): map wants (f: fn(T) -> U)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Table([{a: 1}]).push(1, {a: 1})
+%%
+error (line 10, col 28): push wants (row: T)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Table([{a: 1}]).rows(1, )
+%%
+error (line 10, col 28): rows takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Table([{a: 1}]).sort(1, by: fn(p0: {a: num}) => 1)
+%%
+error (line 10, col 28): sort takes by: and desc:
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Table([{a: 1}]).take(1, 1)
+%%
+error (line 10, col 28): take wants (count: num)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Table([{a: 1}]).windows(1, 1)
+%%
+error (line 10, col 28): windows wants (size: num)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = Table([{a: 1}]).with(1, )
+%%
+error (line 10, col 28): with takes each column by name
+  try: t.with(speed: t.distance / t.time)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = audio("a").text().find(1, "a")
+%%
+error (line 10, col 30): find wants (query: str)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = video("a").ask(1, "a")
+%%
+error (line 10, col 23): ask wants one question or one schema record
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = video("a").describe(1, )
+%%
+error (line 10, col 23): describe takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = video("a").find(1, "a")
+%%
+error (line 10, col 23): find wants (query: str) every:
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = video("a").frames(1, )
+%%
+error (line 10, col 23): frames takes every:
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = video("a").text(1, )
+%%
+error (line 10, col 23): text takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".chars(1, )
+%%
+error (line 10, col 18): chars takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".contains(1, "a")
+%%
+error (line 10, col 18): contains wants (part: str)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".count(1, "a")
+%%
+error (line 10, col 18): count wants (part: str)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".count_matches(1, "a")
+%%
+error (line 10, col 18): count_matches wants (pattern: str)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".ends_with(1, "a")
+%%
+error (line 10, col 18): ends_with wants (suffix: str)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".find_all(1, "a")
+%%
+error (line 10, col 18): find_all wants (pattern: str)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".index_of(1, "a")
+%%
+error (line 10, col 18): index_of wants (part: str)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".lines(1, )
+%%
+error (line 10, col 18): lines takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".lower(1, )
+%%
+error (line 10, col 18): lower takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".matches(1, "a")
+%%
+error (line 10, col 18): matches wants (pattern: str)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".pad_end(1, 1)
+%%
+error (line 10, col 29): pad_end's fill wants str, got num
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".pad_start(1, 1)
+%%
+error (line 10, col 31): pad_start's fill wants str, got num
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".repeat(1, 1)
+%%
+error (line 10, col 18): repeat wants (times: num)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".replace(1, "a", "a")
+%%
+error (line 10, col 18): replace wants (from: str, to: str)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".reverse(1, )
+%%
+error (line 10, col 18): reverse takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".search(1, "a")
+%%
+error (line 10, col 18): search wants (pattern: str)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".split(1, "a")
+%%
+error (line 10, col 18): split wants (separator: str)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".starts_with(1, "a")
+%%
+error (line 10, col 18): starts_with wants (prefix: str)
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".title(1, )
+%%
+error (line 10, col 18): title takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".trim(1, )
+%%
+error (line 10, col 18): trim takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".trim_end(1, )
+%%
+error (line 10, col 18): trim_end takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".trim_start(1, )
+%%
+error (line 10, col 18): trim_start takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".upper(1, )
+%%
+error (line 10, col 18): upper takes no arguments
+%%%%
+fn _stream() -> Stream[num] {
+  yield 1
+}
+fn _map() -> Map[str, num] {
+  return Map()
+}
+fn _set() -> Set[num] {
+  return Set()
+}
+let _out = "abc".words(1, )
+%%
+error (line 10, col 18): words takes no arguments
+%%%%
+"one\ntwo\nthree".lines()
+%%
+
+%%%%
+"a,b,c".split(",")
+%%
+
+%%%%
+"abc".split("")
+%%
+
+%%%%
+fn size(s: str) -> num {
+  return len(s)
+}
+let n = "a,b".split(",").map(size)
+%%
+size: fn(s: str) -> num
+n: num[]
+%%%%
+"a".split()
+%%
+error (line 1, col 5): split wants (separator: str)
+%%%%
+"a".lines(1)
+%%
+error (line 1, col 5): lines takes no arguments
+%%%%
+let got = []
+for line in stdin() {
+  got = got + [line]
+}
+got
+%%
+got: str[]
+%%%%
+let got = []
+for line in stdin().take(2) {
+  got = got + [line]
+}
+got
+%%
+got: str[]
+%%%%
+stdin()
+%%
+
+%%%%
+tail("nope.log")
+%%
+
+%%%%
+for line in stdin() { print(line + "!") }
+%%
+
+%%%%
+fn f(s: Stream[str]) -> Stream[str] { return s.take(3) }
+%%
+f: fn(s: Stream[str]) -> Stream[str]
+%%%%
+for x in tail("a.log") { }
+%%
+
+%%%%
+len(stdin())
+%%
+error (line 1, col 4): len wants a list, string, record, map, set, table or column
+%%%%
+stdin().take("x")
+%%
+error (line 1, col 14): take wants num, got str
+%%%%
+stdin().take("x")
+%%
+error (line 1, col 14): take wants num, got str
+%%%%
+fn firsts(words: str[]) -> Stream[str] {
+  for w in words {
+    if len(w) > 0 {
+      yield w[0]
+    }
+  }
+}
+let got = []
+for c in firsts(["alpha", "", "beta"]) {
+  got = got + [c]
+}
+got
+%%
+firsts: fn(words: str[]) -> Stream[str]
+got: str[]
+%%%%
+fn doubles(xs: num[]) {
+  for x in xs {
+    yield x * 2
+  }
+}
+let got = []
+for x in doubles([1, 2]) {
+  got = got + [x]
+}
+got
+%%
+doubles: fn(xs: num[]) -> Stream[num]
+got: num[]
+%%%%
+fn shout(s: Stream[str]) -> Stream[str] {
+  for x in s {
+    yield x + "!"
+  }
+}
+fn source(xs: str[]) -> Stream[str] {
+  for x in xs {
+    yield x
+  }
+}
+let got = []
+for x in shout(source(["a", "b", "c"])).take(2) {
+  got = got + [x]
+}
+got
+%%
+shout: fn(s: Stream[str]) -> Stream[str]
+source: fn(xs: str[]) -> Stream[str]
+got: str[]
+%%%%
+fn counting(from: num) -> Stream[num] {
+  let n = from
+  while true {
+    yield n
+    n = n + 1
+  }
+}
+let words = counting(1).map(fn(n: num) -> str { return str(n) })
+words.take(2).collect()
+%%
+counting: fn(from: num) -> Stream[num]
+words: Stream[str]
+%%%%
+fn noisy(xs: num[]) -> Stream[num] {
+  for x in xs {
+    print("pulled", x)
+    yield x
+  }
+}
+let s = noisy([1, 2, 3])
+print("created")
+for x in s.take(1) {
+  print(x)
+}
+%%
+noisy: fn(xs: num[]) -> Stream[num]
+s: Stream[num]
+%%%%
+fn until_stop(xs: str[]) -> Stream[str] {
+  for x in xs {
+    if x == "stop" {
+      return
+    }
+    yield x
+  }
+}
+let got = []
+for x in until_stop(["a", "stop", "b"]) {
+  got = got + [x]
+}
+got
+%%
+until_stop: fn(xs: str[]) -> Stream[str]
+got: str[]
+%%%%
+yield 1
+%%
+error (line 1, col 1): yield outside a function makes no stream
+  try: fn firsts(xs: str[]) { for x in xs { yield x[0] } }
+%%%%
+fn g(xs: num[]) {
+  yield 1
+  return 2
+}
+%%
+error (line 3, col 3): a generator ends with a bare return; yield its values instead
+%%%%
+fn g(xs: num[]) -> num {
+  yield 1
+}
+%%
+error (line 1, col 4): a generator returns Stream[T], not num
+  try: fn firsts(xs: str[]) -> Stream[str] { ... yield x }
+%%%%
+fn g(xs: num[]) -> Stream[str] {
+  yield 1
+}
+%%
+error (line 2, col 9): yield wants str, got num
+%%%%
+let g = fn(xs: num[]) { for x in xs { yield x + 1 } }
+let got = []
+for x in g([1, 2]) {
+  got = got + [x]
+}
+got
+%%
+g: fn(xs: num[]) -> Stream[num]
+got: num[]
+%%%%
+"Mixed Case".lower()
+%%
+
+%%%%
+"a,b,c".split(",").join("-")
+%%
+
+%%%%
+let n = [1, 2].join(",")
+%%
+error (line 1, col 16): join wants str[], got num[]
+%%%%
+fields({id: 1, name: "x"})
+%%
+
+%%%%
+fn names[R](row: R) -> str[] {
+  return fields(row)
+}
+%%
+names: fn[R](row: R) -> str[]
+%%%%
+let n = fields(3)
+%%
+error (line 1, col 15): fields wants a record
+%%%%
+let sock = connect("127.0.0.1", 58484, timeout: 5s)
+sock.send("ping\n")
+let got = []
+for line in sock.lines() {
+  got = got + [line]
+}
+sock.close()
+got
+%%
+sock: Socket
+got: str[]
+%%%%
+connect("127.0.0.1", 58486, timeout: 1s)
+%%
+
+%%%%
+let sock = connect("127.0.0.1", 58488)
+for line in sock.lines(idle: 0.2s) {
+  print(line)
+}
+%%
+sock: Socket
+%%%%
+let served = []
+for sock in serve(58490).take(1) {
+  for line in sock.lines().take(1) {
+    sock.send("got ${line}\n")
+    served = served + [line]
+  }
+  sock.close()
+}
+served
+%%
+served: str[]
+%%%%
+let s = connect("h", 1)
+s.send(2)
+%%
+error (line 2, col 8): send wants str, got num
+%%%%
+connect("h")
+%%
+error (line 1, col 8): connect wants (host, port)
+  try: connect("127.0.0.1", 8080, timeout: 5s)
+%%%%
+serve(1).take(1)
+%%
+
+%%%%
+"error: bad".matches("^error")
+%%
+
+%%%%
+"x".matches("(")
+%%
+
+%%%%
+"x".search(1)
+%%
+error (line 1, col 12): search wants str, got num
+%%%%
+let hit: str? = "x".search("y")
+%%
+hit: str?
+%%%%
+let sock = connect("127.0.0.1", 58492, timeout: 5s)
+let a = sock.read_line() ?? "?"
+let b = sock.read_line() ?? "?"
+let blank = sock.read_line() ?? "?"
+let body = sock.read(12)
+let rest = sock.read_all()
+sock.close()
+[a, b, blank, body, rest]
+%%
+sock: Socket
+a: str
+b: str
+blank: str
+body: str
+rest: str
+%%%%
+let sock = connect("127.0.0.1", 58494, timeout: 5s)
+sock.send_raw([1, 2, 254, 255])
+let got = sock.read_raw(4)
+sock.close()
+got
+%%
+sock: Socket
+got: num[]
+%%%%
+connect("127.0.0.1", 58496, timeout: 5s).read(10)
+%%
+
+%%%%
+connect("127.0.0.1", 58498, timeout: 2s, tls: true)
+%%
+
+%%%%
+let s = connect("h", 1)
+let line: str? = s.read_line()
+%%
+s: Socket
+line: str?
+%%%%
+let s = connect("h", 1)
+let body: str = s.read(4)
+%%
+s: Socket
+body: str
+%%%%
+let s = connect("h", 1)
+let data: num[] = s.read_raw(4)
+%%
+s: Socket
+data: num[]
+%%%%
+let s = connect("h", 1)
+s.send_raw("no")
+%%
+error (line 2, col 12): send_raw wants num[], got str
+%%%%
+connect("h", 1, tls: 3)
+%%
+error (line 1, col 22): connect's tls wants bool, got num
+%%%%
+type B = {x: num, tag: str}
+let t: Table[B] = Table([{x: 1, tag: "a"}])
+for r in t {
+  r.x = 2
+}
+%%
+error (line 4, col 5): r is a copy of a table row, so this write would be lost
+  try: t[i].x = ..., or a whole column at once, t.x = t.x * 2
+%%%%
+type B = {x: num, tag: str}
+let t: Table[B] = Table([{x: 1, tag: "a"}])
+let c = t.x
+c[0] = 1
+%%
+error (line 4, col 2): a column cannot be written to
+  try: t.x[i] = v writes into the table
+%%%%
+type B = {x: num, tag: str}
+let t: Table[B] = Table([{x: 1, tag: "a"}])
+t.y
+%%
+error (line 3, col 3): table has no column 'y'
+  try: columns: x, tag
+%%%%
+type B = {x: num, tag: str}
+let t: Table[B] = Table([{x: 1, tag: "a"}])
+t.x + [1]
+%%
+error (line 3, col 5): cannot + Column[num] and num[]
+  try: Column(xs) makes a list a column, t.x.list() makes a column a list
+%%%%
+type B = {x: num, tag: str}
+let t: Table[B] = Table([{x: 1, tag: "a"}])
+t.tag * 2
+%%
+error (line 3, col 7): cannot * str and num
+%%%%
+type B = {x: num, tag: str}
+let t: Table[B] = Table([{x: 1, tag: "a"}])
+t.x = 3
+%%
+error (line 3, col 3): x wants a column or a list, got num
+  try: t[i].x = v for one row
+%%%%
+type B = {x: num, tag: str}
+let t: Table[B] = Table([{x: 1, tag: "a"}])
+t.with(z: 1)
+%%
+error (line 3, col 11): with's z wants a column or a list, got num
+  try: t.with(speed: t.distance / t.time)
+%%%%
+type B = {x: num, tag: str}
+let t: Table[B] = Table([{x: 1, tag: "a"}])
+if t.x > 0 { }
+%%
+error (line 3, col 8): a column of bools is many answers, and a condition wants one
+  try: (t.x > 0).all() or (t.x > 0).any()
+%%%%
+type B = {x: num, tag: str}
+let t: Table[B] = Table([{x: 1, tag: "a"}])
+assert t.x == t.x
+%%
+error (line 3, col 12): a column of bools is many answers, and a condition wants one
+  try: (t.x > 0).all() or (t.x > 0).any()
+%%%%
+type B = {x: num, tag: str}
+let t: Table[B] = Table([{x: 1, tag: "a"}])
+let u: Table[num] = Table()
+%%
+error (line 3, col 5): a table's rows must be records, got num
+  try: num[] is a list of them
+%%%%
+type B = {x: num, tag: str}
+let t: Table[B] = Table([{x: 1, tag: "a"}])
+let u: Table[{x: num where it > 0}] = Table([{x: -1}])
+%%
+error (line 3, col 46): let u wants {x: num where it > 0}, got {x: num}
+%%%%
+type B = {x: num, tag: str}
+let t: Table[B] = Table([{x: 1, tag: "a"}])
+true and t.x > 0
+%%
+error (line 3, col 6): and wants its column on the left, got bool
+  try: t.ok and flag
+%%%%
+type B = {x: num, tag: str}
+let t: Table[B] = Table([{x: 1, tag: "a"}])
+let xs: num[] = t.x
+%%
+error (line 3, col 19): let xs wants num[], got Column[num]
+%%%%
+type B = {x: num, tag: str}
+let t: Table[B] = Table([{x: 1, tag: "a"}])
+let u: Table[{x: num?}] = Table([{x: 1}])
+%%
+t: Table[B]
+u: Table[{x: num?}]
+%%%%
+type B = {x: num, tag: str}
+let t: Table[B] = Table([{x: 1, tag: "a"}])
+let u: Table[{x: num where it > 0}] = Table([{x: 1}])
+print(u.x.sum())
+%%
+t: Table[B]
+u: Table[{x: num where it > 0}]
+%%%%
+type B = {x: num, tag: str}
+let t: Table[B] = Table([{x: 1, tag: "a"}])
+let c: Column[num?] = t.x
+%%
+t: Table[B]
+c: Column[num?]
+%%%%
+type B = {x: num, tag: str}
+let t: Table[B] = Table([{x: 1, tag: "a"}])
+fn total(c: Column[num]) -> num {
+  return c.sum()
+}
+total(t.x)
+%%
+t: Table[B]
+total: fn(c: Column[num]) -> num
+%%%%
+Table({x: range(100)})
+%%
+
+%%%%
+type B = {x: num, tag: str}
+let t: Table[B] = Table([{x: 1, tag: "a"}])
+let h: Column[num] = ?
+%%
+t: Table[B]
+h: Column[num]
+%%%%
+let x: num[m] = 2
+let y: num[mm] = 5
+type P[F] = {frame: F, x: num[m]}
+fn at[F: lit](frame: F, x: num[m]) -> P[F] {
+  return {frame: frame, x: x}
+}
+x + y
+%%
+error (line 7, col 3): cannot + num[m] and num[mm]
+  try: multiply by a rate, let per: num[m/mm] = ...
+%%%%
+let x: num[m] = 2
+let y: num[mm] = 5
+type P[F] = {frame: F, x: num[m]}
+fn at[F: lit](frame: F, x: num[m]) -> P[F] {
+  return {frame: frame, x: x}
+}
+x + 1
+%%
+error (line 7, col 3): cannot + num[m] and num
+  try: give the bare number its unit, x as num[m]
+%%%%
+let x: num[m] = 2
+let y: num[mm] = 5
+type P[F] = {frame: F, x: num[m]}
+fn at[F: lit](frame: F, x: num[m]) -> P[F] {
+  return {frame: frame, x: x}
+}
+x < 3
+%%
+error (line 7, col 3): cannot < num[m] and num
+  try: give the bare number its unit, x as num[m]
+%%%%
+let x: num[m] = 2
+let y: num[mm] = 5
+type P[F] = {frame: F, x: num[m]}
+fn at[F: lit](frame: F, x: num[m]) -> P[F] {
+  return {frame: frame, x: x}
+}
+x * 3s
+%%
+error (line 7, col 3): cannot * num[m] and dur
+  try: d / 1s is a duration as a plain number of seconds
+%%%%
+let x: num[m] = 2
+let y: num[mm] = 5
+type P[F] = {frame: F, x: num[m]}
+fn at[F: lit](frame: F, x: num[m]) -> P[F] {
+  return {frame: frame, x: x}
+}
+[x, y]
+%%
+error (line 7, col 5): list elements must share a type, got num[mm] in a list[num[m]]
+%%%%
+let x: num[m] = 2
+let y: num[mm] = 5
+type P[F] = {frame: F, x: num[m]}
+fn at[F: lit](frame: F, x: num[m]) -> P[F] {
+  return {frame: frame, x: x}
+}
+max(x, y)
+%%
+error (line 7, col 8): max wants num[m], got num[mm]
+%%%%
+let x: num[m] = 2
+let y: num[mm] = 5
+type P[F] = {frame: F, x: num[m]}
+fn at[F: lit](frame: F, x: num[m]) -> P[F] {
+  return {frame: frame, x: x}
+}
+x near y
+%%
+error (line 7, col 8): near wants num[m], got num[mm]
+%%%%
+let x: num[m] = 2
+let y: num[mm] = 5
+type P[F] = {frame: F, x: num[m]}
+fn at[F: lit](frame: F, x: num[m]) -> P[F] {
+  return {frame: frame, x: x}
+}
+let z: num[mm] = x
+%%
+error (line 7, col 18): let z wants num[mm], got num[m]
+%%%%
+let x: num[m] = 2
+let y: num[mm] = 5
+type P[F] = {frame: F, x: num[m]}
+fn at[F: lit](frame: F, x: num[m]) -> P[F] {
+  return {frame: frame, x: x}
+}
+let z = x as num[mm]
+%%
+error (line 7, col 11): as does not convert num[m] to num[mm]
+  try: multiply by a rate, let per: num[mm/m] = ...
+%%%%
+let x: num[m] = 2
+let y: num[mm] = 5
+type P[F] = {frame: F, x: num[m]}
+fn at[F: lit](frame: F, x: num[m]) -> P[F] {
+  return {frame: frame, x: x}
+}
+let z = Column([x]) as Column[num[mm]]
+%%
+error (line 7, col 21): as does not convert num[m] to num[mm]
+  try: multiply by a rate, let per: num[mm/m] = ...
+%%%%
+let x: num[m] = 2
+let y: num[mm] = 5
+type P[F] = {frame: F, x: num[m]}
+fn at[F: lit](frame: F, x: num[m]) -> P[F] {
+  return {frame: frame, x: x}
+}
+at("base", 1)
+%%
+error (line 7, col 12): argument wants num[m], got num
+%%%%
+let x: num[m] = 2
+let y: num[mm] = 5
+type P[F] = {frame: F, x: num[m]}
+fn at[F: lit](frame: F, x: num[m]) -> P[F] {
+  return {frame: frame, x: x}
+}
+let p: P["tool"] = at("base", x)
+%%
+error (line 7, col 22): let p wants {frame: "tool", x: num[m]}, got {frame: "base", x: num[m]}
+%%%%
+let x: num[m] = 2
+let y: num[mm] = 5
+type P[F] = {frame: F, x: num[m]}
+fn at[F: lit](frame: F, x: num[m]) -> P[F] {
+  return {frame: frame, x: x}
+}
+let f = str(3)
+at(f, x)
+%%
+error (line 8, col 3): F wants one written-out string, got str
+%%%%
+let x: num[m] = 2
+let y: num[mm] = 5
+type P[F] = {frame: F, x: num[m]}
+fn at[F: lit](frame: F, x: num[m]) -> P[F] {
+  return {frame: frame, x: x}
+}
+let z: num[P] = 1
+%%
+error (line 7, col 5): P is a type, and num[...] wants a unit
+%%%%
+let x: num[m] = 2
+let y: num[mm] = 5
+type P[F] = {frame: F, x: num[m]}
+fn at[F: lit](frame: F, x: num[m]) -> P[F] {
+  return {frame: frame, x: x}
+}
+let p: P["base"] = {frame: "base", x: 1}
+%%
+x: num[m]
+y: num[mm]
+at: fn[F: lit](frame: F, x: num[m]) -> {frame: F, x: num[m]}
+p: {frame: "base", x: num[m]}
+%%%%
+let x: num[m] = 2
+let y: num[mm] = 5
+type P[F] = {frame: F, x: num[m]}
+fn at[F: lit](frame: F, x: num[m]) -> P[F] {
+  return {frame: frame, x: x}
+}
+let t: Table[{x: num[m], y: num[m]?}] = Table([{x: 1, y: 2}])
+%%
+x: num[m]
+y: num[mm]
+at: fn[F: lit](frame: F, x: num[m]) -> {frame: F, x: num[m]}
+t: Table[{x: num[m], y: num[m]?}]
+%%%%
+let x: num[m] = 2
+let y: num[mm] = 5
+type P[F] = {frame: F, x: num[m]}
+fn at[F: lit](frame: F, x: num[m]) -> P[F] {
+  return {frame: frame, x: x}
+}
+let t: Table[{x: num[m]}] = Table({x: [1, 2]})
+%%
+x: num[m]
+y: num[mm]
+at: fn[F: lit](frame: F, x: num[m]) -> {frame: F, x: num[m]}
+t: Table[{x: num[m]}]
+%%%%
+let x: num[m] = 2
+let y: num[mm] = 5
+type P[F] = {frame: F, x: num[m]}
+fn at[F: lit](frame: F, x: num[m]) -> P[F] {
+  return {frame: frame, x: x}
+}
+type Arm = {reach: num[m] where it > 0.5}
+%%
+x: num[m]
+y: num[mm]
+at: fn[F: lit](frame: F, x: num[m]) -> {frame: F, x: num[m]}
+%%%%
+let x: num[m] = 2
+let y: num[mm] = 5
+type P[F] = {frame: F, x: num[m]}
+fn at[F: lit](frame: F, x: num[m]) -> P[F] {
+  return {frame: frame, x: x}
+}
+fn f(limit: num[rad] = 1.5) -> num[rad] {
+  return limit
+}
+%%
+x: num[m]
+y: num[mm]
+at: fn[F: lit](frame: F, x: num[m]) -> {frame: F, x: num[m]}
+f: fn(limit: num[rad] = ...) -> num[rad]
+%%%%
+let x: num[m] = 2
+let y: num[mm] = 5
+type P[F] = {frame: F, x: num[m]}
+fn at[F: lit](frame: F, x: num[m]) -> P[F] {
+  return {frame: frame, x: x}
+}
+x near x within 0.1
+%%
+x: num[m]
+y: num[mm]
+at: fn[F: lit](frame: F, x: num[m]) -> {frame: F, x: num[m]}
+%%%%
+let x: num[m] = 2
+let y: num[mm] = 5
+type P[F] = {frame: F, x: num[m]}
+fn at[F: lit](frame: F, x: num[m]) -> P[F] {
+  return {frame: frame, x: x}
+}
+let z: num[m]? = 1
+z ?? 0
+%%
+x: num[m]
+y: num[mm]
+at: fn[F: lit](frame: F, x: num[m]) -> {frame: F, x: num[m]}
+z: num[m]?
+%%%%
+let a: num[m/s] = 1
+let h: num[m/s] = ?
+%%
+a: num[m/s]
+h: num[m/s]

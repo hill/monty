@@ -851,7 +851,7 @@ impl Checker {
             };
             self.expect(left, &lp, &kind, "near");
             self.expect(right, &rp, &kind, "near");
-            if let Some(w) = within.filter(|w| !self.bare_tolerance(w, &[kind.clone()])) {
+            if let Some(w) = within.filter(|w| !self.bare_tolerance(w, std::slice::from_ref(&kind))) {
                 self.wants(w, &kind, "near's within");
             }
             return lifted(boolean(), lift);

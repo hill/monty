@@ -272,7 +272,11 @@ impl Checker {
             self.stmt(stmt);
         }
         self.w.effects.solve();
+        let before = self.w.out.diags.len();
         self.report_effects();
+        if self.w.out.diags.len() > before {
+            self.w.out.diags.sort_by_key(|d| d.line);
+        }
         self.settle();
         std::mem::take(&mut self.w.out)
     }

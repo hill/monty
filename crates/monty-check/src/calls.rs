@@ -355,7 +355,7 @@ impl Checker {
         let first = declared.params.first()?;
         // A generic type's own parameters are named afresh by each function
         // that takes one, so its shape is all there is to go by.
-        if !types.contains(&first) && !(declarable(first) && crate::algebra::contains_param(first)) {
+        if !(types.contains(&first) || declarable(first) && crate::algebra::contains_param(first)) {
             return None;
         }
         let open = self.instantiate(&f);
