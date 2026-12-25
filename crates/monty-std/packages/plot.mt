@@ -14,58 +14,22 @@ native type Plot
 
 ## A point for each pair. [by] names the group of each point and gives every
 ## group a colour, up to 8 of them.
-native fn scatter(
-  x: num[],
-  y: num[],
-  by: str[] = [],
-  title: str = "",
-  x_label: str = "",
-  y_label: str = "",
-) -> Plot
+native fn scatter(x: num[], y: num[], by: str[] = [], title: str = "", x_label: str = "", y_label: str = "") -> Plot
 
 ## A line through the points in order of x. `steps: true` holds each value
 ## until the next, which a survival curve wants.
-native fn line(
-  x: num[],
-  y: num[],
-  by: str[] = [],
-  title: str = "",
-  x_label: str = "",
-  y_label: str = "",
-  steps: bool = false,
-) -> Plot
+native fn line(x: num[], y: num[], by: str[] = [], title: str = "", x_label: str = "", y_label: str = "", steps: bool = false) -> Plot
 
 ## A shaded band between two edges, to lay under a line.
-native fn band(
-  x: num[],
-  low: num[],
-  high: num[],
-  title: str = "",
-  x_label: str = "",
-  y_label: str = "",
-) -> Plot
+native fn band(x: num[], low: num[], high: num[], title: str = "", x_label: str = "", y_label: str = "") -> Plot
 
 ## How a sample is spread. The bins are Freedman and Diaconis's unless their
 ## number is given.
-native fn histogram(
-  xs: num[],
-  bins: num? = missing,
-  title: str = "",
-  x_label: str = "",
-  y_label: str = "count",
-) -> Plot
+native fn histogram(xs: num[], bins: num? = missing, title: str = "", x_label: str = "", y_label: str = "count") -> Plot
 
 ## A bar for each label, with an interval on each when [low] and [high] are
 ## given.
-native fn bar(
-  labels: str[],
-  values: num[],
-  low: num[] = [],
-  high: num[] = [],
-  title: str = "",
-  x_label: str = "",
-  y_label: str = "",
-) -> Plot
+native fn bar(labels: str[], values: num[], low: num[] = [], high: num[] = [], title: str = "", x_label: str = "", y_label: str = "") -> Plot
 
 ## The median, the middle half and Tukey's whiskers of each group, with the
 ## groups given by name.
@@ -80,27 +44,11 @@ native fn heatmap(rows: num[][], row_names: str[] = [], column_names: str[] = []
 ## Effects against the strength of their evidence. A point counts as up or
 ## down when its p-value is at most [alpha] and its effect is at least
 ## [cutoff]. The strongest of the named ones are labelled.
-native fn volcano(
-  effects: num[],
-  ps: num[],
-  names: str[] = [],
-  alpha: num = 0.05,
-  cutoff: num = 1,
-  title: str = "",
-  x_label: str = "log2 fold change",
-  y_label: str = "-log10 p",
-) -> Plot
+native fn volcano(effects: num[], ps: num[], names: str[] = [], alpha: num = 0.05, cutoff: num = 1, title: str = "", x_label: str = "log2 fold change", y_label: str = "-log10 p") -> Plot
 
 ## The evidence along a genome. The line is at [threshold], and the default is
 ## the usual one for a genome-wide scan.
-native fn manhattan(
-  chromosomes: str[],
-  positions: num[],
-  ps: num[],
-  names: str[] = [],
-  threshold: num = 5e-8,
-  title: str = "",
-) -> Plot
+native fn manhattan(chromosomes: str[], positions: num[], ps: num[], names: str[] = [], threshold: num = 5e-8, title: str = "") -> Plot
 
 ## One chart laid on another, sharing the axes of both. The first is
 ## underneath.

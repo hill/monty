@@ -460,13 +460,7 @@ native fn negative_binomial[X](y: num[], predictors: X, exposure: num[] = [], le
 ## ratios for [logistic], rate ratios for the counts and hazard ratios for
 ## [cox].
 fn ratios(terms: Term[]) -> Ratio[] {
-  return terms.map(fn(t: Term) -> Ratio => {
-    name: t.name,
-    ratio: math.exp(t.estimate),
-    low: math.exp(t.low),
-    high: math.exp(t.high),
-    p: t.p,
-  })
+  return terms.map(fn(t: Term) -> Ratio => {name: t.name, ratio: math.exp(t.estimate), low: math.exp(t.low), high: math.exp(t.high), p: t.p})
 }
 
 ## The term of a model with this name.
@@ -505,13 +499,7 @@ native fn bootstrap(xs: num[], statistic: fn(num[]) -> num, rounds: num = 2000, 
 
 ## Whether a statistic of two groups is larger than shuffling their members
 ## explains. The interval is the bootstrap's.
-native fn permutation_test(
-  a: num[],
-  b: num[],
-  statistic: fn(num[], num[]) -> num,
-  rounds: num = 2000,
-  level: num = 0.95,
-) -> Test
+native fn permutation_test(a: num[], b: num[], statistic: fn(num[], num[]) -> num, rounds: num = 2000, level: num = 0.95) -> Test
 
 # ---- posteriors ---------------------------------------------------------
 
@@ -583,14 +571,14 @@ test "a test gives an effect with its interval" {
   assert result.name == "Welch's two-sample t-test"
   assert result.p near 0.0026159014
   assert result.effect.value near mean(_a) - mean(_b)
-  assert result.effect.low near 0.5215843660
+  assert result.effect.low near 0.521584366
   assert result.effect.low < result.effect.value
 }
 
 test "rank tests agree on the direction" {
   let result = mann_whitney(_a, _b)
   assert result.statistic == 51
-  assert (result.standard ?? 0) > 0
+  assert result.standard ?? 0 > 0
 }
 
 test "groups come by name" {
@@ -608,20 +596,16 @@ test "adjusted p-values never shrink" {
 }
 
 test "a model labels its terms" {
-  let model = ols([1, 2.5, 3.1, 4.4, 4.9, 6.2], {
-    dose: [1, 2, 3, 4, 5, 6],
-    strain: ["wt", "ko", "wt", "ko", "wt", "ko"],
-  })
+  let model = ols([1, 2.5, 3.1, 4.4, 4.9, 6.2], {dose: [1, 2, 3, 4, 5, 6], strain: ["wt", "ko", "wt", "ko", "wt", "ko"]})
   assert model.terms.map(fn(t: Term) => t.name) == ["intercept", "dose", "strain[wt]"]
   assert term(model.terms, "dose").estimate near 0.95 within 0.1
   assert model.r_squared > 0.95
 }
 
 test "a table is a design" {
-  let design = Table([{dose: 1, old: true}, {dose: 2, old: false}, {dose: 3, old: false}, {dose: 4, old: true}, {
-    dose: 5,
-    old: true,
-  }])
+  let design = Table([
+    {dose: 1, old: true}, {dose: 2, old: false}, {dose: 3, old: false}, {dose: 4, old: true}, {dose: 5, old: true},
+  ])
   let model = ols([1.1, 2.3, 2.9, 4.2, 5.1], design)
   assert model.terms[2].name == "old"
 }

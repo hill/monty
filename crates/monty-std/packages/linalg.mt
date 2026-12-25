@@ -12,14 +12,24 @@
 native type Matrix
 
 ## An orthogonal [q] and an upper triangular [r] whose product is the matrix.
-type Qr = {q: Matrix, r: Matrix}
+type Qr = {
+  q: Matrix,
+  r: Matrix,
+}
 
 ## Singular values [s], largest first, with their vectors as the columns of
 ## [u] and [v]. The matrix is `u * s * transpose(v)`.
-type Svd = {u: Matrix, s: num[], v: Matrix}
+type Svd = {
+  u: Matrix,
+  s: num[],
+  v: Matrix,
+}
 
 ## Eigenvalues, largest first, with their vectors as columns.
-type Eigen = {values: num[], vectors: Matrix}
+type Eigen = {
+  values: num[],
+  vectors: Matrix,
+}
 
 ## A matrix from its rows.
 native fn matrix(rows: num[][]) -> Matrix
