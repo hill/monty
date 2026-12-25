@@ -77,6 +77,7 @@ impl TypeEnv {
                 tyvars: vec![],
                 ordered: vec![],
                 written: vec![],
+                nums: vec![],
                 meta: FnMeta::default(),
                 needs: vec![],
             }),

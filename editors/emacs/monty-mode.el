@@ -90,7 +90,7 @@ Before anything but a name on the same line, the word is itself a name."
     (monty--match-provide 1 font-lock-keyword-face)
     ("\\_<\\(needs\\)[ \t]*{" 1 font-lock-keyword-face)
     ("\\_<\\(default\\)[ \t]+[A-Za-z_][A-Za-z0-9_.]*[ \t]*{" 1 font-lock-keyword-face)
-    ("\\_<[A-Za-z_][A-Za-z0-9_]*[ \t]*:[ \t]*\\(ord\\|lit\\)[ \t]*[],]"
+    ("\\_<[A-Za-z_][A-Za-z0-9_]*[ \t]*:[ \t]*\\(ord\\|lit\\|nums\\)[ \t]*[],]"
      1 font-lock-keyword-face)
     (,(concat "\\_<" (regexp-opt monty--control t) "\\_>") . font-lock-keyword-face)
     (,(concat "\\_<" (regexp-opt monty--keywords t) "\\_>") . font-lock-keyword-face)

@@ -120,3 +120,48 @@ fn only_a_number_stands_for_a_distribution_of_numbers() {
     assert_eq!(errors("fn f(d: Dist[bool]) -> num => p(d)\nf(3)"), ["argument wants Dist[bool], got num"]);
     assert_eq!(errors("choice([\"a\"]).median()"), ["median wants Dist[num], got Dist[str]"]);
 }
+
+#[test]
+fn a_function_of_numbers_says_so() {
+    let mean = "fn mean[X: nums](xs: X) -> num => 1\n";
+    passes(&format!("{mean}mean([1, 2])\nmean(Column([1]))\nmean([])\nfn f[Y: nums](y: Y) -> num => mean(y)"));
+    passes(&format!("{mean}let far: num[m][] = [1, 2]\nmean(far)"));
+    assert_eq!(errors(&format!("{mean}mean([\"a\"])")), ["xs wants num[] or Column[num], got str[]"]);
+    assert_eq!(errors(&format!("{mean}fn f[Y](y: Y) -> num => mean(y)")), ["xs wants num[] or Column[num], got Y"]);
+}
+
+#[test]
+fn neighbouring_functions_call_each_other() {
+    let even = "fn even(n: num) -> bool => if n == 0 { true } else { odd(n - 1) }\n";
+    let odd = "fn odd(n: num) -> bool => if n == 0 { false } else { even(n - 1) }\n";
+    passes(&format!("fn f() -> bool {{\n{even}{odd}return even(4)\n}}"));
+    // Something runs in between, and could call the first too early.
+    let (message, hint) = only(&format!("fn f() -> bool {{\n{even}let x = even(2)\n{odd}return x\n}}"));
+    assert_eq!((message.as_str(), hint.as_str()), ("unknown name 'odd'", "odd is declared further down, on line 4"));
+}
+
+#[test]
+fn a_guess_at_a_name_is_answered_with_the_right_one() {
+    for (source, message, hint) in [
+        ("let xs = [1]\nxs.len()", "num[] has no method 'len'", "len(xs)"),
+        ("let s = \"a\"\ns.length()", "str has no method 'length'", "len(s)"),
+        ("[1].count()", "count wants (match: fn(T) -> bool)", "len(xs)"),
+        ("use \"math\"\nmath.floor(2.5)", "math has no 'floor'", "floor(x)"),
+        ("use \"math\"\nmath.max(1, 2)", "math has no 'max'", "max(a, b)"),
+        ("fn f(n: num where n >= 1) -> num => n", "unknown name 'n'", "where it >= 1, since it names the value"),
+    ] {
+        assert_eq!(only(source), (message.into(), hint.into()), "{source}");
+    }
+}
+
+#[test]
+fn a_type_written_almost_right_shows_the_right_one() {
+    for (source, hint) in [
+        ("type V = \"a\" | \"b\"", "\"a\" or \"b\""),
+        ("type V = 1 | 2", "1 or 2"),
+        ("let x: num? where it >= 0 = 3", "(num where ...)?"),
+    ] {
+        let e = monty_derive::parse(source).expect_err(source);
+        assert!(format!("{e:?}").contains(&format!("{hint:?}")), "{source}\n{e:?}");
+    }
+}

@@ -114,6 +114,8 @@ pub(crate) struct TyScope {
     pub types: FxHashMap<Name, Ty>,
     /// The ones that stand for a written-out string.
     pub written: Vec<Name>,
+    /// The ones that stand for a list or a column of numbers.
+    pub nums: Vec<Name>,
 }
 
 /// What one walk over a program builds, thrown away before the next.
@@ -125,6 +127,8 @@ pub(crate) struct Walk {
     pub frames: Vec<Frame>,
     /// The same for one written `T: lit`.
     pub written: FxHashMap<u32, Name>,
+    /// And for one written `T: nums`.
+    pub nums: FxHashMap<u32, Name>,
     pub tyvars: Vec<TyScope>,
     /// Judging a value whose type is written beside it, so a number written
     /// out there takes the unit it is annotated with. An argument does not,
@@ -142,6 +146,8 @@ pub(crate) struct Walk {
     pub inside: Option<(Name, Span)>,
     /// Every `use` that found no working module, by its path and its alias.
     broken: Vec<(String, Name)>,
+    /// What each open block declares, and on which line.
+    pub ahead: Vec<Vec<(Name, u32)>>,
     /// The expression a string is about to print.
     pub printed: Option<NodeId>,
     /// Each `??` whose default fits only the base of a constrained type.
@@ -160,6 +166,7 @@ impl Walk {
             ordered: FxHashMap::default(),
             frames: vec![Frame::top()],
             written: FxHashMap::default(),
+            nums: FxHashMap::default(),
             tyvars: vec![],
             beside: false,
             effects: Effects::new(),
@@ -167,6 +174,7 @@ impl Walk {
             quiet: None,
             inside: None,
             broken: vec![],
+            ahead: vec![],
             printed: None,
             lenient: Default::default(),
             breaks: false,
@@ -888,9 +896,46 @@ impl Checker {
     }
 
     pub(crate) fn stmts(&mut self, body: &[Stmt]) {
-        for stmt in body {
+        let named = |s: &Stmt| match &s.kind {
+            StmtKind::Fn(f) => Some((f.sig.name.as_str().into(), s.pos.line)),
+            StmtKind::Let { name, .. } => Some((name.as_str().into(), s.pos.line)),
+            _ => None,
+        };
+        self.w.ahead.push(body.iter().filter_map(named).collect());
+        let mut declared = 0;
+        for (i, stmt) in body.iter().enumerate() {
+            if i >= declared {
+                declared = i + self.neighbours(&body[i..]).max(1);
+            }
             self.stmt(stmt);
         }
+        self.w.ahead.pop();
+    }
+
+    /// Declares the functions at the head of a block that stand side by side,
+    /// so that each can call the others, and says how many there are. Nothing
+    /// runs between them, so none can be called before all of them exist.
+    fn neighbours(&mut self, body: &[Stmt]) -> usize {
+        let fns: Vec<_> =
+            body.iter().map_while(|s| if let StmtKind::Fn(f) = &s.kind { Some(f) } else { None }).collect();
+        if fns.len() > 1 {
+            let out = &self.w.out;
+            let said = (out.diags.len(), out.occs.len(), out.holes.len());
+            // With no return written, only the body could say what a function
+            // gives, and the body may need the others.
+            fns.iter().filter(|f| f.sig.ret.is_some()).for_each(|f| self.fn_def(f, false));
+            let out = &mut self.w.out;
+            out.diags.truncate(said.0);
+            out.occs.truncate(said.1);
+            out.holes.truncate(said.2);
+        }
+        fns.len()
+    }
+
+    /// Where a name this block has yet to reach is declared.
+    pub(crate) fn further_down(&self, name: &str, line: u32) -> Option<u32> {
+        let here = self.w.ahead.iter().flatten().filter(|(n, at)| **n == *name && *at > line);
+        here.map(|(_, at)| *at).min()
     }
 
     pub(crate) fn stmt(&mut self, s: &Stmt) {
@@ -1055,7 +1100,7 @@ impl Checker {
     fn type_decl(&mut self, s: &Stmt, name: &str, tyvars: &[String], ty: &TypeExpr) {
         let vars: Vec<Name> = tyvars.iter().map(|v| v.as_str().into()).collect();
         let types = vars.iter().map(|v| (v.clone(), Rc::new(Type::Param(v.clone(), false)))).collect();
-        self.w.tyvars.push(TyScope { types, written: vec![] });
+        self.w.tyvars.push(TyScope { types, ..Default::default() });
         let mut t = self.annotation(ty, s.pos.into());
         self.w.tyvars.pop();
         if let Some(tie) = self.ties.get(name).filter(|_| self.w.inside.is_none()) {
@@ -1257,8 +1302,8 @@ impl Checker {
             ret = stream(elem.clone());
             yields = Some(elem);
         }
-        let (tyvars, ordered, written) = h.tyvars.map(tyvar_names).unwrap_or_default();
-        let ty = FnType { params: params.clone(), ret: ret.clone(), tyvars, ordered, written, meta, needs: vec![] };
+        let (tyvars, [ordered, written, nums]) = h.tyvars.map(tyvar_names).unwrap_or_default();
+        let ty = FnType { params: params.clone(), ret: ret.clone(), tyvars, ordered, written, nums, meta, needs: vec![] };
         let ty = Rc::new(Type::Fn(ty));
         if let Some(name) = h.name {
             self.bind(name, &ty, h.at.line, h.at.col);
@@ -1342,17 +1387,17 @@ impl Checker {
         let meta = self.param_meta(&sig.params, &params);
         let ret = sig.ret.as_ref().map_or_else(nil, |t| self.annotation(t, sig.pos.into()));
         self.w.tyvars.pop();
-        let (tyvars, ordered, written) = tyvar_names(&sig.tyvars);
-        Rc::new(Type::Fn(FnType { params, ret, tyvars, ordered, written, meta, needs: vec![] }))
+        let (tyvars, [ordered, written, nums]) = tyvar_names(&sig.tyvars);
+        Rc::new(Type::Fn(FnType { params, ret, tyvars, ordered, written, nums, meta, needs: vec![] }))
     }
 
     fn push_tyvars(&mut self, tyvars: Option<&TyVars>) {
-        let (names, ordered, written) = tyvars.map(tyvar_names).unwrap_or_default();
+        let (names, [ordered, written, nums]) = tyvars.map(tyvar_names).unwrap_or_default();
         let param = |v: Name| {
             let bounded = ordered.contains(&v);
             (v.clone(), Rc::new(Type::Param(v, bounded)))
         };
-        self.w.tyvars.push(TyScope { types: names.into_iter().map(param).collect(), written });
+        self.w.tyvars.push(TyScope { types: names.into_iter().map(param).collect(), written, nums });
     }
 
     // ── flow ───────────────────────────────────────────────────────────
@@ -1580,11 +1625,11 @@ pub(crate) struct Head<'a> {
     pub def: DefId,
 }
 
-/// A declaration's type parameters, the ones that need an order, and the ones
-/// that stand for a written-out string.
-pub(crate) fn tyvar_names(t: &TyVars) -> (Vec<Name>, Vec<Name>, Vec<Name>) {
+/// A declaration's type parameters, then the ones bounded `ord`, `lit` and
+/// `nums`.
+pub(crate) fn tyvar_names(t: &TyVars) -> (Vec<Name>, [Vec<Name>; 3]) {
     let bounded = |bound: &str| t.bounds.iter().filter(|(_, b)| b == bound).map(|(n, _)| n.as_str().into()).collect();
-    (t.names.iter().map(|n| n.as_str().into()).collect(), bounded("ord"), bounded("lit"))
+    (t.names.iter().map(|n| n.as_str().into()).collect(), ["ord", "lit", "nums"].map(bounded))
 }
 
 /// The same type, saying what calling it reaches.

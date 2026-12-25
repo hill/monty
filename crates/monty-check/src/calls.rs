@@ -323,7 +323,24 @@ impl Checker {
             return self.apply(node, &t, args, Some((obj, &raw)));
         }
         self.drop_args(args);
+        if let Type::Module(_) = &*ot {
+            let message = format!("{} has no '{name}'", self.pretty(&ot));
+            let hint = match name {
+                "min" | "max" => format!("{name}(a, b)"),
+                "abs" | "floor" | "round" => format!("{name}(x)"),
+                _ => return self.error(node, message),
+            };
+            return self.error_try(node, message, hint);
+        }
         let message = format!("{} has no method '{name}'", self.pretty(&ot));
+        let sized = matches!(
+            &*ot,
+            Type::List(_) | Type::Str | Type::Map(..) | Type::Set(_) | Type::Table(_) | Type::Col(_)
+        );
+        if sized && matches!(name, "len" | "length" | "size" | "count") {
+            let of = if let ExprKind::Name(n) = &obj.kind { n } else { "xs" };
+            return self.error_try(node, message, format!("len({of})"));
+        }
         if *ot == Type::Json {
             return self.error_try(node, message, JSON_HINT);
         }
@@ -401,6 +418,9 @@ impl Checker {
                 None => c.error(node, message),
             }
         };
+        if matches!((sig.key, name), ("T[]" | "str", "count")) && args.positional.is_empty() && args.named.is_empty() {
+            return refuse(self, sig.wants(), Some("len(xs)".into()));
+        }
         if args.positional.len() > positional.len() {
             return refuse(self, sig.wants(), hint.map(String::from));
         }

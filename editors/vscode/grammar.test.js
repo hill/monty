@@ -39,6 +39,7 @@ describe("the TextMate grammar", () => {
     ["attribute", "guess @ 0.9", null],
     ["bound", "fn f[T: ord, F: lit]()", "T: ord"],
     ["bound", "fn f[F: lit]()", "F: lit"],
+    ["bound", "fn f[X: nums]()", "X: nums"],
     ["number", "1_000.5e-3", "1_000.5e-3"],
     ["duration", "1_000s", "1_000s"],
     ["constructor", "Table(rows)", "Table"],

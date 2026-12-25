@@ -35,3 +35,10 @@ test "an assignment is judged by the declared type" {
     assert (y ?? 0) == 9
   }
 }
+
+test "neighbouring local functions call each other" {
+  fn even(n: num) -> bool => if n == 0 { true } else { odd(n - 1) }
+  fn odd(n: num) -> bool => if n == 0 { false } else { even(n - 1) }
+  assert even(10)
+  assert odd(7)
+}

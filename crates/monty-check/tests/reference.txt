@@ -756,6 +756,7 @@ let len = 3
 print([1, 2].len())
 %%
 error (line 2, col 14): num[] has no method 'len'
+  try: len(xs)
 %%%%
 let total = 3
 print([1, 2].total())

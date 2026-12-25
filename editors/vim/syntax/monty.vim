@@ -78,8 +78,8 @@ syn match montyStorage "^\s*\zs\%(service\|layer\)\ze\s\+\h"
 syn match montyKeyword "\<provide\ze\s\+\%(\%(and\|as\|assert\|break\|continue\|else\|false\|fn\|for\|foreign\|if\|in\|let\|match\|missing\|native\|not\|or\|return\|test\|true\|type\|use\|while\|yield\)\>\)\@!\h"
 syn match montyKeyword "\<needs\ze\s*{"
 syn match montyKeyword "\<default\ze\s\+\h[[:alnum:]_.]*\s*{"
-syn match montyBound "\<\h\w*\s*:\s*\%(ord\|lit\)\ze\s*[],]" contains=montyUserType,montyBoundWord
-syn keyword montyBoundWord ord lit contained
+syn match montyBound "\<\h\w*\s*:\s*\%(ord\|lit\|nums\)\ze\s*[],]" contains=montyUserType,montyBoundWord
+syn keyword montyBoundWord ord lit nums contained
 
 " An @ that opens its line is an attribute, and any other is a confidence.
 syn match montyAttribute "^\s*\zs@\h[[:alnum:]_.]*"

@@ -235,7 +235,14 @@ impl Checker {
                 self.reach_builtin(node, builtin);
                 return var();
             }
-            return self.error(node, format!("unknown name '{name}'"));
+            let message = format!("unknown name '{name}'");
+            if self.pure && self.lookup("it").is_some() {
+                return self.error_try(node, message, "where it >= 1, since it names the value");
+            }
+            if let Some(line) = self.further_down(name, node.pos.line) {
+                return self.error_try(node, message, format!("{name} is declared further down, on line {line}"));
+            }
+            return self.error(node, message);
         };
         if b.line > 0 && self.scopes.iter().any(|s| s.contains_key(name)) {
             self.occurs(node.into(), name, &b.ty, Span { line: b.line, col: b.col, end: b.end }, OccKind::Value);
@@ -507,7 +514,7 @@ impl Checker {
             }
             Type::Table(x) | Type::Col(x) => {
                 let it = self.known(index);
-                if matches!(&*it, Type::Col(b) if matches!(**b, Type::Bool | Type::Num)) {
+                if matches!(&*it, Type::Col(b) if matches!(**b, Type::Bool | Type::Num | Type::Var(_))) {
                     return ot.clone();
                 }
                 let what = if matches!(*ot, Type::Table(_)) { "table index" } else { "column index" };
@@ -1265,6 +1272,27 @@ impl Checker {
                     let shown = self.pretty(&got);
                     self.error(node, format!("{name} wants one written-out string, got {shown}"));
                 }
+            } else if let Some(name) = self.w.nums.get(&id).cloned() {
+                let holds = match &*got {
+                    Type::List(x) | Type::Col(x) => {
+                        let x = widen(&self.resolve(x));
+                        numeric(&x) || is_var(&x)
+                    }
+                    Type::Var(_) => true,
+                    Type::Param(p, _) => {
+                        let scope = self.w.tyvars.iter().rev().find(|s| s.types.contains_key(p));
+                        scope.is_some_and(|s| s.nums.contains(p))
+                    }
+                    _ => false,
+                };
+                if !holds {
+                    let shown = self.pretty(&got);
+                    // The caller wrote an argument, and never the type parameter.
+                    let var = Rc::new(Type::Var(id));
+                    let at = f.params.iter().position(|p| *p == var || any_inner(p, &mut |x| *x == var));
+                    let what = at.and_then(|i| f.meta.names.get(i)).filter(|n| !n.is_empty()).unwrap_or(&name);
+                    self.error(node, format!("{what} wants num[] or Column[num], got {shown}"));
+                }
             } else if !orderable(&got) {
                 let name = self.w.ordered[&id].clone();
                 let shown = self.pretty(&got);
@@ -1275,7 +1303,7 @@ impl Checker {
 
     fn bounded(&self, t: &Ty, out: &mut Vec<u32>) {
         if let Type::Var(id) = &**t {
-            if (self.w.ordered.contains_key(id) || self.w.written.contains_key(id)) && !out.contains(id) {
+            if [&self.w.ordered, &self.w.written, &self.w.nums].iter().any(|b| b.contains_key(id)) && !out.contains(id) {
                 out.push(*id);
             }
         }

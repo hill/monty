@@ -218,54 +218,54 @@ type Summary = {
 # gives a value back for each one it was given answers in the same kind.
 
 ## The average.
-native fn mean[X](xs: X) -> num
+native fn mean[X: nums](xs: X) -> num
 
 ## The middle value, or the average of the middle two.
-native fn median[X](xs: X) -> num
+native fn median[X: nums](xs: X) -> num
 
 ## The variance of a sample, over n - 1.
-native fn variance[X](xs: X) -> num
+native fn variance[X: nums](xs: X) -> num
 
 ## The standard deviation of a sample, over n - 1.
-native fn sd[X](xs: X) -> num
+native fn sd[X: nums](xs: X) -> num
 
 ## The value a share q of the way through the sorted sample, by the rule R
 ## and numpy use, which joins neighbours with a straight line.
-native fn quantile[X](xs: X, q: num) -> num
+native fn quantile[X: nums](xs: X, q: num) -> num
 
 ## Several quantiles for the price of one sort.
-native fn quantiles[X](xs: X, qs: num[]) -> num[]
+native fn quantiles[X: nums](xs: X, qs: num[]) -> num[]
 
 ## How far the sample leans to the right. A symmetric one gives 0.
-native fn skew[X](xs: X) -> num
+native fn skew[X: nums](xs: X) -> num
 
 ## The weight of the tails, less the 3 of a normal.
-native fn kurtosis[X](xs: X) -> num
+native fn kurtosis[X: nums](xs: X) -> num
 
 ## The median distance from the median. The default scale makes it estimate
 ## the standard deviation of a normal sample. A scale of 1 leaves it raw.
-native fn mad[X](xs: X, scale: num = 1.4826022185056018) -> num
+native fn mad[X: nums](xs: X, scale: num = 1.4826022185056018) -> num
 
 ## Each value's place from 1 up, with ties sharing their average place.
-native fn ranks[X](xs: X) -> X
+native fn ranks[X: nums](xs: X) -> X
 
 ## The standard error of the mean.
-native fn sem[X](xs: X) -> num
+native fn sem[X: nums](xs: X) -> num
 
 ## The interquartile range.
-fn iqr[X](xs: X) -> num {
+fn iqr[X: nums](xs: X) -> num {
   let q = quantiles(xs, [0.25, 0.75])
   return q[1] - q[0]
 }
 
 ## How many standard deviations each value sits from the mean.
-native fn zscores[X](xs: X) -> X
+native fn zscores[X: nums](xs: X) -> X
 
 ## The size, centre, spread and quartiles of a sample.
-native fn describe[X](xs: X) -> Summary
+native fn describe[X: nums](xs: X) -> Summary
 
 ## The correlation of two lists, by "pearson", "spearman" or "kendall".
-native fn cor[X, Y](xs: X, ys: Y, method: str = "pearson") -> num
+native fn cor[X: nums, Y: nums](xs: X, ys: Y, method: str = "pearson") -> num
 
 # ---- distributions ------------------------------------------------------
 #
@@ -372,27 +372,27 @@ native fn hypergeometric_quantile(q: num, population: num, successes: num, draws
 # Every p-value here is two-sided.
 
 ## Whether the mean of a sample is [mu].
-native fn t_test[X](xs: X, mu: num = 0, level: num = 0.95) -> Test
+native fn t_test[X: nums](xs: X, mu: num = 0, level: num = 0.95) -> Test
 
 ## Whether two groups have the same mean, by Welch's test. The effect is the
 ## mean of the first less the mean of the second. `pooled: true` asserts that
 ## the groups share one variance, which gives Student's test.
-native fn t_test_two[A, B](a: A, b: B, pooled: bool = false, level: num = 0.95) -> Test
+native fn t_test_two[A: nums, B: nums](a: A, b: B, pooled: bool = false, level: num = 0.95) -> Test
 
 ## Whether the mean difference within pairs is 0.
-native fn t_test_paired[A, B](a: A, b: B, level: num = 0.95) -> Test
+native fn t_test_paired[A: nums, B: nums](a: A, b: B, level: num = 0.95) -> Test
 
 ## Whether one group tends to hold larger values than another. The effect is
 ## the median difference between a member of each. The p-value is exact below
 ## 50 in each group with no ties, and a normal approximation otherwise.
-native fn mann_whitney[A, B](a: A, b: B, level: num = 0.95) -> Test
+native fn mann_whitney[A: nums, B: nums](a: A, b: B, level: num = 0.95) -> Test
 
 ## Whether a sample is centred on [mu], by the signed ranks. Values equal to
 ## [mu] are left out.
-native fn wilcoxon[X](xs: X, mu: num = 0, level: num = 0.95) -> Test
+native fn wilcoxon[X: nums](xs: X, mu: num = 0, level: num = 0.95) -> Test
 
 ## Whether the differences within pairs are centred on 0.
-native fn wilcoxon_paired[A, B](a: A, b: B, level: num = 0.95) -> Test
+native fn wilcoxon_paired[A: nums, B: nums](a: A, b: B, level: num = 0.95) -> Test
 
 ## Whether the rows and columns of a table of counts are independent.
 ## `yates: true` corrects a table of 2 by 2 towards the exact test.
@@ -412,17 +412,17 @@ native fn proportion_test(successes: num, trials: num, expected: num = 0.5, leve
 
 ## Whether a sample of 3 to 5000 came from a normal distribution. W has no
 ## accepted interval, so the effect is the skewness.
-native fn shapiro_wilk[X](xs: X, level: num = 0.95) -> Test
+native fn shapiro_wilk[X: nums](xs: X, level: num = 0.95) -> Test
 
 ## Whether a sample came from the distribution with this cdf. A cdf whose
 ## parameters were fitted to the same sample gives a p-value that is too
 ## large.
 ##
 ##     stats.ks_test(xs, fn(x: num) => stats.normal_cdf(x, 5, 2))
-native fn ks_test[X](xs: X, cdf: fn(num) -> num, level: num = 0.95) -> Test
+native fn ks_test[X: nums](xs: X, cdf: fn(num) -> num, level: num = 0.95) -> Test
 
 ## Whether two samples came from one distribution.
-native fn ks_test_two[A, B](a: A, b: B, level: num = 0.95) -> Test
+native fn ks_test_two[A: nums, B: nums](a: A, b: B, level: num = 0.95) -> Test
 
 ## Whether several groups have one mean, then Tukey's comparison of every
 ## pair. The groups come by name.
@@ -434,20 +434,20 @@ native fn anova[G](groups: G, level: num = 0.95) -> Anova
 native fn kruskal_wallis[G](groups: G, level: num = 0.95) -> Test
 
 ## Whether two lists are correlated, by "pearson", "spearman" or "kendall".
-native fn cor_test[X, Y](xs: X, ys: Y, method: str = "pearson", level: num = 0.95) -> Test
+native fn cor_test[X: nums, Y: nums](xs: X, ys: Y, method: str = "pearson", level: num = 0.95) -> Test
 
 # ---- many tests at once -------------------------------------------------
 
 ## P-values adjusted so that the chance of any false positive stays at the
 ## level they are compared with. [holm] promises the same and rejects more.
-native fn bonferroni[P](ps: P) -> P
+native fn bonferroni[P: nums](ps: P) -> P
 
 ## P-values adjusted as in [bonferroni], by Holm's step-down rule.
-native fn holm[P](ps: P) -> P
+native fn holm[P: nums](ps: P) -> P
 
 ## P-values adjusted so that comparing them with 0.05 leaves an expected 5%
 ## of the discoveries false.
-native fn benjamini_hochberg[P](ps: P) -> P
+native fn benjamini_hochberg[P: nums](ps: P) -> P
 
 # ---- models -------------------------------------------------------------
 #
@@ -529,11 +529,11 @@ native fn cox[T, E, X](time: T, event: E, predictors: X, using: str[] = [], leve
 ## accelerated bootstrap.
 ##
 ##     stats.bootstrap(xs, fn(v: num[]) => stats.median(v))
-native fn bootstrap[X](xs: X, statistic: fn(num[]) -> num, rounds: num = 2000, level: num = 0.95) -> Estimate
+native fn bootstrap[X: nums](xs: X, statistic: fn(num[]) -> num, rounds: num = 2000, level: num = 0.95) -> Estimate
 
 ## Whether a statistic of two groups is larger than shuffling their members
 ## explains. The interval is the bootstrap's.
-native fn permutation_test[A, B](a: A, b: B, statistic: fn(num[], num[]) -> num, rounds: num = 2000, level: num = 0.95) -> Test
+native fn permutation_test[A: nums, B: nums](a: A, b: B, statistic: fn(num[], num[]) -> num, rounds: num = 2000, level: num = 0.95) -> Test
 
 # ---- posteriors ---------------------------------------------------------
 
@@ -551,7 +551,7 @@ native fn posterior_rate(events: num, exposure: num = 1) -> Dist[num]
 
 ## What is known about the mean of a normal population after a sample, under
 ## the reference prior. Its central 95% is the interval [t_test] gives.
-native fn posterior_mean[X](xs: X) -> Dist[num]
+native fn posterior_mean[X: nums](xs: X) -> Dist[num]
 
 # ---- clusters and components --------------------------------------------
 #

@@ -903,9 +903,9 @@ impl Parser {
             let (name, _) = self.name("a type parameter name")?;
             if self.eat_op(":") {
                 let (bound, pos) = self.name("a bound")?;
-                if bound != "ord" && bound != "lit" {
+                if !["ord", "lit", "nums"].contains(&bound.as_str()) {
                     return Err(Error::new(format!("'{bound}' is not a bound"), pos.line)
-                        .hint("'ord' means the type has an order, and 'lit' that it is one written-out string"));
+                        .hint("'ord' is a type with an order, 'lit' one written-out string, 'nums' a num[] or Column[num]"));
                 }
                 out.bounds.push((name.clone(), bound));
             }
@@ -925,6 +925,19 @@ impl Parser {
 
     fn type_expr_inner(&mut self) -> Result<TypeExpr> {
         let first = self.type_and()?;
+        if let (TypeExpr::Lit(a), true) = (&first, self.at_op("|")) {
+            let error = Error::new("'or' goes between literal types, not '|'", self.line());
+            let shown = |l: &Lit| match l {
+                Lit::Num(n) | Lit::Dur(n) => n.to_string(),
+                Lit::Str(s) => format!("{s:?}"),
+                Lit::Bool(b) => b.to_string(),
+            };
+            return Err(match &self.peek_at(1).tok {
+                Tok::Num(n) => error.hint(format!("{} or {n}", shown(a))),
+                Tok::Str(s) => error.hint(format!("{} or {s:?}", shown(a))),
+                _ => error,
+            });
+        }
         if !self.at_kw("or") {
             return Ok(first);
         }
@@ -975,6 +988,11 @@ impl Parser {
             }
             _ => false,
         };
+        if let TypeExpr::Opt(inner) = &base {
+            let name = if let TypeExpr::Named(n, _) = &**inner { n } else { "T" };
+            return Err(Error::new("where constrains a value, and this one may be missing", line)
+                .hint(format!("({name} where ...)?")));
+        }
         if !fits {
             return Err(Error::new("where constrains num, str, bool, dur or a list", line));
         }

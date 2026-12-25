@@ -216,6 +216,50 @@ test "a game keeps the dice it was laid with" {
    A package lists the natives that go through `Host::op` in
    `Package::through`, and the machine refuses the rest.
 
+## Types that follow the value
+
+1. A type may hold itself through `?`, a list, a map or a table, and two types
+   may hold each other. `type A = {x: A}` is refused, because no value of it
+   could be finished. A value that holds itself prints as `...` where it comes
+   round again, and has no Json.
+
+```monty
+type Person = {name: str, boss: Person?}
+
+fn rank(p: Person) -> num {
+  let n = 0
+  let above = p.boss
+  while above != missing {
+    n = n + 1
+    above = above.boss
+  }
+  return n
+}
+
+test "the top has no boss" {
+  let top: Person = {name: "Ada", boss: missing}
+  assert rank({name: "Bo", boss: top}) == 1
+}
+```
+
+2. A test or an assignment narrows a name that may be missing. An assignment is
+   judged by the declared type, and one that puts `missing` back ends what was
+   known. What both branches of an `if` prove holds after it.
+3. A record literal is built as the type it is wanted at. It may leave out a
+   field that has a default, as long as it has no field the type lacks, and it
+   becomes a `Map` where one is wanted. `Checked::built` says which.
+4. A name declared without a type keeps the wide one. `let j = {state: "a"}`
+   does not fit `state: "a" or "b"`, because `j.state` can change before it is
+   used. The message gives the annotation to write.
+5. The default of `??` may fall outside a constraint, and the result is then the
+   base type. In `"${x ?? "none"}"` both sides only print, so any two types do.
+6. Two `where` constraints that read the same are the same.
+7. Local functions declared side by side can call each other, if each one called
+   above its declaration has its return type written.
+8. A type parameter may be bounded. `ord` is a type with an order, `lit` one
+   written-out string, and `nums` a `num[]` or a `Column[num]`.
+9. A module that does not check is one error in the file that uses it.
+
 ## Derives
 
 `@derive(Name, ...)` above a type or service writes monty source, checked like
@@ -255,6 +299,10 @@ A sequencer's base call is a guess with a stated error, which is what `Dist` and
 writing the confidence it needs. A p-value is an ordinary number, and every test
 in `stats` returns its effect size and interval beside it.
 
+`d.quantile(p)`, `d.median()` and `d.interval(0.9)`, which gives
+`{low, high}`, read a `Dist[num]`. A known number fits where one is wanted and
+has no spread, and `gauss(1, 0)` is the number 1.
+
 ## Numbers
 
 A number is an `f64`. Whole numbers are exact to 2^53, which covers any genomic
@@ -265,7 +313,10 @@ position. Literals may carry an exponent, `1e-6`, or separators, `3_200_000_000`
 `num[m/s^2]` is a number with a unit. `*` and `/` combine units, and `+`, `-`,
 `%` and the comparisons want the same one on both sides. A number written out
 takes its unit from an annotation, `0` fits any unit, and `as` puts one on or
-takes one off. `docs/robotics.md` on the `soa-tables` branch has the full rules
+takes one off. An estimate takes it too, `let far: Dist[num[m]] = 20 to 40`.
+`x > 9.7` is refused where `x` has a unit, for the reason an argument is. The
+unit is out of sight on that line, which is where degrees pass for radians.
+`docs/robotics.md` on the `soa-tables` branch has the full rules
 and `tests/units.mt` there is the shared test.
 
 A unit exists only in the checker. The types in `Checked` have units erased to

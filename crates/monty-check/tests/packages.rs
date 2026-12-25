@@ -36,8 +36,8 @@ fn values_and_types_come_through_the_namespace() {
         fn origin() -> mathx.Point { return {x: 0, y: 0} }\nlet p: mathx.Pair[num] = {a: 1, b: 2}\nmathx.add(a, 2)";
     assert_eq!(errors_in(&dir, good), Vec::<String>::new());
     let with = |line: &str| errors_in(&dir, &format!("use \"./mathx\"\n{line}"));
-    assert_eq!(with("mathx._hidden(1)"), ["mathx has no method '_hidden'"]);
-    assert_eq!(with("mathx.nope()"), ["mathx has no method 'nope'"]);
+    assert_eq!(with("mathx._hidden(1)"), ["mathx has no '_hidden'"]);
+    assert_eq!(with("mathx.nope()"), ["mathx has no 'nope'"]);
     assert_eq!(with("mathx.add = 1"), ["cannot assign into the module 'mathx'"]);
     assert_eq!(with("mathx.add(\"a\", 1)"), ["argument wants num, got str"]);
 }

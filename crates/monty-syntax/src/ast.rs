@@ -240,7 +240,7 @@ pub struct Doc {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TyVars {
     pub names: Vec<String>,
-    /// (parameter, bound) for the ones written `T: ord` or `T: lit`.
+    /// (parameter, bound) for the ones written `T: ord`, `T: lit` or `T: nums`.
     pub bounds: Vec<(String, String)>,
 }
 

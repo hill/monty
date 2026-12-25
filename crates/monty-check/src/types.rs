@@ -73,6 +73,8 @@ pub struct FnType {
     pub ordered: Vec<Name>,
     /// The type parameters that stand for one written-out string.
     pub written: Vec<Name>,
+    /// The type parameters that stand for a list or a column of numbers.
+    pub nums: Vec<Name>,
     pub meta: FnMeta,
     /// Services the function reaches, sorted by name.
     pub needs: Vec<Name>,

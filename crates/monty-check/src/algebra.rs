@@ -68,6 +68,7 @@ pub fn function(params: Vec<Ty>, ret: Ty) -> Ty {
         tyvars: vec![],
         ordered: vec![],
         written: vec![],
+        nums: vec![],
         meta: FnMeta::default(),
         needs: vec![],
     }))
@@ -670,6 +671,8 @@ pub fn pretty(t: &Ty, names: &dyn Fn(&Ty) -> Option<String>) -> String {
                     format!("{v}: ord")
                 } else if ft.written.contains(v) {
                     format!("{v}: lit")
+                } else if ft.nums.contains(v) {
+                    format!("{v}: nums")
                 } else {
                     v.to_string()
                 }

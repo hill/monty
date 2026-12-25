@@ -26,7 +26,7 @@ fn a_type_leads_to_its_functions_and_stays_a_type() {
         let some: Order[] = Order.where(db, \"id = :v\", {v: 1})";
     assert_eq!(with(ORDER, use_it), none());
     assert_eq!(with(ORDER, "Order.insert(sqlite.memory(), 1)"), ["argument wants Order, got num"]);
-    assert_eq!(with(ORDER, "Order.nope()"), ["Order has no method 'nope'"]);
+    assert_eq!(with(ORDER, "Order.nope()"), ["Order has no 'nope'"]);
     assert_eq!(with(ORDER, "Order.create = 1"), ["cannot assign into the module 'Order'"]);
 }
 
