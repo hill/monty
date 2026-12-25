@@ -239,9 +239,13 @@ def test_interrupt_and_pipe_exit_quietly():
     monty = [system.executable, "-m", "monty.cli"]
     p = subprocess.Popen(monty + ["-e", "let x = 0\nwhile true { x = x + 1 }"],
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    time.sleep(0.8)
-    p.send_signal(signal.SIGINT)
-    _, err = p.communicate(timeout=10)
+    try:
+        time.sleep(0.8)
+        p.send_signal(signal.SIGINT)
+        _, err = p.communicate(timeout=10)
+    finally:
+        # A shell's background job inherits an ignored interrupt.
+        p.kill()
     assert p.returncode == 130
     assert "Traceback" not in err
 
