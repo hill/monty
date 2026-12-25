@@ -184,7 +184,7 @@ static BUILTINS: &[Builtin] = &[
         }
         Ok(Value::Set(Rc::new(RefCell::new(out))))
     }),
-    Builtin::new("Table", "source?", make_table),
+    Builtin::new("Table", "source? row?", make_table),
     Builtin::new("Column", "items", |_, a| match &a[0] {
         Value::Col(c) => Ok(Value::Col(c.clone())),
         v => Ok(Value::Col(Rc::new(Col::from(v.to_values()?)))),
@@ -416,7 +416,9 @@ fn make_map(m: &mut Machine, a: &[Value]) -> Result<Value> {
 }
 
 fn make_table(m: &mut Machine, a: &[Value]) -> Result<Value> {
-    let empty = || Table { shape: Shape::new::<&str>(&[]), cols: vec![] };
+    // The compiler passes a row of the declared type where it knows one.
+    let wanted = given(&a[1]).and_then(|v| if let Value::Record(r) = v { Some(r.shape.clone()) } else { None });
+    let empty = || Table { shape: wanted.clone().unwrap_or_else(|| Shape::new::<&str>(&[])), cols: vec![] };
     Ok(table(match given(&a[0]) {
         None => empty(),
         Some(Value::Record(r)) => {
@@ -440,7 +442,7 @@ fn make_table(m: &mut Machine, a: &[Value]) -> Result<Value> {
                 let shown = m.pretty(v);
                 return err(format!("a table's row is a record, got {shown}"));
             };
-            let shape = first.shape.clone();
+            let shape = first.shape.kept(wanted.as_deref());
             let mut cols: Vec<Vec<Value>> = shape.names.iter().map(|_| Vec::with_capacity(rows.len())).collect();
             for row in &rows {
                 let Value::Record(r) = row else {

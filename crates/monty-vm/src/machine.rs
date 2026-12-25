@@ -8,7 +8,7 @@ use crate::module::{Module, Namespace};
 use crate::native::{Host, Package};
 use crate::ops::{eq, rem};
 use crate::rng::Rng;
-use crate::service::{Context, Layer, Operation, Service};
+use crate::service::{join, Context, Layer, Operation, Service};
 use crate::stream::Stream;
 use crate::text::duration;
 use crate::value::{Col, Dist, DistSamples, List, Record, Shape, Table};
@@ -148,6 +148,8 @@ pub struct Machine {
     handlers: Vec<Handler>,
     caught: Vec<Error>,
     pub(crate) context: Context,
+    /// What was in force when the default layer being built was called for.
+    pub(crate) building: Context,
     pub(crate) rng: Rng,
     pub(crate) samples: usize,
     pub(crate) dists: usize,
@@ -226,6 +228,7 @@ impl Machine {
             handlers: vec![],
             caught: vec![],
             context: None,
+            building: None,
             rng: Rng::new(1),
             samples: samples.max(2),
             dists: 0,
@@ -333,12 +336,23 @@ impl Machine {
             if f.proto.generator {
                 let mut saved: Vec<Value> = self.args(s + 1, f.proto.params.len()).into_vec();
                 saved.resize(regs, Value::Nil);
-                let stream = Stream::generator(f, saved, self.context.clone());
+                let wider = f.home.as_ref().and_then(|home| join(&self.context, home));
+                let context = wider.or_else(|| self.context.clone());
+                let stream = Stream::generator(f, saved, context);
                 unsafe { put(self.slot(s), Value::object(stream)) };
                 return Ok(false);
             }
+            // Most closures are called inside the block that made them, where
+            // their layers are in force already.
+            let under = f.home.as_ref().and_then(|home| join(&self.context, home));
             self.frames.push(Frame { closure: f, base: s + 1, pc: 0 });
-            return Ok(true);
+            let Some(under) = under else { return Ok(true) };
+            let around = self.context.replace(under);
+            let result = self.run(self.frames.len() - 1);
+            self.context = around;
+            let (Flow::Return(v) | Flow::Yield(v)) = result?;
+            unsafe { put(self.slot(s), v) };
+            return Ok(false);
         }
         let args = self.args(s + 1, n);
         let result = match &callee {
@@ -858,7 +872,7 @@ impl Machine {
                         Capture::Me => Value::Fn(me()),
                     };
                     let captured = made.captures.iter().map(capture).collect();
-                    set!(d, Value::Fn(Rc::new(Closure { proto: made.clone(), captured })))
+                    set!(d, Value::Fn(Closure::new(made.clone(), captured, self.home())))
                 }
 
                 Op::Field { d, s, i } => {
@@ -944,7 +958,7 @@ impl Machine {
                     save!();
                     check_interrupt()?;
                     if let Some(f) = p!().module.closure(g) {
-                        if f.proto.params.len() == n as usize && !f.proto.generator {
+                        if f.direct == Some(n) {
                             let at = base + s as usize + 1;
                             self.room(at, f.proto.regs as usize)?;
                             self.frames.push(Frame { closure: f, base: at, pc: 0 });

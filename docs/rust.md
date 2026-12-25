@@ -216,6 +216,32 @@ test "a game keeps the dice it was laid with" {
    A package lists the natives that go through `Host::op` in
    `Package::through`, and the machine refuses the rest.
 
+10. A closure keeps the layers in force where it was made. They answer for any
+    service its caller does not provide, and a provider in force at the call
+    comes first. That is how a test replaces a service under a handler that was
+    built earlier. The same goes for a generator, for an operation held as a
+    value, and for whatever the closure calls or makes in turn. A handler built
+    inside a wrapping layer therefore loses the wrapper when its caller provides
+    the same service.
+
+```monty
+service Rate {
+  fn now() -> num
+}
+
+layer Flat(n: num): Rate {
+  fn now() -> num => n
+}
+
+test "a handler takes its layers with it" {
+  let quote = provide Flat(2) { fn(x: num) => x * Rate.now() }
+  assert quote(10) == 20
+  provide Flat(3) {
+    assert quote(10) == 30
+  }
+}
+```
+
 ## Types that follow the value
 
 1. A type may hold itself through `?`, a list, a map or a table, and two types
@@ -259,6 +285,39 @@ test "the top has no boss" {
 8. A type parameter may be bounded. `ord` is a type with an order, `lit` one
    written-out string, and `nums` a `num[]` or a `Column[num]`.
 9. A module that does not check is one error in the file that uses it.
+10. A proof ends when something may undo it. Writing `r.v` ends what is known of
+    the field `v` of every record, because `r` may be another name for the same
+    one. A call ends whatever the function can write, and calls inside it count.
+    A builtin, a package's native function and a function that writes no such
+    field leave every proof standing. A function value nobody can see ends them
+    all. A write whose value is there ends no proof that one is there.
+11. An operation writes what the layers in sight can write, in this file and in
+    the modules it uses. A layer that only the importing file has is not seen.
+12. A function's body has only the proofs that nothing in the file ever undoes,
+    since it runs later. A record whose field was tested has its declared type
+    wherever it is passed or kept. `{...q}` is a copy that keeps what was found.
+13. A list under a `where` refuses `push`, and refuses a write to an item unless
+    the constraint reads only `len(it)`. A name or a field with a plain list type
+    refuses it too. An argument does not, so a function can still push to one.
+14. A field written before a spread has to be one the spread's type lists.
+    `{b: 5, ...t}` is refused, because `t` may hold a `b` its type leaves out.
+15. A layer uses the operation's parameter names. It may rename one that no other
+    parameter shares a type with, and a leading underscore marks one it ignores.
+
+## Lists and order
+
+1. A method that takes a function walks the elements there were when it began.
+   The function may push to the list, and those are left for the next call. It
+   reads each element as it gets there, so it sees one that was replaced. No
+   method shortens a list, and if a list were shorter the walk would end early.
+2. `Table(rows)` has the columns the type of `rows` names and no others, in the
+   order the first row has them. Where the type is a parameter, the first row
+   decides.
+3. A value that is not a number sorts after every number, and first with
+   `desc`. `min`, `max`, `min_by` and `max_by` give it back wherever it stands,
+   so a bad value is not lost.
+4. `a to b`, `uniform` and `gauss` refuse an end, a centre or a spread that is
+   not finite, on the line that makes the distribution.
 
 ## Derives
 

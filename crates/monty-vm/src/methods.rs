@@ -225,32 +225,36 @@ impl Machine {
         self.truthy(&v)
     }
 
-    /// The spots a test keeps, reading the elements through `at` until it
-    /// has no more.
-    fn kept(&mut self, f: &Value, at: &dyn Fn(usize) -> Option<Value>) -> Result<Vec<usize>> {
+    /// The spots a test keeps, of the first `len`. They are read as the walk
+    /// goes, and the function may push more behind them.
+    fn kept(&mut self, f: &Value, len: usize, at: &dyn Fn(usize) -> Option<Value>) -> Result<Vec<usize>> {
         let mut out = vec![];
-        let mut i = 0;
-        while let Some(v) = at(i) {
+        for i in 0..len {
+            let Some(v) = at(i) else { break };
             if self.test_with(f, &v)? {
                 out.push(i);
             }
-            i += 1;
         }
         Ok(out)
     }
 
-    fn mapped(&mut self, f: &Value, at: &dyn Fn(usize) -> Option<Value>) -> Result<Vec<Value>> {
-        let mut out = vec![];
-        while let Some(v) = at(out.len()) {
+    fn mapped(&mut self, f: &Value, len: usize, at: &dyn Fn(usize) -> Option<Value>) -> Result<Vec<Value>> {
+        let mut out = Vec::with_capacity(len);
+        for i in 0..len {
+            let Some(v) = at(i) else { break };
             out.push(self.call_value(f, std::slice::from_ref(&v))?);
         }
         Ok(out)
     }
 
     /// Where the smallest or largest of some keys is, the first of an equal
-    /// run.
+    /// run. A key that is not a number is both, so that the answer does not
+    /// depend on the order and a bad value is not lost.
     fn extreme(&mut self, keys: &[Value], least: bool) -> Result<Option<usize>> {
         let wanted = if least { Ordering::Less } else { Ordering::Greater };
+        if let Some(i) = keys.iter().position(|k| matches!(k, Value::Num(n) | Value::Dur(n) if n.is_nan())) {
+            return Ok(Some(i));
+        }
         let mut best = 0;
         for (i, k) in keys.iter().enumerate().skip(1) {
             match order(k, &keys[best]) {
@@ -277,7 +281,6 @@ impl Machine {
         args: &[Value],
         named: &[(Rc<str>, Value)],
     ) -> Result<Option<Value>> {
-        // Read as the call goes, since the function may push to the list.
         let at = |i: usize| l.borrow().get(i);
         let part = |a: usize, b: usize| match &*l.borrow() {
             List::Nums(v) => Value::nums(v[a..b].to_vec()),
@@ -288,27 +291,26 @@ impl Machine {
             List::Any(v) => Value::list(spots.iter().filter_map(|i| v.get(*i).cloned()).collect()),
         };
         let len = l.borrow().len();
+        let items = (0..len).map_while(at);
         Ok(Some(match (name, args) {
             (sym::PUSH, [v]) => {
                 l.borrow_mut().push(v.clone());
                 Value::Nil
             }
-            (sym::MAP, [f]) => Value::list(self.mapped(f, &at)?),
+            (sym::MAP, [f]) => Value::list(self.mapped(f, len, &at)?),
             (sym::FILTER, [f]) => {
-                let (mut out, mut i) = (vec![], 0);
-                while let Some(v) = at(i) {
+                let mut out = vec![];
+                for v in items {
                     if self.test_with(f, &v)? {
                         out.push(v);
                     }
-                    i += 1;
                 }
                 Value::list(out)
             }
             (sym::REDUCE, [f, start]) => {
-                let (mut acc, mut i) = (start.clone(), 0);
-                while let Some(v) = at(i) {
+                let mut acc = start.clone();
+                for v in items {
                     acc = self.call_value(f, &[acc, v])?;
-                    i += 1;
                 }
                 acc
             }
@@ -355,7 +357,7 @@ impl Machine {
             (sym::SORT, []) => {
                 let desc = matches!(option(named, "desc"), Some(Value::Bool(true)));
                 let keys = match option(named, "by") {
-                    Some(by) => self.mapped(by, &at)?,
+                    Some(by) => self.mapped(by, len, &at)?,
                     None => l.borrow().to_values(),
                 };
                 pick(&self.sorted(&keys, desc)?)
@@ -369,22 +371,21 @@ impl Machine {
             (sym::FIRST, []) => Value::opt(at(0)),
             (sym::LAST, []) => Value::opt(len.checked_sub(1).and_then(at)),
             (sym::FIND | sym::ANY | sym::ALL, [f]) => {
-                let mut i = 0;
-                while let Some(v) = at(i) {
+                for v in items {
                     let hit = self.test_with(f, &v)?;
                     match name {
                         sym::FIND if hit => return Ok(Some(v)),
                         sym::ANY if hit => return Ok(Some(Value::Bool(true))),
                         sym::ALL if !hit => return Ok(Some(Value::Bool(false))),
-                        _ => i += 1,
+                        _ => {}
                     }
                 }
                 if name == sym::FIND { Value::Missing } else { Value::Bool(name == sym::ALL) }
             }
-            (sym::COUNT, [f]) => Value::Num(self.kept(f, &at)?.len() as f64),
+            (sym::COUNT, [f]) => Value::Num(self.kept(f, len, &at)?.len() as f64),
             (sym::UNIQUE, []) => {
                 let keys = match option(named, "by") {
-                    Some(by) => self.mapped(by, &at)?,
+                    Some(by) => self.mapped(by, len, &at)?,
                     None => l.borrow().to_values(),
                 };
                 let mut seen = Set::default();
@@ -426,8 +427,8 @@ impl Machine {
                 Value::list(out)
             }
             (sym::FLAT_MAP, [f]) => {
-                let (mut out, mut i) = (vec![], 0);
-                while let Some(v) = at(i) {
+                let mut out = vec![];
+                for v in items {
                     match self.call_value(f, &[v])? {
                         Value::List(piece) => out.extend(piece.borrow().to_values()),
                         v => {
@@ -435,7 +436,6 @@ impl Machine {
                             return err(format!("flat_map wants a function returning a list, got {shown}"));
                         }
                     }
-                    i += 1;
                 }
                 Value::list(out)
             }
@@ -444,7 +444,7 @@ impl Machine {
                 Value::list((0..len).step_by(size).map(|a| part(a, (a + size).min(len))).collect())
             }
             (sym::CHUNK, []) if option(named, "by").is_some() => {
-                let keys = self.mapped(option(named, "by").unwrap_or(&Value::Nil), &at)?;
+                let keys = self.mapped(option(named, "by").unwrap_or(&Value::Nil), len, &at)?;
                 let (mut out, mut start) = (vec![], 0);
                 for i in 1..=keys.len() {
                     if i == keys.len() || !eq(&keys[i], &keys[i - 1]) {
@@ -470,7 +470,7 @@ impl Machine {
                 List::Any(v) => Value::Num(sum(v.iter().map(Value::as_num).collect::<Result<Vec<_>>>()?)),
             },
             (sym::SUM_BY, [f]) => {
-                let keys = self.mapped(f, &at)?;
+                let keys = self.mapped(f, len, &at)?;
                 Value::Num(sum(keys.iter().map(Value::as_num).collect::<Result<Vec<_>>>()?))
             }
             (sym::MIN | sym::MAX, []) => {
@@ -478,7 +478,7 @@ impl Machine {
                 self.extreme_of(&items, name == sym::MIN)?
             }
             (sym::MIN_BY | sym::MAX_BY, [f]) => {
-                let keys = self.mapped(f, &at)?;
+                let keys = self.mapped(f, len, &at)?;
                 Value::opt(self.extreme(&keys, name == sym::MIN_BY)?.and_then(at))
             }
             _ => return Ok(None),
@@ -551,10 +551,7 @@ impl Machine {
                 if t.cols.is_empty() {
                     // The row's own order, less whatever the declared type
                     // does not name.
-                    let wanted = t.shape.clone();
-                    let known = |n: &&Rc<str>| wanted.names.is_empty() || wanted.names.contains(*n);
-                    let names: Vec<&Rc<str>> = r.shape.names.iter().filter(known).collect();
-                    t.shape = Shape::new(&names.iter().map(|n| &***n).collect::<Vec<&str>>());
+                    t.shape = r.shape.kept(Some(&t.shape));
                     t.cols = row_values(&t.shape, r)?.into_iter().map(|v| Col::from(vec![v])).collect();
                 } else {
                     let row = row_values(&t.shape, r)?;
@@ -562,8 +559,8 @@ impl Machine {
                 }
                 Value::Nil
             }
-            (sym::MAP, [f]) => Value::Col(Rc::new(Col::from(self.mapped(f, &row)?))),
-            (sym::FILTER, [f]) => pick(&self.kept(f, &row)?),
+            (sym::MAP, [f]) => Value::Col(Rc::new(Col::from(self.mapped(f, len, &row)?))),
+            (sym::FILTER, [f]) => pick(&self.kept(f, len, &row)?),
             (sym::WITH, []) => {
                 let mut out = t.borrow().each_col(Col::clone);
                 for (field, values) in named {
@@ -573,12 +570,12 @@ impl Machine {
             }
             (sym::SORT, []) if option(named, "by").is_some() => {
                 let desc = matches!(option(named, "desc"), Some(Value::Bool(true)));
-                let keys = self.mapped(option(named, "by").unwrap_or(&Value::Nil), &row)?;
+                let keys = self.mapped(option(named, "by").unwrap_or(&Value::Nil), len, &row)?;
                 pick(&self.sorted(&keys, desc)?)
             }
             (sym::GROUP_BY, [f]) => {
                 let mut groups: IndexMap<Key, Vec<usize>, FxBuildHasher> = Default::default();
-                for (i, k) in self.mapped(f, &row)?.iter().enumerate() {
+                for (i, k) in self.mapped(f, len, &row)?.iter().enumerate() {
                     groups.entry(self.key(k)?).or_default().push(i);
                 }
                 let groups: Map = groups.into_iter().map(|(k, spots)| (k, pick(&spots))).collect();
@@ -646,7 +643,7 @@ impl Machine {
                 c => Value::list(c.iter().collect()),
             },
             (sym::MAP, [f]) => {
-                let out = self.mapped(f, &|i| (i < c.len()).then(|| c.at(i)))?;
+                let out = self.mapped(f, c.len(), &|i| Some(c.at(i)))?;
                 Value::Col(Rc::new(Col::from(out)))
             }
             (sym::SUM, []) => Value::Num(sum(nums(c)?.iter().copied())),

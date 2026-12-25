@@ -10,15 +10,56 @@ use std::any::Any;
 use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 
-/// The providers in force, innermost first. It is a shared list, so a
-/// generator keeps the ones it was started under.
+/// The providers in force, innermost first. It is a shared list, so a closure
+/// or a generator can hold on to the ones it was made under.
 pub type Context = Option<Rc<Provider>>;
 
 pub struct Provider {
+    given: Rc<Given>,
+    outer: Context,
+    /// How many are in the list from here outwards.
+    depth: usize,
+}
+
+/// What one `provide` put in force.
+struct Given {
     service: Rc<str>,
     layer: Rc<str>,
     ops: Value,
-    outer: Context,
+    /// What its operations run under. A list that `join` made has more behind
+    /// this provider than was there when it was provided.
+    under: Context,
+}
+
+fn behind(given: Rc<Given>, outer: Context) -> Context {
+    let depth = outer.as_ref().map_or(0, |o| o.depth) + 1;
+    Some(Rc::new(Provider { given, outer, depth }))
+}
+
+fn each(context: &Context) -> impl Iterator<Item = &Rc<Provider>> {
+    std::iter::successors(context.as_ref(), |p| p.outer.as_ref())
+}
+
+/// The layers a call runs under, which are its caller's with those of the
+/// closure's home behind them. None when the caller has all of them, so two
+/// closures that call each other do not make the list longer at every turn.
+pub(crate) fn join(caller: &Context, home: &Rc<Provider>) -> Context {
+    if caller.is_none() {
+        return Some(home.clone());
+    }
+    if each(caller).find(|p| p.depth <= home.depth).is_some_and(|p| Rc::ptr_eq(p, home)) {
+        return None;
+    }
+    let held = |p: &&Rc<Provider>| each(caller).any(|c| Rc::ptr_eq(&c.given, &p.given));
+    let home = Some(home.clone());
+    let new: Vec<_> = each(&home).filter(|p| !held(p)).collect();
+    if new.is_empty() {
+        return None;
+    }
+    let whole = Some(new.len()) == home.as_ref().map(|h| h.depth);
+    let tail = if whole { home.clone() } else { new.iter().rev().fold(None, |out, p| behind(p.given.clone(), out)) };
+    let front: Vec<_> = each(caller).collect();
+    front.iter().rev().fold(tail, |out, p| behind(p.given.clone(), out))
 }
 
 pub struct Service {
@@ -85,6 +126,7 @@ impl Object for Service {
 pub struct Operation {
     service: Value,
     name: Rc<str>,
+    home: Context,
 }
 
 impl Object for Operation {
@@ -122,7 +164,7 @@ impl Layer {
         Ok(Layer {
             name: code.name.clone(),
             service: service.id.clone(),
-            build: Rc::new(Closure { proto: code.build.clone(), captured: Box::default() }),
+            build: Closure::plain(code.build.clone()),
             args: None,
             built: OnceCell::new(),
         })
@@ -174,9 +216,18 @@ impl Machine {
             return Err(Error::new(format!("provide wants a layer, got {shown}"), 0));
         };
         let ops = self.build_layer(layer)?;
-        let outer = self.context.clone();
-        self.context = Some(Rc::new(Provider { service: layer.service.clone(), layer: layer.name.clone(), ops, outer }));
+        let under = self.context.clone();
+        let given = Given { service: layer.service.clone(), layer: layer.name.clone(), ops, under: under.clone() };
+        self.context = behind(Rc::new(given), under);
         Ok(())
+    }
+
+    /// What a closure made now keeps.
+    pub(crate) fn home(&self) -> Context {
+        let here = self.context.as_ref()?;
+        // A default layer outlives whoever called it first, so it keeps
+        // nothing of theirs.
+        if self.building.as_ref().is_some_and(|b| Rc::ptr_eq(b, here)) { None } else { Some(here.clone()) }
     }
 
     pub(crate) fn unprovide(&mut self, n: u16) {
@@ -194,22 +245,29 @@ impl Machine {
         if !s.has(name) {
             return s.lacks(name);
         }
-        Ok(Value::object(Operation { service: service.clone(), name: name.into() }))
+        Ok(Value::object(Operation { service: service.clone(), name: name.into(), home: self.home() }))
     }
 
     pub(crate) fn call_operation(&mut self, op: &Operation, args: Args, site: Option<&CallSite>) -> Result<Value> {
-        self.reach(op.service.downcast()?, &op.name, args, site)
+        let service = op.service.downcast()?;
+        let Some(under) = op.home.as_ref().and_then(|home| join(&self.context, home)) else {
+            return self.reach(service, &op.name, args, site);
+        };
+        let around = self.context.replace(under);
+        let result = self.reach(service, &op.name, args, site);
+        self.context = around;
+        result
     }
 
     /// Calls an operation of the nearest provider that has it. The operation
-    /// runs under the providers outside that one, so a layer that calls its
-    /// own service reaches the one it wraps.
+    /// runs under the providers that one was put inside, so a layer that calls
+    /// its own service reaches the one it wraps.
     pub(crate) fn reach(&mut self, s: &Service, op: &str, args: Args, site: Option<&CallSite>) -> Result<Value> {
         // A service speaks for its layers, so its names and defaults are the
         // ones a caller goes by.
         let (args, site) = match s.ops.iter().find(|(o, _)| **o == *op) {
             Some((_, whole)) if site.is_some() || args.len() != whole.params.len() => {
-                let fill = Value::Fn(Rc::new(Closure { proto: whole.clone(), captured: Box::default() }));
+                let fill = Value::Fn(Closure::plain(whole.clone()));
                 let n = args.len();
                 match self.call_site(&fill, args.into_iter(), n, site)? {
                     Value::Tuple(all) => (all.iter().cloned().collect(), None),
@@ -223,8 +281,8 @@ impl Machine {
         while let Some(p) = &at {
             // A layer for a host service may answer part of it, and the rest
             // goes on outwards.
-            if let Some(f) = (p.service == s.id).then(|| operation(&p.ops, op)).flatten() {
-                let inside = std::mem::replace(&mut self.context, p.outer.clone());
+            if let Some(f) = (p.given.service == s.id).then(|| operation(&p.given.ops, op)).flatten() {
+                let inside = std::mem::replace(&mut self.context, p.given.under.clone());
                 let result = self.call_site(&f, args.into_iter(), n, site);
                 self.context = inside;
                 return result;
@@ -244,7 +302,10 @@ impl Machine {
         let ops = match layer.built.get() {
             Some(ops) => ops.clone(),
             None => {
-                let ops = self.build_layer(layer)?;
+                let around = std::mem::replace(&mut self.building, self.context.clone());
+                let ops = self.build_layer(layer);
+                self.building = around;
+                let ops = ops?;
                 layer.built.get_or_init(|| ops).clone()
             }
         };
@@ -254,38 +315,22 @@ impl Machine {
 
     /// Whether a layer answers a service, rather than its host or its default.
     pub(crate) fn provides(&self, service: &str) -> bool {
-        let mut at = &self.context;
-        while let Some(p) = at {
-            if *p.service == *service {
-                return true;
-            }
-            at = &p.outer;
-        }
-        false
+        each(&self.context).any(|p| *p.given.service == *service)
     }
 
     /// Stops a native that would go around a provider.
     pub(crate) fn guard(&self, native: &str, needs: &[Rc<str>]) -> Result<()> {
-        let mut at = &self.context;
-        while let Some(p) = at {
-            if needs.contains(&p.service) {
-                let (service, layer) = (&p.service, &p.layer);
-                let real = match &**service {
-                    "Fs" => "disk",
-                    "Net" => "network",
-                    "Clock" => "clock",
-                    "Proc" => "process",
-                    "Random" => "random source",
-                    _ => "service",
-                };
-                return Err(Error::new(
-                    format!("{native} works on the real {real}, and {service} is answered by {layer} here"),
-                    0,
-                ));
-            }
-            at = &p.outer;
-        }
-        Ok(())
+        let Some(p) = each(&self.context).find(|p| needs.contains(&p.given.service)) else { return Ok(()) };
+        let (service, layer) = (&p.given.service, &p.given.layer);
+        let real = match &**service {
+            "Fs" => "disk",
+            "Net" => "network",
+            "Clock" => "clock",
+            "Proc" => "process",
+            "Random" => "random source",
+            _ => "service",
+        };
+        Err(Error::new(format!("{native} works on the real {real}, and {service} is answered by {layer} here"), 0))
     }
 
     /// An operation of a host service, for the builtins that touch the world.

@@ -294,6 +294,14 @@ impl Gen {
                 0 => E::With(self.sub(ty, f), self.sub(Ty::Num, f)),
                 _ => E::Rec(self.sub(Ty::Num, f), self.sub(Ty::List, f)),
             },
+            // One that outlives the layer it was made under, and asks for it.
+            Ty::Fun if self.one_in(2) => {
+                let with = self.sub(Ty::Num, f);
+                let p = self.fresh();
+                let (body, value) = self.apart(true, |g| g.valued(&[(&p, Ty::Num)], Ty::Num, f));
+                let asks = E::Bin("+", value, Box::new(E::Serve(Some(Box::new(E::Num(1.0))))));
+                E::Provide(with, vec![], Box::new(E::Lambda(p, body, Box::new(asks))))
+            }
             Ty::Fun => {
                 let p = self.fresh();
                 let (body, value) = self.apart(true, |g| g.valued(&[(&p, Ty::Num)], Ty::Num, f));
@@ -604,10 +612,11 @@ let log: str[] = []
             self.out += &format!("fn {}({}) -> num {{\n{touch}{body}return {value}\n}}\n", f.name, params.join(", "));
         }
         let body = self.block(&p.body);
-        self.out += &if self.style == Style::Globals {
-            format!("{body}log.join(\"|\")\n")
-        } else {
-            format!("fn go() {{\n{body}}}\nprovide Held(7) {{\ngo()\n}}\nlog.join(\"|\")\n")
+        self.out += &match self.style {
+            Style::Globals => format!("{body}log.join(\"|\")\n"),
+            // Two that leave the default to answer, and one that does not.
+            Style::Registers | Style::Cells => format!("fn go() {{\n{body}}}\ngo()\nlog.join(\"|\")\n"),
+            Style::Unfolded => format!("fn go() {{\n{body}}}\nprovide Held(7) {{\ngo()\n}}\nlog.join(\"|\")\n"),
         };
         self.out
     }
@@ -631,6 +640,8 @@ enum V {
 struct Closure {
     lambda: *const E,
     env: Env,
+    /// What was provided where it was made.
+    home: Option<Rc<Cell<f64>>>,
 }
 
 type Env = Vec<HashMap<String, Slot>>;
@@ -649,7 +660,10 @@ type R<T> = Result<T, Stop>;
 struct Interp<'a> {
     prog: &'a Prog,
     env: Env,
+    /// What answers from the outside in. The first is the default, unless
+    /// `inside` says that it was provided.
     held: Vec<Rc<Cell<f64>>>,
+    inside: bool,
     log: Vec<String>,
     steps: u32,
     show: &'a dyn Fn(f64) -> String,
@@ -828,17 +842,17 @@ impl Interp<'_> {
             }
             E::Map(a, n, f) | E::Filter(a, n, f) => {
                 let xs = self.e(a)?.list();
-                let (mut out, mut i) = (vec![], 0);
+                let mut out = vec![];
                 let env = self.env.clone();
-                loop {
-                    let Some(x) = xs.borrow().get(i).copied() else { break };
+                let len = xs.borrow().len();
+                for i in 0..len {
+                    let x = xs.borrow()[i];
                     let v = self.call(env.clone(), vec![(n, V::Num(x))], &[], f)?;
                     match v {
                         V::Num(n) => out.push(n),
                         V::Bool(true) => out.push(x),
                         _ => {}
                     }
-                    i += 1;
                 }
                 fresh(out)
             }
@@ -862,9 +876,21 @@ impl Interp<'_> {
                 // Safety: every closure points into `prog`, which outlives
                 // the interpreter.
                 let E::Lambda(p, body, value) = (unsafe { &*made.lambda }) else { unreachable!() };
-                self.call(made.env.clone(), vec![(p, arg)], body, value)?
+                // The caller's own provider comes first.
+                let home = made.home.clone().filter(|_| self.held.len() == 1 && !self.inside);
+                let extra = home.is_some();
+                self.held.extend(home);
+                let out = self.call(made.env.clone(), vec![(p, arg)], body, value);
+                if extra {
+                    self.held.pop();
+                }
+                out?
             }
-            E::Lambda(..) => V::Fun(Rc::new(Closure { lambda: e, env: self.env.clone() })),
+            E::Lambda(..) => V::Fun(Rc::new(Closure {
+                lambda: e,
+                env: self.env.clone(),
+                home: self.held[1..].last().cloned(),
+            })),
             E::Serve(None) => V::Num(self.held.last().unwrap().get()),
             E::Serve(Some(by)) => {
                 let by = self.e(by)?.num();
@@ -1064,7 +1090,7 @@ fn the_machine_agrees_with_an_interpreter() {
                     continue;
                 }
             };
-            let mut i = Interp { prog: &prog, env: vec![HashMap::new()], held: vec![], log: vec![], steps: 0, show: &show };
+            let mut i = Interp { prog: &prog, env: vec![HashMap::new()], held: vec![], inside: style == Style::Unfolded, log: vec![], steps: 0, show: &show };
             i.held.push(Rc::new(Cell::new(7.0)));
             let want = match i.block(&prog.body) {
                 Ok(()) => Some(i.log.join("|")),

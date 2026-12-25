@@ -112,6 +112,9 @@ impl Machine {
         if !(sigma > 0.0) {
             return err("gauss wants a spread of 0 or more");
         }
+        if mu.is_infinite() || sigma.is_infinite() {
+            return err(format!("gauss wants a finite centre and spread, got {} and {}", general(mu, 6), general(sigma, 6)));
+        }
         let label = format!("gauss({}, {})", general(mu, 6), general(sigma, 6));
         Ok(self.later(Sampler::Gauss(mu, sigma), Some(label)))
     }
@@ -134,6 +137,9 @@ impl Machine {
     pub(crate) fn uniform(&mut self, a: f64, b: f64) -> Result<Value> {
         if !(a < b) {
             return err("uniform wants the smaller number first");
+        }
+        if !(b - a).is_finite() {
+            return err(format!("uniform wants a finite interval, got {} to {}", general(a, 6), general(b, 6)));
         }
         let label = format!("uniform({}, {})", general(a, 6), general(b, 6));
         Ok(self.later(Sampler::Uniform(a, b), Some(label)))
@@ -164,13 +170,16 @@ impl Machine {
         if !(low < high) {
             return Err(Error::new("'to' wants the smaller number first", 0).hint("10 to 100"));
         }
-        let label = Some(format!("{} to {}", general(low, 6), general(high, 6)));
+        let label = format!("{} to {}", general(low, 6), general(high, 6));
+        if !(high - low).is_finite() {
+            return err(format!("'to' wants a finite interval, got {label}"));
+        }
         let sampler = if low > 0.0 {
             Sampler::LogNormal((low.ln() + high.ln()) / 2.0, (high.ln() - low.ln()) / (2.0 * Z90))
         } else {
             Sampler::Gauss((low + high) / 2.0, (high - low) / (2.0 * Z90))
         };
-        Ok(self.later(sampler, label))
+        Ok(self.later(sampler, Some(label)))
     }
 
     fn side(&mut self, v: &Value) -> Side {

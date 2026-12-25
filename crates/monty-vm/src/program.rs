@@ -160,7 +160,7 @@ impl Program {
     }
 
     fn call(&mut self, proto: &Rc<Proto>, args: &[Value]) -> Run<Value> {
-        let f = Value::Fn(Rc::new(Closure { proto: proto.clone(), captured: Box::default() }));
+        let f = Value::Fn(Closure::plain(proto.clone()));
         let result = match self.limit {
             Some(limit) => timed(limit, || self.machine.call_value(&f, args)),
             None => self.machine.call_value(&f, args),

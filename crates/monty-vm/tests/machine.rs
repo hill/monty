@@ -306,3 +306,157 @@ fn padding_that_cannot_fit_in_memory_stops_the_program() {
     }
     assert_eq!(run("\"abc\".pad_start(2) + \"a\".pad_end(3, \"é\")"), "\"abcaéé\"");
 }
+
+/// Two services, a layer that numbers its answers, and a list of what was
+/// said, for the programs below.
+const LAYERS: &str = "service S { fn f() -> num }
+service Z { fn z() -> num }
+layer L(n: num): S { fn f() -> num => n }
+layer M(n: num): Z { fn z() -> num => n }
+layer Plus: S { fn f() -> num => S.f() + 100 }
+fn far() -> num => S.f()
+";
+
+#[test]
+fn a_closure_keeps_the_layers_it_was_made_under() {
+    for (source, says) in [
+        ("let h = provide L(1) { fn() => S.f() }\nh()", "1"),
+        // Through a function that says nothing of a layer.
+        ("let h = provide L(1) { fn() => far() }\nh() + h()", "2"),
+        // The caller's own layer wins.
+        ("let h = provide L(1) { fn() => S.f() }\nprovide L(2) { h() }", "2"),
+        // And only for what it answers.
+        ("let h = provide L(1), M(5) { fn() => S.f() * 10 + Z.z() }\nprovide L(2) { h() }", "25"),
+        ("let h = provide L(1), M(5) { fn() => S.f() * 10 + Z.z() }\nprovide M(6) { h() }", "16"),
+        // The caller is back under its own layers afterwards.
+        ("let h = provide L(1) { fn() => S.f() }\nprovide L(2) { [h(), S.f(), h()] }", "[2, 2, 2]"),
+        ("let h = provide M(5) { fn() => Z.z() }\nprovide L(2) { [h(), S.f()] }", "[5, 2]"),
+        // A closure made while another runs keeps what that one had.
+        ("let h = provide L(1) { fn() => fn() => S.f() }\nlet g = h()\ng()", "1"),
+        ("let h = provide L(1) { fn() => fn() => S.f() }\nlet g = provide L(2) { h() }\ng()", "2"),
+        // A function declared inside, which calls itself.
+        (
+            "fn make() -> fn(num) -> num {\n  fn down(n: num) -> num { if n == 0 { return S.f() } return down(n - 1) }\n  \
+             return down\n}\nlet h = provide L(3) { make() }\nh(50)",
+            "3",
+        ),
+        // A generator, whichever side of the provider it starts on.
+        ("let h = provide L(1) { fn() { yield S.f() yield S.f() + 1 } }\nh().collect()", "[1, 2]"),
+        ("let h = provide L(1) { fn() { yield S.f() } }\nlet s = provide L(2) { h() }\ns.collect()", "[2]"),
+        // A layer's own operation, and a closure one gives away.
+        ("let h = provide L(1) { provide Plus { fn() => S.f() } }\nh()", "101"),
+        (
+            "service Shop { fn price() -> fn() -> num }\nlayer Open: Shop { fn price() -> fn() -> num => fn() => S.f() }\n\
+             let h = provide L(4) { provide Open { Shop.price() } }\nh()",
+            "4",
+        ),
+        // A layer still runs under what it was provided under, whoever calls.
+        (
+            "layer Pair: Z { fn z() -> num => S.f() * 2 }\nlet h = provide L(3), Pair { fn() => Z.z() }\n\
+             provide L(1) { h() }",
+            "6",
+        ),
+        // An operation as a value.
+        ("let h = provide L(7) { S.f }\nh()", "7"),
+        // Handed to a builtin.
+        ("let h = provide L(7) { fn(x: num) => x + S.f() }\n[1, 2].map(h)", "[8, 9]"),
+    ] {
+        assert_eq!(run(&format!("{LAYERS}{source}")), says, "{source}");
+    }
+}
+
+#[test]
+fn an_error_in_a_closure_puts_the_layers_back() {
+    let source = "let h = provide L(1) { fn() -> num { if S.f() == 1 { fail(\"stop\") } return 0 } }
+provide M(6) {
+  let g = fn() => Z.z()
+  assert fails { h() }
+  provide M(7) { [Z.z(), g(), provide M(8) { g() }] }
+}";
+    assert_eq!(run(&format!("{LAYERS}{source}")), "[7, 7, 8]");
+}
+
+#[test]
+fn a_default_layer_does_not_keep_its_first_caller() {
+    let source = "service D default Usual { fn d() -> num }
+layer Usual: D { fn d() -> num => S.f() }
+let first = provide L(1) { D.d() }
+[first, provide L(2) { D.d() }]";
+    assert_eq!(run(&format!("{LAYERS}{source}")), "[1, 2]");
+}
+
+#[test]
+fn closures_that_call_each_other_do_not_pile_up_layers() {
+    let source = "let a = provide L(1) { fn(n: num) -> num => if n == 0 { S.f() } else { b(n - 1) } }
+let b = provide M(2) { fn(n: num) -> num => if n == 0 { Z.z() } else { a(n - 1) } }
+[a(2000), a(2001)]";
+    // `b` is reached through a name a function above it may not read yet.
+    let source = source.replace("let a", "let hold: (fn(num) -> num)[] = []\nlet a").replace("b(n - 1)", "hold[0](n - 1)");
+    assert_eq!(run(&format!("{LAYERS}{source}").replace("\n[a(2000)", "\nhold.push(b)\n[a(2000)")), "[1, 2]");
+}
+
+#[test]
+fn a_table_of_rows_has_the_columns_of_their_type() {
+    let head = "type T = {a: num, c: str}\nlet wide = {b: true, c: \"x\", a: 2}\nlet narrow = {a: 1, c: \"y\"}\n";
+    for (source, says) in [
+        ("let xs: T[] = [wide, narrow]\nlet t = Table(xs)\n[t.a.list(), [len(t), len(fields(t))]]", "[[2, 1], [2, 2]]"),
+        ("let xs: T[] = [narrow, wide]\nfields(Table(xs))", r#"["a", "c"]"#),
+        ("let xs: T[] = [wide]\nfields(xs |> Table())", r#"["c", "a"]"#),
+        ("let xs: T[] = [wide]\nlet t = Table(xs)\nt.push(narrow)\nt.a.sum()", "3"),
+        ("let xs: T[] = []\nlet t = Table(xs)\nt.push(wide)\nfields(t)", r#"["c", "a"]"#),
+        ("fn all[R](xs: R[]) -> Table[R] => Table(xs)\nfields(all([narrow]))", r#"["a", "c"]"#),
+    ] {
+        assert_eq!(run(&format!("{head}{source}")), says, "{source}");
+    }
+}
+
+#[test]
+fn a_walk_ends_where_the_list_did_when_it_began() {
+    for (call, says) in [
+        ("xs.map(fn(x: num) -> num { xs.push(x) return x })", "[3, 1, 2]"),
+        ("xs.filter(fn(x: num) -> bool { xs.push(x) return x > 1 })", "[3, 2]"),
+        ("xs.reduce(fn(a: num, x: num) -> num { xs.push(x) return a + x }, 0)", "6"),
+        ("xs.find(fn(x: num) -> bool { xs.push(9) return x == 9 })", "missing"),
+        ("xs.any(fn(x: num) -> bool { xs.push(9) return x == 9 })", "false"),
+        ("xs.all(fn(x: num) -> bool { xs.push(9) return x < 9 })", "true"),
+        ("xs.count(fn(x: num) -> bool { xs.push(x) return true })", "3"),
+        ("xs.flat_map(fn(x: num) -> num[] { xs.push(x) return [x, x] })", "[3, 3, 1, 1, 2, 2]"),
+        ("xs.sort(by: fn(x: num) -> num { xs.push(x) return x })", "[1, 2, 3]"),
+        ("xs.unique(by: fn(x: num) -> num { xs.push(x) return 0 })", "[3]"),
+        ("xs.chunk(by: fn(x: num) -> bool { xs.push(x) return x > 2 })", "[[3], [1, 2]]"),
+        ("xs.sum_by(fn(x: num) -> num { xs.push(x) return x })", "6"),
+        ("xs.min_by(fn(x: num) -> num { xs.push(0) return x })", "1"),
+        ("t.map(fn(r: {a: num}) -> num { t.push({a: 9}) return r.a }).list()", "[3, 1]"),
+        ("len(t.filter(fn(r: {a: num}) -> bool { t.push({a: 9}) return true }))", "2"),
+        ("t.sort(by: fn(r: {a: num}) -> num { t.push({a: 0}) return r.a }).a.list()", "[1, 3]"),
+        ("len(t.group_by(fn(r: {a: num}) -> num { t.push({a: 9}) return r.a }))", "2"),
+    ] {
+        let mut p = program();
+        p.limit(Some(Duration::from_secs(5)));
+        assert_eq!(shown(&mut p, &format!("let xs = [3, 1, 2]\nlet t = Table([{{a: 3}}, {{a: 1}}])\n{call}")), says, "{call}");
+    }
+}
+
+#[test]
+fn one_value_that_is_not_a_number_decides_a_minimum() {
+    let nan = "let nan = 0 * 1e999\n";
+    for (source, says) in [
+        ("[min(nan, 1), min(1, nan), max(nan, 1), max(1, nan)]", "[nan, nan, nan, nan]"),
+        ("[[2, nan, 1].min(), [nan, 1].max(), [1, nan].max()]", "[nan, nan, nan]"),
+        ("[Column([2, nan, 1]).min(), Column([1, nan, 3]).max()]", "[nan, nan]"),
+        ("[2, nan, 1].min_by(fn(x: num) => x)", "nan"),
+        ("[3, nan, 1].sort()", "[1, 3, nan]"),
+        ("[3, nan, 1].sort(desc: true)", "[nan, 3, 1]"),
+        ("[min(2, 1), max(2, 1)]", "[1, 2]"),
+    ] {
+        assert_eq!(run(&format!("{nan}{source}")), says, "{source}");
+    }
+}
+
+#[test]
+fn an_interval_without_an_end_is_refused_where_it_is_made() {
+    for source in ["1 to 1e999", "-1e999 to 1", "-1e308 to 1e308", "uniform(0, 1e999)", "gauss(0, 1e999)", "gauss(1e999, 1)"] {
+        let says = run(&format!("print(\"before\")\nlet d = {source}\nmean(d)"));
+        assert!(says.starts_with("error (line 2)") && says.contains("finite"), "{source}: {says}");
+    }
+}

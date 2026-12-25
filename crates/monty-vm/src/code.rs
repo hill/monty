@@ -1,6 +1,7 @@
 //! Compiled functions. A function is a run of eight-byte instructions over
 //! numbered registers, with its parameters in the first of them.
 
+use crate::service::Context;
 use crate::value::Shape;
 use crate::Value;
 use monty_check::Ty;
@@ -344,9 +345,26 @@ impl Globals {
 pub struct Closure {
     pub proto: Rc<Proto>,
     pub captured: Box<[Value]>,
+    /// The layers in force where it was made. They answer whatever its caller
+    /// does not provide.
+    pub home: Context,
+    /// How many arguments a call may give and have the frame begin with
+    /// nothing else to see to. None when there always is something.
+    pub direct: Option<u8>,
 }
 
 impl Closure {
+    /// One with nothing around it.
+    pub fn plain(proto: Rc<Proto>) -> Rc<Closure> {
+        Closure::new(proto, Box::default(), None)
+    }
+
+    pub fn new(proto: Rc<Proto>, captured: Box<[Value]>, home: Context) -> Rc<Closure> {
+        let simple = !proto.generator && home.is_none();
+        let direct = u8::try_from(proto.params.len()).ok().filter(|_| simple);
+        Rc::new(Closure { proto, captured, home, direct })
+    }
+
     pub fn present(&self) -> String {
         if self.proto.native {
             return format!("<builtin {}>", self.proto.name);

@@ -56,8 +56,12 @@ impl Object for Namespace {
 impl Machine {
     fn run_module(&mut self, tree: &[Stmt], checked: &Checked, module: &Module) -> Result<()> {
         let unit = compile(tree, checked, &module.globals, &module.types, false, self)?;
-        self.call_value(&Value::Fn(Rc::new(Closure { proto: unit.main, captured: Box::default() })), &[])?;
-        Ok(())
+        // The first to use a module may be inside a `provide`, which the
+        // module's functions are not.
+        let outside = self.context.take();
+        let result = self.call_value(&Value::Fn(Closure::plain(unit.main)), &[]);
+        self.context = outside;
+        result.map(|_| ())
     }
 
     /// A module whose source is part of the machine.

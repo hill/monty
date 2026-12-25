@@ -467,7 +467,7 @@ impl Machine {
         };
         let mut args = vec![v.clone()];
         args.extend(around.iter().flat_map(|a| a.values.iter().cloned()));
-        self.call_value(&Value::Fn(Rc::new(Closure { proto, captured: Box::default() })), &args)
+        self.call_value(&Value::Fn(Closure::plain(proto)), &args)
     }
 }
 

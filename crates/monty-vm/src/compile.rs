@@ -14,6 +14,7 @@ use crate::native::NativeFn;
 use crate::types::{show, TypeEnv};
 use crate::value::Shape;
 use crate::{sym, Error, Result, Value};
+use monty_check::algebra::open;
 use monty_check::types::Name;
 use monty_check::{Built, Callee, Checked, Ty, Type};
 use monty_syntax::ast::*;
@@ -1931,8 +1932,10 @@ impl<'a> Compiler<'a> {
     fn call(&mut self, e: &Expr, callee: &Expr, args: &Args, d: Reg) -> Result<()> {
         let count = args.positional.len() + args.named.len();
         let Ok(n) = u8::try_from(count) else { return self.fail("a call takes at most 255 arguments") };
-        let s = self.window(d, count + 1)?;
+        let row = self.row_wanted(e, args);
+        let s = self.window(d, count + 1 + usize::from(row.is_some()))?;
         let global = match &callee.kind {
+            _ if row.is_some() => None,
             ExprKind::Name(name) if args.named.is_empty() && args.piped == Pipe::None => match self.place(name)? {
                 Place::Global(g) => Some(g),
                 _ => None,
@@ -1944,6 +1947,15 @@ impl<'a> Compiler<'a> {
         }
         self.arguments(&args.positional, s + 1)?;
         self.line = e.pos.line;
+        if let Some(row) = row {
+            let k = self.constant(row);
+            self.emit(Op::Const { d: s + 2, k });
+            self.emit(Op::Call { s, n: 2 });
+            if s != d {
+                self.emit(Op::Take { d, s });
+            }
+            return Ok(());
+        }
         match global {
             Some(g) => {
                 self.emit(Op::CallGlobal { n, s, g });
@@ -1961,6 +1973,17 @@ impl<'a> Compiler<'a> {
             self.emit(Op::Take { d, s });
         }
         Ok(())
+    }
+
+    /// A row with the fields that `Table(rows)` is to keep. The rows may have
+    /// more than their type says, and not all of them the same.
+    fn row_wanted(&self, e: &Expr, args: &Args) -> Option<Value> {
+        let table = matches!(self.checked.calls.get(&e.id), Some(Callee::Builtin("Table")));
+        let ([_], true) = (&args.positional[..], table && args.named.is_empty()) else { return None };
+        let Type::Table(row) = &*open(self.checked.types.get(&e.id)?) else { return None };
+        let Type::Record(row) = &*open(row) else { return None };
+        let names: Vec<&str> = row.fields.iter().map(|f| &*f.name).collect();
+        Some(Value::record(&Shape::new(&names), vec![Value::Nil; names.len()]))
     }
 
     /// The named arguments, in the registers after the positional ones.

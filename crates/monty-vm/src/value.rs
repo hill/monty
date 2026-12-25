@@ -189,6 +189,18 @@ impl Shape {
         })
     }
 
+    /// The names that `wanted` has too, in the order they are in here. All of
+    /// them when nothing says what is wanted.
+    pub fn kept(self: &Rc<Shape>, wanted: Option<&Shape>) -> Rc<Shape> {
+        match wanted {
+            Some(w) if !w.names.is_empty() && *w.names != self.names => {
+                let names: Vec<_> = self.names.iter().filter(|n| w.names.contains(n)).collect();
+                Shape::new(&names)
+            }
+            _ => self.clone(),
+        }
+    }
+
     pub fn index(&self, name: &str) -> Option<usize> {
         self.names.iter().position(|n| &**n == name)
     }
