@@ -3,7 +3,7 @@
 use crate::flags;
 use crate::wire::{fail, record};
 use monty_vm::native::{Host, Package};
-use monty_vm::{Error, Result, Value};
+use monty_vm::{check_interrupt, Error, Result, Value};
 use sha1::Digest;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -197,9 +197,11 @@ fn run_shell(command: &str, limit: Duration) -> Result<Value> {
         if let Some(status) = child.try_wait().map_err(broke)? {
             break status;
         }
-        if Instant::now() > deadline {
+        let stopped = check_interrupt();
+        if stopped.is_err() || Instant::now() > deadline {
             let _ = child.kill();
             let _ = child.wait();
+            stopped?;
             return fail(format!("sh timed out after {}s: {command}", limit.as_secs()));
         }
         std::thread::sleep(nap);

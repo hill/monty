@@ -1,6 +1,7 @@
 //! What a program can do that its output alone does not show.
 
 use monty_vm::{Program, Stop, Value};
+use std::time::Duration;
 
 fn program() -> Program {
     Program::new(None, monty_std::PACKAGES)
@@ -111,11 +112,34 @@ provide MemFs({}) { sqlite.open(\"x.db\") }";
 fn an_interrupt_stops_a_loop_and_the_session_goes_on() {
     let mut p = program();
     std::thread::spawn(|| {
-        std::thread::sleep(std::time::Duration::from_millis(100));
+        std::thread::sleep(Duration::from_millis(100));
         monty_vm::interrupt();
     });
     assert!(matches!(p.run("let n = 0\nwhile true { n = n + 1 }"), Err(Stop::Interrupted)));
     assert_eq!(shown(&mut p, "n > 0"), "true");
+}
+
+#[test]
+fn a_run_past_its_limit_stops_at_the_line_it_had_reached() {
+    let mut p = program();
+    p.limit(Some(Duration::from_millis(80)));
+    let mut stopped = |source: &str| {
+        let began = std::time::Instant::now();
+        let got = shown(&mut p, source);
+        assert!(began.elapsed() < Duration::from_secs(2), "{source}");
+        got
+    };
+    let late = |line: u32| format!("error (line {line}): this took longer than 0.08s");
+    assert_eq!(stopped("let n = 0\nwhile true {\n  n = n + 1\n}"), late(3));
+    assert_eq!(stopped("let a = 1\nClock.sleep(30s)"), late(2));
+    assert_eq!(stopped("fn slow(n: num) -> num => if n < 2 { 1 } else { slow(n - 1) + slow(n - 2) }\n\nslow(90)"), late(1));
+    assert_eq!(stopped("\nfor s in serve(47393) { print(s) }"), late(2));
+    assert_eq!(stopped("use \"sys\"\nsys.sh(\"sleep 30\")"), late(2));
+    // A program cannot catch it and carry on.
+    assert_eq!(stopped("assert fails { Clock.sleep(30s) }\nClock.sleep(30s)"), late(1));
+    assert_eq!(stopped("1 + 1"), "2");
+    p.limit(None);
+    assert_eq!(shown(&mut p, "Clock.sleep(0.2s)\n3"), "3");
 }
 
 #[test]
@@ -141,7 +165,7 @@ for sock in serve({port}).take(1) {{
 heard"
         ))
     });
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    std::thread::sleep(Duration::from_millis(300));
     let client = run(&format!(
         "let sock = connect(\"127.0.0.1\", {port}, timeout: 5s)
 sock.send(\"héllo\\n\")

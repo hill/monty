@@ -2,7 +2,7 @@
 
 use crate::code::{Closure, Globals, Proto};
 use crate::compile::{compile, TestCode};
-use crate::machine::{Machine, LINELESS};
+use crate::machine::{timed, Machine, LINELESS};
 use crate::module::Namespace;
 use crate::native::Package;
 use crate::types::TypeEnv;
@@ -11,6 +11,7 @@ use monty_check::{Checked, Checker, Diag, Loader};
 use monty_syntax::ast::Stmt;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::Duration;
 
 /// Why a program did not finish.
 #[derive(Debug)]
@@ -75,6 +76,7 @@ pub struct Program {
     checker: Checker,
     globals: Rc<Globals>,
     types: Rc<TypeEnv>,
+    limit: Option<Duration>,
 }
 
 impl Program {
@@ -87,6 +89,7 @@ impl Program {
             checker: Checker::new(path.clone(), loader),
             globals: Globals::new("", path),
             types: Rc::default(),
+            limit: None,
         }
     }
 
@@ -99,6 +102,7 @@ impl Program {
             checker: Checker::shipped(name, loader),
             globals: Globals::new(&format!("std:{name}"), None),
             types: Rc::default(),
+            limit: None,
         }
     }
 
@@ -157,7 +161,10 @@ impl Program {
 
     fn call(&mut self, proto: &Rc<Proto>, args: &[Value]) -> Run<Value> {
         let f = Value::Fn(Rc::new(Closure { proto: proto.clone(), captured: Box::default() }));
-        let result = self.machine.call_value(&f, args);
+        let result = match self.limit {
+            Some(limit) => timed(limit, || self.machine.call_value(&f, args)),
+            None => self.machine.call_value(&f, args),
+        };
         let interrupted = self.machine.take_interrupt();
         result.map_err(|mut e| {
             if interrupted {
@@ -235,6 +242,12 @@ impl Program {
 
     pub fn seed(&mut self, seed: u64) {
         self.machine.seed(seed);
+    }
+
+    /// How long each later run of a file, a test or a test's cases may take.
+    /// One that takes longer fails at the line it had reached.
+    pub fn limit(&mut self, limit: Option<Duration>) {
+        self.limit = limit;
     }
 
     /// A value as a prompt shows it, over as many lines as it needs.

@@ -26,7 +26,7 @@ pub mod value;
 #[cfg(debug_assertions)]
 mod verify;
 
-pub use machine::{interrupt, Machine};
+pub use machine::{check_interrupt, interrupt, Machine};
 pub use program::{Cases, Program, Stop, Test};
 pub use stream::Stream;
 

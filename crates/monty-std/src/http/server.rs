@@ -7,7 +7,7 @@ use super::message::{write_chunk, write_head, Length, Pairs, Peer, Refusal, Requ
 use crate::wire::fail;
 use monty_vm::native::Host;
 use monty_vm::value::Object;
-use monty_vm::{Error, Result, Value};
+use monty_vm::{check_interrupt, Error, Result, Value};
 use std::any::Any;
 use std::cell::RefCell;
 use std::io::{self, BufWriter, Write};
@@ -215,6 +215,12 @@ impl Server {
         quit.store(false, SeqCst);
         while !quit.load(SeqCst) && !self.shared.stopping.load(SeqCst) {
             self.turn(host, Duration::from_millis(100));
+            let stopped = check_interrupt();
+            if stopped.is_err() && !quit.load(SeqCst) {
+                quit.store(true, SeqCst);
+                self.stop(host);
+                return stopped;
+            }
         }
         quit.store(true, SeqCst);
         self.stop(host);
@@ -243,20 +249,19 @@ fn interrupts() -> Result<&'static Arc<AtomicBool>> {
 /// own servers, so a program may call a service it is itself providing.
 pub fn while_serving<T: Send + 'static>(host: &mut dyn Host, work: impl FnOnce() -> T + Send + 'static) -> Result<T> {
     let live: Vec<Rc<Server>> = LIVE.with(|l| l.borrow().clone());
-    if live.is_empty() {
-        return Ok(work());
-    }
     let (done, result) = sync_channel(1);
     std::thread::spawn(move || done.send(work()));
-    let patience = Duration::from_millis(1);
+    // Its own servers need answering while it waits. With none there is only
+    // an interrupt to look up for.
+    let patience = Duration::from_millis(if live.is_empty() { 50 } else { 0 });
     loop {
         for server in &live {
-            server.turn(host, patience);
+            server.turn(host, Duration::from_millis(1));
         }
-        match result.try_recv() {
+        match result.recv_timeout(patience) {
             Ok(out) => return Ok(out),
-            Err(TryRecvError::Empty) => {}
-            Err(TryRecvError::Disconnected) => return fail("the request stopped without an answer"),
+            Err(RecvTimeoutError::Timeout) => check_interrupt()?,
+            Err(RecvTimeoutError::Disconnected) => return fail("the request stopped without an answer"),
         }
     }
 }

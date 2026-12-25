@@ -10,17 +10,20 @@ use crate::ops::{eq, rem};
 use crate::rng::Rng;
 use crate::service::{Context, Layer, Operation, Service};
 use crate::stream::Stream;
+use crate::text::duration;
 use crate::value::{Col, Dist, DistSamples, List, Record, Shape, Table};
 use crate::{sym, Error, Result, Value};
 use monty_check::Loader;
 use monty_syntax::ast::BinOp;
 use smallvec::SmallVec;
 use std::alloc::{alloc_zeroed, dealloc, handle_alloc_error, Layout};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{channel, RecvTimeoutError};
+use std::time::Duration;
 
 /// Values the stack has room for. The pages behind it are not touched until
 /// a program nests deeply enough to need them.
@@ -33,16 +36,62 @@ const NESTED: usize = 20_000;
 pub(crate) const LINELESS: u32 = u32::MAX;
 const TOO_DEEP: &str = "the calls nest too deeply, so this recursion may never end";
 
-static INTERRUPTED: AtomicBool = AtomicBool::new(false);
+/// Why programs have to stop: 0 for no reason, `ASKED` for an interrupt, or
+/// the number of a call that ran out of time. One load answers for both.
+static STOPPING: AtomicU64 = AtomicU64::new(0);
+const ASKED: u64 = u64::MAX;
 
-/// Stops whatever program is running at its next loop or wait. Safe to call
-/// from a signal handler.
-pub fn interrupt() {
-    INTERRUPTED.store(true, Ordering::Relaxed);
+thread_local! {
+    /// The number and limit of the timed call this thread is in.
+    static TIMED: Cell<(u64, Duration)> = const { Cell::new((0, Duration::ZERO)) };
 }
 
-pub(crate) fn check_interrupt() -> Result<()> {
-    if INTERRUPTED.load(Ordering::Relaxed) { err("interrupted") } else { Ok(()) }
+/// Stops whatever program is running at its next loop, call or wait. Safe to
+/// call from a signal handler.
+pub fn interrupt() {
+    STOPPING.store(ASKED, Ordering::Relaxed);
+}
+
+/// An error once the running program has been interrupted or is out of time.
+/// A native that waits asks this between short waits.
+pub fn check_interrupt() -> Result<()> {
+    let why = STOPPING.load(Ordering::Relaxed);
+    if why == 0 { Ok(()) } else { stopped(why) }
+}
+
+#[cold]
+fn stopped(why: u64) -> Result<()> {
+    let (call, limit) = TIMED.get();
+    match why {
+        ASKED => err("interrupted"),
+        _ if why == call => err(format!("this took longer than {}", duration(limit.as_secs_f64()))),
+        // Another program's time is up, in another thread.
+        _ => Ok(()),
+    }
+}
+
+/// Runs `f` and stops it once `limit` has passed. A second thread keeps the
+/// time, so a program that never waits is stopped too.
+pub(crate) fn timed<T>(limit: Duration, f: impl FnOnce() -> T) -> T {
+    static CALLS: AtomicU64 = AtomicU64::new(1);
+    let call = CALLS.fetch_add(1, Ordering::Relaxed);
+    let (over, waiting) = channel::<()>();
+    let watch = std::thread::spawn(move || {
+        let mut wait = limit;
+        // Said again now and then, because a call in another thread may have
+        // been marked in between.
+        while waiting.recv_timeout(wait) == Err(RecvTimeoutError::Timeout) {
+            let _ = STOPPING.compare_exchange(0, call, Ordering::Relaxed, Ordering::Relaxed);
+            wait = Duration::from_millis(50);
+        }
+        let _ = STOPPING.compare_exchange(call, 0, Ordering::Relaxed, Ordering::Relaxed);
+    });
+    let outer = TIMED.replace((call, limit));
+    let out = f();
+    TIMED.set(outer);
+    drop(over);
+    let _ = watch.join();
+    out
 }
 
 pub type Args = SmallVec<[Value; 4]>;
@@ -205,7 +254,7 @@ impl Machine {
 
     /// Whether an interrupt ended the last program, forgetting it.
     pub fn take_interrupt(&mut self) -> bool {
-        INTERRUPTED.swap(false, Ordering::Relaxed)
+        STOPPING.compare_exchange(ASKED, 0, Ordering::Relaxed, Ordering::Relaxed).is_ok()
     }
 
     pub(crate) fn letter(&self, c: char) -> Value {
@@ -244,6 +293,7 @@ impl Machine {
         n: usize,
         site: Option<&CallSite>,
     ) -> Result<Value> {
+        check_interrupt()?;
         let s = self.top();
         self.room(s, n + 1)?;
         // Safety: the slots are above every live frame and inside the stack.
@@ -399,7 +449,7 @@ impl Machine {
                 Ok(flow) => break Ok(flow),
                 Err(e) => e,
             };
-            if self.handlers.len() > handlers && !INTERRUPTED.load(Ordering::Relaxed) {
+            if self.handlers.len() > handlers && check_interrupt().is_ok() {
                 if let Some(h) = self.handlers.pop() {
                     let e = self.locate(e, h.frames - 1);
                     self.unwind(h.frames);
@@ -684,7 +734,7 @@ impl Machine {
 
                 Op::Jump { to } => {
                     let to = to as usize;
-                    if to < pc && INTERRUPTED.load(Ordering::Relaxed) {
+                    if to < pc && STOPPING.load(Ordering::Relaxed) != 0 {
                         slow!(check_interrupt());
                     }
                     pc = to;
@@ -889,6 +939,7 @@ impl Machine {
 
                 Op::CallGlobal { n, s, g } => {
                     save!();
+                    check_interrupt()?;
                     if let Some(f) = p!().module.closure(g) {
                         if f.proto.params.len() == n as usize && !f.proto.generator {
                             let at = base + s as usize + 1;
@@ -911,6 +962,7 @@ impl Machine {
                 }
                 Op::Call { s, n } => {
                     save!();
+                    check_interrupt()?;
                     if self.begin(base + s as usize, n as usize, None)? {
                         load!();
                     }
