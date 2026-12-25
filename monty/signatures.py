@@ -83,8 +83,9 @@ class Sig:
         answers on any list, where it reports the mismatch itself."""
         if self.recv.endswith("[]"):
             return "T[]"
-        if self.recv.startswith("Stream["):
-            return "Stream[T]"
+        for name in ("Stream", "Table", "Column"):
+            if self.recv.startswith(f"{name}["):
+                return f"{name}[T]"
         return self.recv
 
     @property
@@ -121,7 +122,7 @@ def render(t) -> str:
 
 
 PRIMS = frozenset({"num", "str", "bool", "dur", "nil", "missing", "any"})
-GENERIC = frozenset({"Stream", "Dist", "Map", "Set"})
+GENERIC = frozenset({"Stream", "Dist", "Map", "Set", "Table", "Column"})
 
 
 def parse_type(text: str):
@@ -269,6 +270,27 @@ Set[T].add(item: T) -> bool                         | adds an element, true when
 Set[T].has(item: T) -> bool                         | whether an element is present
 Set[T].remove(item: T) -> bool                      | drops an element, true when there was one
 Set[T].items() -> T[]                               | every element, in the order they were added
+Table[T].rows() -> T[]                              | the table as a list of records
+Table[T].push(row: T) -> nil                        | adds a row to the end, in place
+Table[T].map(f: fn(T) -> U) -> Column[U]            | a column worked out from each row
+Table[T].filter(keep: fn(T) -> bool) -> Table[T]    | the rows a test keeps
+Table[T].with() -> Table[T]                         | a new table with columns added or replaced, each written name: column
+Table[T].sort(*, by: fn(T) -> K, desc?: bool) -> Table[T] | the rows in order of a key, stable
+Table[T].group_by(key: fn(T) -> K) -> Map[K, Table[T]] | a table per key, in the order the keys first appear
+Table[T].take(count: num) -> Table[T]               | the first n rows, clamped to the length
+Table[T].drop(count: num) -> Table[T]               | all but the first n rows, clamped to the length
+Table[T].chunk(size: num) -> Table[T][]             | runs of a fixed size, the last one shorter when they do not divide
+Table[T].windows(size: num) -> Table[T][]           | every run of n neighbouring rows, overlapping
+Column[T].list() -> T[]                             | the values as a list
+Column[T].map(f: fn(T) -> U) -> Column[U]           | each value through a function
+Column[num].sum() -> num                            | added up, 0 when empty
+Column[num].mean() -> num                           | the average, an error when empty
+Column[num].sd() -> num                             | the sample standard deviation, an error under two values
+Column[T].min() -> T?                               | the smallest, missing when empty
+Column[T].max() -> T?                               | the largest, missing when empty
+Column[bool].any() -> bool                          | whether at least one is true
+Column[bool].all() -> bool                          | whether every one is true
+Column[bool].count() -> num                         | how many are true
 Stream[T].take(count: num) -> Stream[T]             | bound an endless stream to n elements
 Stream[T].map(f: fn(T) -> U) -> Stream[U]           | each element through a function, lazily
 Stream[T].filter(keep: fn(T) -> bool) -> Stream[T]  | the elements a test keeps, lazily

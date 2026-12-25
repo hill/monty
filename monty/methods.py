@@ -59,6 +59,15 @@ NAMES = {
 }
 
 
+ONE_ARGUMENT = {
+    "Set": SetT,
+    "Stream": StreamT,
+    "Dist": T.DistT,
+    "Table": T.TableT,
+    "Column": T.ColumnT,
+}
+
+
 def receiver_key(ot: T.Type) -> str | None:
     """The table's name for what a value is, or None for a type with no
     methods at all."""
@@ -72,6 +81,10 @@ def receiver_key(ot: T.Type) -> str | None:
         return "Map[K, V]"
     if isinstance(ot, SetT):
         return "Set[T]"
+    if isinstance(ot, T.TableT):
+        return "Table[T]"
+    if isinstance(ot, T.ColumnT):
+        return "Column[T]"
     if isinstance(ot, T.Opaque):
         return ot.name
     if ot == T.JSONT:
@@ -112,6 +125,8 @@ def bind_receiver(shape, t: T.Type, binding: dict) -> bool:
         return parts is not None and all(
             bind_receiver(inner, part, binding) for inner, part in zip(shape.args, parts)
         )
+    if shape.name == "num":
+        return T.numeric(t)
     return T.SUPERTYPE.get(t, t) == NAMES[shape.name]
 
 
@@ -121,6 +136,10 @@ def _app_parts(t: T.Type, name: str):
     if name == "Set" and isinstance(t, SetT):
         return (t.elem,)
     if name == "Stream" and isinstance(t, StreamT):
+        return (t.elem,)
+    if name == "Table" and isinstance(t, T.TableT):
+        return (t.elem,)
+    if name == "Column" and isinstance(t, T.ColumnT):
         return (t.elem,)
     if name == "Dist" and isinstance(t, T.DistT):
         return (t.payload,)
@@ -146,7 +165,7 @@ def to_type(shape, binding: dict) -> T.Type:
     args = [to_type(a, binding) for a in shape.args]
     if shape.name == "Map":
         return MapT(*args)
-    return {"Set": SetT, "Stream": StreamT, "Dist": T.DistT}[shape.name](*args)
+    return ONE_ARGUMENT[shape.name](*args)
 
 
 def wants(sig: Sig) -> str:
@@ -250,6 +269,19 @@ def _ordered_key(c, node, binding, what: str):
     return None
 
 
+def _table_sort(c, node, ot, binding, given):
+    return _ordered_key(c, node, binding, "sort's by returns")
+
+
+def _group_by(c, node, ot, binding, given):
+    return _ordered_key(c, node, binding, "group_by's key returns")
+
+
+def _same_unit(c, node, ot, binding, given):
+    """A total, an average and a spread are in the unit of the values."""
+    return ot.elem
+
+
 def _extreme(c, node, ot, binding, given):
     if orderable(ot.elem):
         return None
@@ -315,6 +347,13 @@ SIDE_CONDITIONS = {
     ("T[]", "max_by"): _extreme_by,
     ("T[]", "tally"): _tally,
     ("T[]", "chunk"): _chunk,
+    ("Table[T]", "sort"): _table_sort,
+    ("Table[T]", "group_by"): _group_by,
+    ("Column[T]", "sum"): _same_unit,
+    ("Column[T]", "mean"): _same_unit,
+    ("Column[T]", "sd"): _same_unit,
+    ("Column[T]", "min"): _extreme,
+    ("Column[T]", "max"): _extreme,
     ("Map[K, V]", "get"): _map_key,
     ("Map[K, V]", "has"): _map_key,
     ("Map[K, V]", "remove"): _map_key,
@@ -359,7 +398,27 @@ def _ask(c, node, ot, args, named):
     return STR
 
 
+def _with(c, node, ot, args, named):
+    """The new columns' names are the caller's own, so the row type that
+    comes back is built from the call."""
+    hint = "t.with(speed: t.distance / t.time)"
+    if args:
+        return c.error(node, "with takes each column by name", hint=hint)
+    row = resolve(ot.elem, c.subst)
+    if not isinstance(row, T.RecordT):
+        return c.error(node, f"with needs a known row type, got {c.pretty(ot)}")
+    fields = dict(row.fields)
+    for name, value in named:
+        vt = resolve(c.expr(value), c.subst)
+        if isinstance(vt, (T.ColumnT, ListT)):
+            fields[name] = vt.elem
+        elif not isinstance(vt, Var):
+            c.error(value, f"with's {name} wants a column or a list, got {c.pretty(vt)}", hint=hint)
+    return T.TableT(T.record(fields))
+
+
 OVERRIDES = {
+    ("Table[T]", "with"): _with,
     ("Image", "ask"): _ask,
     ("Audio", "ask"): _ask,
     ("Video", "ask"): _ask,

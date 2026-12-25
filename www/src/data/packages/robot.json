@@ -1,0 +1,502 @@
+{
+  "name": "robot",
+  "path": "robot",
+  "summary": "Robot data and learned policies: frames and rotations that cannot be mixed up, sensor logs lined up in time, LeRobot episodes as tables, and action chunks run against a clock.",
+  "description": "A frame is a written-out string in the type, so a pose of the tool in the base is a Pose[\"base\", \"tool\"] and cannot be used as anything else.",
+  "example": "use \"robot\"\nlet raw = robot.episode(\"~/data/pusht\", 0)\nlet log = raw as Table[{timestamp: num[s], action_0: num}]",
+  "files": [
+    "robot.mt"
+  ],
+  "entries": [
+    {
+      "name": "deg_per_rad",
+      "kind": "let",
+      "signature": "let deg_per_rad: num[deg/rad]",
+      "doc": "Multiply an angle in radians by this to have it in degrees.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 15
+    },
+    {
+      "name": "rad_per_deg",
+      "kind": "let",
+      "signature": "let rad_per_deg: num[rad/deg]",
+      "doc": "Multiply an angle in degrees by this to have it in radians.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 18
+    },
+    {
+      "name": "m_per_mm",
+      "kind": "let",
+      "signature": "let m_per_mm: num[m/mm]",
+      "doc": "Multiply a length in millimetres by this to have it in metres.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 21
+    },
+    {
+      "name": "Vec",
+      "kind": "type",
+      "signature": "type Vec = {frame: F, x: num[m], y: num[m], z: num[m]}",
+      "doc": "A point or a direction, and the frame its numbers are measured in.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 26
+    },
+    {
+      "name": "Rotation",
+      "kind": "type",
+      "signature": "type Rotation = {from: B, into: A, qw: num, qx: num, qy: num, qz: num}",
+      "doc": "A rotation that takes a direction measured in from and gives it\nmeasured in into. It is a unit quaternion whose parts are named, so\nthe order they are stored in is never a question.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 31
+    },
+    {
+      "name": "Pose",
+      "kind": "type",
+      "signature": "type Pose = {from: B, into: A, qw: num, qx: num, qy: num, qz: num, x: num[m], y: num[m], z: num[m]}",
+      "doc": "Where from sits in into, a rotation and an offset. A Pose goes\nwherever a [Rotation] does, and a Table of them is a trajectory.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 35
+    },
+    {
+      "name": "AxisAngle",
+      "kind": "type",
+      "signature": "type AxisAngle = {x: num[rad], y: num[rad], z: num[rad]}",
+      "doc": "A rotation as an axis scaled by its angle.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 48
+    },
+    {
+      "name": "Rpy",
+      "kind": "type",
+      "signature": "type Rpy = {pitch: num[rad], roll: num[rad], yaw: num[rad]}",
+      "doc": "Turns about the fixed x, then y, then z axes, as URDF writes them.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 51
+    },
+    {
+      "name": "from_wxyz",
+      "kind": "fn",
+      "signature": "fn from_wxyz[A: lit, B: lit](into: A, from: B, w: num, x: num, y: num, z: num) -> Rotation[A, B]",
+      "doc": "A rotation from a quaternion stored w first, as MuJoCo and Eigen's\nconstructor have it. The four must already have a length close to 1,\nwhich numbers that are something else rarely do.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 56
+    },
+    {
+      "name": "from_xyzw",
+      "kind": "fn",
+      "signature": "fn from_xyzw[A: lit, B: lit](into: A, from: B, x: num, y: num, z: num, w: num) -> Rotation[A, B]",
+      "doc": "A rotation from a quaternion stored w last, as ROS, SciPy and PyBullet\nhave it.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 66
+    },
+    {
+      "name": "from_axis_angle",
+      "kind": "fn",
+      "signature": "fn from_axis_angle[A: lit, B: lit](into: A, from: B, turn: AxisAngle) -> Rotation[A, B]",
+      "doc": "A rotation from an axis scaled by its angle.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 71
+    },
+    {
+      "name": "from_rpy",
+      "kind": "fn",
+      "signature": "fn from_rpy[A: lit, B: lit](into: A, from: B, turn: Rpy) -> Rotation[A, B]",
+      "doc": "A rotation from roll, pitch and yaw.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 82
+    },
+    {
+      "name": "from_axes",
+      "kind": "fn",
+      "signature": "fn from_axes[A: lit, B: lit](into: A, from: B, x_axis: num[], y_axis: num[]) -> Rotation[A, B]",
+      "doc": "A rotation from where from's x and y axes point in into, the six\nnumbers many policies answer with. These are the first two columns of\nthe matrix. A model that was trained on its first two rows gives the\ninverse, so [invert] what this returns. The axes are squared up first.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 106
+    },
+    {
+      "name": "from_matrix",
+      "kind": "fn",
+      "signature": "fn from_matrix[A: lit, B: lit](into: A, from: B, m: num[][]) -> Rotation[A, B]",
+      "doc": "A rotation from a 3 by 3 matrix given as its rows.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 115
+    },
+    {
+      "name": "to_wxyz",
+      "kind": "fn",
+      "signature": "fn to_wxyz[A, B](r: Rotation[A, B]) -> num[]",
+      "doc": "The quaternion, w first.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 157
+    },
+    {
+      "name": "to_xyzw",
+      "kind": "fn",
+      "signature": "fn to_xyzw[A, B](r: Rotation[A, B]) -> num[]",
+      "doc": "The quaternion, w last.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 162
+    },
+    {
+      "name": "to_axis_angle",
+      "kind": "fn",
+      "signature": "fn to_axis_angle[A, B](r: Rotation[A, B], long: bool = false) -> AxisAngle",
+      "doc": "The axis scaled by the angle. A quaternion and its negative are the same\nrotation, and this takes the shorter way round, so the angle is at most\npi. Some training code skips that step and lets the angle reach 2 * pi.\nA policy trained that way wants long: true.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 170
+    },
+    {
+      "name": "to_rpy",
+      "kind": "fn",
+      "signature": "fn to_rpy[A, B](r: Rotation[A, B]) -> Rpy",
+      "doc": "Roll, pitch and yaw. With the pitch at a quarter turn, roll and yaw turn\nabout the same axis and only their sum means anything.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 184
+    },
+    {
+      "name": "invert",
+      "kind": "fn",
+      "signature": "fn invert[A, B](r: Rotation[A, B]) -> Rotation[B, A]",
+      "doc": "The rotation the other way.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 196
+    },
+    {
+      "name": "then",
+      "kind": "fn",
+      "signature": "fn then[A, B, C](a: Rotation[A, B], b: Rotation[B, C]) -> Rotation[A, C]",
+      "doc": "One rotation after another. The frame in the middle has to be the same\none, which the types check.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 202
+    },
+    {
+      "name": "turn",
+      "kind": "fn",
+      "signature": "fn turn[A, B](r: Rotation[A, B], v: Vec[B]) -> Vec[A]",
+      "doc": "A direction measured in the other frame. An offset plays no part, so use\n[place] for a point.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 215
+    },
+    {
+      "name": "pose",
+      "kind": "fn",
+      "signature": "fn pose[A, B](r: Rotation[A, B], at: Vec[A]) -> Pose[A, B]",
+      "doc": "A pose from a rotation and where from's origin sits in into.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 228
+    },
+    {
+      "name": "place",
+      "kind": "fn",
+      "signature": "fn place[A, B](p: Pose[A, B], v: Vec[B]) -> Vec[A]",
+      "doc": "A point measured in the other frame.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 243
+    },
+    {
+      "name": "chain",
+      "kind": "fn",
+      "signature": "fn chain[A, B, C](a: Pose[A, B], b: Pose[B, C]) -> Pose[A, C]",
+      "doc": "One pose after another, so the tool in the base from the wrist in the\nbase and the tool in the wrist.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 250
+    },
+    {
+      "name": "invert_pose",
+      "kind": "fn",
+      "signature": "fn invert_pose[A, B](p: Pose[A, B]) -> Pose[B, A]",
+      "doc": "The pose the other way, the base in the tool from the tool in the base.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 255
+    },
+    {
+      "name": "angle_between",
+      "kind": "fn",
+      "signature": "fn angle_between[A, B](a: Rotation[A, B], b: Rotation[A, B]) -> num[rad]",
+      "doc": "The angle that takes one rotation to the other, from 0 to pi.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 262
+    },
+    {
+      "name": "nearest",
+      "kind": "fn",
+      "signature": "fn nearest(have: Column[num[s]], want: Column[num[s]], within: num[s]) -> Column[num]",
+      "doc": "For each time in want, the row of have closest to it. Two sensors\nnever tick together, so this picks the frame that goes with each reading.\nA time with nothing within the limit stops the program.\n\n    let seen = frames[robot.nearest(frames.t, log.t, gap)]",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 275
+    },
+    {
+      "name": "resample",
+      "kind": "fn",
+      "signature": "fn resample[U](t: Column[num[s]], values: Column[num[U]], at: Column[num[s]]) -> Column[num[U]]",
+      "doc": "Readings taken at t as they would have been at the times at, on a\nstraight line between neighbours. A time outside the readings stops the\nprogram. An angle that wraps from pi to -pi has to be unwrapped first.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 299
+    },
+    {
+      "name": "ticks",
+      "kind": "fn",
+      "signature": "fn ticks(count: num, rate: num[1/s], start: num[s] = 0) -> Column[num[s]]",
+      "doc": "Evenly spaced times, count of them, the first at start.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 334
+    },
+    {
+      "name": "Stats",
+      "kind": "type",
+      "signature": "type Stats = {high: num[U], low: num[U], mean: num[U], std: num[U]}",
+      "doc": "What one column of training data looked like. low and high are its\nsmallest and largest values, or its 1st and 99th percentiles, whichever\nthe policy was trained with.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 349
+    },
+    {
+      "name": "stats",
+      "kind": "fn",
+      "signature": "fn stats[U](c: Column[num[U]]) -> Stats[U]",
+      "doc": "The statistics of a column, with the 1st and 99th percentiles as its low\nand high.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 353
+    },
+    {
+      "name": "standardise",
+      "kind": "fn",
+      "signature": "fn standardise[U](c: Column[num[U]], s: Stats[U]) -> Column[num]",
+      "doc": "How many spreads each value sits from the training mean. The unit goes,\nso a normalised column cannot be sent to a motor by mistake.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 381
+    },
+    {
+      "name": "unstandardise",
+      "kind": "fn",
+      "signature": "fn unstandardise[U](c: Column[num], s: Stats[U]) -> Column[num[U]]",
+      "doc": "A policy's answer back in the unit the robot works in.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 386
+    },
+    {
+      "name": "squeeze",
+      "kind": "fn",
+      "signature": "fn squeeze[U](c: Column[num[U]], s: Stats[U]) -> Column[num]",
+      "doc": "Low to high as -1 to 1.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 391
+    },
+    {
+      "name": "unsqueeze",
+      "kind": "fn",
+      "signature": "fn unsqueeze[U](c: Column[num], s: Stats[U]) -> Column[num[U]]",
+      "doc": "-1 to 1 back as low to high.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 396
+    },
+    {
+      "name": "parquet",
+      "kind": "native fn",
+      "signature": "fn parquet(path: str) -> Json",
+      "doc": "A Parquet file as an object of columns, which `as` makes a [Table]. This\nneeds pyarrow.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 404
+    },
+    {
+      "name": "Info",
+      "kind": "type",
+      "signature": "type Info = {fps: num[1/s], robot_type: str?, total_episodes: num, total_frames: num}",
+      "doc": "What a LeRobot v3 dataset says about itself.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 414
+    },
+    {
+      "name": "info",
+      "kind": "fn",
+      "signature": "fn info(root: str) -> Info",
+      "doc": "The description of a LeRobot v3 dataset in a folder on this machine.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 422
+    },
+    {
+      "name": "columns",
+      "kind": "fn",
+      "signature": "fn columns(root: str) -> str[]",
+      "doc": "The names an episode's row type can use. A dot becomes an underscore, and\neach joint of a vector also has a column of its own, so \"action\" with a\njoint \"elbow.pos\" gives action and action_elbow_pos.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 429
+    },
+    {
+      "name": "episode",
+      "kind": "fn",
+      "signature": "fn episode(root: str, index: num) -> Json",
+      "doc": "One episode of a LeRobot v3 dataset, without its camera frames. Name the\ncolumns and units wanted with `as Table[...]`, and the rest are left out.\nThe dataset does not record units, so check them against the robot's own\ndocumentation.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 437
+    },
+    {
+      "name": "cameras",
+      "kind": "fn",
+      "signature": "fn cameras(root: str) -> str[]",
+      "doc": "The names of a LeRobot v3 dataset's cameras, for [frames].",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 442
+    },
+    {
+      "name": "frames",
+      "kind": "fn",
+      "signature": "fn frames(root: str, index: num, camera: str, every: num where it >= 1 = 1) -> Image[]",
+      "doc": "What one camera saw in an episode. Image i goes with row i of [episode].\nPass every to keep only one row in that many, so with 10 image i goes with\nrow 10 * i. This needs ffmpeg.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 449
+    },
+    {
+      "name": "dataset_stats",
+      "kind": "fn",
+      "signature": "fn dataset_stats(root: str) -> Map[str, Stats[num]]",
+      "doc": "The training statistics of every number in the dataset, under the names\nthat [columns] gives, with the smallest and largest values as low and\nhigh. The dataset records no units, so put one on with `as`.\n\n    let all = robot.dataset_stats(root)\n    let elbow = all[\"action_elbow_pos\"] as robot.Stats[num[deg]]",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 459
+    },
+    {
+      "name": "merge",
+      "kind": "fn",
+      "signature": "fn merge[S](left: Table[S], new: Table[S], skip: num, blend: fn(S, S) -> S) -> Table[S]",
+      "doc": "A new chunk of actions laid over what is left of the old one. skip is\nhow many of the new steps are already in the past, because the robot kept\nmoving while the policy thought. Where both have a step, blend is given\nthe old one and the new one.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 469
+    },
+    {
+      "name": "Schedule",
+      "kind": "type",
+      "signature": "type Schedule = {ask_at: num, deadline: num[s], rate: num[1/s]}",
+      "doc": "How a policy is run. It is asked again once ask_at steps or fewer are\nleft. It is given up on once deadline has passed.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 485
+    },
+    {
+      "name": "Report",
+      "kind": "type",
+      "signature": "type Report = {asked: num, late: num, starved: num, ticks: num}",
+      "doc": "What happened in a [rehearse]. starved counts the ticks with no action\nto run, and late the calls that were given up on.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 489
+    },
+    {
+      "name": "rehearse",
+      "kind": "fn",
+      "signature": "fn rehearse[O, S](ticks: num, plan: Schedule, latency: fn(num) -> num[s], observe: fn(num) -> O, policy: fn(O) -> Table[S], blend: fn(S, S) -> S, act: fn(S?) -> nil) -> Report",
+      "doc": "Run a policy against a pretend clock, to see whether it keeps up before\nit drives anything. latency gives how long each call takes, by its\nnumber, so measured times can be replayed. On every tick act is given\nthe step to run, or missing when there is none and the robot has to hold.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 495
+    },
+    {
+      "name": "Policy",
+      "kind": "type",
+      "signature": "type Policy = {about: Json, channels_first: bool, joints: str[], key: str, socket: Socket, url: str}",
+      "doc": "A policy served by openpi, from [openpi]. joints names the actions in the\norder the policy gives them, and about is what the server said of itself.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 561
+    },
+    {
+      "name": "Answer",
+      "kind": "type",
+      "signature": "type Answer = {rest: Json, steps: Json, took: num[s]}",
+      "doc": "One reply to [ask]. steps is an object of columns named by the policy's\njoints, so `as Table[Step]` makes it a chunk of actions. took is the time\nfrom sending to having the reply, and rest is whatever else came back.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 573
+    },
+    {
+      "name": "openpi",
+      "kind": "fn",
+      "signature": "fn openpi(url: str, joints: str[], key: str = \"\", channels_first: bool = true) -> Policy",
+      "doc": "Connect to an openpi policy server, such as \"ws://192.168.1.20:8000\". The\nserver does not name its actions, so joints does, in the order of the\nrobot the policy was trained on.\n\nImages go channels first, the one order that openpi's ALOHA, DROID and\nLIBERO policies all take. Turn channels_first off for a policy of your own\nthat wants them last.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 582
+    },
+    {
+      "name": "ask",
+      "kind": "fn",
+      "signature": "fn ask[O](p: Policy, seen: O, deadline: num[s] = 10) -> Answer?",
+      "doc": "Send one observation and wait for the actions. An observation is a record\nwith the names the policy was trained on, quoted when they hold a slash,\nand its values are images, numbers, lists of numbers and text.\n\nThe answer is missing when the deadline passes first, because a robot has\nto carry on without it. A reply with the wrong number of joints or a\nnumber that is not finite is an error. A server compiles its model on the\nfirst call, so give that one a minute or two.\n\nNothing here moves a robot. It gives back numbers.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 604
+    },
+    {
+      "name": "hang_up",
+      "kind": "fn",
+      "signature": "fn hang_up(p: Policy) -> nil",
+      "doc": "End the conversation. The next [ask] opens a new one.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 613
+    },
+    {
+      "name": "Drive",
+      "kind": "type",
+      "signature": "type Drive = {asked: num, late: num, skipped: num, starved: num, ticks: num, took: num[s][]}",
+      "doc": "What happened in a [drive]. ticks, asked, late and starved count as they\ndo in a [Report]. skipped counts the ticks that passed while observe or\nact was still busy, and took holds how long each answer needed.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 620
+    },
+    {
+      "name": "drive",
+      "kind": "fn",
+      "signature": "fn drive[O, S](ticks: num, plan: Schedule, p: Policy, observe: fn(num) -> O, read: fn(Json) -> Table[S], blend: fn(S, S) -> S, act: fn(S?) -> nil) -> Drive",
+      "doc": "Run a policy on the real clock. The policy thinks in the background while\nthe steps it already gave go on. On every tick act is given the step to\nrun, or missing when there is none and the robot has to hold.\n\nread turns a reply into steps, as `fn(raw: Json) => raw as Table[Step]`\ndoes. An answer that needs more time than the plan's deadline is dropped.\nWhen the policy fails, act is given missing once more before the program\nstops.\n\nUse [ask] once first, because a server compiles its model on that call. To\ntry a plan with nothing connected, give took to [rehearse].",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 633
+    }
+  ],
+  "uses": [
+    "math"
+  ],
+  "native": true
+}

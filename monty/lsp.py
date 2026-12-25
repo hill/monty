@@ -58,6 +58,10 @@ def _recv_label(t) -> str:
         return "Map[K, V]"
     if isinstance(t, T.SetT):
         return "Set[T]"
+    if isinstance(t, T.TableT):
+        return "Table[T]"
+    if isinstance(t, T.ColumnT):
+        return "Column[T]"
     if t == STR:
         return "str"
     name = getattr(t, "name", "")

@@ -2,7 +2,7 @@
 check/load split that keeps linting free of side effects."""
 
 import pytest
-from conftest import errors_in, run_main
+from conftest import errors_in, run_main, write
 
 from monty.errors import MontyError
 from monty.format import format_source
@@ -243,3 +243,10 @@ def test_record_fields_holding_functions_are_callable(run):
         "ops.double(4)"
     )
     assert run(src) == 8.0
+
+
+def test_a_package_converts_with_its_own_types(tmp_path):
+    """The caller has a type of the same name, and it is the wrong one."""
+    write(tmp_path, "shop.mt", "type Row = {a: num}\nfn load(j: Json) -> Row {\n  return j as Row\n}\n")
+    source = 'use "./shop"\ntype Row = {b: str}\nshop.load(json_text("{\\"a\\": 1}"))'
+    assert run_main(tmp_path, source) == {"a": 1}

@@ -8,7 +8,8 @@ import re
 from . import ast as A
 from . import types as T
 from .errors import MontyError
-from .values import MISSING, Duration, JsonValue, pretty
+from .table import Column, Table, pack
+from .values import MISSING, Duration, JsonValue, MontyMap, pretty
 
 _interp = None
 
@@ -153,6 +154,57 @@ def _to_list(value, t: T.ListT, path: str, scope, field):
     return out, issues
 
 
+def table_rows(value):
+    """The rows of a table however it was written down, as a list of
+    records or as a record of equal columns, or None for anything else."""
+    if isinstance(value, Table):
+        return list(value)
+    if (
+        isinstance(value, dict)
+        and all(isinstance(c, list) for c in value.values())
+        and len({len(c) for c in value.values()}) == 1
+    ):
+        return [dict(zip(value, row)) for row in zip(*value.values())]
+    return value if isinstance(value, list) else None
+
+
+def _to_table(value, t: T.TableT, path: str, scope, field):
+    rows = table_rows(value)
+    if rows is None:
+        return MISSING, [(path, "wanted a list of rows, or an object of columns of one length")]
+    out, issues = _to_list(rows, t, path, scope, field)
+    if issues:
+        return MISSING, issues
+    made = Table.of_rows(out)
+    made.wanted = {name for name, _ in t.elem.fields}
+    return made, []
+
+
+def _to_quantity(value, t: T.QuantityT, path: str, scope, field):
+    return _to_num(value, path)
+
+
+def _to_column(value, t: T.ColumnT, path: str, scope, field):
+    items = list(value) if isinstance(value, Column) else value
+    out, issues = _to_list(items, t, path, scope, field)
+    return Column(pack(out)) if not issues else MISSING, issues
+
+
+def _to_map(value, t: T.MapT, path: str, scope, field):
+    """An object whose keys are data, where a record's are known ahead."""
+    if isinstance(value, MontyMap):
+        value = value.items
+    if not isinstance(value, dict):
+        return MISSING, [(path, f"wanted an object, got {pretty(value)}")]
+    out, issues = {}, []
+    for name, item in value.items():
+        key, key_issues = convert(name, t.key, _join(path, str(name)))
+        got, item_issues = convert(item, t.value, _join(path, str(name)))
+        out[key] = got
+        issues.extend(key_issues + item_issues)
+    return MontyMap(out), issues
+
+
 def _to_record(value, t: T.RecordT, path: str, scope=None, field=None):
     """A record is its own scope. Its predicates read its own fields, so
     an enclosing scope and field name stop here."""
@@ -207,6 +259,10 @@ _BY_SHAPE = {
     T.UnionT: _to_union,
     T.LitT: _to_lit,
     T.ListT: _to_list,
+    T.MapT: _to_map,
+    T.TableT: _to_table,
+    T.ColumnT: _to_column,
+    T.QuantityT: _to_quantity,
     T.RecordT: _to_record,
 }
 
@@ -279,6 +335,8 @@ def _field_schema(t: T.Type) -> dict:
         return {"enum": [m.value for m in t.members]}
     if isinstance(t, T.LitT):
         return {"const": t.value}
+    if isinstance(t, T.QuantityT):
+        return {"type": "number", "description": f"in {T.pretty_type(t)[4:-1]}"}
     if isinstance(t, T.ListT):
         return {"type": "array", "items": _field_schema(t.elem)}
     if isinstance(t, T.RecordT):

@@ -50,6 +50,11 @@ def test_an_unknown_doc_reference_fails_with_the_closest_name():
     assert found[0].hint == "[mean]"
 
 
+def test_a_unit_or_an_index_in_an_example_is_not_a_reference():
+    source = "## Turns.\n##\n##     let a = xs[i] as num[deg]\nfn turn(x: num) -> num { return x }"
+    assert diags(source) == []
+
+
 def test_markdown_links_are_not_references():
     assert diags("## See [the notes](https://example.org).\nlet n = 1") == []
 
