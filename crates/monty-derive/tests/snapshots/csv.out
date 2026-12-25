@@ -1,0 +1,25 @@
+#### Sale
+
+# What @derive(Csv) gives Sale.
+
+use "csv"
+
+let _CELLS = {sku: "str", total: "num", paid: "bool?", took: "dur", note: "str?", tags: "json"}
+
+## Every Sale in a file with a header. A cell that does not fit stops the
+## program and lists every row that has one.
+fn read_csv(path: str) -> Sale[] {
+  return csv.typed(path, _CELLS) as Sale[]
+}
+
+## Each Sale as it is read, for a file larger than memory.
+fn stream_csv(path: str) -> Stream[Sale] {
+  return csv.typed_rows(path, _CELLS).map(fn(row: Json) => row as Sale)
+}
+
+## Write a file with a header, replacing what was there, and return how many
+## rows went in.
+fn write_csv(path: str, rows: Sale[]) -> num {
+  return csv.write(path, rows)
+}
+

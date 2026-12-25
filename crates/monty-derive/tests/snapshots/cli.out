@@ -1,0 +1,78 @@
+#### Users
+
+# What @derive(Cli) gives Users.
+
+use "sys"
+
+let _GET = {about: "One person.", name: "users get", options: [
+  {help: "which one", kind: "num", name: "id"},
+]}
+
+let _ADD_ONE = {about: "Add a person.", name: "users add-one", options: [
+  {help: "what to call them", kind: "str", name: "name"},
+  {help: "", kind: "bool?", name: "admin"},
+]}
+
+let _REMOVE = {about: "", name: "users remove", options: [
+  {help: "", kind: "num", name: "id"},
+  {help: "", kind: "bool?", name: "force"},
+]}
+
+let _ALL = {about: "", name: "users all", options: [] as sys.Option[]}
+
+let _COMMANDS = [
+  {help: "One person", name: "get"},
+  {help: "Add a person", name: "add-one"},
+  {help: "", name: "remove"},
+  {help: "", name: "all"},
+]
+
+## Run the operation a command line names against the Users that is provided,
+## and print what it gives back.
+fn cli(args: str[] = sys.args()) -> nil {
+  let chosen = sys.choose("users", "Look after the people who use the thing.", _COMMANDS, args)
+  if chosen == "get" {
+    _run_get(args[1:])
+  }
+  if chosen == "add-one" {
+    _run_add_one(args[1:])
+  }
+  if chosen == "remove" {
+    _run_remove(args[1:])
+  }
+  if chosen == "all" {
+    _run_all(args[1:])
+  }
+}
+
+fn _run_get(args: str[]) -> nil {
+  let found, issues = sys.flags(_GET, args) as {id: num}
+  if found == missing {
+    fail(sys.misuse(_GET, issues))
+  }
+  print(Users.get(found.id))
+}
+
+fn _run_add_one(args: str[]) -> nil {
+  let found, issues = sys.flags(_ADD_ONE, args) as {name: str, admin: bool = false}
+  if found == missing {
+    fail(sys.misuse(_ADD_ONE, issues))
+  }
+  print(Users.add_one({name: found.name, admin: found.admin} as Draft))
+}
+
+fn _run_remove(args: str[]) -> nil {
+  let found, issues = sys.flags(_REMOVE, args) as {id: num, force: bool = false}
+  if found == missing {
+    fail(sys.misuse(_REMOVE, issues))
+  }
+  Users.remove(found.id, found.force)
+}
+
+fn _run_all(args: str[]) -> nil {
+  sys.flags(_ALL, args)
+  for item in Users.all() {
+    print(item)
+  }
+}
+

@@ -1,0 +1,184 @@
+#### Users
+
+# What @derive(Http) gives Users.
+
+use "http"
+
+## Answer one request with the Users that is provided. A request that does
+## not fit is a 400 listing every issue.
+fn handle(request: http.Request) -> http.Response {
+  return http.dispatch(request, [
+    http.route("GET /users/{id}", _answer_get),
+    http.route("GET /users", _answer_list),
+    http.route("POST /users", _answer_add),
+    http.route("PUT /users/{id}", _answer_rename),
+    http.route("DELETE /users/{id}", _answer_remove),
+    http.route("GET /users/{id}/visits", _answer_visits),
+  ])
+}
+
+## Answer requests until ctrl-c. Only this machine can reach it unless host
+## says otherwise, and "0.0.0.0" opens it to the network.
+fn serve(port: num, host: str = "127.0.0.1") -> nil {
+  http.serve(port, handle, host)
+}
+
+## The Users that a server at this address answers for.
+##
+##     provide Users.client("http://127.0.0.1:8080") { ... }
+layer client(base: str): Users {
+  fn get(id: num) -> User? {
+    return http.call("GET", "${base}/users/${http.encode(id)}") as User?
+  }
+
+  fn list(q: str?, limit: num = 20, roles: str[] = []) -> User[] {
+    return http.call("GET", "${base}/users${http.search({q: q, limit: limit, roles: roles})}") as User[]
+  }
+
+  fn add(draft: Draft) -> User {
+    return http.call("POST", "${base}/users", json_of(draft)) as User
+  }
+
+  fn rename(id: num, draft: Draft) -> User {
+    return http.call("PUT", "${base}/users/${http.encode(id)}", json_of(draft)) as User
+  }
+
+  fn remove(id: num) -> nil {
+    http.call("DELETE", "${base}/users/${http.encode(id)}")
+  }
+
+  fn visits(id: num) -> Stream[num] {
+    return http.events("${base}/users/${http.encode(id)}/visits").map(fn(line: str) => json_text(line) as num)
+  }
+}
+
+let _GET_SPEC = {operationId: "get", summary: "One person", parameters: [
+  json_of({name: "id", in: "path", required: true, description: "which one", schema: {type: "number"}}),
+], responses: {"200": {description: "Done", content: {"application/json": {schema: {"$ref": "#/components/schemas/User"}}}}, "404": {description: "There is none"}, "400": {description: "What did not fit, as a list of issues"}}}
+
+let _LIST_SPEC = {operationId: "list", summary: "Everyone whose name holds some text", parameters: [
+  json_of({name: "q", in: "query", required: false, schema: {type: "string"}}),
+  json_of({name: "limit", in: "query", required: false, schema: {type: "number", default: 20}}),
+  json_of({name: "roles", in: "query", required: false, schema: {type: "array", items: {type: "string"}}}),
+], responses: {"200": {description: "Done", content: {"application/json": {schema: {type: "array", items: {"$ref": "#/components/schemas/User"}}}}}, "400": {description: "What did not fit, as a list of issues"}}}
+
+let _ADD_SPEC = {operationId: "add", requestBody: {required: true, content: {"application/json": {schema: {"$ref": "#/components/schemas/Draft"}}}}, responses: {"200": {description: "Done", content: {"application/json": {schema: {"$ref": "#/components/schemas/User"}}}}, "400": {description: "What did not fit, as a list of issues"}}}
+
+let _RENAME_SPEC = {operationId: "rename", parameters: [
+  json_of({name: "id", in: "path", required: true, schema: {type: "number"}}),
+], requestBody: {required: true, content: {"application/json": {schema: {"$ref": "#/components/schemas/Draft"}}}}, responses: {"200": {description: "Done", content: {"application/json": {schema: {"$ref": "#/components/schemas/User"}}}}, "400": {description: "What did not fit, as a list of issues"}}}
+
+let _REMOVE_SPEC = {operationId: "remove", parameters: [
+  json_of({name: "id", in: "path", required: true, schema: {type: "number"}}),
+], responses: {"204": {description: "Done"}, "400": {description: "What did not fit, as a list of issues"}}}
+
+let _VISITS_SPEC = {operationId: "visits", parameters: [
+  json_of({name: "id", in: "path", required: true, schema: {type: "number"}}),
+], responses: {"200": {description: "Done", content: {"text/event-stream": {schema: {type: "number"}}}}, "400": {description: "What did not fit, as a list of issues"}}}
+
+let _USER_SCHEMA = {type: "object", properties: {id: {type: "number"}, name: {type: "string", minLength: 1}, role: {enum: ["admin", "member"], default: "member"}, boss: {type: "number"}}, required: ["id", "name"]}
+
+let _DRAFT_SCHEMA = {type: "object", properties: {name: {type: "string", minLength: 1}}, required: ["name"]}
+
+## The OpenAPI description of this service.
+fn openapi() -> Json {
+  return json_of({openapi: "3.1.0", info: {title: "Users", version: "1", description: "The people who use the thing."}, paths: {"/users/{id}": {get: _GET_SPEC, put: _RENAME_SPEC, delete: _REMOVE_SPEC}, "/users": {get: _LIST_SPEC, post: _ADD_SPEC}, "/users/{id}/visits": {get: _VISITS_SPEC}}, components: {schemas: {User: _USER_SCHEMA, Draft: _DRAFT_SCHEMA}}})
+}
+
+fn _answer_get(request: http.Request) -> http.Response {
+  let found, issues = http.input(request, {id: "num"}) as {id: num}
+  if found == missing {
+    return http.invalid(issues)
+  }
+  return http.found(Users.get(found.id))
+}
+
+fn _answer_list(request: http.Request) -> http.Response {
+  let found, issues = http.input(request, {q: "str?", limit: "num?", roles: "str[]?"}) as {q: str?, limit: num = 20, roles: str[]?}
+  if found == missing {
+    return http.invalid(issues)
+  }
+  return http.json(Users.list(found.q, found.limit, found.roles ?? []))
+}
+
+fn _answer_add(request: http.Request) -> http.Response {
+  let found, issues = http.input(request, {draft: "body"}) as {draft: Draft}
+  if found == missing {
+    return http.invalid(issues)
+  }
+  return http.json(Users.add(found.draft))
+}
+
+fn _answer_rename(request: http.Request) -> http.Response {
+  let found, issues = http.input(request, {id: "num", draft: "body"}) as {id: num, draft: Draft}
+  if found == missing {
+    return http.invalid(issues)
+  }
+  return http.json(Users.rename(found.id, found.draft))
+}
+
+fn _answer_remove(request: http.Request) -> http.Response {
+  let found, issues = http.input(request, {id: "num"}) as {id: num}
+  if found == missing {
+    return http.invalid(issues)
+  }
+  Users.remove(found.id)
+  return http.empty()
+}
+
+fn _answer_visits(request: http.Request) -> http.Response {
+  let found, issues = http.input(request, {id: "num"}) as {id: num}
+  if found == missing {
+    return http.invalid(issues)
+  }
+  return http.feed(Users.visits(found.id))
+}
+
+#### Pages
+
+# What @derive(Http) gives Pages.
+
+use "http"
+use "http" as http_
+
+## Answer one request with the Pages that is provided. A request that does
+## not fit is a 400 listing every issue.
+fn handle(request: http.Request) -> http.Response {
+  return http.dispatch(request, [
+    http.route("GET /fetch", _answer_fetch),
+  ])
+}
+
+## Answer requests until ctrl-c. Only this machine can reach it unless host
+## says otherwise, and "0.0.0.0" opens it to the network.
+fn serve(port: num, host: str = "127.0.0.1") -> nil {
+  http.serve(port, handle, host)
+}
+
+## The Pages that a server at this address answers for.
+##
+##     provide Pages.client("http://127.0.0.1:8080") { ... }
+layer client(base_: str): Pages {
+  fn fetch(http: str, base: str) -> str {
+    return http_.call("GET", "${base_}/fetch${http_.search({http: http, base: base})}") as str
+  }
+}
+
+let _FETCH_SPEC = {operationId: "fetch", parameters: [
+  json_of({name: "http", in: "query", required: true, schema: {type: "string"}}),
+  json_of({name: "base", in: "query", required: true, schema: {type: "string"}}),
+], responses: {"200": {description: "Done", content: {"application/json": {schema: {type: "string"}}}}, "400": {description: "What did not fit, as a list of issues"}}}
+
+## The OpenAPI description of this service.
+fn openapi() -> Json {
+  return json_of({openapi: "3.1.0", info: {title: "Pages", version: "1"}, paths: {"/fetch": {get: _FETCH_SPEC}}})
+}
+
+fn _answer_fetch(request: http.Request) -> http.Response {
+  let found, issues = http.input(request, {http: "str", base: "str"}) as {http: str, base: str}
+  if found == missing {
+    return http.invalid(issues)
+  }
+  return http.json(Pages.fetch(found.http, found.base))
+}
+

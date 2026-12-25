@@ -1,0 +1,31 @@
+#### Greet
+
+# What @derive(Args) gives Greet.
+
+use "sys"
+
+let _OPTIONS = [
+  {help: "who to greet", kind: "str", name: "name"},
+  {help: "how often to say it (default 1)", kind: "num?", name: "times"},
+  {help: "in capitals", kind: "bool?", name: "loud"},
+  {help: "", kind: "str[]", name: "skip"},
+  {help: "(default warm)", kind: "str?", name: "style"},
+]
+
+let _COMMAND = {about: "Say hello, as often as you like.", name: "greet", options: _OPTIONS}
+
+## The Greet a command line describes. A line that does not fit stops the
+## program and says how to use it.
+fn parse(args: str[] = sys.args()) -> Greet {
+  let found, issues = sys.flags(_COMMAND, args) as Greet
+  if found == missing {
+    fail(sys.misuse(_COMMAND, issues))
+  }
+  return found
+}
+
+## What --help prints.
+fn usage() -> str {
+  return sys.usage(_COMMAND)
+}
+

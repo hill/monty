@@ -1,0 +1,146 @@
+#### Order
+
+# What @derive(Gen) gives Order.
+
+let _UNIT = uniform(0, 1)
+
+# Letters, and the characters that quoting and escaping get wrong.
+let _LETTERS = "abcdefghijklmnop XYZ 019 ,;'\"\\<&%\né".chars()
+
+## One made-up Order.
+fn draw() -> Order {
+  for _ in range(1000) {
+    let id = _whole(1, 1000)
+    let lines = _many(1, 5, fn() -> {sku: str, count: num} => {sku: _text(3, 15), count: _whole(1, 1000)})
+    let note = _maybe(fn() -> str => _text(0, 12))
+    let paid = _chance(0.5)
+    let status = _pick(["new", "paid"])
+    let took = _whole(0, 3599) * 1s
+    let total = _number(0, 1000)
+    let made = {id: id, lines: lines, note: note, paid: paid, status: status, took: took, total: total} as? Order
+    if made != missing {
+      return made
+    }
+  }
+  fail("no Order fits its own constraints in 1000 tries")
+}
+
+## Made-up values of Order, each of which fits its constraints.
+fn gen() -> Dist[Order] {
+  return choice(range(500).map(fn(_: num) => draw()))
+}
+
+fn _chance(odds: num) -> bool => sample(_UNIT) < odds
+
+# The ends turn up more often than chance would have it, since that is
+# where the mistakes are.
+fn _number(low: num, high: num) -> num {
+  if _chance(0.1) {
+    return low
+  }
+  if _chance(0.1) {
+    return high
+  }
+  return low + sample(_UNIT) * (high - low)
+}
+
+fn _whole(low: num, high: num) -> num => min(high, floor(_number(low, high + 1)))
+
+fn _pick[T](options: T[]) -> T => options[_whole(0, len(options) - 1)]
+
+fn _many[T](low: num, high: num, make: fn() -> T) -> T[] => range(_whole(low, high)).map(fn(_: num) => make())
+
+fn _maybe[T](make: fn() -> T) -> T? {
+  if _chance(0.25) {
+    return missing
+  }
+  return make()
+}
+
+fn _text(low: num, high: num) -> str => _many(low, high, fn() -> str => _pick(_LETTERS)).join("")
+
+#### Tree
+
+# What @derive(Gen) gives Tree.
+
+let _UNIT = uniform(0, 1)
+
+# Letters, and the characters that quoting and escaping get wrong.
+let _LETTERS = "abcdefghijklmnop XYZ 019 ,;'\"\\<&%\né".chars()
+
+## One made-up Tree.
+fn draw() -> Tree {
+  for _ in range(1000) {
+    let made = {kids: [], name: _text(0, 3)} as? Tree
+    if made != missing {
+      return made
+    }
+  }
+  fail("no Tree fits its own constraints in 1000 tries")
+}
+
+## Made-up values of Tree, each of which fits its constraints.
+fn gen() -> Dist[Tree] {
+  return choice(range(500).map(fn(_: num) => draw()))
+}
+
+fn _chance(odds: num) -> bool => sample(_UNIT) < odds
+
+# The ends turn up more often than chance would have it, since that is
+# where the mistakes are.
+fn _number(low: num, high: num) -> num {
+  if _chance(0.1) {
+    return low
+  }
+  if _chance(0.1) {
+    return high
+  }
+  return low + sample(_UNIT) * (high - low)
+}
+
+fn _whole(low: num, high: num) -> num => min(high, floor(_number(low, high + 1)))
+
+fn _pick[T](options: T[]) -> T => options[_whole(0, len(options) - 1)]
+
+fn _many[T](low: num, high: num, make: fn() -> T) -> T[] => range(_whole(low, high)).map(fn(_: num) => make())
+
+fn _text(low: num, high: num) -> str => _many(low, high, fn() -> str => _pick(_LETTERS)).join("")
+
+#### Die
+
+# What @derive(Gen) gives Die.
+
+let _UNIT = uniform(0, 1)
+
+## One made-up Die.
+fn draw() -> Die {
+  for _ in range(1000) {
+    let made = _whole(1, 6) as? Die
+    if made != missing {
+      return made
+    }
+  }
+  fail("no Die fits its own constraints in 1000 tries")
+}
+
+## Made-up values of Die, each of which fits its constraints.
+fn gen() -> Dist[Die] {
+  return choice(range(500).map(fn(_: num) => draw()))
+}
+
+fn _chance(odds: num) -> bool => sample(_UNIT) < odds
+
+# The ends turn up more often than chance would have it, since that is
+# where the mistakes are.
+fn _number(low: num, high: num) -> num {
+  if _chance(0.1) {
+    return low
+  }
+  if _chance(0.1) {
+    return high
+  }
+  return low + sample(_UNIT) * (high - low)
+}
+
+fn _whole(low: num, high: num) -> num => min(high, floor(_number(low, high + 1)))
+

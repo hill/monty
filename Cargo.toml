@@ -9,6 +9,7 @@ edition = "2021"
 [workspace.dependencies]
 monty-syntax = { path = "crates/monty-syntax" }
 monty-check = { path = "crates/monty-check" }
+monty-derive = { path = "crates/monty-derive" }
 monty-vm = { path = "crates/monty-vm" }
 monty-std = { path = "crates/monty-std" }
 

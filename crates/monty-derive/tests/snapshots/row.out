@@ -1,0 +1,153 @@
+#### Order
+
+# What @derive(Row) gives Order.
+
+use "sqlite"
+
+## Make the orders table, unless it is already there.
+fn create(db: sqlite.Db) -> nil {
+  let columns = [
+    "id integer primary key",
+    "sku text not null",
+    "total real not null",
+    "status text not null default 'new'",
+    "gift boolean not null default 0",
+    "tags json text not null",
+    "note text",
+    "extra json text not null",
+  ]
+  db.run("create table if not exists orders (${columns.join(", ")})")
+}
+
+## Store an Order and give it back as the table now holds it, with any key
+## the database chose.
+fn insert(db: sqlite.Db, row: Order) -> Order {
+  db.execute("insert into orders (id, sku, total, status, gift, tags, note, extra) values (:id, :sku, :total, :status, :gift, :tags, :note, :extra)", {...row, extra: json_of(row.extra).text()})
+  return db.first("select id, sku, total, status, gift, tags, note, extra from orders where rowid = last_insert_rowid()") as Order
+}
+
+## Store many at once and return how many that was. Either all of them land
+## or none do.
+fn insert_all(db: sqlite.Db, rows: Order[]) -> num {
+  return db.insert_all("orders", rows.map(fn(row: Order) => {...row, extra: json_of(row.extra).text()}))
+}
+
+## Every Order in the table.
+fn all(db: sqlite.Db) -> Order[] {
+  return db.all("select id, sku, total, status, gift, tags, note, extra from orders") as Order[]
+}
+
+## The Order with this id, or missing when there is none.
+fn find(db: sqlite.Db, id: num) -> Order? {
+  return db.one("select id, sku, total, status, gift, tags, note, extra from orders where id = :id", {id: id}) as Order?
+}
+
+## Replace the Order that has this one's id, and say whether there was one.
+fn update(db: sqlite.Db, row: Order) -> bool {
+  return db.execute("update orders set sku = :sku, total = :total, status = :status, gift = :gift, tags = :tags, note = :note, extra = :extra where id = :id", {...row, extra: json_of(row.extra).text()}) > 0
+}
+
+## Remove the Order with this id, and say whether there was one.
+fn delete(db: sqlite.Db, id: num) -> bool {
+  return db.execute("delete from orders where id = :id", {id: id}) > 0
+}
+
+## Every Order a condition holds for. Values go in the parameters, as in
+## `Order.where(db, "id = :v", {v: 1})`, and never into the text.
+fn where[P](db: sqlite.Db, condition: str, params: P) -> Order[] {
+  return db.query("select id, sku, total, status, gift, tags, note, extra from orders where ${condition}", params) as Order[]
+}
+
+#### Entry
+
+# What @derive(Row) gives Entry.
+
+use "sqlite"
+
+## Make the order table, unless it is already there.
+fn create(db: sqlite.Db) -> nil {
+  let columns = [
+    "code text primary key not null",
+    "\"group\" real not null",
+  ]
+  db.run("create table if not exists \"order\" (${columns.join(", ")})")
+}
+
+## Store an Entry and give it back as the table now holds it, with any key
+## the database chose.
+fn insert(db: sqlite.Db, row: Entry) -> Entry {
+  db.execute("insert into \"order\" (code, \"group\") values (:code, :group)", row)
+  return db.first("select code, \"group\" from \"order\" where rowid = last_insert_rowid()") as Entry
+}
+
+## Store many at once and return how many that was. Either all of them land
+## or none do.
+fn insert_all(db: sqlite.Db, rows: Entry[]) -> num {
+  return db.insert_all("order", rows)
+}
+
+## Every Entry in the table.
+fn all(db: sqlite.Db) -> Entry[] {
+  return db.all("select code, \"group\" from \"order\"") as Entry[]
+}
+
+## The Entry with this code, or missing when there is none.
+fn find(db: sqlite.Db, code: str) -> Entry? {
+  return db.one("select code, \"group\" from \"order\" where code = :code", {code: code}) as Entry?
+}
+
+## Replace the Entry that has this one's code, and say whether there was one.
+fn update(db: sqlite.Db, row: Entry) -> bool {
+  return db.execute("update \"order\" set \"group\" = :group where code = :code", row) > 0
+}
+
+## Remove the Entry with this code, and say whether there was one.
+fn delete(db: sqlite.Db, code: str) -> bool {
+  return db.execute("delete from \"order\" where code = :code", {code: code}) > 0
+}
+
+## Every Entry a condition holds for. Values go in the parameters, as in
+## `Entry.where(db, "code = :v", {v: 1})`, and never into the text.
+fn where[P](db: sqlite.Db, condition: str, params: P) -> Entry[] {
+  return db.query("select code, \"group\" from \"order\" where ${condition}", params) as Entry[]
+}
+
+#### Reading
+
+# What @derive(Row) gives Reading.
+
+use "sqlite"
+
+## Make the readings table, unless it is already there.
+fn create(db: sqlite.Db) -> nil {
+  let columns = [
+    "at real not null",
+    "value real not null",
+  ]
+  db.run("create table if not exists readings (${columns.join(", ")})")
+}
+
+## Store a Reading and give it back as the table now holds it, with any key
+## the database chose.
+fn insert(db: sqlite.Db, row: Reading) -> Reading {
+  db.execute("insert into readings (at, value) values (:at, :value)", row)
+  return db.first("select at, value from readings where rowid = last_insert_rowid()") as Reading
+}
+
+## Store many at once and return how many that was. Either all of them land
+## or none do.
+fn insert_all(db: sqlite.Db, rows: Reading[]) -> num {
+  return db.insert_all("readings", rows)
+}
+
+## Every Reading in the table.
+fn all(db: sqlite.Db) -> Reading[] {
+  return db.all("select at, value from readings") as Reading[]
+}
+
+## Every Reading a condition holds for. Values go in the parameters, as in
+## `Reading.where(db, "at = :v", {v: 1})`, and never into the text.
+fn where[P](db: sqlite.Db, condition: str, params: P) -> Reading[] {
+  return db.query("select at, value from readings where ${condition}", params) as Reading[]
+}
+
