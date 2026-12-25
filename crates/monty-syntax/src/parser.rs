@@ -1,6 +1,7 @@
 use crate::ast::*;
 use crate::error::{Error, Result};
 use crate::lexer::{lex, FPiece, Tok, Token};
+use std::collections::HashMap;
 
 pub struct Parser {
     toks: Vec<Token>,
@@ -11,7 +12,34 @@ pub struct Parser {
     /// The line of the brace that closed the last block.
     block_end: u32,
     next_id: NodeId,
+    /// How many expressions, types, patterns and statements are open.
+    nested: u32,
+    layout: Option<Layout>,
+    /// The lines of the record type read last, as `Layout::fields` holds them.
+    field_lines: Vec<u32>,
 }
+
+/// Lines the tree has no room for, which the formatter needs to put a remark
+/// back inside the brackets it was written in.
+#[derive(Debug, Default)]
+pub struct Layout {
+    /// The line each expression ends on, by id.
+    pub ends: Vec<u32>,
+    /// The line of the brace that closes the first branch of the `if`
+    /// statement at a line and column.
+    pub branches: HashMap<(u32, u32), u32>,
+    /// The line of each field and then of the closing brace, for the record
+    /// type declared under the name at a line and column.
+    pub fields: HashMap<(u32, u32), Vec<u32>>,
+}
+
+/// Everything that reads the tree recurses, so the depth of a tree is a
+/// promise about the stack.
+const MAX_NESTED: u32 = 1000;
+/// `a + b + c` leans to the left, one level deeper with every operator.
+const MAX_CHAIN: u32 = 50_000;
+/// The names that carry on the expression before them.
+pub(crate) const INFIX_WORDS: &[&str] = &["to", "near", "within", "where"];
 
 fn show(tok: &Tok) -> String {
     match tok {
@@ -34,7 +62,7 @@ impl Parser {
 
     /// Ids continue from `next_id`, so several parses can share one id space.
     pub fn from_id(toks: Vec<Token>, next_id: NodeId) -> Self {
-        Parser { toks, pos: 0, depth: 0, loops: 0, block_end: 0, next_id }
+        Parser { toks, pos: 0, depth: 0, loops: 0, block_end: 0, next_id, nested: 0, layout: None, field_lines: Vec::new() }
     }
 
     pub fn next_id(&self) -> NodeId {
@@ -92,22 +120,35 @@ impl Parser {
         hit
     }
 
+    /// Whether the next token sits on the line the last one ended on.
+    fn same_line(&self) -> bool {
+        self.pos > 0 && self.line() == self.toks[self.pos - 1].end
+    }
+
     fn at_soft(&self, word: &str) -> bool {
         matches!(&self.peek().tok, Tok::Name(n) if n == word)
     }
 
     /// A soft keyword that opens a declaration: a name has to follow it on
-    /// the same line, which no expression allows.
+    /// the same line, which no expression allows unless that name is itself
+    /// an operator, as in `layer to 3`, or opens the `needs` of a signature
+    /// that ends in one.
     fn at_soft_head(&self, word: &str) -> bool {
         self.at_soft(word)
-            && matches!(self.peek_at(1).tok, Tok::Name(_))
+            && matches!(&self.peek_at(1).tok, Tok::Name(n) if n != "needs" && !INFIX_WORDS.contains(&n.as_str()))
             && self.peek_at(1).line == self.line()
+    }
+
+    /// A soft keyword that opens a block. A brace on the next line is a record,
+    /// and the word before it a name.
+    fn at_soft_block(&self, word: &str) -> bool {
+        self.at_soft(word) && self.op_at(1, "{") && self.peek_at(1).line == self.line()
     }
 
     /// A soft keyword that extends the expression before it, so it has to
     /// sit on that expression's line.
     fn at_infix(&self, word: &str) -> bool {
-        self.at_soft(word) && self.pos > 0 && self.line() == self.toks[self.pos - 1].line
+        self.at_soft(word) && self.same_line()
     }
 
     fn fail<T>(&self, message: impl Into<String>) -> Result<T> {
@@ -157,7 +198,34 @@ impl Parser {
 
     fn mk(&mut self, pos: Pos, kind: ExprKind) -> Expr {
         self.next_id += 1;
+        if let Some(layout) = &mut self.layout {
+            layout.ends.resize(self.next_id as usize, 0);
+            layout.ends.push(self.toks[self.pos.clamp(1, self.toks.len()) - 1].end);
+        }
         Expr { id: self.next_id, pos, kind }
+    }
+
+    /// Runs one level of the grammar. An error ends the parse, so only a
+    /// level that succeeds has to be counted out again.
+    fn nest<T>(&mut self, level: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        self.nested += 1;
+        if self.nested > MAX_NESTED {
+            return Err(Error::new(format!("this nests more than {MAX_NESTED} levels deep"), self.line())
+                .hint("give an inner part a name of its own"));
+        }
+        let out = level(self)?;
+        self.nested -= 1;
+        Ok(out)
+    }
+
+    /// Counts one more operator onto a chain.
+    fn link(&self, chain: &mut u32) -> Result<()> {
+        *chain += 1;
+        if *chain > MAX_CHAIN {
+            return Err(Error::new(format!("one expression chains more than {MAX_CHAIN} operators"), self.line())
+                .hint("put the values in a list, or name a part of it"));
+        }
+        Ok(())
     }
 
     // ── statements ─────────────────────────────────────────────────────
@@ -210,6 +278,10 @@ impl Parser {
     }
 
     fn statement(&mut self) -> Result<Stmt> {
+        self.nest(Self::statement_inner)
+    }
+
+    fn statement_inner(&mut self) -> Result<Stmt> {
         let doc = self.doc();
         let attrs = self.attributes()?;
         let mut stmt = self.bare_statement()?;
@@ -261,9 +333,18 @@ impl Parser {
                         .hint("a bound only means something where the body can use it"));
                 }
                 self.expect_op("=")?;
-                StmtKind::Type { name, tyvars: tyvars.names, ty: self.type_expr()? }
+                self.field_lines.clear();
+                let ty = self.type_expr()?;
+                if let Some(layout) = &mut self.layout {
+                    layout.fields.insert((pos.line, pos.col), std::mem::take(&mut self.field_lines));
+                }
+                StmtKind::Type { name, tyvars: tyvars.names, ty }
             }
-            Tok::Kw("foreign") => self.foreign()?,
+            Tok::Kw("foreign") => {
+                let kind = self.foreign()?;
+                pos.end = self.toks[self.pos - 1].line;
+                kind
+            }
             Tok::Kw("native") => return self.native(),
             Tok::Kw("use") => self.use_stmt()?,
             Tok::Kw("test") => {
@@ -287,7 +368,7 @@ impl Parser {
             }
             Tok::Kw("assert") => {
                 self.pos += 1;
-                if self.at_soft("fails") && self.op_at(1, "{") {
+                if self.at_soft_block("fails") {
                     self.pos += 1;
                     let body = self.block()?;
                     pos.end = self.block_end;
@@ -334,7 +415,7 @@ impl Parser {
                 self.pos += 1;
                 StmtKind::Return(if self.block_ends() { None } else { Some(self.expression()?) })
             }
-            _ if (self.at_soft("before") || self.at_soft("after")) && self.op_at(1, "{") => {
+            _ if self.at_soft_block("before") || self.at_soft_block("after") => {
                 let before = self.at_soft("before");
                 self.pos += 1;
                 self.top_level(pos.line, if before { "'before'" } else { "'after'" })?;
@@ -527,11 +608,18 @@ impl Parser {
     }
 
     fn if_stmt(&mut self) -> Result<Stmt> {
+        self.nest(Self::if_stmt_inner)
+    }
+
+    fn if_stmt_inner(&mut self) -> Result<Stmt> {
         let mut pos = self.here();
         self.pos += 1;
         let cond = self.expression()?;
         let then = self.block()?;
         pos.end = self.block_end;
+        if let Some(layout) = &mut self.layout {
+            layout.branches.insert((pos.line, pos.col), self.block_end);
+        }
         let mut other = None;
         if self.eat_kw("else") {
             if self.at_kw("if") {
@@ -667,7 +755,7 @@ impl Parser {
 
     fn ctype(&mut self, structs: &[(String, Vec<(String, CType)>)]) -> Result<CType> {
         if self.eat_kw("fn") {
-            let (params, ret) = self.csignature(structs)?;
+            let (params, ret) = self.nest(|p| p.csignature(structs))?;
             return Ok(CType::Callback(params.into_iter().map(|(_, t)| t).collect(), Box::new(ret)));
         }
         let (name, _) = self.field("a C type")?;
@@ -680,6 +768,10 @@ impl Parser {
     // ── patterns ───────────────────────────────────────────────────────
 
     fn pattern(&mut self, refutable: bool) -> Result<Pattern> {
+        self.nest(|p| p.pattern_inner(refutable))
+    }
+
+    fn pattern_inner(&mut self, refutable: bool) -> Result<Pattern> {
         let first = self.pattern_base(refutable)?;
         if refutable && self.at_kw("or") {
             let pos = first.pos;
@@ -828,6 +920,10 @@ impl Parser {
     }
 
     pub fn type_expr(&mut self) -> Result<TypeExpr> {
+        self.nest(Self::type_expr_inner)
+    }
+
+    fn type_expr_inner(&mut self) -> Result<TypeExpr> {
         let first = self.type_and()?;
         if !self.at_kw("or") {
             return Ok(first);
@@ -854,7 +950,9 @@ impl Parser {
 
     fn type_and(&mut self) -> Result<TypeExpr> {
         let mut left = self.type_constrained()?;
+        let mut chain = 0;
         while self.eat_op("&") {
+            self.link(&mut chain)?;
             left = TypeExpr::And(Box::new(left), Box::new(self.type_constrained()?));
         }
         Ok(left)
@@ -920,7 +1018,17 @@ impl Parser {
 
     fn type_postfix(&mut self) -> Result<TypeExpr> {
         let mut base = self.type_base()?;
+        let mut levels = 0;
         loop {
+            // As after an expression, a ? or [ on a fresh line is a new
+            // statement.
+            if !self.same_line() {
+                return Ok(base);
+            }
+            levels += 1;
+            if self.nested + levels > MAX_NESTED {
+                return self.fail(format!("this nests more than {MAX_NESTED} levels deep"));
+            }
             if self.eat_op("?") {
                 base = TypeExpr::Opt(Box::new(base));
             } else if self.at_op("[") && self.op_at(1, "]") {
@@ -944,9 +1052,10 @@ impl Parser {
                     self.pos += 1;
                     name = format!("{name}.{}", self.name("a type name")?.0);
                 }
-                if name == "num" && self.at_op("[") && !self.op_at(1, "]") {
+                let applied = self.at_op("[") && self.same_line() && !self.op_at(1, "]");
+                if name == "num" && applied {
                     self.unit()?
-                } else if self.at_op("[") && !self.op_at(1, "]") {
+                } else if applied {
                     self.pos += 1;
                     let mut args = vec![self.type_expr()?];
                     while self.eat_op(",") {
@@ -1027,6 +1136,7 @@ impl Parser {
 
     fn record_type(&mut self) -> Result<TypeExpr> {
         let mut fields: Vec<TypeField> = Vec::new();
+        let mut lines = Vec::new();
         while !self.at_op("}") {
             let (name, pos) = self.field("a field name")?;
             self.expect_op(":")?;
@@ -1045,8 +1155,11 @@ impl Parser {
                 return Err(Error::new(format!("field '{name}' is declared twice"), pos.line));
             }
             fields.push(TypeField { name, ty, default });
+            lines.push(pos.line);
             self.separator("}")?;
         }
+        lines.push(self.line());
+        self.field_lines = lines;
         self.pos += 1;
         Ok(TypeExpr::Record(fields))
     }
@@ -1070,10 +1183,16 @@ impl Parser {
     }
 
     pub fn expression(&mut self) -> Result<Expr> {
+        self.nest(Self::expression_inner)
+    }
+
+    fn expression_inner(&mut self) -> Result<Expr> {
         let mut left = self.or_expr()?;
+        let mut chain = 0;
         while self.at_op("|") {
             let pos = self.here();
             self.pos += 1;
+            self.link(&mut chain)?;
             let right = self.or_expr()?;
             left = self.binary(BinOp::Bar, pos, left, right);
         }
@@ -1082,9 +1201,11 @@ impl Parser {
 
     fn or_expr(&mut self) -> Result<Expr> {
         let mut left = self.and_expr()?;
+        let mut chain = 0;
         while self.at_kw("or") {
             let pos = self.here();
             self.pos += 1;
+            self.link(&mut chain)?;
             let right = self.and_expr()?;
             left = self.binary(BinOp::Or, pos, left, right);
         }
@@ -1093,9 +1214,11 @@ impl Parser {
 
     fn and_expr(&mut self) -> Result<Expr> {
         let mut left = self.conf_expr()?;
+        let mut chain = 0;
         while self.at_kw("and") {
             let pos = self.here();
             self.pos += 1;
+            self.link(&mut chain)?;
             let right = self.conf_expr()?;
             left = self.binary(BinOp::And, pos, left, right);
         }
@@ -1104,10 +1227,12 @@ impl Parser {
 
     fn conf_expr(&mut self) -> Result<Expr> {
         let mut left = self.not_expr()?;
+        let mut chain = 0;
         // An @ on a fresh line opens an attribute, not a confidence.
-        while self.at_op("@") && self.line() == self.toks[self.pos - 1].line {
+        while self.at_op("@") && self.same_line() {
             let pos = self.here();
             self.pos += 1;
+            self.link(&mut chain)?;
             let right = self.not_expr()?;
             left = self.binary(BinOp::At, pos, left, right);
         }
@@ -1117,7 +1242,7 @@ impl Parser {
     fn not_expr(&mut self) -> Result<Expr> {
         let pos = self.here();
         if self.eat_kw("not") {
-            let inner = self.not_expr()?;
+            let inner = self.nest(Self::not_expr)?;
             return Ok(self.mk(pos, ExprKind::Unary(UnOp::Not, boxed(inner))));
         }
         self.comparison()
@@ -1125,6 +1250,7 @@ impl Parser {
 
     fn comparison(&mut self) -> Result<Expr> {
         let mut left = self.bit_xor()?;
+        let mut chain = 0;
         loop {
             let pos = self.here();
             let op = match self.peek().tok {
@@ -1137,6 +1263,7 @@ impl Parser {
                 Tok::Kw("in") => BinOp::In,
                 _ if self.at_infix("near") => {
                     self.pos += 1;
+                    self.link(&mut chain)?;
                     let right = self.bit_xor()?;
                     let within = if self.at_infix("within") {
                         self.pos += 1;
@@ -1150,6 +1277,7 @@ impl Parser {
                 _ => return Ok(left),
             };
             self.pos += 1;
+            self.link(&mut chain)?;
             let right = self.bit_xor()?;
             left = self.binary(op, pos, left, right);
         }
@@ -1157,9 +1285,11 @@ impl Parser {
 
     fn bit_xor(&mut self) -> Result<Expr> {
         let mut left = self.bit_and()?;
+        let mut chain = 0;
         while self.at_op("^") {
             let pos = self.here();
             self.pos += 1;
+            self.link(&mut chain)?;
             let right = self.bit_and()?;
             left = self.binary(BinOp::BitXor, pos, left, right);
         }
@@ -1168,9 +1298,11 @@ impl Parser {
 
     fn bit_and(&mut self) -> Result<Expr> {
         let mut left = self.coalesce()?;
+        let mut chain = 0;
         while self.at_op("&") {
             let pos = self.here();
             self.pos += 1;
+            self.link(&mut chain)?;
             let right = self.coalesce()?;
             left = self.binary(BinOp::BitAnd, pos, left, right);
         }
@@ -1181,7 +1313,7 @@ impl Parser {
         let left = self.similarity()?;
         let pos = self.here();
         if self.eat_op("??") {
-            let right = self.coalesce()?;
+            let right = self.nest(Self::coalesce)?;
             return Ok(self.binary(BinOp::Coalesce, pos, left, right));
         }
         Ok(left)
@@ -1189,9 +1321,11 @@ impl Parser {
 
     fn similarity(&mut self) -> Result<Expr> {
         let mut left = self.estimate()?;
+        let mut chain = 0;
         while self.at_op("~") {
             let pos = self.here();
             self.pos += 1;
+            self.link(&mut chain)?;
             let right = self.estimate()?;
             left = self.binary(BinOp::Like, pos, left, right);
         }
@@ -1214,6 +1348,7 @@ impl Parser {
 
     fn shift(&mut self) -> Result<Expr> {
         let mut left = self.additive()?;
+        let mut chain = 0;
         loop {
             let pos = self.here();
             let op = match self.peek().tok {
@@ -1222,6 +1357,7 @@ impl Parser {
                 _ => return Ok(left),
             };
             self.pos += 1;
+            self.link(&mut chain)?;
             let right = self.additive()?;
             left = self.binary(op, pos, left, right);
         }
@@ -1229,6 +1365,7 @@ impl Parser {
 
     fn additive(&mut self) -> Result<Expr> {
         let mut left = self.multiplicative()?;
+        let mut chain = 0;
         loop {
             let pos = self.here();
             let op = match self.peek().tok {
@@ -1237,6 +1374,7 @@ impl Parser {
                 _ => return Ok(left),
             };
             self.pos += 1;
+            self.link(&mut chain)?;
             let right = self.multiplicative()?;
             left = self.binary(op, pos, left, right);
         }
@@ -1244,6 +1382,7 @@ impl Parser {
 
     fn multiplicative(&mut self) -> Result<Expr> {
         let mut left = self.unary()?;
+        let mut chain = 0;
         loop {
             let pos = self.here();
             let op = match self.peek().tok {
@@ -1253,6 +1392,7 @@ impl Parser {
                 _ => return Ok(left),
             };
             self.pos += 1;
+            self.link(&mut chain)?;
             let right = self.unary()?;
             left = self.binary(op, pos, left, right);
         }
@@ -1266,7 +1406,7 @@ impl Parser {
             _ => return self.power(),
         };
         self.pos += 1;
-        let inner = self.unary()?;
+        let inner = self.nest(Self::unary)?;
         Ok(self.mk(pos, ExprKind::Unary(op, boxed(inner))))
     }
 
@@ -1278,17 +1418,19 @@ impl Parser {
         if !self.eat_op("**") {
             return Ok(base);
         }
-        let exponent = self.unary()?;
+        let exponent = self.nest(Self::unary)?;
         Ok(self.binary(BinOp::Pow, pos, base, exponent))
     }
 
     fn postfix(&mut self) -> Result<Expr> {
         let mut node = self.primary()?;
+        let mut chain = 0;
         loop {
+            self.link(&mut chain)?;
             let pos = self.here();
             // A line that opens with ( or [ is a new statement, not the
             // tail of the one above it.
-            let same_line = self.pos > 0 && pos.line == self.toks[self.pos - 1].line;
+            let same_line = self.same_line();
             match self.peek().tok {
                 Tok::Op("(" | "[") if !same_line => return Ok(node),
                 Tok::Op("(") => {
@@ -1302,7 +1444,7 @@ impl Parser {
                         node = self.mk(pos, ExprKind::Maybe(boxed(node)));
                     }
                     let (name, pos) = self.field("a name after '.'")?;
-                    node = if self.at_op("(") {
+                    node = if self.at_op("(") && self.same_line() {
                         let (positional, named) = self.call_args()?;
                         let args = Args { positional, named, piped: Pipe::None };
                         self.mk(pos, ExprKind::Method(boxed(node), name, args))
@@ -1363,7 +1505,7 @@ impl Parser {
             path.push(self.field("a name after '.'")?);
         }
         // A bracket on the next line starts a statement of its own.
-        let brackets = self.at_op("(") && self.here().line == self.toks[self.pos - 1].line;
+        let brackets = self.at_op("(") && self.same_line();
         let (mut positional, named) = if brackets { self.call_args()? } else { (vec![], vec![]) };
         positional.insert(0, subject);
         let piped = if brackets { Pipe::Call } else { Pipe::Bare };
@@ -1500,15 +1642,28 @@ impl Parser {
     /// One `${...}`, parsed on its own with its tokens moved onto the place
     /// it occupies, so an error inside it points at the original source.
     fn interpolation(&mut self, src: &str, line: u32, col: u32) -> Result<Expr> {
-        let mut toks = lex(src).map_err(|e| Error { line, ..e })?;
+        let mut toks = lex(src).map_err(|e| Error { line: line + e.line.saturating_sub(1), ..e })?;
+        let place = |l: &mut u32, c: &mut u32| {
+            if *l == 1 {
+                *c += col - 1;
+            }
+            *l += line - 1;
+        };
         for t in &mut toks {
-            t.line = line;
-            t.col += col - 1;
+            place(&mut t.line, &mut t.col);
+            t.end += line - 1;
+            if let Tok::FStr(pieces) = &mut t.tok {
+                for piece in pieces {
+                    if let FPiece::Expr(_, l, c) = piece {
+                        place(l, c);
+                    }
+                }
+            }
         }
-        let mut sub = Parser::from_id(toks, self.next_id);
+        let mut sub = Parser { nested: self.nested, ..Parser::from_id(toks, self.next_id) };
         let expr = sub.expression()?;
         if sub.peek().tok != Tok::Eof {
-            return Err(Error::new(format!("unexpected {} in ${{}} interpolation", show(&sub.peek().tok)), line));
+            return sub.fail(format!("unexpected {} in ${{}} interpolation", show(&sub.peek().tok)));
         }
         self.next_id = sub.next_id;
         Ok(expr)
@@ -1548,7 +1703,7 @@ impl Parser {
         let ahead = |n: usize| self.toks.get(self.pos + n).map(|t| &t.tok);
         match ahead(1) {
             Some(Tok::Op("...")) => true,
-            Some(Tok::Name(_) | Tok::Str(_)) => ahead(2) == Some(&Tok::Op(":")),
+            Some(Tok::Name(_) | Tok::Str(_) | Tok::Kw(_)) => ahead(2) == Some(&Tok::Op(":")),
             _ => false,
         }
     }
@@ -1561,7 +1716,7 @@ impl Parser {
                 .hint("let d = if up { 1 } else { -1 }"));
         }
         let at = self.here();
-        let other = if self.eat_kw("if") { self.if_expr(at)? } else { self.braced_value("else")? };
+        let other = if self.eat_kw("if") { self.nest(|p| p.if_expr(at))? } else { self.braced_value("else")? };
         Ok(self.mk(pos, ExprKind::If { cond: boxed(cond), then: boxed(then), other: boxed(other) }))
     }
 
@@ -1589,6 +1744,14 @@ pub fn default_alias(path: &str) -> String {
 
 fn is_name(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
+}
+
+/// Parses and keeps the lines that only the formatter asks for.
+pub fn parse_with_layout(src: &str) -> Result<(Block, Layout)> {
+    let mut parser = Parser::new(lex(src)?);
+    parser.layout = Some(Layout::default());
+    let program = parser.program()?;
+    Ok((program, parser.layout.unwrap_or_default()))
 }
 
 pub fn parse(src: &str) -> Result<Block> {

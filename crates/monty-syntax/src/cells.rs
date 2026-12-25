@@ -34,6 +34,11 @@ fn marker(line: &str) -> Option<(CellKind, Option<String>)> {
         .then(|| (kind, Some(name.to_string())))
 }
 
+/// Whether a line reads as the start of a cell.
+pub fn is_marker(line: &str) -> bool {
+    marker(line).is_some()
+}
+
 /// What follows at least one space, or None.
 fn spaced(text: &str) -> Option<&str> {
     let rest = text.trim_start();

@@ -4,10 +4,11 @@
 //! of comments and writes each one before the first statement below it.
 
 use crate::ast::*;
-use crate::cells::{cells, CellKind};
+use crate::cells::{cells, is_marker, CellKind};
 use crate::error::{Error, Result};
 use crate::lexer::{scan, Comment, Tok};
-use crate::parser::{default_alias, parse};
+use crate::parser::{default_alias, parse_with_layout, Layout, INFIX_WORDS};
+use std::collections::HashMap;
 
 /// Loosest binding first, in the order the parser descends.
 fn tier(op: BinOp) -> u8 {
@@ -71,7 +72,12 @@ fn tail(e: &Expr) -> Tail {
         ExprKind::Unary(op, x) => unless(precedence(x) < unary_tier(*op), x),
         ExprKind::Binary(op, _, r) => {
             let (own, inner) = (tier(*op), precedence(r));
-            unless(inner < own || (inner == own && *op != BinOp::Coalesce), r)
+            let bracketed = match op {
+                BinOp::Pow => inner < UNARY,
+                BinOp::Coalesce => inner < own,
+                _ => inner <= own,
+            };
+            unless(bracketed, r)
         }
         ExprKind::Near { right, within, .. } => {
             let last = within.as_ref().unwrap_or(right);
@@ -90,6 +96,12 @@ fn ends_in_where(t: &TypeExpr) -> bool {
     }
 }
 
+/// Whether an expression ends in `|> f`, which reads on through a dot or a
+/// bracket as part of the function's name or its arguments.
+fn ends_in_name(e: &Expr) -> bool {
+    matches!(&e.kind, ExprKind::Call(_, args) | ExprKind::Method(_, _, args) if args.piped == Pipe::Bare)
+}
+
 fn is_range(e: &Expr) -> bool {
     matches!(e.kind, ExprKind::Binary(BinOp::To, ..))
 }
@@ -100,7 +112,11 @@ fn is_name(text: &str) -> bool {
 }
 
 /// A number in decimal, as many digits as it takes to read back unchanged.
+/// Infinity has no literal, so it is one too large to hold.
 pub fn number(v: f64) -> String {
+    if v.is_infinite() {
+        return if v > 0.0 { "1e999" } else { "-1e999" }.into();
+    }
     v.to_string()
 }
 
@@ -164,6 +180,8 @@ pub fn type_source(t: &TypeExpr) -> String {
         TypeExpr::App(name, args, _) => format!("{name}[{}]", joined(args, type_source)),
         TypeExpr::Quantity(factors) => quantity_source(factors),
         TypeExpr::List(inner) => format!("{}[]", suffixed(inner)),
+        // Two marks side by side would be the operator ??.
+        TypeExpr::Opt(inner) if matches!(**inner, TypeExpr::Opt(_)) => format!("({})?", type_source(inner)),
         TypeExpr::Opt(inner) => format!("{}?", suffixed(inner)),
         TypeExpr::Tuple(parts) => format!("({})", joined(parts, type_source)),
         TypeExpr::Fn(params, ret) => {
@@ -435,8 +453,9 @@ fn runs_on(before: &str, after: &str) -> bool {
     let first: String = after.chars().take_while(|c| word(*c)).collect();
     let last = before.rsplit(|c: char| !word(c)).next().unwrap_or("");
     after.starts_with(['(', '[', '@'])
-        || ["near", "to", "within", "where"].contains(&first.as_str())
+        || INFIX_WORDS.contains(&first.as_str())
         || (!first.is_empty() && ["provide", "service", "layer"].contains(&last))
+        || (after.starts_with('{') && ["before", "after", "fails"].contains(&last))
 }
 
 struct Formatter<'a> {
@@ -447,6 +466,22 @@ struct Formatter<'a> {
     /// The indent of the statement being written, for the expressions that
     /// break across lines and line their continuations up with it.
     indent: usize,
+    layout: Layout,
+    /// How many `${...}` are open. A remark written there would be read as
+    /// part of the string around it.
+    templates: u32,
+    /// Whether the statement being written is the first of its block, with no
+    /// expression above it to run on from.
+    opens_block: bool,
+    /// Whether the anonymous function with this id keeps its body on lines of
+    /// its own. Finding out renders the body, so each is asked once.
+    apart: HashMap<NodeId, bool>,
+}
+
+/// A remark on a line of its own. Beside code it may say what would open a
+/// doc comment or a cell there.
+fn remark(text: &str) -> String {
+    if text.starts_with("##") || is_marker(text) { format!("# {text}") } else { text.to_string() }
 }
 
 fn pad(indent: usize) -> String {
@@ -461,6 +496,10 @@ impl<'a> Formatter<'a> {
             next_comment: 0,
             lines: Vec::new(),
             indent: 0,
+            layout: Layout::default(),
+            templates: 0,
+            opens_block: false,
+            apart: HashMap::new(),
         }
     }
 
@@ -484,10 +523,10 @@ impl<'a> Formatter<'a> {
             Some((first, rest)) => (first, Some(rest)),
             None => (text, None),
         };
-        // The break can fall inside a template's ${...}, where a comment
-        // would become part of the string.
-        if rest.is_some() && scan(first).is_err() {
-            self.emit(comment, indent);
+        // The break can fall inside a string, where a comment would become part
+        // of it, or after a comment that already has the line.
+        if rest.is_some() && scan(first).map_or(true, |(_, comments)| !comments.is_empty()) {
+            self.emit(&remark(comment), indent);
             return self.emit(text, indent);
         }
         let rest = rest.map(|r| format!("\n{r}")).unwrap_or_default();
@@ -503,21 +542,64 @@ impl<'a> Formatter<'a> {
     }
 
     fn comments_before(&mut self, line: u32, indent: usize) {
+        if self.templates > 0 {
+            return;
+        }
         while let Some(c) = self.comments.get(self.next_comment).filter(|c| c.line < line).cloned() {
             self.blank_before(c.line);
-            self.emit(&c.text, indent);
+            self.emit(&remark(&c.text), indent);
             self.next_comment += 1;
         }
     }
 
     fn comment_at(&mut self, line: u32) -> String {
         match self.comments.get(self.next_comment) {
-            Some(c) if c.line == line => {
+            Some(c) if c.line == line && self.templates == 0 => {
                 self.next_comment += 1;
                 c.text.clone()
             }
             _ => String::new(),
         }
+    }
+
+    /// The remarks above a line inside an expression, each with the break
+    /// after it.
+    fn remarks_before(&mut self, line: u32, indent: usize) -> String {
+        let held = std::mem::take(&mut self.lines);
+        self.comments_before(line, indent);
+        let lines = std::mem::replace(&mut self.lines, held);
+        lines.iter().map(|l| format!("{l}\n")).collect()
+    }
+
+    /// The line an expression ends on, or 0 when its source is not at hand.
+    fn end_of(&self, e: &Expr) -> u32 {
+        self.layout.ends.get(e.id as usize).copied().unwrap_or(0)
+    }
+
+    /// Items on lines of their own between a pair of brackets, each row
+    /// starting on a source line, with the remarks that stood among them.
+    fn rows(&mut self, items: &[(String, &Expr)], end: u32) -> Result<String> {
+        self.indent += 1;
+        let inner = pad(self.indent);
+        let mut out = String::from("\n");
+        let mut rest = items;
+        while let Some((_, first)) = rest.first() {
+            let line = first_line(first);
+            let same = rest.iter().take_while(|(_, x)| first_line(x) == line).count();
+            out += &self.remarks_before(line, self.indent);
+            let mut row = Vec::new();
+            for (label, x) in &rest[..same] {
+                row.push(label.clone() + &self.expr(x)?);
+            }
+            let row = row.join(", ");
+            let beside = if row.contains('\n') { String::new() } else { self.comment_at(line) };
+            let gap = if beside.is_empty() { "" } else { "  " };
+            out += &format!("{inner}{row},{gap}{beside}\n");
+            rest = &rest[same..];
+        }
+        out += &self.remarks_before(end, self.indent);
+        self.indent -= 1;
+        Ok(out + &pad(self.indent))
     }
 
     fn program(mut self, statements: &[Stmt]) -> Result<String> {
@@ -529,7 +611,11 @@ impl<'a> Formatter<'a> {
     // ── statements ─────────────────────────────────────────────────────
 
     fn block(&mut self, statements: &[Stmt], indent: usize) -> Result<()> {
-        statements.iter().try_for_each(|s| self.statement(s, indent))
+        for (i, s) in statements.iter().enumerate() {
+            self.opens_block = i == 0;
+            self.statement(s, indent)?;
+        }
+        Ok(())
     }
 
     /// The lines a block renders to, for a block that sits inside an
@@ -581,7 +667,7 @@ impl<'a> Formatter<'a> {
     }
 
     fn attribute(&mut self, attr: &Attribute) -> Result<String> {
-        let args = self.arguments(attr.pos.line, &attr.args, &attr.named)?;
+        let args = self.arguments(attr.pos.line, 0, &attr.args, &attr.named)?;
         Ok(if args.is_empty() { format!("@{}", attr.name) } else { format!("@{}({args})", attr.name) })
     }
 
@@ -594,7 +680,7 @@ impl<'a> Formatter<'a> {
                 let header = format!("if {} {{", self.expr(cond)?);
                 self.emit_with(&header, c, indent);
                 self.block(then, indent + 1)?;
-                self.else_tail(other.as_deref(), indent)
+                self.else_tail(node.pos, other.as_deref(), indent)
             }
             StmtKind::For { target, iter, body } => {
                 let header = format!("for {} in {}", pattern(target), self.expr(iter)?);
@@ -605,7 +691,7 @@ impl<'a> Formatter<'a> {
                 self.braced(&header, c, body, end, indent)
             }
             StmtKind::Type { name, tyvars, ty } => {
-                self.type_decl(name, tyvars, ty, c, indent);
+                self.type_decl(name, tyvars, ty, c, node.pos, indent);
                 Ok(())
             }
             StmtKind::Test { name, cases, body } => {
@@ -623,8 +709,12 @@ impl<'a> Formatter<'a> {
             StmtKind::Foreign { lib, decls } => {
                 self.emit_with(&format!("foreign {} {{", string(lib)), c, indent);
                 for decl in decls {
-                    self.emit(&foreign_decl(decl), indent + 1);
+                    let (ForeignDecl::Struct { pos, .. } | ForeignDecl::Fn { pos, .. }) = decl;
+                    self.comments_before(pos.line, indent + 1);
+                    let comment = self.comment_at(pos.line);
+                    self.emit_with(&foreign_decl(decl), &comment, indent + 1);
                 }
+                self.comments_before(end, indent + 1);
                 self.emit("}", indent);
                 Ok(())
             }
@@ -703,33 +793,46 @@ impl<'a> Formatter<'a> {
         Ok(())
     }
 
-    fn type_decl(&mut self, name: &str, tyvars: &[String], ty: &TypeExpr, comment: &str, indent: usize) {
+    fn type_decl(&mut self, name: &str, tyvars: &[String], ty: &TypeExpr, comment: &str, pos: Pos, indent: usize) {
         let vars = if tyvars.is_empty() { String::new() } else { format!("[{}]", tyvars.join(", ")) };
         match ty {
             TypeExpr::Record(fields) if !fields.is_empty() => {
                 self.emit_with(&format!("type {name}{vars} = {{"), comment, indent);
-                for field in fields {
-                    self.emit(&format!("{},", field_source(field)), indent + 1);
+                let lines = self.layout.fields.remove(&(pos.line, pos.col)).unwrap_or_default();
+                let line = |i: usize| lines.get(i).copied().unwrap_or(0);
+                for (i, field) in fields.iter().enumerate() {
+                    self.comments_before(line(i), indent + 1);
+                    let comment = self.comment_at(line(i));
+                    self.emit_with(&format!("{},", field_source(field)), &comment, indent + 1);
                 }
+                self.comments_before(line(fields.len()), indent + 1);
                 self.emit("}", indent);
             }
             _ => self.emit_with(&format!("type {name}{vars} = {}", type_source(ty)), comment, indent),
         }
     }
 
-    fn else_tail(&mut self, other: Option<&[Stmt]>, indent: usize) -> Result<()> {
+    /// What follows the first branch of the `if` at `pos`.
+    fn else_tail(&mut self, pos: Pos, other: Option<&[Stmt]>, indent: usize) -> Result<()> {
+        let closes = self.layout.branches.get(&(pos.line, pos.col)).copied().unwrap_or(0);
+        self.comments_before(closes, indent + 1);
+        // A remark above a lone `if` needs the block it was written in.
+        let remarked = |line: u32| self.comments.get(self.next_comment).is_some_and(|c| c.line < line);
         match other {
             None => {}
-            Some([Stmt { kind: StmtKind::If { cond, then, other }, .. }]) => {
+            Some([Stmt { kind: StmtKind::If { cond, then, other }, pos, .. }]) if !remarked(pos.line) => {
                 self.indent = indent;
                 let header = format!("}} else if {} {{", self.expr(cond)?);
-                self.emit(&header, indent);
+                let comment = self.comment_at(pos.line);
+                self.emit_with(&header, &comment, indent);
                 self.block(then, indent + 1)?;
-                return self.else_tail(other.as_deref(), indent);
+                return self.else_tail(*pos, other.as_deref(), indent);
             }
             Some(body) => {
-                self.emit("} else {", indent);
+                let comment = self.comment_at(closes);
+                self.emit_with("} else {", &comment, indent);
                 self.block(body, indent + 1)?;
+                self.comments_before(pos.end, indent + 1);
             }
         }
         self.emit("}", indent);
@@ -784,10 +887,13 @@ impl<'a> Formatter<'a> {
     }
 
     /// An expression that opens a statement. An `if` there is read as the
-    /// statement, so a value that starts with one keeps its brackets.
+    /// statement, and a sign as an operator on the line above, so a value
+    /// that starts with one keeps its brackets.
     fn leading(&mut self, e: &Expr) -> Result<String> {
+        let first = self.opens_block;
         let text = self.expr(e)?;
-        Ok(if text.starts_with("if ") { format!("({text})") } else { text })
+        let bracketed = text.starts_with("if ") || (!first && text.starts_with(['-', '~']));
+        Ok(if bracketed { format!("({text})") } else { text })
     }
 
     /// A statement on one line, for the body of an anonymous function.
@@ -812,7 +918,8 @@ impl<'a> Formatter<'a> {
 
     fn inline_block(&mut self, body: &[Stmt]) -> Result<String> {
         let mut out = String::new();
-        for s in body {
+        for (i, s) in body.iter().enumerate() {
+            self.opens_block = i == 0;
             let text = self.inline(s)?;
             if !out.is_empty() {
                 out.push(' ');
@@ -868,7 +975,7 @@ impl<'a> Formatter<'a> {
                 return Ok(if parent >= ATOMIC { format!("({text})") } else { text });
             }
             ExprKind::Fn(f) => {
-                let text = self.fn_expr(f, e.pos.end)?;
+                let text = self.fn_expr(e, f)?;
                 return Ok(if f.arrow && parent >= ATOMIC { format!("({text})") } else { text });
             }
             _ => return self.plain(e),
@@ -926,12 +1033,17 @@ impl<'a> Formatter<'a> {
                 for part in parts {
                     match part {
                         FPart::Text(t) => escape_into(&mut out, t, broken),
-                        FPart::Expr(x) => out += &format!("${{{}}}", self.expr(x)?),
+                        FPart::Expr(x) => {
+                            self.templates += 1;
+                            let text = self.expr(x)?;
+                            self.templates -= 1;
+                            out += &format!("${{{text}}}");
+                        }
                     }
                 }
                 out + "\""
             }
-            ExprKind::Match(subject, arms) => self.match_source(subject, arms)?,
+            ExprKind::Match(subject, arms) => self.match_source(subject, arms, self.end_of(e))?,
             ExprKind::If { cond, then, other } => {
                 let text = format!("if {} {{ {} }} else ", self.expr(cond)?, self.expr(then)?);
                 let other_text = self.expr(other)?;
@@ -941,6 +1053,8 @@ impl<'a> Formatter<'a> {
                 }
             }
             ExprKind::List(items) => self.list(e, items)?,
+            // One item needs its comma, or the brackets only group it.
+            ExprKind::Tuple(items) if items.len() == 1 => format!("({},)", self.expr(&items[0])?),
             ExprKind::Tuple(items) => format!("({})", self.each(items)?.join(", ")),
             ExprKind::Record(items) => {
                 let items: Vec<(String, &Expr)> = items
@@ -951,10 +1065,14 @@ impl<'a> Formatter<'a> {
                         RecordItem::Field(name, x) => (format!("{}: ", string(name)), x),
                     })
                     .collect();
-                format!("{{{}}}", self.items(e.pos.line, &items)?)
+                format!("{{{}}}", self.items(e.pos.line, self.end_of(e), &items)?)
             }
             ExprKind::Call(f, args) => {
-                let target = self.graded(f, ATOMIC, false)?;
+                let mut target = self.graded(f, ATOMIC, false)?;
+                // Without its brackets (r.f)(x) is a method call.
+                if ends_in_name(f) || matches!(f.kind, ExprKind::Attr(..)) {
+                    target = format!("({target})");
+                }
                 self.call(e, target, args)?
             }
             ExprKind::Method(obj, name, args) => {
@@ -1017,40 +1135,30 @@ impl<'a> Formatter<'a> {
         items.iter().map(|x| self.expr(x)).collect()
     }
 
-    fn arguments(&mut self, open: u32, args: &[Expr], named: &[(String, Expr)]) -> Result<String> {
+    fn arguments(&mut self, open: u32, end: u32, args: &[Expr], named: &[(String, Expr)]) -> Result<String> {
         let args = args.iter().map(|x| (String::new(), x));
         let named = named.iter().map(|(name, x)| (format!("{name}: "), x));
-        self.items(open, &args.chain(named).collect::<Vec<_>>())
+        self.items(open, end, &args.chain(named).collect::<Vec<_>>())
     }
 
     /// What goes between a pair of brackets, each item with the label before
-    /// it. `open` is the opening bracket's line. When the author began the
-    /// items on a line below it they stay on the lines they were written on.
-    fn items(&mut self, open: u32, items: &[(String, &Expr)]) -> Result<String> {
+    /// it. `open` and `end` are the lines of the brackets. When the author
+    /// began the items on a line below the first they stay on the lines they
+    /// were written on.
+    fn items(&mut self, open: u32, end: u32, items: &[(String, &Expr)]) -> Result<String> {
         if items.first().is_none_or(|(_, x)| first_line(x) <= open) {
             let all: Result<Vec<_>> = items.iter().map(|(label, x)| Ok(label.clone() + &self.expr(x)?)).collect();
             return Ok(all?.join(", "));
         }
-        self.indent += 1;
-        let mut rows: Vec<(u32, Vec<String>)> = Vec::new();
-        for (label, x) in items {
-            let (line, text) = (first_line(x), label.clone() + &self.expr(x)?);
-            match rows.last_mut() {
-                Some((last, row)) if *last == line => row.push(text),
-                _ => rows.push((line, vec![text])),
-            }
-        }
-        self.indent -= 1;
-        let inner = pad(self.indent + 1);
-        let rows: String = rows.iter().map(|(_, row)| format!("{inner}{},\n", row.join(", "))).collect();
-        Ok(format!("\n{rows}{}", pad(self.indent)))
+        self.rows(items, end)
     }
 
     /// What goes before a dot. A number reads its own dot, so 3.twice()
-    /// would be the number 3. and a name.
+    /// would be the number 3. and a name. A gap's mark would join the dot.
     fn receiver(&mut self, e: &Expr) -> Result<String> {
         let text = self.graded(e, ATOMIC, false)?;
-        Ok(if matches!(e.kind, ExprKind::Num(_)) { format!("({text})") } else { text })
+        let bracketed = matches!(e.kind, ExprKind::Num(_) | ExprKind::Hole) || ends_in_name(e);
+        Ok(if bracketed { format!("({text})") } else { text })
     }
 
     /// A call, in the spelling the author chose. A pipe chain they broke
@@ -1058,20 +1166,25 @@ impl<'a> Formatter<'a> {
     fn call(&mut self, e: &Expr, target: String, args: &Args) -> Result<String> {
         let (subject, rest) = match (args.piped, args.positional.split_first()) {
             (Pipe::None, _) | (_, None) => {
-                return Ok(format!("{target}({})", self.arguments(e.pos.line, &args.positional, &args.named)?))
+                return Ok(format!("{target}({})", self.arguments(e.pos.line, self.end_of(e), &args.positional, &args.named)?))
             }
             (_, Some(split)) => split,
         };
-        let left = self.graded(subject, ATOMIC, false)?;
+        let mut left = self.graded(subject, ATOMIC, false)?;
+        let broken = last_line(subject) != e.pos.line;
+        if broken {
+            let beside = self.comment_at(self.end_of(subject));
+            if !beside.is_empty() {
+                left += &format!("  {beside}");
+            }
+            left += "\n";
+            left += &self.remarks_before(e.pos.line, self.indent + 1);
+        }
         let step = match args.piped {
             Pipe::Bare => format!("|> {target}"),
-            _ => format!("|> {target}({})", self.arguments(e.pos.line, rest, &args.named)?),
+            _ => format!("|> {target}({})", self.arguments(e.pos.line, self.end_of(e), rest, &args.named)?),
         };
-        Ok(if last_line(subject) == e.pos.line {
-            format!("{left} {step}")
-        } else {
-            format!("{left}\n{}{step}", pad(self.indent + 1))
-        })
+        Ok(if broken { format!("{left}{}{step}", pad(self.indent + 1)) } else { format!("{left} {step}") })
     }
 
     /// A literal the author broke stays broken, with the items on the lines
@@ -1080,21 +1193,8 @@ impl<'a> Formatter<'a> {
         if last_line(e) == e.pos.line {
             return Ok(format!("[{}]", self.each(items)?.join(", ")));
         }
-        self.indent += 1;
-        let mut rows: Vec<(u32, Vec<String>)> = Vec::new();
-        for item in items {
-            let text = self.expr(item)?;
-            match rows.last_mut() {
-                Some((line, row)) if *line == item.pos.line => row.push(text),
-                _ => rows.push((item.pos.line, vec![text])),
-            }
-        }
-        self.indent -= 1;
-        let mut out = String::from("[\n");
-        for (_, row) in rows {
-            out += &format!("{}{},\n", pad(self.indent + 1), row.join(", "));
-        }
-        Ok(out + &pad(self.indent) + "]")
+        let items: Vec<_> = items.iter().map(|x| (String::new(), x)).collect();
+        Ok(format!("[{}]", self.rows(&items, self.end_of(e))?))
     }
 
     fn span(&mut self, a: Option<&Expr>, b: Option<&Expr>) -> Result<String> {
@@ -1125,15 +1225,19 @@ impl<'a> Formatter<'a> {
         Ok(out.join(", "))
     }
 
-    fn fn_expr(&mut self, f: &FnExpr, end: u32) -> Result<String> {
+    fn fn_expr(&mut self, e: &Expr, f: &FnExpr) -> Result<String> {
+        let end = e.pos.end;
         let ret = f.ret.as_ref().map(|t| format!(" -> {}", type_source(t))).unwrap_or_default();
         let head = format!("fn({}){ret}", self.params(&f.params)?);
         if let (true, [Stmt { kind: StmtKind::Return(Some(value)), .. }]) = (f.arrow, f.body.as_slice()) {
             return Ok(format!("{head} => {}", self.expr(value)?));
         }
-        // Two statements the author put on their own lines stay there.
-        let broken = f.body.len() > 1 && f.body[0].pos.line < end;
-        if broken || self.breaks_apart(&f.body)? {
+        // Two statements the author put on their own lines stay there, and a
+        // remark in the body needs a line to stand on.
+        let within = |c: &Comment| (e.pos.line..end).contains(&c.line);
+        let remarked = self.templates == 0 && self.comments[self.next_comment..].iter().any(within);
+        let broken = remarked || (f.body.len() > 1 && f.body[0].pos.line < end);
+        if broken || self.keeps_lines(e.id, &f.body)? {
             let lines = self.capture(&f.body, self.indent + 1, end)?;
             return Ok(wrapped(&format!("{head} {{"), lines, self.indent));
         }
@@ -1141,12 +1245,22 @@ impl<'a> Formatter<'a> {
         Ok(format!("{head} {{ {body} }}"))
     }
 
+    fn keeps_lines(&mut self, id: NodeId, body: &[Stmt]) -> Result<bool> {
+        if let Some(known) = self.apart.get(&id) {
+            return Ok(*known);
+        }
+        let found = self.breaks_apart(body)?;
+        self.apart.insert(id, found);
+        Ok(found)
+    }
+
     /// Whether some pair of statements in a body, at any depth, has to stay
     /// on separate lines.
     fn breaks_apart(&mut self, body: &[Stmt]) -> Result<bool> {
         let cursor = self.next_comment;
         let (mut found, mut before) = (false, String::new());
-        for s in body {
+        for (i, s) in body.iter().enumerate() {
+            self.opens_block = i == 0;
             let text = self.inline(s)?;
             found |= !before.is_empty() && runs_on(&before, &text);
             found |= match &s.kind {
@@ -1162,7 +1276,7 @@ impl<'a> Formatter<'a> {
         Ok(found)
     }
 
-    fn match_source(&mut self, subject: &Expr, arms: &[Arm]) -> Result<String> {
+    fn match_source(&mut self, subject: &Expr, arms: &[Arm], end: u32) -> Result<String> {
         let indent = self.indent;
         let head = format!("match {} {{", self.expr(subject)?);
         let mut heads = Vec::new();
@@ -1177,10 +1291,11 @@ impl<'a> Formatter<'a> {
         let mut lines = Vec::new();
         for (i, arm) in arms.iter().enumerate() {
             let gap = " ".repeat(width - heads[i].chars().count());
-            let start = format!("{}{}{gap} =>", pad(indent + 1), heads[i]);
+            let above = self.remarks_before(arm.pos.line, indent + 1);
+            let start = format!("{above}{}{}{gap} =>", pad(indent + 1), heads[i]);
             match &arm.body {
                 ArmBody::Block(body) => {
-                    let inner = self.capture(body, indent + 2, 0)?;
+                    let inner = self.capture(body, indent + 2, arm.pos.end)?;
                     lines.push(wrapped(&format!("{start} {{"), inner, indent + 1));
                 }
                 ArmBody::Expr(body) => {
@@ -1194,10 +1309,18 @@ impl<'a> Formatter<'a> {
                     if heads.get(i + 1).is_some_and(|next| next.starts_with('-') || next.starts_with("[]")) {
                         text.push(',');
                     }
+                    if !text.contains('\n') {
+                        let beside = self.comment_at(arm.pos.line);
+                        if !beside.is_empty() {
+                            text += &format!("  {beside}");
+                        }
+                    }
                     lines.push(format!("{start} {text}"));
                 }
             }
         }
+        let below = self.remarks_before(end, indent + 1);
+        lines.extend(below.lines().map(str::to_string));
         Ok(wrapped(&head, lines, indent))
     }
 }
@@ -1275,7 +1398,10 @@ fn c_return(t: &CType) -> String {
 
 fn format_code(src: &str) -> Result<String> {
     let (_, comments) = scan(src)?;
-    Formatter::new(src, comments).program(&parse(src)?)
+    let (program, layout) = parse_with_layout(src)?;
+    let mut formatter = Formatter::new(src, comments);
+    formatter.layout = layout;
+    formatter.program(&program)
 }
 
 fn format_once(src: &str) -> Result<String> {

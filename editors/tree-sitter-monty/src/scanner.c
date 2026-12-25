@@ -28,10 +28,13 @@ enum TokenType {
 enum Position {
   // On the line of the expression it extends.
   INFIX,
-  // A name follows on the same line.
+  // A name follows on the same line, and is not a word that extends the
+  // expression or the signature before it.
   HEAD,
   // A brace follows.
   BRACE,
+  // A brace follows on the same line.
+  BLOCK,
 };
 
 typedef struct {
@@ -45,8 +48,8 @@ static const SoftWord SOFT_WORDS[] = {
     {"within", INFIX_WITHIN, INFIX}, {"where", INFIX_WHERE, INFIX},
     {"service", SERVICE, HEAD},     {"layer", LAYER, HEAD},
     {"provide", PROVIDE, HEAD},     {"needs", NEEDS, BRACE},
-    {"before", BEFORE, BRACE},      {"after", AFTER, BRACE},
-    {"fails", FAILS, BRACE},
+    {"before", BEFORE, BLOCK},      {"after", AFTER, BLOCK},
+    {"fails", FAILS, BLOCK},
 };
 
 static const char *const KEYWORDS[] = {
@@ -98,12 +101,20 @@ static bool is_keyword(const char *word) {
   return false;
 }
 
+static bool extends(const char *word) {
+  for (unsigned i = 0; i < COUNT(SOFT_WORDS); i++) {
+    if ((SOFT_WORDS[i].position == INFIX || SOFT_WORDS[i].token == NEEDS) &&
+        strcmp(word, SOFT_WORDS[i].text) == 0) return true;
+  }
+  return false;
+}
+
 static bool name_follows(TSLexer *lexer) {
   while (is_blank(lexer->lookahead)) lexer->advance(lexer, false);
   if (!is_word_start(lexer->lookahead)) return false;
   char word[WORD_SIZE];
   read_word(lexer, word);
-  return !is_keyword(word);
+  return !is_keyword(word) && !extends(word);
 }
 
 static bool brace_follows(TSLexer *lexer) {
@@ -116,6 +127,11 @@ static bool brace_follows(TSLexer *lexer) {
       break;
     }
   }
+  return lexer->lookahead == '{';
+}
+
+static bool block_follows(TSLexer *lexer) {
+  while (is_blank(lexer->lookahead)) lexer->advance(lexer, false);
   return lexer->lookahead == '{';
 }
 
@@ -137,6 +153,7 @@ static bool scan_soft_word(TSLexer *lexer, const bool *valid_symbols, bool same_
       case INFIX: return same_line;
       case HEAD: return name_follows(lexer);
       case BRACE: return brace_follows(lexer);
+      case BLOCK: return block_follows(lexer);
     }
   }
   return false;

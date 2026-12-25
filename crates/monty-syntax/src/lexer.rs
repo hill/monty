@@ -25,6 +25,8 @@ pub struct Token {
     pub tok: Tok,
     pub line: u32,
     pub col: u32,
+    /// The line it ends on, which only a string can move past `line`.
+    pub end: u32,
 }
 
 /// A remark, which only the formatter reads.
@@ -72,7 +74,7 @@ impl Scanner {
 
     fn emit(&mut self, tok: Tok, at: usize) {
         let col = self.col(at);
-        self.toks.push(Token { tok, line: self.line, col });
+        self.toks.push(Token { tok, line: self.line, col, end: self.line });
     }
 
     fn newline(&mut self, at: usize) {
@@ -144,6 +146,13 @@ impl Scanner {
             }
         }
         let text: String = self.src[start..j].iter().filter(|c| **c != '_').collect();
+        // Nothing but an exponent or an s goes on from a trailing dot, so a
+        // name there was meant as a method.
+        let suffix = self.src[j..].iter().take_while(|c| is_word(**c)).collect::<String>();
+        if let (Some(whole), true) = (text.strip_suffix('.'), !suffix.is_empty() && suffix != "s") {
+            return Err(Error::new(format!("the dot in {text}{suffix} belongs to the number"), self.line)
+                .hint(format!("({whole}).{suffix}")));
+        }
         let value: f64 = text
             .parse()
             .map_err(|_| Error::new(format!("bad number '{text}'"), self.line))?;
@@ -151,11 +160,6 @@ impl Scanner {
             self.emit(Tok::Dur(value), start);
             j += 1;
         } else {
-            let mut end = j;
-            while is_word(self.at(end)) {
-                end += 1;
-            }
-            let suffix = self.text(j, end);
             let seconds = match suffix.as_str() {
                 "ms" => 0.001,
                 "min" => 60.0,
@@ -276,42 +280,61 @@ impl Scanner {
             }
             Tok::FStr(parts)
         };
-        self.toks.push(Token { tok, line, col });
+        self.toks.push(Token { tok, line, col, end: self.line });
         self.i = j;
         Ok(())
     }
 
-    /// The index after the brace that closes an interpolation. Braces nest,
-    /// and one inside a nested string means nothing.
+    /// The index after the brace that closes an interpolation. A string in
+    /// there means nothing by its braces, except by the `${` of its own. A
+    /// remark is kept for the formatter, which has nowhere else to find it.
     fn close_brace(&mut self, mut k: usize, opened: u32) -> Result<usize> {
-        let mut depth = 1;
+        // The braces open at each level, with a None for each string between.
+        let mut open = vec![Some(1)];
+        let mut remark = None;
         while k < self.src.len() {
-            match self.src[k] {
-                '"' => {
-                    k += 1;
-                    while k < self.src.len() && self.src[k] != '"' {
-                        if self.src[k] == '\\' {
-                            k += 1;
-                        } else if self.src[k] == '\n' {
-                            self.newline(k);
-                        }
-                        k += 1;
-                    }
+            let c = self.src[k];
+            match (open.last_mut(), c) {
+                (_, '\n') => {
+                    self.remark(remark.take(), k);
+                    self.newline(k);
                 }
-                '\\' => k += 1,
-                '{' => depth += 1,
-                '}' => {
-                    depth -= 1;
-                    if depth == 0 {
+                (_, '\\') if self.at(k + 1) != '\n' => k += 1,
+                (Some(None), '"') => {
+                    open.pop();
+                }
+                (Some(None), '$') if self.at(k + 1) == '{' => {
+                    open.push(Some(1));
+                    k += 1;
+                }
+                (Some(None), _) => {}
+                (_, '"') => open.push(None),
+                (_, '#') => {
+                    remark.get_or_insert(k);
+                }
+                (Some(Some(braces)), '{') => *braces += 1,
+                (Some(Some(braces)), '}') => {
+                    *braces -= 1;
+                    if *braces == 0 {
+                        open.pop();
+                    }
+                    if open.is_empty() {
+                        self.remark(remark, k);
                         return Ok(k + 1);
                     }
                 }
-                '\n' => self.newline(k),
                 _ => {}
             }
             k += 1;
         }
         Err(Error::new("unterminated ${} interpolation", opened))
+    }
+
+    fn remark(&mut self, start: Option<usize>, end: usize) {
+        if let Some(start) = start {
+            let text = self.text(start, end).trim_end().to_string();
+            self.comments.push(Comment { line: self.line, text });
+        }
     }
 }
 

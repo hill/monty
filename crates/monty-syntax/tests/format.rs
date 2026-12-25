@@ -2,6 +2,8 @@ use monty_syntax::ast::*;
 use monty_syntax::{format_source, parse};
 use std::path::{Path, PathBuf};
 
+mod shape;
+
 fn fmt(src: &str) -> String {
     format_source(src).unwrap_or_else(|e| panic!("{src}\n{e}"))
 }
@@ -14,27 +16,8 @@ fn check(src: &str) -> String {
     once
 }
 
-/// The tree as text without ids and positions, since formatting moves both.
 fn shape(src: &str) -> String {
-    let tree = format!("{:?}", parse(src).unwrap_or_else(|e| panic!("{src}\n{e}")));
-    let mut out = String::new();
-    let mut rest = tree.as_str();
-    while let Some(at) = rest.find("Pos { line: ") {
-        out += &rest[..at];
-        rest = &rest[at..];
-        rest = &rest[rest.find('}').unwrap() + 1..];
-    }
-    out += rest;
-    for field in ["id: ", "second_col: ", ", line: "] {
-        let mut kept = String::new();
-        let mut rest = out.as_str();
-        while let Some(at) = rest.find(field) {
-            kept += &rest[..at];
-            rest = rest[at + field.len()..].trim_start_matches(|c: char| c.is_ascii_digit());
-        }
-        out = kept + rest;
-    }
-    out
+    shape::shape(src).unwrap_or_else(|e| panic!("{src}\n{e}"))
 }
 
 fn unchanged(src: &str) {
