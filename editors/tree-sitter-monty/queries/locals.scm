@@ -4,6 +4,8 @@
   (fn_def)
   (fn_expr)
   (native_fn)
+  (service_op)
+  (layer_def)
   (for_stmt)
   (test_def)
   (match_arm)
@@ -23,6 +25,8 @@
 (native_fn name: (identifier) @local.definition.function)
 
 (type_decl name: (type_identifier) @local.definition.type)
+(service_def name: (type_identifier) @local.definition.type)
+(layer_def name: (type_identifier) @local.definition.type)
 (type_parameter name: (type_identifier) @local.definition.type)
 
 (identifier) @local.reference

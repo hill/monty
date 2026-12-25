@@ -1,11 +1,11 @@
 /// <reference types="tree-sitter-cli/dsl" />
 
-// The rules track monty/parser.py. Where a node name here differs from the
-// AST class there, the AST name wins, so a query written against this grammar
-// reads the same way the compiler does.
+// The rules track crates/monty-syntax/src/parser.rs, which is the authority on
+// what a program may say. This grammar accepts a little more than it does,
+// because an editor has to colour a file that is still being typed.
 
-// The expression ladder, lowest binding first, from Parser.expression down to
-// Parser.postfix.
+// The expression ladder, lowest binding first, from Parser::expression down to
+// Parser::postfix.
 const PREC = {
   condition: 1,
   or: 2,
@@ -22,16 +22,19 @@ const PREC = {
   additive: 13,
   multiplicative: 14,
   unary: 15,
-  postfix: 16,
+  power: 16,
+  postfix: 17,
 };
 
-// Types have their own ladder, from Parser.type_expr down to type_postfix.
+// Types have their own ladder, from Parser::type_expr down to type_postfix. It
+// sits above every expression, because `x as T` reads the longest type it can
+// before the expression around it goes on.
 const TYPE = {
-  union: 1,
-  and: 2,
-  constrained: 3,
-  postfix: 4,
-  qualified: 5,
+  union: 21,
+  and: 22,
+  constrained: 23,
+  postfix: 24,
+  qualified: 25,
 };
 
 const KEYWORDS = [
@@ -41,7 +44,8 @@ const KEYWORDS = [
   'match',
 ];
 
-const DIGITS = choice(/\d+(\.\d+)?/, /\.\d+/);
+// An underscore separates digits, so it needs one on each side.
+const DIGITS = choice(/\d(_?\d)*(\.(\d(_?\d)*)?)?/, /\.\d(_?\d)*/);
 
 module.exports = grammar({
   name: 'monty',
@@ -50,32 +54,39 @@ module.exports = grammar({
 
   extras: $ => [/\s/, $.comment, $.doc_comment],
 
+  // The scanner decides these by position. Every word here is also an
+  // ordinary name, and an operator among them has to sit on the line of the
+  // expression it extends.
   externals: $ => [
-    $._no_newline,
+    $._same_line_paren,
+    $._same_line_bracket,
+    $._type_bracket,
+    $._infix_at,
+    $._infix_to,
+    $._infix_near,
+    $._infix_within,
+    $._infix_where,
+    $._service,
+    $._layer,
+    $._provide,
+    $._needs,
+    $._before,
+    $._after,
+    $._fails,
+    $.doc_comment,
     $.string_content,
     $._error_sentinel,
   ],
 
-  // Types, patterns and expressions share notation. A record is `{a: 1}`
-  // written three ways, and `@` takes either a confidence or a list type, so
-  // the LR automaton needs GLR to settle these at parse time.
+  // An `if` that opens a statement reads as either form until its else.
   conflicts: $ => [
-    [$._expression, $._type],
-    [$._expression, $.literal_type],
-    [$.record_lit, $.record_type],
-    [$.parameter_list, $.fn_type],
-    [$.parameter, $._type],
-    [$.pattern_bind, $._type],
-    [$.pattern_literal, $.literal_type],
-    [$.pattern_record, $.record_type],
-    [$._expression, $._sift_base],
     [$.expr_stmt, $.braced_value],
   ],
 
   rules: {
     source_file: $ => repeat($._statement),
 
-    // statements, from Parser.bare_statement
+    // statements, from Parser::bare_statement
 
     _statement: $ => choice(
       $.let_stmt,
@@ -83,6 +94,8 @@ module.exports = grammar({
       $.let_pattern,
       $.fn_def,
       $.type_decl,
+      $.service_def,
+      $.layer_def,
       $.hook,
       $.foreign_block,
       $.native_type,
@@ -102,7 +115,7 @@ module.exports = grammar({
       $.expr_stmt,
     ),
 
-    // Braces after `=>` open a block, so a record result there needs parens.
+    // `=> {}` in a match arm is an empty block, and the precedence says so.
     // Everywhere else a block sits where no expression is allowed.
     block: $ => prec(1, seq('{', repeat($._statement), '}')),
 
@@ -132,20 +145,83 @@ module.exports = grammar({
       field('value', $._expression),
     ),
 
+    // One rule for the run, so that the parser need not know what follows
+    // an attribute until it gets there.
+    _attributes: $ => repeat1($.attribute),
+
+    attribute: $ => seq(
+      '@',
+      field('name', $._field_name),
+      repeat(seq('.', field('name', $._field_name))),
+      optional(field('arguments', $.argument_list)),
+    ),
+
     fn_def: $ => seq(
+      optional($._attributes),
       'fn',
       field('name', $.identifier),
       optional(field('type_parameters', $.type_parameters)),
       field('parameters', $.parameter_list),
       optional(seq('->', field('return_type', $._type))),
+      optional(field('needs', $.needs_clause)),
       field('body', $._fn_body),
+    ),
+
+    needs_clause: $ => seq(
+      alias($._needs, 'needs'),
+      '{',
+      commaSep($._service_name),
+      '}',
+    ),
+
+    _service_name: $ => choice(
+      alias($.identifier, $.type_identifier),
+      $.qualified_type,
     ),
 
     _fn_body: $ => choice($.block, $.arrow_body),
 
     arrow_body: $ => seq('=>', $._expression),
 
+    service_def: $ => seq(
+      optional($._attributes),
+      alias($._service, 'service'),
+      field('name', alias($.identifier, $.type_identifier)),
+      optional(seq('default', field('default', $._service_name))),
+      '{',
+      repeat($.service_op),
+      '}',
+    ),
+
+    // An operation is a signature. A layer holds the body.
+    service_op: $ => seq(
+      optional($._attributes),
+      'fn',
+      field('name', $.identifier),
+      optional(field('type_parameters', $.type_parameters)),
+      field('parameters', $.parameter_list),
+      optional(seq('->', field('return_type', $._type))),
+      optional(field('needs', $.needs_clause)),
+    ),
+
+    layer_def: $ => seq(
+      optional($._attributes),
+      alias($._layer, 'layer'),
+      field('name', alias($.identifier, $.type_identifier)),
+      optional(field('parameters', $.parameter_list)),
+      ':',
+      field('service', $._service_name),
+      field('body', $.layer_body),
+    ),
+
+    layer_body: $ => seq(
+      '{',
+      repeat(choice($.let_stmt, $.let_pattern, $.fn_def)),
+      '}',
+    ),
+
     type_decl: $ => seq(
+      optional($._attributes),
       'type',
       field('name', alias($.identifier, $.type_identifier)),
       optional(field('type_parameters', $.type_parameters)),
@@ -175,12 +251,10 @@ module.exports = grammar({
       seq(field('pattern', $._destructure), ':', field('type', $._type)),
     ),
 
-    // `before` and `after` stay ordinary names everywhere else, so only a
-    // brace on their heels makes them a hook.
-    hook: $ => prec(2, seq(
-      field('when', alias(choice('before', 'after'), $.hook_keyword)),
+    hook: $ => seq(
+      field('when', alias(choice($._before, $._after), $.hook_keyword)),
       field('body', $.block),
-    )),
+    ),
 
     foreign_block: $ => seq(
       'foreign',
@@ -245,6 +319,7 @@ module.exports = grammar({
       optional(field('type_parameters', $.type_parameters)),
       field('parameters', $.parameter_list),
       optional(seq('->', field('return_type', $._type))),
+      optional(field('needs', $.needs_clause)),
     ),
 
     use_stmt: $ => seq(
@@ -267,11 +342,11 @@ module.exports = grammar({
 
     assert_stmt: $ => seq('assert', field('condition', $._expression)),
 
-    assert_fails: $ => prec(2, seq(
+    assert_fails: $ => seq(
       'assert',
-      alias('fails', $.fails_keyword),
+      alias($._fails, $.fails_keyword),
       field('body', $.block),
-    )),
+    ),
 
     if_stmt: $ => prec.right(seq(
       'if',
@@ -310,7 +385,7 @@ module.exports = grammar({
 
     expr_stmt: $ => $._expression,
 
-    // expressions, from Parser.expression down
+    // expressions, from Parser::expression down
 
     _expression: $ => choice(
       $.identifier,
@@ -323,7 +398,6 @@ module.exports = grammar({
       $.binary,
       $.near,
       $.unary,
-      $.sift,
       $.call,
       $.method_call,
       $.pipe,
@@ -338,6 +412,7 @@ module.exports = grammar({
       $.parenthesized,
       $.match_expr,
       $.if_expr,
+      $.provide_expr,
       $.fn_expr,
     ),
 
@@ -345,9 +420,9 @@ module.exports = grammar({
     // and not a near against a comparison of its own.
     near: $ => prec.left(PREC.compare, seq(
       field('left', $._expression),
-      'near',
+      alias($._infix_near, 'near'),
       field('right', $._expression),
-      optional(seq('within', field('within', $._expression))),
+      optional(seq(alias($._infix_within, 'within'), field('within', $._expression))),
     )),
 
     binary: $ => choice(
@@ -355,11 +430,11 @@ module.exports = grammar({
         ['|', PREC.condition],
         ['or', PREC.or],
         ['and', PREC.and],
-        ['@', PREC.conf],
+        [alias($._infix_at, '@'), PREC.conf],
         ['^', PREC.xor],
         ['&', PREC.bitand],
         ['~', PREC.similar],
-        ['to', PREC.estimate],
+        [alias($._infix_to, 'to'), PREC.estimate],
         ['<<', PREC.shift],
         ['>>', PREC.shift],
         ['+', PREC.additive],
@@ -384,6 +459,13 @@ module.exports = grammar({
         field('operator', '??'),
         field('right', $._expression),
       )),
+      // Tighter than a minus on its left and looser than one on its right,
+      // so `-x ** 2` is `-(x ** 2)` and `x ** -1` needs no brackets.
+      prec.right(PREC.power, seq(
+        field('left', $._expression),
+        field('operator', '**'),
+        field('right', $._expression),
+      )),
     ),
 
     unary: $ => choice(
@@ -391,44 +473,20 @@ module.exports = grammar({
       prec.right(PREC.unary, seq(field('operator', choice('-', '~')), field('operand', $._expression))),
     ),
 
-    // A list type after @ sifts rows out of a collection; any other operand
-    // is a confidence level, which is why this shares @ with binary.
-    sift: $ => prec.left(PREC.conf, seq(
-      field('rows', $._expression),
-      '@',
-      field('type', alias($._sift_type, $.list_type)),
-    )),
-
-    // Parser.sift_type only commits when the operand parses as a list type,
-    // so the shapes that reach here are narrower than a type anywhere else.
-    _sift_type: $ => choice(
-      seq($._sift_base, alias($._empty_brackets, '[]')),
-      seq(alias('list', $.type_identifier), '[', $._type, ']'),
-    ),
-
-    _sift_base: $ => choice(
-      alias($.identifier, $.type_identifier),
-      $.record_type,
-      $.generic_type,
-      $.qualified_type,
-      alias($._sift_type, $.list_type),
-    ),
-
     call: $ => prec(PREC.postfix, seq(
       field('function', $._expression),
-      $._no_newline,
+      $._same_line_paren,
       field('arguments', $.argument_list),
     )),
 
     // A name after `.` with a paren behind it is always a method, never a
-    // call on the attribute it would otherwise read. The paren has to open
-    // on the same line for the same reason a plain call does, so without
-    // the marker this loses every method to `call` over `attr`.
+    // call on the attribute it would otherwise read. `?.` hands on a missing
+    // value in place of the member.
     method_call: $ => prec(PREC.postfix + 1, seq(
       field('object', $._expression),
-      '.',
+      choice('.', '?.'),
       field('method', $._field_name),
-      $._no_newline,
+      $._same_line_paren,
       field('arguments', $.argument_list),
     )),
 
@@ -448,13 +506,13 @@ module.exports = grammar({
 
     attr: $ => prec(PREC.postfix, seq(
       field('object', $._expression),
-      '.',
+      choice('.', '?.'),
       field('name', $._field_name),
     )),
 
     index: $ => prec(PREC.postfix, seq(
       field('object', $._expression),
-      $._no_newline,
+      $._same_line_bracket,
       '[',
       field('index', $._expression),
       ']',
@@ -462,7 +520,7 @@ module.exports = grammar({
 
     slice: $ => prec(PREC.postfix, seq(
       field('object', $._expression),
-      $._no_newline,
+      $._same_line_bracket,
       '[',
       optional(field('start', $._expression)),
       ':',
@@ -475,7 +533,7 @@ module.exports = grammar({
     // which end belongs to which.
     pick: $ => prec(PREC.postfix, seq(
       field('object', $._expression),
-      $._no_newline,
+      $._same_line_bracket,
       '[',
       field('x', $._subscript_key),
       ',',
@@ -504,7 +562,7 @@ module.exports = grammar({
     ),
 
     named_argument: $ => seq(
-      field('name', $.identifier),
+      field('name', $._field_name),
       ':',
       field('value', $._expression),
     ),
@@ -527,15 +585,8 @@ module.exports = grammar({
 
     parenthesized: $ => seq('(', $._expression, ')'),
 
-    // The comma is the whole difference from a parenthesized expression,
-    // so there is no one-position tuple.
-    tuple_lit: $ => seq(
-      '(',
-      $._expression,
-      repeat1(seq(',', $._expression)),
-      optional(','),
-      ')',
-    ),
+    // The comma is the whole difference from a parenthesized expression.
+    tuple_lit: $ => seq('(', $._expression, ',', commaSep($._expression), ')'),
 
     match_expr: $ => seq(
       'match',
@@ -549,8 +600,10 @@ module.exports = grammar({
       field('pattern', $._pattern),
       optional(seq('if', field('guard', $._expression))),
       '=>',
-      // A brace after => opens a block, so a record result needs parens.
-      field('body', choice(prec(1, $.block), $._expression)),
+      // No statement starts with a spread or a name and a colon, so a brace
+      // with either behind it is a record and any other brace is a block.
+      field('body', choice($.block, $._expression)),
+      optional(','),
     ),
 
     // The value form of `if`. Each brace holds one expression rather than a
@@ -566,6 +619,13 @@ module.exports = grammar({
 
     braced_value: $ => seq('{', $._expression, '}'),
 
+    provide_expr: $ => seq(
+      alias($._provide, 'provide'),
+      field('layer', $._expression),
+      repeat(seq(',', field('layer', $._expression))),
+      field('body', $.block),
+    ),
+
     fn_expr: $ => seq(
       'fn',
       field('parameters', $.parameter_list),
@@ -573,7 +633,7 @@ module.exports = grammar({
       field('body', $._fn_body),
     ),
 
-    // patterns, from Parser.pattern_base
+    // patterns, from Parser::pattern_base
 
     _pattern: $ => choice(
       $.pattern_bind,
@@ -631,7 +691,7 @@ module.exports = grammar({
 
     pattern_rest: $ => seq('...', field('name', $.identifier)),
 
-    // types, from Parser.type_expr
+    // types, from Parser::type_expr
 
     _type: $ => choice(
       $.union_type,
@@ -654,11 +714,15 @@ module.exports = grammar({
 
     and_type: $ => prec.left(TYPE.and, seq($._type, '&', $._type)),
 
-    refined_type: $ => prec.left(TYPE.constrained, seq(
-      field('base', $._type),
-      'where',
-      field('predicate', $._expression),
-    )),
+    // `where` binds to the type before it, and then the predicate runs as far
+    // as an expression can.
+    refined_type: $ => seq(
+      prec(TYPE.constrained, seq(
+        field('base', $._type),
+        alias($._infix_where, 'where'),
+      )),
+      prec(-1, field('predicate', $._expression)),
+    ),
 
     membership_type: $ => prec.left(TYPE.constrained, seq(
       field('base', $._type),
@@ -673,24 +737,31 @@ module.exports = grammar({
     // `T[]` arrives as one token. Split into '[' and ']' it needs two tokens
     // of lookahead to tell a list of T from an application of a generic T,
     // which is one more than the parser has.
-    list_type: $ => prec(TYPE.postfix, choice(
-      seq($._type, alias($._empty_brackets, '[]')),
-      seq(alias('list', $.type_identifier), '[', $._type, ']'),
-    )),
+    list_type: $ => prec(TYPE.postfix, seq($._type, alias($._empty_brackets, '[]'))),
 
-    _empty_brackets: _ => token(seq('[', ']')),
+    _empty_brackets: _ => token(seq('[', /\s*/, ']')),
 
+    // `num[m]` reads as a generic like any other. Only a unit with an
+    // operator in it, `num[m/s^2]`, needs a shape of its own. The scanner
+    // supplies the bracket, because `x as Map[str, num]` would otherwise read
+    // as an index into `x as Map`.
     generic_type: $ => prec(TYPE.postfix, seq(
-      field('name', alias($.identifier, $.type_identifier)),
-      '[',
-      commaSep1($._type),
+      field('name', choice(alias($.identifier, $.type_identifier), $.qualified_type)),
+      alias($._type_bracket, '['),
+      choice(commaSep1($._type), $.unit),
       ']',
     )),
 
+    unit: $ => choice(
+      seq(choice($._unit_power, $.number), repeat1(seq(choice('*', '/'), $._unit_power))),
+      seq($.identifier, '^', $.number),
+    ),
+
+    _unit_power: $ => prec.right(seq($.identifier, optional(seq('^', $.number)))),
+
     // A type reached through a module namespace travels as one dotted name.
-    qualified_type: $ => prec(TYPE.qualified, seq(
-      field('namespace', $.identifier),
-      '.',
+    qualified_type: $ => prec.right(TYPE.qualified, seq(
+      repeat1(prec(TYPE.qualified, seq(field('namespace', $.identifier), '.'))),
       field('name', alias($.identifier, $.type_identifier)),
     )),
 
@@ -728,16 +799,16 @@ module.exports = grammar({
 
     // tokens
 
-    // Parser.expect_field takes a keyword here, because a name in this
+    // Parser::field takes a keyword here, because a name in this
     // position cannot be anything else and `type` is a real column.
     _field_name: $ => choice(
       $.identifier,
       alias(choice(...KEYWORDS), $.identifier),
     ),
 
-    identifier: _ => /[A-Za-z_][A-Za-z0-9_]*/,
+    identifier: _ => /[\p{Alphabetic}_][\p{Alphabetic}\p{N}_]*/,
 
-    number: _ => token(DIGITS),
+    number: _ => token(seq(DIGITS, optional(/[eE][+-]?\d+/))),
 
     duration: _ => token(seq(DIGITS, 's')),
 
@@ -766,10 +837,8 @@ module.exports = grammar({
       ),
     )),
 
-    // A line-leading ## reaches the parser as documentation; a single # is a
-    // remark the lexer drops.
-    doc_comment: _ => token(prec(1, seq('##', /[^\n]*/))),
-
+    // The scanner takes a ## that opens its line as documentation. Any other #
+    // is a remark, a trailing ## included.
     comment: _ => token(seq('#', /[^\n]*/)),
   },
 });

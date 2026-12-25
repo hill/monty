@@ -13,6 +13,12 @@
       "include": "#comment"
     },
     {
+      "include": "#attribute"
+    },
+    {
+      "include": "#service"
+    },
+    {
       "include": "#hook"
     },
     {
@@ -23,6 +29,15 @@
     },
     {
       "include": "#number"
+    },
+    {
+      "include": "#provide"
+    },
+    {
+      "include": "#needs"
+    },
+    {
+      "include": "#bound"
     },
     {
       "include": "#keyword"
@@ -43,6 +58,9 @@
       "include": "#builtin"
     },
     {
+      "include": "#constructor"
+    },
+    {
       "include": "#method"
     },
     {
@@ -60,6 +78,31 @@
     "comment": {
       "name": "comment.line.number-sign.monty",
       "match": "#.*$"
+    },
+    "attribute": {
+      "match": "^\\s*(@)([A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*)",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.annotation.monty"
+        },
+        "2": {
+          "name": "entity.name.function.annotation.monty"
+        }
+      }
+    },
+    "service": {
+      "match": "^\\s*(service|layer)[ \\t]+([A-Za-z_][A-Za-z0-9_]*)(?:[ \\t]+(default)(?=[ \\t]+[A-Za-z_]))?",
+      "captures": {
+        "1": {
+          "name": "storage.type.monty"
+        },
+        "2": {
+          "name": "entity.name.type.monty"
+        },
+        "3": {
+          "name": "storage.modifier.monty"
+        }
+      }
     },
     "hook": {
       "match": "^\\s*(before|after)(?=\\s*\\{)",
@@ -135,6 +178,9 @@
               "include": "#builtin"
             },
             {
+              "include": "#constructor"
+            },
+            {
               "include": "#method"
             },
             {
@@ -158,11 +204,30 @@
     },
     "duration": {
       "name": "constant.numeric.duration.monty",
-      "match": "\\b\\d+(\\.\\d+)?s\\b"
+      "match": "(?:\\b\\d(?:_?\\d)*(?:\\.\\d(?:_?\\d)*)?|\\.\\d(?:_?\\d)*)s\\b"
     },
     "number": {
       "name": "constant.numeric.monty",
-      "match": "\\b\\d+(\\.\\d+)?\\b"
+      "match": "(?:\\b\\d(?:_?\\d)*(?:\\.\\d(?:_?\\d)*)?|\\.\\d(?:_?\\d)*)(?:[eE][+-]?\\d+)?\\b"
+    },
+    "provide": {
+      "name": "keyword.control.monty",
+      "match": "\\bprovide\\b(?=[ \\t]+(?!(?:and|as|assert|break|continue|else|false|fn|for|foreign|if|in|let|match|missing|native|not|or|return|test|true|type|use|while|yield)\\b)[A-Za-z_])"
+    },
+    "needs": {
+      "name": "storage.modifier.monty",
+      "match": "\\bneeds\\b(?=\\s*\\{)"
+    },
+    "bound": {
+      "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*:\\s*(ord|lit)\\b(?=\\s*[,\\]])",
+      "captures": {
+        "1": {
+          "name": "entity.name.type.parameter.monty"
+        },
+        "2": {
+          "name": "storage.modifier.monty"
+        }
+      }
     },
     "keyword": {
       "patterns": [
@@ -214,6 +279,10 @@
       "name": "support.function.builtin.monty",
       "match": "\\b(Map|Set|abs|audio|bernoulli|boxplot|cell|cell_ptr|cell_str|choice|chr|colour|connect|density|ess|fail|fields|files|floor|gauss|given|hist|image|is_null|json|json_object|json_of|json_text|len|max|mean|min|null|num|observe|ord|p|paint|print|prob|ptr_of|range|read|rgb|round|sample|sd|seed|serve|slider|stdin|str|tail|uniform|video|watch)(?=\\s*\\()"
     },
+    "constructor": {
+      "name": "support.function.builtin.monty",
+      "match": "\\b(Column|Table)(?=\\s*\\()"
+    },
     "method": {
       "match": "\\.([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
       "captures": {
@@ -226,7 +295,11 @@
       "patterns": [
         {
           "name": "keyword.operator.arrow.monty",
-          "match": "->"
+          "match": "->|=>"
+        },
+        {
+          "name": "keyword.operator.optional.monty",
+          "match": "\\?\\.(?!\\d)|\\?(?!\\?)"
         },
         {
           "name": "keyword.operator.pipe.monty",
@@ -246,7 +319,7 @@
         },
         {
           "name": "keyword.operator.arithmetic.monty",
-          "match": "[+\\-*/%]|="
+          "match": "\\*\\*|[+\\-*/%]|="
         }
       ]
     },

@@ -73,7 +73,8 @@ wrote it, so the elisp is balanced and read but never loaded.
 
 `vscode/` is a full extension, built with `bun`. The TextMate grammar in
 `vscode/syntaxes/` is independent of the tree-sitter one, so both need editing
-when the language gains syntax.
+when the language gains syntax. `bun test` in `vscode/` checks that the TextMate
+grammar loads and that it knows each form.
 
 ## The grammar
 
@@ -83,17 +84,26 @@ just grammar-test   # the corpus, then every .mt file in the repo
 ```
 
 `grammar-test` is the real check. Every `.mt` file in the repo already parses
-under `monty/parser.py`, so a file that fails here is a grammar bug.
+under `crates/monty-syntax/src/parser.rs`, so a file that fails here is a
+grammar bug.
 
 `src/parser.c`, `src/grammar.json` and `src/node-types.json` are committed, so
 installing the grammar needs a C compiler and nothing else.
 
-`src/scanner.c` handles two things the rule grammar cannot. It emits a
-zero-width token that says no newline separates an expression from the `(` or
-`[` behind it, which is how `monty/parser.py` refuses a call that opens on a
-later line. It also reads the run between quotes, because a rule would let the
-comment extra in and a `#` inside a string would open a comment. That run stops
-at `${` and nowhere else, so a lone `$` stays text.
+`src/scanner.c` handles what the rule grammar cannot.
+
+- A `(` or `[` extends an expression only from the same line. A zero-width
+  token says that no newline lies between them. An `@` works the same way, and
+  one on a fresh line opens an attribute.
+- `to`, `near`, `within`, `where`, `service`, `layer`, `provide`, `needs`,
+  `before`, `after` and `fails` are ordinary names. Each becomes a keyword only
+  where the parser would read it as one, so `let service = 1` still parses.
+- The `[` of `Map[str, num]` is told apart from an index, because
+  `x as Map[str, num]` could be either.
+- A `##` is documentation only where it opens its line.
+- The run between quotes is one token. A rule would let the comment extra in,
+  and a `#` inside a string would open a comment. The run stops at `${` and
+  nowhere else, so a lone `$` stays text.
 
 ## The word lists
 
@@ -109,3 +119,7 @@ That rewrites every marked region from `monty/lexer.py`, `monty/parser.py`,
 `monty/check.py`, `monty/ffi.py` and `monty/signatures.py`.
 `tests/test_editors.py` fails when a file and the script disagree, so a new
 builtin cannot reach the language without reaching the editors.
+
+The words that depend on their position, such as `service` and `needs`, sit
+outside the markers. So do `Table` and `Column`, which the Python does not
+define.

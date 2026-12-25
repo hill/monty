@@ -94,12 +94,10 @@ let c = 3 to 5
       (number))))
 
 ================================================================================
-confidence and sift share the at sign
+confidence
 ================================================================================
 
 let a = guess @ 0.9
-let b = json("f") @ Row[]
-let c = rows @ list[Row]
 
 --------------------------------------------------------------------------------
 
@@ -108,24 +106,7 @@ let c = rows @ list[Row]
     (identifier)
     (binary
       (identifier)
-      (number)))
-  (let_stmt
-    (identifier)
-    (sift
-      (call
-        (identifier)
-        (argument_list
-          (string
-            (string_content))))
-      (list_type
-        (type_identifier))))
-  (let_stmt
-    (identifier)
-    (sift
-      (identifier)
-      (list_type
-        (type_identifier)
-        (type_identifier)))))
+      (number))))
 
 ================================================================================
 postfix chain
@@ -306,7 +287,7 @@ let a = match row {
               (identifier))))))))
 
 ================================================================================
-a record head needs parens
+a record head may still take parens
 ================================================================================
 
 if ({a: 1}).a {
@@ -584,3 +565,286 @@ let d = ~mask
     (identifier)
     (unary
       (identifier))))
+
+================================================================================
+power binds tighter than a minus on its left and looser than one on its right
+================================================================================
+
+let a = -x ** 2
+let b = x ** -1 * y
+let c = 2 ** 3 ** 2
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (unary
+      (binary
+        (identifier)
+        (number))))
+  (let_stmt
+    (identifier)
+    (binary
+      (binary
+        (identifier)
+        (unary
+          (number)))
+      (identifier)))
+  (let_stmt
+    (identifier)
+    (binary
+      (number)
+      (binary
+        (number)
+        (number)))))
+
+================================================================================
+optional member and optional call
+================================================================================
+
+let a = x?.name
+let b = x?.call(1)?.name ?? 0
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (attr
+      (identifier)
+      (identifier)))
+  (let_stmt
+    (identifier)
+    (binary
+      (attr
+        (method_call
+          (identifier)
+          (identifier)
+          (argument_list
+            (number)))
+        (identifier))
+      (number))))
+
+================================================================================
+an index and a slice of a field
+================================================================================
+
+t.x[0] + t.x[1:]
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (expr_stmt
+    (binary
+      (index
+        (attr
+          (identifier)
+          (identifier))
+        (number))
+      (slice
+        (attr
+          (identifier)
+          (identifier))
+        (number)))))
+
+================================================================================
+a match arm gives a record
+================================================================================
+
+let m = match x {
+  1 => {a: 1}
+  2 => {...r, a: 2}
+  3 => {"odd key": 1}.a
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (match_expr
+      (identifier)
+      (match_arm
+        (pattern_literal
+          (number))
+        (record_lit
+          (record_entry
+            (identifier)
+            (number))))
+      (match_arm
+        (pattern_literal
+          (number))
+        (record_lit
+          (spread
+            (identifier))
+          (record_entry
+            (identifier)
+            (number))))
+      (match_arm
+        (pattern_literal
+          (number))
+        (attr
+          (record_lit
+            (record_entry
+              (string
+                (string_content))
+              (number)))
+          (identifier))))))
+
+================================================================================
+a match arm gives a block, and an empty brace is one
+================================================================================
+
+match x {
+  1 => {},
+  2 => { f() }
+  _ => { name }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (expr_stmt
+    (match_expr
+      (identifier)
+      (match_arm
+        (pattern_literal
+          (number))
+        (block))
+      (match_arm
+        (pattern_literal
+          (number))
+        (block
+          (expr_stmt
+            (call
+              (identifier)
+              (argument_list)))))
+      (match_arm
+        (pattern_bind
+          (identifier))
+        (block
+          (expr_stmt
+            (identifier)))))))
+
+================================================================================
+provide with one layer and with several
+================================================================================
+
+let a = provide Fixed("ada") { greet(1) }
+provide Live, db.Memory {
+  run()
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (provide_expr
+      (call
+        (identifier)
+        (argument_list
+          (string
+            (string_content))))
+      (block
+        (expr_stmt
+          (call
+            (identifier)
+            (argument_list
+              (number)))))))
+  (expr_stmt
+    (provide_expr
+      (identifier)
+      (attr
+        (identifier)
+        (identifier))
+      (block
+        (expr_stmt
+          (call
+            (identifier)
+            (argument_list)))))))
+
+================================================================================
+a cast reads the longest type it can
+================================================================================
+
+let a = x as Map[str, num]
+let b = (x as Row)[0]
+let c = x as "a" or "b"
+let d = x as num in [1, 2]
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (cast
+      (identifier)
+      (generic_type
+        (type_identifier)
+        (type_identifier)
+        (type_identifier))))
+  (let_stmt
+    (identifier)
+    (index
+      (parenthesized
+        (cast
+          (identifier)
+          (type_identifier)))
+      (number)))
+  (let_stmt
+    (identifier)
+    (cast
+      (identifier)
+      (union_type
+        (literal_type
+          (string
+            (string_content)))
+        (literal_type
+          (string
+            (string_content))))))
+  (let_stmt
+    (identifier)
+    (cast
+      (identifier)
+      (membership_type
+        (type_identifier)
+        (literal_type
+          (number))
+        (literal_type
+          (number))))))
+
+================================================================================
+a keyword names an argument
+================================================================================
+
+f(type: 1, in: 2)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (expr_stmt
+    (call
+      (identifier)
+      (argument_list
+        (named_argument
+          (identifier)
+          (number))
+        (named_argument
+          (identifier)
+          (number))))))
+
+================================================================================
+a one-position tuple keeps its comma
+================================================================================
+
+let a = (1,)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (tuple_lit
+      (number))))

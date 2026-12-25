@@ -6,6 +6,7 @@
 
 (native_fn) @function.around
 (foreign_fn) @function.around
+(service_op) @function.around
 
 (type_decl
   value: (_) @class.inside) @class.around
@@ -13,6 +14,11 @@
 (record_type) @class.inside
 
 (foreign_struct) @class.around
+
+(service_def) @class.around
+
+(layer_def
+  body: (_) @class.inside) @class.around
 
 (test_def
   body: (block) @test.inside) @test.around

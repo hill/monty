@@ -6,10 +6,12 @@
 (fn_def name: (identifier) @function)
 (native_fn name: (identifier) @function)
 (foreign_fn name: (identifier) @function)
+(service_op name: (identifier) @function)
 
 (parameter name: (identifier) @variable.parameter)
 (foreign_parameter name: (identifier) @variable.parameter)
 (type_parameter name: (type_identifier) @type.parameter)
+(type_parameter bound: (type_identifier) @keyword.storage.modifier)
 
 (let_stmt name: (identifier) @variable)
 (let_pair name: (identifier) @variable)
@@ -17,6 +19,13 @@
 
 (use_stmt alias: (identifier) @namespace)
 (qualified_type namespace: (identifier) @namespace)
+
+; ---- attributes -----------------------------------------------------
+
+(attribute ["@" "."] @attribute)
+(attribute name: (identifier) @attribute)
+; `@derive(Row, Csv)` names what to write, and none of those is a variable.
+(attribute arguments: (argument_list (identifier) @type))
 
 ; ---- calls ----------------------------------------------------------
 
@@ -34,6 +43,11 @@
     "rgb" "round" "sample" "sd" "seed" "serve" "slider" "stdin" "str" "tail"
     "uniform" "video" "watch"))
 ; <<< generated
+
+; Core constructors the generated list does not carry.
+(call
+  function: (identifier) @function.builtin
+  (#any-of? @function.builtin "Column" "Table"))
 
 (call function: (identifier) @function)
 
@@ -74,7 +88,12 @@
     "i32" "i64" "list" "nil" "num" "ptr" "str"))
 ; <<< generated
 
+; Core types the generated list does not carry.
+((type_identifier) @type.builtin
+  (#any-of? @type.builtin "Column" "Map" "Seq" "Table"))
+
 (type_identifier) @type
+(unit (identifier) @type)
 
 ; ---- literals -------------------------------------------------------
 
@@ -98,9 +117,9 @@
 ["return" "yield"] @keyword.control.return
 "use" @keyword.control.import
 ["and" "or" "not" "in" "as" "to" "where" "near" "within"] @keyword.operator
-["fn" "type"] @keyword.function
+["fn" "type" "service" "layer"] @keyword.function
 ["native" "foreign"] @keyword.storage.modifier
-["let" "test" "assert"] @keyword
+["let" "test" "assert" "provide" "needs" "default"] @keyword
 (hook_keyword) @keyword
 (fails_keyword) @keyword
 (foreign_keyword) @keyword
@@ -111,11 +130,11 @@
 ; meaning, so they take the keyword colour rather than the arithmetic one.
 ["@" "|" "|>" "~" "??"] @keyword.operator
 
-["=" "->" "=>" "+" "-" "*" "/" "%" "==" "!=" "<" "<=" ">" ">="
+["=" "->" "=>" "+" "-" "*" "**" "/" "%" "==" "!=" "<" "<=" ">" ">="
  "&" "^" "<<" ">>" "?"] @operator
 
 "..." @punctuation.special
-["," ":" "."] @punctuation.delimiter
+["," ":" "." "?."] @punctuation.delimiter
 ["(" ")" "[" "]" "{" "}" "[]"] @punctuation.bracket
 
 ; ---- fallback -------------------------------------------------------

@@ -74,7 +74,7 @@ type D = list[num]
         (type_identifier))))
   (type_decl
     (type_identifier)
-    (list_type
+    (generic_type
       (type_identifier)
       (type_identifier))))
 
@@ -283,7 +283,7 @@ fn f(s: Set[str]) -> Map[str, list[num]] => g(s)
     (generic_type
       (type_identifier)
       (type_identifier)
-      (list_type
+      (generic_type
         (type_identifier)
         (type_identifier)))
     (arrow_body
@@ -335,4 +335,198 @@ native fn Map[K: ord, V]() -> Map[K, V]
     (generic_type
       (type_identifier)
       (type_identifier)
+      (type_identifier))))
+
+================================================================================
+units and a package's generic type
+================================================================================
+
+type A = {a: num[m], b: num[m/s^2], c: num[1/s], d: robot.Vec["base"]}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (type_decl
+    (type_identifier)
+    (record_type
+      (record_type_field
+        (identifier)
+        (generic_type
+          (type_identifier)
+          (type_identifier)))
+      (record_type_field
+        (identifier)
+        (generic_type
+          (type_identifier)
+          (unit
+            (identifier)
+            (identifier)
+            (number))))
+      (record_type_field
+        (identifier)
+        (generic_type
+          (type_identifier)
+          (unit
+            (number)
+            (identifier))))
+      (record_type_field
+        (identifier)
+        (generic_type
+          (qualified_type
+            (identifier)
+            (type_identifier))
+          (literal_type
+            (string
+              (string_content))))))))
+
+================================================================================
+units in a list, in a distribution and in a longer product
+================================================================================
+
+type A = num[kg*m^2/s^2][]
+type B = Dist[num[m]]
+type C = num[m^2]
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (type_decl
+    (type_identifier)
+    (list_type
+      (generic_type
+        (type_identifier)
+        (unit
+          (identifier)
+          (identifier)
+          (number)
+          (identifier)
+          (number)))))
+  (type_decl
+    (type_identifier)
+    (generic_type
+      (type_identifier)
+      (generic_type
+        (type_identifier)
+        (type_identifier))))
+  (type_decl
+    (type_identifier)
+    (generic_type
+      (type_identifier)
+      (unit
+        (identifier)
+        (number)))))
+
+================================================================================
+the lit bound
+================================================================================
+
+fn frame[F: lit, K: ord](name: F) -> robot.Pose[F] => name
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (fn_def
+    (identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)
+        (type_identifier))
+      (type_parameter
+        (type_identifier)
+        (type_identifier)))
+    (parameter_list
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (generic_type
+      (qualified_type
+        (identifier)
+        (type_identifier))
+      (type_identifier))
+    (arrow_body
+      (identifier))))
+
+================================================================================
+a default of each kind on a record type field
+================================================================================
+
+type A = {a: num = -1, b: str = "x", c: bool = true, d: dur = 5s}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (type_decl
+    (type_identifier)
+    (record_type
+      (record_type_field
+        (identifier)
+        (type_identifier)
+        (number))
+      (record_type_field
+        (identifier)
+        (type_identifier)
+        (string
+          (string_content)))
+      (record_type_field
+        (identifier)
+        (type_identifier)
+        (boolean))
+      (record_type_field
+        (identifier)
+        (type_identifier)
+        (duration)))))
+
+================================================================================
+a predicate runs as far as an expression can
+================================================================================
+
+type A = num where value > 0 and value < 9 or value == 20
+type B = num[] where value.len() > 0 & Named
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (type_decl
+    (type_identifier)
+    (refined_type
+      (type_identifier)
+      (binary
+        (binary
+          (binary
+            (identifier)
+            (number))
+          (binary
+            (identifier)
+            (number)))
+        (binary
+          (identifier)
+          (number)))))
+  (type_decl
+    (type_identifier)
+    (refined_type
+      (list_type
+        (type_identifier))
+      (binary
+        (method_call
+          (identifier)
+          (identifier)
+          (argument_list))
+        (binary
+          (number)
+          (identifier))))))
+
+================================================================================
+a name with several dots
+================================================================================
+
+type A = a.b.C
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (type_decl
+    (type_identifier)
+    (qualified_type
+      (identifier)
+      (identifier)
       (type_identifier))))

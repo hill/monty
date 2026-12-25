@@ -18,9 +18,11 @@ syn region montyString start=+"+ skip=+\\.+ end=+"+ contains=montyEscape,montyIn
 syn match montyComment "#.*$" contains=@Spell
 syn match montyDocComment "^\s*##.*$" contains=@Spell
 
-syn match montyDuration "\<\%(\d\+\%(\.\d\+\)\?\|\.\d\+\)s\>"
-syn match montyNumber "\<\d\+\%(\.\d\+\)\?\>"
-syn match montyNumber "\.\d\+\>"
+" An underscore separates digits, and only a number that is not a duration
+" takes an exponent.
+syn match montyNumber "\<\d\%(_\?\d\)*\%(\.\d\%(_\?\d\)*\)\?\%([eE][+-]\?\d\+\)\?\>"
+syn match montyNumber "\.\d\%(_\?\d\)*\%([eE][+-]\?\d\+\)\?\>"
+syn match montyDuration "\<\%(\d\%(_\?\d\)*\%(\.\d\%(_\?\d\)*\)\?\|\.\d\%(_\?\d\)*\)s\>"
 
 " The three regions below come from scripts/build_editor_words.py. Edit that,
 " not these lines.
@@ -55,15 +57,32 @@ syn keyword montyBuiltin prob ptr_of range read rgb round sample sd seed serve s
 syn keyword montyBuiltin stdin str tail uniform video watch
 " <<< generated
 
+" Core constructors the generated list does not carry.
+syn keyword montyBuiltin Column Table
+
 syn match montyFunction "\<fn\s\+\zs\w\+"
 syn match montyFunction "\<\h\w*\ze\s*("
-syn match montyMember "\.\zs\h\w*"
+" The second look behind keeps the name after a spread out of it.
+syn match montyMember "\%(\%(^\|[^.]\)\.\)\@2<=\h\w*"
 
 syn match montyOperator "[+\-*/%=<>&^?]\|==\|!=\|<=\|>=\|<<\|>>"
 " The operators monty adds, plus the two arrows. Defined last so the arrows
 " beat the bare minus and equals above, and |> beats the bare bar.
-syn match montyEvidence "|>\|??\|[~@|]\|->\|=>"
+syn match montyEvidence "|>\|??\|?\.\|\*\*\|[~@|]\|->\|=>"
 syn match montyDelimiter "\.\.\."
+
+" These words are ordinary names anywhere else, so each takes its colour from
+" what stands beside it. They come last to outrank the function and the
+" operator patterns.
+syn match montyStorage "^\s*\zs\%(service\|layer\)\ze\s\+\h"
+syn match montyKeyword "\<provide\ze\s\+\%(\%(and\|as\|assert\|break\|continue\|else\|false\|fn\|for\|foreign\|if\|in\|let\|match\|missing\|native\|not\|or\|return\|test\|true\|type\|use\|while\|yield\)\>\)\@!\h"
+syn match montyKeyword "\<needs\ze\s*{"
+syn match montyKeyword "\<default\ze\s\+\h[[:alnum:]_.]*\s*{"
+syn match montyBound "\<\h\w*\s*:\s*\%(ord\|lit\)\ze\s*[],]" contains=montyUserType,montyBoundWord
+syn keyword montyBoundWord ord lit contained
+
+" An @ that opens its line is an attribute, and any other is a confidence.
+syn match montyAttribute "^\s*\zs@\h[[:alnum:]_.]*"
 
 hi def link montyComment Comment
 hi def link montyDocComment SpecialComment
@@ -80,6 +99,8 @@ hi def link montyStatement Statement
 hi def link montyKeyword Keyword
 hi def link montyStorage StorageClass
 hi def link montyHook Keyword
+hi def link montyBoundWord StorageClass
+hi def link montyAttribute PreProc
 hi def link montyOperator Operator
 hi def link montyEvidence Special
 hi def link montyDelimiter Special

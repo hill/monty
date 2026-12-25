@@ -268,3 +268,269 @@ let a = f
     (list_lit
       (number)
       (number))))
+
+================================================================================
+service
+================================================================================
+
+service Users {
+  fn get(id: num) -> User
+  fn all() -> User[] needs { Db }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (service_def
+    (type_identifier)
+    (service_op
+      (identifier)
+      (parameter_list
+        (parameter
+          (identifier)
+          (type_identifier)))
+      (type_identifier))
+    (service_op
+      (identifier)
+      (parameter_list)
+      (list_type
+        (type_identifier))
+      (needs_clause
+        (type_identifier)))))
+
+================================================================================
+service with a default layer
+================================================================================
+
+service Users default live.Users {}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (service_def
+    (type_identifier)
+    (qualified_type
+      (identifier)
+      (type_identifier))))
+
+================================================================================
+layer
+================================================================================
+
+layer Fixed(name: str): Users {
+  let seen = []
+  let {host, port} = config
+  fn get(id: num) -> User => {id: id, name: name}
+}
+layer Live: api.Users {}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (layer_def
+    (type_identifier)
+    (parameter_list
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (layer_body
+      (let_stmt
+        (identifier)
+        (list_lit))
+      (let_pattern
+        (pattern_record
+          (pattern_field
+            (identifier))
+          (pattern_field
+            (identifier)))
+        (identifier))
+      (fn_def
+        (identifier)
+        (parameter_list
+          (parameter
+            (identifier)
+            (type_identifier)))
+        (type_identifier)
+        (arrow_body
+          (record_lit
+            (record_entry
+              (identifier)
+              (identifier))
+            (record_entry
+              (identifier)
+              (identifier)))))))
+  (layer_def
+    (type_identifier)
+    (qualified_type
+      (identifier)
+      (type_identifier))
+    (layer_body)))
+
+================================================================================
+needs on a signature
+================================================================================
+
+fn greet(id: num) -> str needs { Users, db.Store } => "hello"
+fn pure() needs {} { return 1 }
+native fn now() -> num needs { Clock }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (fn_def
+    (identifier)
+    (parameter_list
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (needs_clause
+      (type_identifier)
+      (qualified_type
+        (identifier)
+        (type_identifier)))
+    (arrow_body
+      (string
+        (string_content))))
+  (fn_def
+    (identifier)
+    (parameter_list)
+    (needs_clause)
+    (block
+      (return_stmt
+        (number))))
+  (native_fn
+    (identifier)
+    (parameter_list)
+    (type_identifier)
+    (needs_clause
+      (type_identifier))))
+
+================================================================================
+attributes above a declaration and an operation
+================================================================================
+
+let x = guess
+@derive(Row, Csv)
+type User = {id: num}
+
+@derive(Http)
+@web.cors(origin: "*")
+service Users {
+  ## One user.
+  @get("/users/{id}")
+  fn get(id: num) -> User
+}
+
+@trace
+fn f() { }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (identifier))
+  (type_decl
+    (attribute
+      (identifier)
+      (argument_list
+        (identifier)
+        (identifier)))
+    (type_identifier)
+    (record_type
+      (record_type_field
+        (identifier)
+        (type_identifier))))
+  (service_def
+    (attribute
+      (identifier)
+      (argument_list
+        (identifier)))
+    (attribute
+      (identifier)
+      (identifier)
+      (argument_list
+        (named_argument
+          (identifier)
+          (string
+            (string_content)))))
+    (type_identifier)
+    (doc_comment)
+    (service_op
+      (attribute
+        (identifier)
+        (argument_list
+          (string
+            (string_content))))
+      (identifier)
+      (parameter_list
+        (parameter
+          (identifier)
+          (type_identifier)))
+      (type_identifier)))
+  (fn_def
+    (attribute
+      (identifier))
+    (identifier)
+    (parameter_list)
+    (block)))
+
+================================================================================
+the soft words are ordinary names
+================================================================================
+
+let service = 1
+let layer = provide
+service = 2
+layer
+to
+near
+within
+where
+needs
+before = after
+assert fails
+provide(service)
+let to = to to to
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_stmt
+    (identifier)
+    (number))
+  (let_stmt
+    (identifier)
+    (identifier))
+  (assign
+    (identifier)
+    (number))
+  (expr_stmt
+    (identifier))
+  (expr_stmt
+    (identifier))
+  (expr_stmt
+    (identifier))
+  (expr_stmt
+    (identifier))
+  (expr_stmt
+    (identifier))
+  (expr_stmt
+    (identifier))
+  (assign
+    (identifier)
+    (identifier))
+  (assert_stmt
+    (identifier))
+  (expr_stmt
+    (call
+      (identifier)
+      (argument_list
+        (identifier))))
+  (let_stmt
+    (identifier)
+    (binary
+      (identifier)
+      (identifier))))

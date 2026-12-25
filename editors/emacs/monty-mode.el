@@ -65,8 +65,34 @@
   "Functions available without an import.")
 ;; <<< generated
 
+(defconst monty--reserved
+  (append monty--keywords monty--storage monty--control monty--constants
+          '("and" "or" "not" "in" "as"))
+  "Words that cannot be the name after `provide'.")
+
+(defun monty--match-provide (limit)
+  "Find a `provide' that opens a block of layers, up to LIMIT.
+Before anything but a name on the same line, the word is itself a name."
+  (let (found)
+    (while (and (not found)
+                (re-search-forward
+                 "\\_<\\(provide\\)[ \t]+\\([A-Za-z_][A-Za-z0-9_]*\\)" limit t))
+      (setq found (not (member (match-string 2) monty--reserved))))
+    found))
+
 (defconst monty-font-lock-keywords
-  `((,(concat "\\_<" (regexp-opt monty--control t) "\\_>") . font-lock-keyword-face)
+  `(;; An @ that opens its line is an attribute, and any other is a confidence.
+    ("^[ \t]*\\(@[A-Za-z_][A-Za-z0-9_.]*\\)" 1 font-lock-preprocessor-face)
+    ;; These words are ordinary names anywhere else, so each takes its colour
+    ;; from what stands beside it.
+    ("^[ \t]*\\(service\\|layer\\)[ \t]+\\([A-Za-z_][A-Za-z0-9_]*\\)"
+     (1 font-lock-keyword-face) (2 font-lock-type-face))
+    (monty--match-provide 1 font-lock-keyword-face)
+    ("\\_<\\(needs\\)[ \t]*{" 1 font-lock-keyword-face)
+    ("\\_<\\(default\\)[ \t]+[A-Za-z_][A-Za-z0-9_.]*[ \t]*{" 1 font-lock-keyword-face)
+    ("\\_<[A-Za-z_][A-Za-z0-9_]*[ \t]*:[ \t]*\\(ord\\|lit\\)[ \t]*[],]"
+     1 font-lock-keyword-face)
+    (,(concat "\\_<" (regexp-opt monty--control t) "\\_>") . font-lock-keyword-face)
     (,(concat "\\_<" (regexp-opt monty--keywords t) "\\_>") . font-lock-keyword-face)
     (,(concat "\\_<" (regexp-opt monty--storage t) "\\_>") . font-lock-keyword-face)
     (,(concat "\\_<" (regexp-opt monty--operators t) "\\_>") . font-lock-builtin-face)
@@ -76,14 +102,19 @@
     ("\\_<type[ \t]+\\([A-Za-z_][A-Za-z0-9_]*\\)" 1 font-lock-type-face)
     (,(concat "\\_<" (regexp-opt monty--builtins t) "\\_>[ \t]*(")
      1 font-lock-builtin-face)
+    ;; Core constructors the generated list does not carry.
+    ("\\_<\\(Column\\|Table\\)[ \t]*(" 1 font-lock-builtin-face)
     ("\\_<\\([A-Za-z_][A-Za-z0-9_]*\\)[ \t]*(" 1 font-lock-function-name-face)
     ("\\_<[A-Z][A-Za-z0-9_]*\\_>" . font-lock-type-face)
     ;; The duration pattern has to precede the number pattern, or the digits
     ;; match first and the trailing s is left over.
-    ("\\_<\\(?:[0-9]+\\(?:\\.[0-9]+\\)?\\|\\.[0-9]+\\)s\\_>" . font-lock-constant-face)
-    ("\\_<\\(?:[0-9]+\\(?:\\.[0-9]+\\)?\\|\\.[0-9]+\\)" . font-lock-constant-face)
-    ;; Sift, pipe, similarity, coalesce and the two arrows.
-    ("\\(??\\|[~@|]\\|->\\|=>\\)" . font-lock-negation-char-face)
+    ("\\_<\\(?:[0-9][0-9_]*\\(?:\\.[0-9][0-9_]*\\)?\\|\\.[0-9][0-9_]*\\)s\\_>"
+     . font-lock-constant-face)
+    ("\\_<\\(?:[0-9][0-9_]*\\(?:\\.[0-9][0-9_]*\\)?\\|\\.[0-9][0-9_]*\\)\\(?:[eE][+-]?[0-9]+\\)?"
+     . font-lock-constant-face)
+    ;; Confidence, pipe, similarity, coalesce, the optional member, power and
+    ;; the two arrows.
+    ("\\(|>\\|\\?\\?\\|\\?\\.\\|\\*\\*\\|[~@|]\\|->\\|=>\\)" . font-lock-negation-char-face)
     ;; The syntax table has already painted this as a comment, so overriding
     ;; is the only way to separate the documented form from the aside.
     ("^[ \t]*\\(##.*\\)$" 1 font-lock-doc-face t))

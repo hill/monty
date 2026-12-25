@@ -1,5 +1,8 @@
 [
   (block)
+  (layer_body)
+  (service_def)
+  (needs_clause)
   (braced_value)
   (record_lit)
   (record_type)
