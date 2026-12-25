@@ -1,6 +1,9 @@
 //! Resolved types. A type doubles as the validator that `as` runs.
 
+use crate::algebra::erase;
+use crate::print;
 use monty_syntax::ast::{Expr, Lit};
+use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 
 pub type Ty = Rc<Type>;
@@ -41,6 +44,8 @@ pub enum Type {
     /// A choice of literals, all of one kind.
     Union(Vec<Lit>),
     Refined(Rc<Refinement>),
+    /// A declared type that holds itself, and its type arguments. See `Knot`.
+    Rec(Rc<Knot>, Vec<Ty>),
     /// A declared type parameter, opaque inside its function's body.
     Param(Name, bool),
     /// A unification variable.
@@ -124,10 +129,65 @@ pub struct Refinement {
     pub pred: Rc<Expr>,
 }
 
-/// Compared by identity, since two predicates have no useful equality.
+/// Two constraints are the same when they read the same.
 impl PartialEq for Refinement {
     fn eq(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.pred, &other.pred)
+        let same = || print::expr(&self.pred) == print::expr(&other.pred);
+        self.base == other.base && (Rc::ptr_eq(&self.pred, &other.pred) || same())
+    }
+}
+
+/// The declaration behind a type that holds itself, which no finite tree of
+/// types can spell out. Its body mentions it by name, and `algebra::open`
+/// steps in one level at a time. The body holds the knot in turn, so a knot is
+/// never freed.
+pub struct Knot {
+    pub name: Name,
+    pub vars: Vec<Name>,
+    body: RefCell<Option<Ty>>,
+    bare: OnceCell<Rc<Knot>>,
+}
+
+impl Knot {
+    pub fn new(name: Name, vars: Vec<Name>) -> Rc<Self> {
+        Rc::new(Knot { name, vars, body: RefCell::default(), bare: OnceCell::new() })
+    }
+
+    /// None until the declaration is read, and for good when it is refused.
+    pub fn body(&self) -> Option<Ty> {
+        self.body.borrow().clone()
+    }
+
+    pub fn tie(&self, body: Ty) {
+        *self.body.borrow_mut() = Some(body);
+    }
+
+    /// The same declaration with every unit taken off.
+    pub fn erased(&self) -> Rc<Knot> {
+        if let Some(bare) = self.bare.get() {
+            return bare.clone();
+        }
+        let bare = Knot::new(self.name.clone(), self.vars.clone());
+        // Kept before the body is walked, because the body leads back here.
+        let _ = self.bare.set(bare.clone());
+        let _ = bare.bare.set(bare.clone());
+        if let Some(body) = self.body() {
+            bare.tie(erase(&body));
+        }
+        bare
+    }
+}
+
+/// Two declarations are never the same one, however alike they look.
+impl PartialEq for Knot {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
+    }
+}
+
+impl std::fmt::Debug for Knot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Knot({})", self.name)
     }
 }
 

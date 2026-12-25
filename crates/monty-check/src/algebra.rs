@@ -132,7 +132,21 @@ pub fn raise(a: &Ty, power: f64) -> Option<Ty> {
 /// The same type with every unit taken off, which is all a running program
 /// knows of it.
 pub fn erase(t: &Ty) -> Ty {
-    if matches!(**t, Type::Quantity(_)) { num() } else { map_inner(t, &mut erase) }
+    match &**t {
+        Type::Quantity(_) => num(),
+        Type::Rec(knot, args) => Rc::new(Type::Rec(knot.erased(), args.iter().map(erase).collect())),
+        _ => map_inner(t, &mut erase),
+    }
+}
+
+/// One step into a type that holds itself, and any other type as it is.
+pub fn open(t: &Ty) -> Ty {
+    let Type::Rec(knot, args) = &**t else { return t.clone() };
+    match knot.body() {
+        None => var(),
+        Some(body) if args.is_empty() => open(&body),
+        Some(body) => open(&substitute(&body, &knot.vars.iter().cloned().zip(args.iter().cloned()).collect())),
+    }
 }
 
 /// The part of an identity a reader wrote. A module's key ends in `::`.
@@ -156,6 +170,7 @@ pub fn widen(t: &Ty) -> Ty {
         Type::Refined(r) => widen(&r.base),
         Type::Lit(l) => literal_base(l),
         Type::Union(ls) => literal_base(&ls[0]),
+        Type::Rec(..) => widen(&open(t)),
         _ => t.clone(),
     }
 }
@@ -199,6 +214,10 @@ pub fn map_inner(t: &Ty, f: &mut dyn FnMut(&Ty) -> Ty) -> Ty {
             let new: Vec<Ty> = parts.iter().map(&mut *f).collect();
             if same(parts, &new) { t.clone() } else { Rc::new(Type::Tuple(new)) }
         }
+        Type::Rec(knot, args) => {
+            let new: Vec<Ty> = args.iter().map(&mut *f).collect();
+            if same(args, &new) { t.clone() } else { Rc::new(Type::Rec(knot.clone(), new)) }
+        }
         Type::Fn(ft) => {
             let params: Vec<Ty> = ft.params.iter().map(&mut *f).collect();
             let ret = f(&ft.ret);
@@ -236,7 +255,7 @@ pub(crate) fn any_inner(t: &Ty, f: &mut dyn FnMut(&Ty) -> bool) -> bool {
         Type::List(x) | Type::Stream(x) | Type::Set(x) | Type::Dist(x) | Type::Opt(x) | Type::Table(x)
         | Type::Col(x) => f(x),
         Type::Map(k, v) => f(k) || f(v),
-        Type::Tuple(parts) => parts.iter().any(f),
+        Type::Tuple(parts) | Type::Rec(_, parts) => parts.iter().any(f),
         Type::Fn(ft) => ft.params.iter().any(&mut *f) || f(&ft.ret),
         Type::Record(r) => r.fields.iter().any(|x| f(&x.ty)),
         Type::Refined(r) => f(&r.base),
@@ -284,7 +303,7 @@ pub fn orderable(t: &Ty) -> bool {
 /// `&` over two record types. A shared field must agree, or refine one base,
 /// in which case both constraints apply.
 pub fn merge_records(left: &Ty, right: &Ty, pretty: &dyn Fn(&Ty) -> String) -> Result<Ty, String> {
-    let (Type::Record(l), Type::Record(r)) = (&**left, &**right) else {
+    let (Type::Record(l), Type::Record(r)) = (&*open(left), &*open(right)) else {
         return Err(format!("& composes records, got {} and {}", pretty(left), pretty(right)));
     };
     let mut fields = l.fields.clone();
@@ -333,6 +352,10 @@ fn combine(a: &Ty, b: &Ty) -> Option<Ty> {
 pub struct Subst {
     bound: FxHashMap<u32, Ty>,
     trail: Vec<u32>,
+    /// The pairs being compared around the present one, where a side holds
+    /// itself. Meeting one again on the way down settles it, because whatever
+    /// could tell the two apart is found before then.
+    around: Vec<(Ty, Ty)>,
 }
 
 impl Subst {
@@ -355,8 +378,13 @@ impl Subst {
         self.bound.contains_key(&id)
     }
 
-    /// Follows variables at the top of a type and leaves its insides alone.
+    /// The type with its outermost shape in sight, and its insides alone.
     pub fn head(&self, t: &Ty) -> Ty {
+        open(&self.follow(t))
+    }
+
+    /// Follows variables at the top of a type.
+    fn follow(&self, t: &Ty) -> Ty {
         let mut t = t;
         while let Type::Var(id) = &**t {
             match self.bound.get(id) {
@@ -367,17 +395,23 @@ impl Subst {
         t.clone()
     }
 
+    /// The type with every variable filled in and its outermost shape in sight.
     pub fn resolve(&self, t: &Ty) -> Ty {
-        let t = self.head(t);
+        self.fill(&self.head(t))
+    }
+
+    /// The same, where a type that holds itself keeps its name.
+    pub fn fill(&self, t: &Ty) -> Ty {
+        let t = self.follow(t);
         match &*t {
             // A constraint was written for the base it has.
             Type::Refined(_) => t,
-            _ => map_inner(&t, &mut |x| self.resolve(x)),
+            _ => map_inner(&t, &mut |x| self.fill(x)),
         }
     }
 
     fn holds(&self, t: &Ty, id: u32) -> bool {
-        let t = self.head(t);
+        let t = self.follow(t);
         matches!(*t, Type::Var(v) if v == id) || any_inner(&t, &mut |x| self.holds(x, id))
     }
 
@@ -402,7 +436,7 @@ impl Subst {
     }
 
     fn flows(&mut self, src: &Ty, dst: &Ty) -> bool {
-        let (src, dst) = (self.head(src), self.head(dst));
+        let (src, dst) = (self.follow(src), self.follow(dst));
         match (&*src, &*dst) {
             (Type::Var(a), Type::Var(b)) if a == b => return true,
             (_, Type::Var(id)) => return self.unify(*id, src),
@@ -411,6 +445,16 @@ impl Subst {
         }
         if Rc::ptr_eq(&src, &dst) || src == dst {
             return true;
+        }
+        if let (Type::Rec(a, x), Type::Rec(b, y)) = (&*src, &*dst) {
+            let mark = self.mark();
+            if a == b && x.iter().zip(y).all(|(x, y)| self.invariant(x, y)) {
+                return true;
+            }
+            self.rollback(mark);
+        }
+        if matches!(*src, Type::Rec(..)) || matches!(*dst, Type::Rec(..)) {
+            return self.once(src, dst, Self::flows);
         }
         match (&*src, &*dst) {
             (Type::Opt(a), Type::Opt(b)) => self.assignable(a, b),
@@ -446,6 +490,19 @@ impl Subst {
             }
             _ => false,
         }
+    }
+
+    /// Compares the bodies of two types, unless that is already under way.
+    fn once(&mut self, a: Ty, b: Ty, compare: fn(&mut Self, &Ty, &Ty) -> bool) -> bool {
+        let (left, right) = (open(&a), open(&b));
+        let pair = (a, b);
+        if self.around.contains(&pair) {
+            return true;
+        }
+        self.around.push(pair);
+        let same = compare(self, &left, &right);
+        self.around.pop();
+        same
     }
 
     /// Whether two number types agree, solving for one open unit if there is
@@ -485,7 +542,11 @@ impl Subst {
         if self.agree(a, b) {
             return true;
         }
-        let (a, b) = (widen(&self.head(a)), widen(&self.head(b)));
+        let (a, b) = (self.follow(a), self.follow(b));
+        if matches!(*a, Type::Rec(..)) || matches!(*b, Type::Rec(..)) {
+            return self.once(a, b, Self::comparable);
+        }
+        let (a, b) = (widen(&a), widen(&b));
         match (&*a, &*b) {
             (Type::Opt(x), Type::Opt(y)) => self.comparable(x, y),
             (Type::Missing, Type::Opt(_)) | (Type::Opt(_), Type::Missing) => true,
@@ -570,6 +631,8 @@ pub fn pretty(t: &Ty, names: &dyn Fn(&Ty) -> Option<String>) -> String {
         Type::Col(x) => format!("Column[{}]", show(x)),
         Type::Map(k, v) => format!("Map[{}, {}]", show(k), show(v)),
         Type::Tuple(parts) => format!("({})", all(parts)),
+        Type::Rec(knot, args) if args.is_empty() => short(&knot.name).into(),
+        Type::Rec(knot, args) => format!("{}[{}]", short(&knot.name), all(args)),
         Type::Lit(l) => literal(l),
         // Past three, the ors stop reading as a choice.
         Type::Union(ls) => {

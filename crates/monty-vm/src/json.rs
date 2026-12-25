@@ -49,6 +49,11 @@ impl Machine {
 
     /// The inverse of `as`: monty data as Json.
     pub(crate) fn json_of(&mut self, v: &Value) -> Result<Json> {
+        let made = self.within(v, |m| m.json_inside(v));
+        made.unwrap_or_else(|| err("a value that holds itself has no end as Json"))
+    }
+
+    fn json_inside(&mut self, v: &Value) -> Result<Json> {
         match v {
             Value::Nil | Value::Missing => Ok(Json::Null),
             Value::Bool(b) => Ok(Json::Bool(*b)),

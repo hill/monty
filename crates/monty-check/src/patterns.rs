@@ -8,8 +8,8 @@ use monty_syntax::ast::*;
 use std::rc::Rc;
 
 impl Checker {
-    /// Declares every name a pattern binds. `narrowed` holds the fields whose
-    /// missing case an earlier arm took.
+    /// Declares every name a pattern binds. `narrowed` holds the fields of the
+    /// subject itself whose missing case an earlier arm took.
     pub(crate) fn bind_pattern(&mut self, p: &Pattern, t: &Ty, refutable: bool, narrowed: &[String]) {
         let t = self.resolve(t);
         match &p.kind {
@@ -33,7 +33,7 @@ impl Checker {
                     _ => self.no_shape(p, &t, "a list"),
                 };
                 for sub in items {
-                    self.bind_pattern(sub, &elem, refutable, narrowed);
+                    self.bind_pattern(sub, &elem, refutable, &[]);
                 }
                 if let Some(rest) = rest {
                     self.bind(&rest.name, &list(elem), rest.pos.line, rest.pos.col);
@@ -55,7 +55,7 @@ impl Checker {
                     }
                 };
                 for (sub, part) in items.iter().zip(&parts) {
-                    self.bind_pattern(sub, part, refutable, narrowed);
+                    self.bind_pattern(sub, part, refutable, &[]);
                 }
             }
         }
@@ -136,7 +136,7 @@ impl Checker {
                 self.no_shape(p, t, "a record");
             }
             for (_, sub) in fields {
-                self.bind_pattern(sub, &var(), refutable, narrowed);
+                self.bind_pattern(sub, &var(), refutable, &[]);
             }
             if let Some(rest) = rest {
                 self.bind(&rest.name, &var(), rest.pos.line, rest.pos.col);
@@ -147,14 +147,14 @@ impl Checker {
         for (name, sub) in fields {
             let Some(at) = left.iter().position(|f| *f.name == **name) else {
                 self.error(p, format!("record has no field '{name}'"));
-                self.bind_pattern(sub, &var(), refutable, narrowed);
+                self.bind_pattern(sub, &var(), refutable, &[]);
                 continue;
             };
             let mut ft = self.resolve(&left.remove(at).ty);
             if let (true, Type::Opt(inner)) = (narrowed.contains(name), &*ft.clone()) {
                 ft = inner.clone();
             }
-            self.bind_pattern(sub, &ft, refutable, narrowed);
+            self.bind_pattern(sub, &ft, refutable, &[]);
         }
         if let Some(rest) = rest {
             let t = Rc::new(Type::Record(RecordType { fields: left }));

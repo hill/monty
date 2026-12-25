@@ -4,6 +4,7 @@ mod builtins;
 mod code;
 mod compile;
 mod convert;
+mod cycle;
 mod dist;
 mod foreign;
 mod host;

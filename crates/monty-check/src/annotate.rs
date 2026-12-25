@@ -54,7 +54,7 @@ impl Checker {
             }
             TypeExpr::And(a, b) => {
                 let (a, b) = (self.annotation(a, at), self.annotation(b, at));
-                if matches!(*a, Type::Var(_)) || matches!(*b, Type::Var(_)) {
+                if [&a, &b].iter().any(|t| matches!(*algebra::open(t), Type::Var(_))) {
                     return var();
                 }
                 merge_records(&a, &b, &|t| self.pretty(t)).unwrap_or_else(|message| self.error(at, message))
@@ -119,6 +119,9 @@ impl Checker {
         if let Some(t) = builtin_type(name).filter(|_| found.is_none()) {
             return t;
         }
+        if found.is_none() && self.is_lost(name) {
+            return var();
+        }
         let Some(def) = found else {
             return self.error_try(at, format!("unknown type '{name}'"), format!("type {name} = ..."));
         };
@@ -137,6 +140,9 @@ impl Checker {
             return self.container(name, args, at);
         }
         let Some(def) = self.types.get(name).cloned() else {
+            if self.is_lost(name) {
+                return var();
+            }
             return self.error_try(at, format!("unknown type '{name}'"), format!("type {name}[T] = ..."));
         };
         if def.tyvars.is_empty() {
@@ -171,7 +177,7 @@ impl Checker {
                 Type::Map(first, self.annotation(&args[1], at))
             }
             _ => {
-                if !matches!(*first, Type::Record(_) | Type::Param(..) | Type::Var(_)) {
+                if !matches!(*algebra::open(&first), Type::Record(_) | Type::Param(..) | Type::Var(_)) {
                     let shown = self.pretty(&first);
                     let message = format!("a table's rows must be records, got {shown}");
                     return self.error_try(at, message, format!("{shown}[] is a list of them"));

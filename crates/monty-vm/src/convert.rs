@@ -10,6 +10,7 @@ use crate::ops::eq;
 use crate::types::{literal, union};
 use crate::value::{Col, Json, Key, List, Map, Shape, Table};
 use crate::{Error, Result, Value};
+use monty_check::algebra::open;
 use monty_check::types::{RecordType, Refinement};
 use monty_check::{Ty, Type};
 use monty_syntax::ast::{Expr, Lit};
@@ -110,7 +111,7 @@ impl Machine {
                 // A row pushed later may carry more than the declared type,
                 // and an empty table has nothing else to say which to keep.
                 if let Type::Table(row) = &*site.ty {
-                    if let Type::Record(r) = &**row {
+                    if let Type::Record(r) = &*open(row) {
                         t.borrow_mut().shape = shape_of(r);
                     }
                 }
@@ -188,10 +189,30 @@ impl Machine {
         around: Option<Around>,
         issues: &mut Issues,
     ) -> Option<Value> {
+        // Only a type that holds itself can follow a value round for ever.
+        let (Type::Rec(..), Data::Value(held)) = (&**t, v) else {
+            return self.convert_inside(v, t, path, around, issues);
+        };
+        let t = open(t);
+        self.within(held, |m| m.convert_inside(v, &t, path, around, issues)).unwrap_or_else(|| {
+            issues.push(path.issue("holds itself, so there is no end to converting it".into()));
+            None
+        })
+    }
+
+    fn convert_inside(
+        &mut self,
+        v: Data,
+        t: &Ty,
+        path: &Path,
+        around: Option<Around>,
+        issues: &mut Issues,
+    ) -> Option<Value> {
         let v = match v {
             Data::Value(Value::Json(j)) => Data::Json(j),
             v => v,
         };
+        let t = &open(t);
         let nothing = matches!(v, Data::Value(Value::Nil) | Data::Json(Json::Null));
         if let Type::Opt(inner) = &**t {
             if nothing || matches!(v, Data::Value(Value::Missing)) {
@@ -361,7 +382,7 @@ impl Machine {
             let given = given.filter(|v| !matches!(v, Data::Value(Value::Nil | Value::Missing) | Data::Json(Json::Null)));
             let at = Path::Field(path, &f.name);
             let before = issues.len();
-            let got = match (given, &f.default, &*f.ty) {
+            let got = match (given, &f.default, &*open(&f.ty)) {
                 (Some(v), _, Type::Refined(r)) => self.convert(v, &r.base, &at, None, issues),
                 (Some(v), ..) => self.convert(v, &f.ty, &at, None, issues),
                 (None, Some(d), _) => Some(lit(d)),
@@ -377,7 +398,7 @@ impl Machine {
         let broken = issues.len() > start;
         let mut later = vec![];
         for (i, f) in t.fields.iter().enumerate() {
-            if let (Type::Refined(_), true) = (&*f.ty, sound[i]) {
+            if let (Type::Refined(_), true) = (&*open(&f.ty), sound[i]) {
                 let around = Around { shape: &shape, values: &out, field: &f.name };
                 self.convert(Data::Value(&out[i]), &f.ty, &Path::Field(path, &f.name), Some(around), &mut later);
             }
@@ -472,7 +493,7 @@ fn across(shape: &Rc<Shape>, cols: Vec<Vec<Value>>) -> Option<Vec<Value>> {
 }
 
 fn rows_to_table(rows: &[Value], elem: &Ty) -> Value {
-    let shape = match &**elem {
+    let shape = match &*open(elem) {
         Type::Record(r) => shape_of(r),
         _ => Shape::new::<&str>(&[]),
     };

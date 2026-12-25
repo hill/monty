@@ -1,7 +1,7 @@
 //! Running a `where` predicate. A constraint is pure and reads only `it` and
 //! its sibling fields, so this small evaluator is the whole of what it needs.
 
-use crate::algebra::{pretty, widen};
+use crate::algebra::{open, pretty, widen};
 use crate::print;
 use crate::types::{Name, Refinement, Ty, Type};
 use monty_syntax::ast::{BinOp, Expr, ExprKind, FPart, Lit, UnOp};
@@ -327,7 +327,7 @@ pub fn label(refinement: &Refinement, field: Option<&str>) -> String {
 /// needs a sibling to judge it passes here and is judged at run time.
 pub fn literal_misfit(value: &Const, ty: &Ty) -> Option<String> {
     let named = |t: &Ty| pretty(t, &|_| None);
-    match &**ty {
+    match &*open(ty) {
         Type::Opt(_) if *value == Const::Missing => None,
         Type::Opt(inner) => literal_misfit(value, inner),
         Type::Refined(r) => literal_misfit(value, &r.base).or_else(|| {

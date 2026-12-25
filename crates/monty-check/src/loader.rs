@@ -130,15 +130,19 @@ impl Loader {
         if let Some(home) = std::env::var_os("HOME") {
             roots.push(Path::new(&home).join(".monty").join(PACKAGES_DIR));
         }
+        let shipped = self.packaged(spec);
         for root in &roots {
             // A directory with no monty in it is data that happens to share
             // the name, and a file never means itself.
             let found = first_module(&root.join(spec));
-            if let Some(p) = found.filter(|p| Some(p) != own.as_ref() && !sources(p).is_empty()) {
+            let Some(p) = found.filter(|p| Some(p) != own.as_ref() && !sources(p).is_empty()) else { continue };
+            // Native code is only ever in the binary, so of two packages with
+            // one name the shipped one is the one that can run.
+            if shipped.is_none() || !wants_native(&p) {
                 return Ok(Target::Path(p));
             }
         }
-        if let Some(found) = self.packaged(spec) {
+        if let Some(found) = shipped {
             return Ok(found);
         }
         let looked: Vec<_> = roots.iter().map(|r| r.display().to_string()).collect();
@@ -235,6 +239,13 @@ fn importer_dir(importer: Option<&Path>) -> PathBuf {
 
 fn first_module(candidate: &Path) -> Option<PathBuf> {
     [candidate.to_path_buf(), candidate.with_extension("mt")].iter().find(|p| p.exists()).map(|p| real(p))
+}
+
+fn wants_native(path: &Path) -> bool {
+    let native = |file: &PathBuf| {
+        std::fs::read_to_string(file).is_ok_and(|text| text.lines().any(|line| line.starts_with("native ")))
+    };
+    sources(path).iter().any(native)
 }
 
 /// The files a module is made of.

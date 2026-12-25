@@ -220,28 +220,57 @@ pub fn kind_of(types: &Types, ty: &TypeExpr, defaulted: bool, line: u32) -> Resu
 
 /// The first part of a type that no text and no JSON can carry.
 pub fn unwritable(types: &Types, ty: &TypeExpr, line: u32) -> Result<Option<String>> {
-    unwritable_within(types, ty, line, 0)
+    unwritable_within(types, ty, line, 0, &mut Followed::default())
 }
 
-fn unwritable_within(types: &Types, ty: &TypeExpr, line: u32, depth: usize) -> Result<Option<String>> {
-    if depth > DEPTH {
-        return Err(Error::new(format!("{} never ends", type_source(ty)), line));
+/// The names one search has been through, since a type can lead back to itself.
+#[derive(Default)]
+struct Followed {
+    done: Vec<String>,
+    /// The names around the present one, and how many records were around each.
+    open: Vec<(String, usize)>,
+}
+
+fn unwritable_within(
+    types: &Types,
+    ty: &TypeExpr,
+    line: u32,
+    records: usize,
+    followed: &mut Followed,
+) -> Result<Option<String>> {
+    let name = matches!(ty, TypeExpr::Named(..) | TypeExpr::App(..)).then(|| type_source(ty));
+    if let Some(name) = &name {
+        if followed.done.contains(name) {
+            return Ok(None);
+        }
+        // A schema goes round by naming a record, and nothing else has a name
+        // in one.
+        if let Some((_, before)) = followed.open.iter().find(|(n, _)| n == name) {
+            return Ok((*before == records).then(|| name.clone()));
+        }
+        followed.open.push((name.clone(), records));
     }
-    let next = |t: &TypeExpr| unwritable_within(types, t, line, depth + 1);
-    Ok(match types.shape(ty, line)?.base() {
+    let mut next = |t: &TypeExpr, records: usize| unwritable_within(types, t, line, records, followed);
+    let bad = match types.shape(ty, line)?.base() {
         Shape::Opaque(name) => Some(name.clone()),
         Shape::Stream(_) | Shape::Tuple(_) | Shape::Nil => Some(type_source(ty)),
-        Shape::Opt(t) | Shape::List(t) => next(t)?,
+        Shape::Opt(t) | Shape::List(t) => next(t, records)?,
         Shape::Record(fields) => {
+            let mut bad = None;
             for f in fields {
-                if let Some(bad) = next(&f.ty)? {
-                    return Ok(Some(bad));
+                bad = next(&f.ty, records + 1)?;
+                if bad.is_some() {
+                    break;
                 }
             }
-            None
+            bad
         }
         _ => None,
-    })
+    };
+    if name.is_some() {
+        followed.done.extend(followed.open.pop().map(|(n, _)| n));
+    }
+    Ok(bad)
 }
 
 pub fn literal(lit: &Lit) -> String {

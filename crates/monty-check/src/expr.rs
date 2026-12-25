@@ -1,7 +1,8 @@
 //! The type of every expression that is not a call.
 
 use crate::algebra::{
-    any_inner, boolean, contains_param, dist, dur, list, multiply, num, numeric, opaque, opt, orderable, raise, record, short, text, var, widen,
+    any_inner, boolean, contains_param, dist, dur, list, multiply, num, numeric, opaque, open as open_type, opt, orderable, raise, record, short,
+    text, var, widen,
 };
 use crate::checker::{literal_value, span_of, Checker, Head, Scope, JSON_HINT};
 use crate::effects::Span;
@@ -158,7 +159,14 @@ impl Checker {
                 } else {
                     let lt = self.known(a);
                     let want = operand(*op, &lt, expected);
-                    let rt = self.expect_type(b, want.as_ref());
+                    // The right side of `and` runs once the left one holds, and
+                    // of `or` once it does not.
+                    let proved = match op {
+                        BinOp::And => self.narrowing(a).0,
+                        BinOp::Or => self.narrowing(a).1,
+                        _ => Scope::default(),
+                    };
+                    let rt = self.in_scope(proved, |c| c.expect_type(b, want.as_ref()));
                     (lt, self.resolve(&rt))
                 };
                 let (lt, rt) = (self.lend_unit(*op, a, lt.clone(), &rt), self.lend_unit(*op, b, rt, &lt));
@@ -335,7 +343,7 @@ impl Checker {
         if contains_param(&t) {
             return self.error(node, "cannot convert to a type parameter; conversion needs a concrete type");
         }
-        if let Some((have, want)) = self.unit_clash(&held, &t) {
+        if let Some((have, want)) = self.unit_clash(&held, &t, &mut vec![]) {
             let message = format!("as does not convert {} to {}", self.pretty(&have), self.pretty(&want));
             let hint = self.rate_hint(&have, &want);
             return self.error_try(node, message, hint);
@@ -604,10 +612,12 @@ impl Checker {
                     self.error_try(target, format!("unknown name '{name}'"), format!("let {name} = ..."));
                     return;
                 };
-                self.expect_at(target.into(), value, vt, &b.ty, name);
-                self.w.out.types.insert(target.id, b.ty.clone());
+                let slot = self.assignable_slot(target, value, vt, &b.ty);
+                self.expect_at(target.into(), value, vt, &slot, name);
+                self.w.out.types.insert(target.id, slot.clone());
                 let site = Span { line: b.line, col: b.col, end: b.end };
-                self.occurs(target.into(), name, &b.ty, site, OccKind::Value);
+                self.occurs(target.into(), name, &slot, site, OccKind::Value);
+                self.assigned(name, vt);
                 // Whatever the name now holds may reach what the new value does.
                 if let Type::Fn(f) = &*self.resolve(vt) {
                     self.mention(name, &f.needs, None, target.into());
@@ -730,7 +740,10 @@ impl Checker {
                     }
                 }
                 match r.get(name) {
-                    Some(f) => self.expect_at(at, value, vt, &f.ty, name),
+                    Some(f) => {
+                        let slot = self.assignable_slot(target, value, vt, &f.ty);
+                        self.expect_at(at, value, vt, &slot, name);
+                    }
                     None => {
                         self.error(target, format!("record has no field '{name}'"));
                     }
@@ -1064,18 +1077,29 @@ impl Checker {
     }
 
     /// The first place `as` would relabel one unit as another. Giving a bare
-    /// number a unit is fine, and so is taking the unit off.
-    fn unit_clash(&self, have: &Ty, want: &Ty) -> Option<(Ty, Ty)> {
+    /// number a unit is fine, and so is taking the unit off. `seen` holds the
+    /// pairs already looked into, since a type can lead back to itself.
+    fn unit_clash(&self, have: &Ty, want: &Ty, seen: &mut Vec<(Ty, Ty)>) -> Option<(Ty, Ty)> {
+        if have == want {
+            return None;
+        }
+        if matches!(**have, Type::Rec(..)) || matches!(**want, Type::Rec(..)) {
+            let pair = (have.clone(), want.clone());
+            if seen.contains(&pair) {
+                return None;
+            }
+            seen.push(pair);
+        }
         let (have, want) = (widen(have), widen(want));
         let inner = |t: &Ty| if let Type::Opt(x) = &**t { x.clone() } else { t.clone() };
         match (&*have, &*want) {
             (Type::Quantity(a), Type::Quantity(b)) => (a != b).then(|| (have.clone(), want.clone())),
-            (Type::Opt(_), _) | (_, Type::Opt(_)) => self.unit_clash(&inner(&have), &inner(&want)),
+            (Type::Opt(_), _) | (_, Type::Opt(_)) => self.unit_clash(&inner(&have), &inner(&want), seen),
             (Type::Record(a), Type::Record(b)) => {
-                b.fields.iter().find_map(|f| self.unit_clash(&a.get(&f.name)?.ty, &f.ty))
+                b.fields.iter().find_map(|f| self.unit_clash(&a.get(&f.name)?.ty, &f.ty, seen))
             }
             (Type::List(a), Type::List(b)) | (Type::Col(a), Type::Col(b)) | (Type::Table(a), Type::Table(b)) => {
-                self.unit_clash(a, b)
+                self.unit_clash(a, b, seen)
             }
             _ => None,
         }
@@ -1240,7 +1264,7 @@ impl Checker {
                 return None;
             }
             self.occurs(node.into(), name, &def.ty, def.site, OccKind::Type);
-            return Some(def.ty);
+            return Some(open_type(&def.ty));
         }
         crate::annotate::builtin_type(name)
     }

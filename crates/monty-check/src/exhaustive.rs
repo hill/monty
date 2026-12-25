@@ -5,7 +5,7 @@
 //! never fire. A guard may fail, so a guarded arm stays out of the matrix, and
 //! still gets a reachability query of its own.
 
-use crate::algebra::{var, Subst};
+use crate::algebra::{open, var, Subst};
 use crate::print;
 use crate::types::{Name, Ty, Type};
 use monty_syntax::ast::{Arm, Lit, Pattern, PatternKind, Pos, Rest};
@@ -42,6 +42,7 @@ type Row = Vec<Pat>;
 fn strip(t: &Ty) -> Ty {
     match &**t {
         Type::Refined(r) => strip(&r.base),
+        Type::Rec(..) => strip(&open(t)),
         _ => t.clone(),
     }
 }
@@ -197,7 +198,10 @@ fn useful(rows: &[Row], query: &[Pat], types: &[Ty]) -> Option<Vec<Pattern>> {
             });
         }
         Pat::Wild => {
-            if let Some(all) = constructors(t, &rows) {
+            // Where no arm looks inside a type that holds itself there is
+            // nothing to find there, and no end to looking.
+            let plain = matches!(**t, Type::Rec(..)) && rows.iter().all(|r| matches!(r[0], Pat::Wild));
+            if let Some(all) = constructors(t, &rows).filter(|_| !plain) {
                 return all.iter().find_map(|c| try_ctor(&rows, query, types, c));
             }
             let rest: Vec<Row> =

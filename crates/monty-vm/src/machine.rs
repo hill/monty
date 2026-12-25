@@ -157,6 +157,8 @@ pub struct Machine {
     pub(crate) packages: &'static [&'static Package],
     pub(crate) modules: HashMap<Rc<str>, Rc<Module>>,
     pub(crate) predicates: Predicates,
+    /// The values being printed or converted, from the outside in.
+    pub(crate) walking: rustc_hash::FxHashSet<usize>,
     /// One string for each ASCII character, since walking a sequence would
     /// otherwise allocate for every letter.
     letters: Vec<Value>,
@@ -232,6 +234,7 @@ impl Machine {
             packages,
             modules: HashMap::new(),
             predicates: Predicates::default(),
+            walking: Default::default(),
             letters: (0..128u8).map(|b| Value::str((b as char).to_string())).collect(),
             nested: 0,
             args: vec![],

@@ -75,6 +75,7 @@ impl Checker {
     fn service_at(&mut self, path: &str, at: Span) -> Option<Rc<ServiceType>> {
         match self.value_at(path).as_deref() {
             Some(Type::Service(s)) => Some(s.clone()),
+            _ if self.is_lost(path) => None,
             Some(_) => {
                 self.error(at, format!("{path} is not a service"));
                 None

@@ -1,7 +1,7 @@
 //! Calls: of functions, of the methods in the table, and of package functions
 //! written as methods.
 
-use crate::algebra::{boolean, function, list, num, numeric, opaque, opt, orderable, record, supertype, text, var, widen};
+use crate::algebra::{boolean, function, list, num, numeric, opaque, open, opt, orderable, record, supertype, text, var, widen};
 use crate::checker::{Checker, JSON_HINT};
 use crate::expr::is_handle;
 use crate::signatures::{by_name, reaches, table, Shape, Sig};
@@ -73,7 +73,7 @@ fn to_type(shape: &Shape, b: &mut Bound) -> Ty {
 /// Matches the receiver a line declares against the real one. A part of it
 /// nothing has pinned down matches anything, so `[].compact()` still types.
 fn bind_receiver(shape: &Shape, t: &Ty, b: &mut Bound) -> bool {
-    match (shape, &**t) {
+    match (shape, &*open(t)) {
         (Shape::Var(n), _) => {
             b.push((n, t.clone()));
             true
@@ -365,7 +365,7 @@ impl Checker {
         let first = declared.params.first()?;
         // A generic type's own parameters are named afresh by each function
         // that takes one, so its shape is all there is to go by.
-        if !(types.contains(&first) || declarable(first) && crate::algebra::contains_param(first)) {
+        if !(types.contains(&first) || declarable(&open(first)) && crate::algebra::contains_param(first)) {
             return None;
         }
         let open = self.instantiate(&f);

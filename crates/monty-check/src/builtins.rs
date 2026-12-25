@@ -1,6 +1,6 @@
 //! Typing a call to a builtin.
 
-use crate::algebra::{boolean, dist, dur, function, json, list, nil, num, numeric, opaque, opt, stream, text, var, widen};
+use crate::algebra::{boolean, dist, dur, function, json, list, nil, num, numeric, opaque, open, opt, stream, text, var, widen};
 use crate::checker::Checker;
 use crate::types::*;
 use monty_syntax::ast::*;
@@ -224,7 +224,7 @@ impl Checker {
                     matches!(*x, Type::Record(_) | Type::Param(..) | Type::Var(_)).then_some(x)
                 }
                 Type::Record(r) if !r.fields.is_empty() => {
-                    let column = |f: &Field| match &*f.ty {
+                    let column = |f: &Field| match &*open(&f.ty) {
                         Type::List(x) | Type::Col(x) => Some(Field { ty: x.clone(), ..f.clone() }),
                         _ => None,
                     };

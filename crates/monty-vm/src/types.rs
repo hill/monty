@@ -1,10 +1,11 @@
 //! Type names in scope, and turning a written type into a resolved one.
 
 use crate::{Error, Result};
-use monty_check::types::{Field, FnMeta, FnType, RecordType, Refinement};
+use monty_check::algebra::open;
+use monty_check::types::{Field, FnMeta, FnType, Knot, RecordType, Refinement};
 use monty_check::{Ty, Type};
 use monty_syntax::ast::{Lit, TypeExpr};
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -14,7 +15,9 @@ struct Decl {
     /// What an ordinary declaration resolved to, so that every use of a name
     /// shares one type and with it one compiled predicate.
     done: RefCell<Option<Ty>>,
-    busy: Cell<bool>,
+    /// The arguments it is being resolved at, and what a mention of it from
+    /// the inside stands for.
+    busy: RefCell<Vec<(Vec<Ty>, Rc<Knot>)>>,
 }
 
 #[derive(Default)]
@@ -36,7 +39,7 @@ impl TypeEnv {
     }
 
     pub fn declare(&self, name: &str, vars: &[String], body: &TypeExpr) {
-        let decl = Decl { vars: vars.to_vec(), body: body.clone(), done: RefCell::new(None), busy: Cell::new(false) };
+        let decl = Decl { vars: vars.to_vec(), body: body.clone(), done: RefCell::new(None), busy: RefCell::default() };
         self.decls.borrow_mut().insert(name.into(), Rc::new(decl));
     }
 
@@ -90,7 +93,7 @@ impl TypeEnv {
             }
             TypeExpr::And(a, b) => {
                 let (a, b) = (self.with(a, bound)?, self.with(b, bound)?);
-                let (Type::Record(a), Type::Record(b)) = (&*a, &*b) else {
+                let (Type::Record(a), Type::Record(b)) = (&*open(&a), &*open(&b)) else {
                     return Err(Error::new("& wants two record types", 0));
                 };
                 let mut fields = a.fields.clone();
@@ -133,13 +136,25 @@ impl TypeEnv {
         if let Some(t) = &*decl.done.borrow() {
             return Ok(t.clone());
         }
-        if decl.busy.replace(true) {
-            return Err(Error::new(format!("the type {name} contains itself"), 0));
-        }
-        let t = env.with(&decl.body, &Bound::new());
-        decl.busy.set(false);
-        let t = t?;
+        let t = env.enter(name, &decl, vec![])?;
         *decl.done.borrow_mut() = Some(t.clone());
+        Ok(t)
+    }
+
+    /// Resolves a declaration's body at some arguments. A mention of the same
+    /// thing from the inside gives a knot, which is tied on the way out.
+    fn enter(self: &Rc<Self>, name: &str, decl: &Decl, args: Vec<Ty>) -> Result<Ty> {
+        if let Some((_, knot)) = decl.busy.borrow().iter().find(|(at, _)| *at == args) {
+            return Ok(Rc::new(Type::Rec(knot.clone(), vec![])));
+        }
+        let knot = Knot::new(name.into(), vec![]);
+        decl.busy.borrow_mut().push((args.clone(), knot.clone()));
+        let t = self.with(&decl.body, &decl.vars.iter().map(String::as_str).zip(args).collect());
+        decl.busy.borrow_mut().pop();
+        let t = t?;
+        if Rc::strong_count(&knot) > 1 {
+            knot.tie(t.clone());
+        }
         Ok(t)
     }
 
@@ -152,7 +167,7 @@ impl TypeEnv {
                 let wants = format!("{name} wants {} type arguments, got {}", decl.vars.len(), args.len());
                 return Err(Error::new(wants, 0));
             }
-            return env.with(&decl.body, &decl.vars.iter().map(String::as_str).zip(args).collect());
+            return env.enter(name, &decl, args);
         }
         Ok(Rc::new(match (name, &args[..]) {
             ("Stream", [t]) => Type::Stream(t.clone()),

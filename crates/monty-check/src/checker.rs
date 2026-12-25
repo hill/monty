@@ -7,6 +7,7 @@ use crate::effects::{DefId, Effects, Span, TOP};
 use crate::exhaustive::check_match;
 use crate::loader::{Loader, Module, Target};
 use crate::pred::{literal_misfit, Const};
+use crate::recursion::{ties, Tie};
 use crate::services::{prelude, Prelude};
 use crate::types::*;
 use crate::{Callee, Checked, Diag, HoleFact, Occ, OccKind};
@@ -22,6 +23,8 @@ pub(crate) const JSON_HINT: &str = "raw as Receipt, or let value, issues = raw a
 #[derive(Debug, Clone)]
 pub struct Binding {
     pub ty: Ty,
+    /// The type before a test or an assignment narrowed it.
+    pub(crate) declared: Option<Ty>,
     pub line: u32,
     pub col: u32,
     pub end: u32,
@@ -35,7 +38,7 @@ pub struct Binding {
 
 impl Binding {
     pub(crate) fn new(ty: Ty, at: Span) -> Self {
-        Binding { ty, line: at.line, col: at.col, end: at.end, needs: vec![], def: None, row_copy: false }
+        Binding { ty, declared: None, line: at.line, col: at.col, end: at.end, needs: vec![], def: None, row_copy: false }
     }
 }
 
@@ -125,6 +128,10 @@ pub(crate) struct Walk {
     /// `@derive` is. No reader has the module's source in front of them, so
     /// everything said about it is said there.
     pub inside: Option<(Name, Span)>,
+    /// Every `use` that found no working module, by its path and its alias.
+    broken: Vec<(String, Name)>,
+    /// Whether the loop being checked has a break so far.
+    breaks: bool,
     hooks: Vec<(bool, Block)>,
     tests: FxHashSet<String>,
 }
@@ -143,6 +150,8 @@ impl Walk {
             default_defs: vec![],
             quiet: None,
             inside: None,
+            broken: vec![],
+            breaks: false,
             hooks: vec![],
             tests: FxHashSet::default(),
         }
@@ -168,6 +177,8 @@ pub struct Checker {
     /// One shared copy of each predicate, since that is what makes two uses of
     /// a constrained type the same type.
     pub(crate) preds: FxHashMap<NodeId, Rc<Expr>>,
+    /// The types this entry declares that hold themselves.
+    ties: FxHashMap<Name, Tie>,
     /// Inside a constraint, where only the pure builtins exist.
     pub(crate) pure: bool,
     pub(crate) w: Walk,
@@ -248,6 +259,7 @@ impl Checker {
             defaults: vec![],
             derived: vec![],
             preds: FxHashMap::default(),
+            ties: FxHashMap::default(),
             pure: false,
             w: Walk::new(),
         }
@@ -318,6 +330,7 @@ impl Checker {
     fn walk(&mut self, stmts: &[Stmt]) -> Checked {
         self.preds.clear();
         self.forget_derived(stmts);
+        self.tie_types(stmts);
         // Every name at the top level is declared before anything is checked,
         // so a function may call one below it. Twice, because a declaration
         // can lean on another, and the second round sees what the first found.
@@ -344,6 +357,19 @@ impl Checker {
         }
         self.settle();
         std::mem::take(&mut self.w.out)
+    }
+
+    /// Names every type that holds itself before any of them is read, so the
+    /// mention inside one has something to stand for.
+    fn tie_types(&mut self, stmts: &[Stmt]) {
+        self.ties = ties(stmts);
+        for stmt in stmts {
+            let StmtKind::Type { name, .. } = &stmt.kind else { continue };
+            let Some(Tie { knot, .. }) = self.ties.get(name.as_str()) else { continue };
+            let ty = tied(knot);
+            let site = span_of(stmt.pos.line, stmt.pos.col, name);
+            self.types.set(TypeDef { name: knot.name.clone(), tyvars: knot.vars.clone(), ty, site });
+        }
     }
 
     /// Writes what the walk learned into the names that outlive it.
@@ -466,9 +492,12 @@ impl Checker {
                 let derived = || self.derived.iter().any(|d| d.id == m.name).then(|| algebra::short(&m.name).to_string());
                 return found.map(|(alias, _)| alias.to_string()).or_else(derived);
             }
-            self.types.defs.iter().find(|d| d.tyvars.is_empty() && d.ty == *t).map(|d| d.name.to_string())
+            // A type that holds itself goes by its name whether or not anything
+            // has stepped into it.
+            let is = |d: &Ty| *d == *t || matches!(&**d, Type::Rec(..)) && algebra::open(d) == *t;
+            self.types.defs.iter().find(|d| d.tyvars.is_empty() && is(&d.ty)).map(|d| d.name.to_string())
         };
-        algebra::pretty(&self.w.subst.resolve(ty), &named)
+        algebra::pretty(&self.w.subst.fill(ty), &named)
     }
 
     // ── reporting ──────────────────────────────────────────────────────
@@ -520,6 +549,11 @@ impl Checker {
 
     pub(crate) fn declare(&mut self, name: &str, binding: Binding) {
         self.scopes.last_mut().expect("the top level never closes").insert(name.into(), binding);
+    }
+
+    /// Whether a dotted name is one of a module that could not be loaded.
+    pub(crate) fn is_lost(&self, name: &str) -> bool {
+        name.split_once('.').is_some_and(|(alias, _)| self.w.broken.iter().any(|(_, a)| **a == *alias))
     }
 
     /// Declares a name, and records that this is where it is defined.
@@ -709,7 +743,11 @@ impl Checker {
                 let have = self.type_at(&args.positional[0]);
                 self.fits(&args.positional[0], &have, &slot)
             }
-            _ => self.w.subst.assignable(&have, &want),
+            // A narrowed name is still what it was declared to be.
+            _ => {
+                self.w.subst.assignable(&have, &want)
+                    || self.declared(node).is_some_and(|t| self.w.subst.assignable(&t, &want))
+            }
         };
         if !fits {
             self.w.subst.rollback(mark);
@@ -735,11 +773,11 @@ impl Checker {
                 self.fits(item, &have, row)
             });
         }
-        let (Type::Table(from), Type::Record(want)) = (&**have, &**row) else {
+        let (Type::Table(from), Type::Record(want)) = (&**have, &*algebra::open(row)) else {
             return self.w.subst.assignable(have, &Rc::new(Type::Table(row.clone())));
         };
         let source = self.table_source(node);
-        let Type::Record(from) = &**from else {
+        let Type::Record(from) = &*algebra::open(from) else {
             return self.w.subst.assignable(have, &Rc::new(Type::Table(row.clone())));
         };
         let columns: &[RecordItem] = match source.map(|s| &s.kind) {
@@ -819,21 +857,35 @@ impl Checker {
                 let seq = self.expr(iter);
                 let elem = self.loop_element(s.pos.into(), &seq, false);
                 let rows = matches!(*self.resolve(&seq), Type::Table(_));
-                self.in_scope(Scope::default(), |c| {
-                    c.bind_pattern(target, &elem, false, &[]);
-                    if let (true, PatternKind::Bind(name)) = (rows, &target.kind) {
-                        let scope = c.scopes.last_mut().and_then(|s| s.get_mut(name.as_str()));
-                        scope.into_iter().for_each(|b| b.row_copy = true);
-                    }
-                    c.stmts(body);
+                let breaks = self.w.breaks;
+                self.looped(|c| {
+                    c.in_scope(Scope::default(), |c| {
+                        c.bind_pattern(target, &elem, false, &[]);
+                        if let (true, PatternKind::Bind(name)) = (rows, &target.kind) {
+                            let scope = c.scopes.last_mut().and_then(|s| s.get_mut(name.as_str()));
+                            scope.into_iter().for_each(|b| b.row_copy = true);
+                        }
+                        c.stmts(body);
+                    });
                 });
+                self.w.breaks = breaks;
             }
             StmtKind::While { cond, body } => {
-                self.condition(cond);
-                self.block(body);
+                let breaks = std::mem::replace(&mut self.w.breaks, false);
+                self.looped(|c| {
+                    c.condition(cond);
+                    let (yes, _) = c.narrowing(cond);
+                    c.in_scope(yes, |c| c.stmts(body));
+                });
+                // Only the condition turning false ends a loop with no break.
+                if !std::mem::replace(&mut self.w.breaks, breaks) {
+                    let (_, no) = self.narrowing(cond);
+                    self.scopes.last_mut().expect("the top level never closes").extend(no);
+                }
             }
             // The parser has already refused one outside a loop.
-            StmtKind::Break | StmtKind::Continue => {}
+            StmtKind::Break => self.w.breaks = true,
+            StmtKind::Continue => {}
             StmtKind::Return(value) => self.return_stmt(s, value.as_ref()),
             StmtKind::Yield(value) => self.yield_stmt(s, value),
             StmtKind::Test { name, cases, body } => self.test_def(s, name, cases.as_ref(), body),
@@ -916,7 +968,7 @@ impl Checker {
         let t = self.annotation(ty, value.into());
         self.w.out.targets.insert(value.id, t.clone());
         // Of a list, the rows that fit, in order.
-        let kept = if matches!(*t, Type::List(_) | Type::Table(_) | Type::Opt(_)) { t } else { algebra::opt(t) };
+        let kept = if matches!(*algebra::open(&t), Type::List(_) | Type::Table(_) | Type::Opt(_)) { t } else { algebra::opt(t) };
         self.w.out.types.insert(value.id, kept.clone());
         self.bind(first, &kept, s.pos.line, s.pos.col);
         let issue = algebra::record(vec![("path".into(), text()), ("message".into(), text())]);
@@ -927,8 +979,18 @@ impl Checker {
         let vars: Vec<Name> = tyvars.iter().map(|v| v.as_str().into()).collect();
         let types = vars.iter().map(|v| (v.clone(), Rc::new(Type::Param(v.clone(), false)))).collect();
         self.w.tyvars.push(TyScope { types, written: vec![] });
-        let t = self.annotation(ty, s.pos.into());
+        let mut t = self.annotation(ty, s.pos.into());
         self.w.tyvars.pop();
+        if let Some(tie) = self.ties.get(name).filter(|_| self.w.inside.is_none()) {
+            let knot = tie.knot.clone();
+            match tie.fault.clone() {
+                Some((message, hint)) => {
+                    self.error_try(s.pos, message, hint);
+                }
+                None => knot.tie(t),
+            }
+            t = tied(&knot);
+        }
         self.bind_type(name, vars, t, s.pos);
     }
 
@@ -936,10 +998,16 @@ impl Checker {
         let module = match self.loader.load(spec, &self.key, self.path.as_deref()) {
             Ok(m) => m,
             Err(e) => {
-                self.report(s.pos.into(), e.error.message, e.error.hint);
-                if let Some(d) = self.w.out.diags.last_mut() {
-                    d.cycle = e.cycle;
+                if !self.w.broken.iter().any(|(path, _)| path == spec) {
+                    self.report(s.pos.into(), e.error.message, e.error.hint);
+                    if let Some(d) = self.w.out.diags.last_mut() {
+                        d.cycle = e.cycle;
+                    }
                 }
+                // The name still stands for something, so that what the file
+                // does with it is not a second mistake.
+                self.w.broken.push((spec.into(), alias.into()));
+                self.bind(alias, &var(), s.pos.line, s.pos.col);
                 return;
             }
         };
@@ -1236,17 +1304,31 @@ impl Checker {
     fn if_stmt(&mut self, cond: &Expr, then: &[Stmt], other: Option<&[Stmt]>) {
         self.condition(cond);
         let (yes, no) = self.narrowing(cond);
-        self.in_scope(yes.clone(), |c| c.stmts(then));
-        if let Some(other) = other {
-            self.in_scope(no.clone(), |c| c.stmts(other));
-        }
-        // A branch that always departs takes its own narrowing with it, so
-        // everything after runs under what the other one proved.
+        let (then_end, then_lost) = self.branch(yes, then);
+        let (other_end, other_lost) = match other {
+            Some(other) => self.branch(no, other),
+            None => (no, vec![]),
+        };
+        // A branch that always departs takes what it proved with it, so what
+        // comes after runs under the other one. With both there, only what they
+        // agree on holds.
         let (then_leaves, other_leaves) = (self.leaves(then), other.is_some_and(|o| self.leaves(o)));
-        if then_leaves != other_leaves {
-            let survivor = if then_leaves { no } else { yes };
-            self.scopes.last_mut().expect("the top level never closes").extend(survivor);
+        if !then_leaves {
+            self.put_back(then_lost);
         }
+        if !other_leaves {
+            self.put_back(other_lost);
+        }
+        let known = match (then_leaves, other_leaves) {
+            (true, false) => other_end,
+            (false, true) => then_end,
+            (true, true) => Scope::default(),
+            (false, false) => {
+                let same = |(n, b): &(Name, Binding)| other_end.get(n).is_some_and(|o| o.ty == b.ty);
+                then_end.into_iter().filter(same).collect()
+            }
+        };
+        self.scopes.last_mut().expect("the top level never closes").extend(known);
     }
 
     pub(crate) fn condition(&mut self, node: &Expr) {
@@ -1279,64 +1361,6 @@ impl Checker {
         }
     }
 
-    /// What a condition proves about an optional, as the bindings its two
-    /// branches run under. `r.tax != missing` narrows the field, which rebinds
-    /// `r` to a record whose tax is present.
-    pub(crate) fn narrowing(&self, cond: &Expr) -> (Scope, Scope) {
-        match &cond.kind {
-            ExprKind::Unary(UnOp::Not, x) => {
-                let (yes, no) = self.narrowing(x);
-                (no, yes)
-            }
-            ExprKind::Binary(op @ (BinOp::And | BinOp::Or), a, b) => {
-                let ((mut yes, mut no), (yes_b, no_b)) = (self.narrowing(a), self.narrowing(b));
-                if *op == BinOp::And {
-                    yes.extend(yes_b);
-                    (yes, Scope::default())
-                } else {
-                    no.extend(no_b);
-                    (Scope::default(), no)
-                }
-            }
-            ExprKind::Binary(op @ (BinOp::Eq | BinOp::Ne), a, b) => {
-                let path = match (&a.kind, &b.kind) {
-                    (_, ExprKind::Missing) => access_path(a),
-                    (ExprKind::Missing, _) => access_path(b),
-                    _ => None,
-                };
-                let Some((root, binding)) = path.as_ref().and_then(|p| Some((p[0], self.lookup(p[0])?))) else {
-                    return Default::default();
-                };
-                let fields = &path.as_ref().expect("the root came from it")[1..];
-                let under = |present: bool| {
-                    let ty = self.narrow_path(&binding.ty, fields, present)?;
-                    Some(Scope::from_iter([(Name::from(root), Binding { ty, ..binding.clone() })]))
-                };
-                let (Some(present), Some(absent)) = (under(true), under(false)) else {
-                    return Default::default();
-                };
-                if *op == BinOp::Eq { (absent, present) } else { (present, absent) }
-            }
-            _ => Default::default(),
-        }
-    }
-
-    /// A type once the optional at the end of a field path is known to be
-    /// there, or known not to be. None when the path ends at no optional.
-    fn narrow_path(&self, t: &Ty, fields: &[&str], present: bool) -> Option<Ty> {
-        let t = self.resolve(t);
-        match (&*t, fields) {
-            (Type::Opt(inner), []) => Some(if present { inner.clone() } else { Rc::new(Type::Missing) }),
-            (Type::Record(r), [first, rest @ ..]) => {
-                let at = r.fields.iter().position(|f| &*f.name == *first)?;
-                let mut fields = r.fields.clone();
-                fields[at].ty = self.narrow_path(&fields[at].ty, rest, present)?;
-                Some(Rc::new(Type::Record(RecordType { fields })))
-            }
-            _ => None,
-        }
-    }
-
     pub(crate) fn match_expr(&mut self, node: &Expr, subject: &Expr, arms: &[Arm], expected: Option<&Ty>) -> Ty {
         let st = self.expr(subject);
         let st = self.resolve(&st);
@@ -1363,13 +1387,16 @@ impl Checker {
         let mut narrowed: Vec<String> = Vec::new();
         let mut missing_taken = false;
         let mut patterns_ok = true;
+        let mut lost = Vec::new();
         for arm in arms {
             let mut subject = self.resolve(&st);
             if let (true, Type::Opt(inner)) = (missing_taken, &*subject.clone()) {
                 subject = inner.clone();
             }
             let before = self.w.out.diags.len();
-            types.push(self.arm_type(arm, &subject, &narrowed, expected));
+            let (t, gone) = self.apart(|c| c.arm_type(arm, &subject, &narrowed, expected));
+            types.push(t);
+            lost.extend(gone);
             patterns_ok &= self.w.out.diags.len() == before;
             // A guarded arm may decline the value, so it narrows nothing.
             if arm.guard.is_none() {
@@ -1380,6 +1407,7 @@ impl Checker {
                 }
             }
         }
+        self.put_back(lost);
         self.frame().blocked.pop();
         let result = self.arms_agree(arms, &types);
         if patterns_ok && !matches!(*self.resolve(&st), Type::Var(_)) {
@@ -1454,6 +1482,12 @@ impl Checker {
     }
 }
 
+/// The type a knot's own declaration means, at its own parameters.
+fn tied(knot: &Rc<Knot>) -> Ty {
+    let args = knot.vars.iter().map(|v| Rc::new(Type::Param(v.clone(), false))).collect();
+    Rc::new(Type::Rec(knot.clone(), args))
+}
+
 /// The part of a function that is not its body.
 pub(crate) struct Head<'a> {
     pub at: Span,
@@ -1498,19 +1532,6 @@ fn native_needs(key: &str, name: &str) -> Vec<Name> {
         _ => return vec![],
     };
     vec![service.into()]
-}
-
-/// The names along `r.tax.amount`, root first.
-fn access_path(e: &Expr) -> Option<Vec<&str>> {
-    match &e.kind {
-        ExprKind::Name(n) => Some(vec![n]),
-        ExprKind::Attr(x, name) => {
-            let mut path = access_path(x)?;
-            path.push(name);
-            Some(path)
-        }
-        _ => None,
-    }
 }
 
 /// Whether an expression is numbers and arithmetic on them, `180 / 3.14`.

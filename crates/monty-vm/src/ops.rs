@@ -1,5 +1,6 @@
 //! What the operators mean.
 
+use crate::cycle::Trail;
 use crate::machine::Machine;
 use crate::value::{Col, Json, List, Object};
 use crate::{Error, Result, Value};
@@ -74,35 +75,44 @@ pub fn rem(x: f64, y: f64) -> f64 {
 
 /// Whether two values are the same. A bool is never a number.
 pub fn eq(a: &Value, b: &Value) -> bool {
+    same(a, b, &mut Trail::default())
+}
+
+fn same(a: &Value, b: &Value, trail: &mut Trail) -> bool {
     match (a, b) {
         (Value::Num(x), Value::Num(y)) | (Value::Dur(x), Value::Dur(y)) => x == y,
         (Value::Str(x), Value::Str(y)) => Rc::ptr_eq(x, y) || x.as_str() == y.as_str(),
         (Value::Bool(x), Value::Bool(y)) => x == y,
         (Value::Nil, Value::Nil) | (Value::Missing, Value::Missing) => true,
         (Value::List(x), Value::List(y)) => {
-            if Rc::ptr_eq(x, y) {
+            if Rc::ptr_eq(x, y) || trail.again(x, y) {
                 return true;
             }
             match (&*x.borrow(), &*y.borrow()) {
                 (List::Nums(x), List::Nums(y)) => x == y,
-                (x, y) => x.len() == y.len() && (0..x.len()).all(|i| eq(&at(x, i), &at(y, i))),
+                (x, y) => x.len() == y.len() && (0..x.len()).all(|i| same(&at(x, i), &at(y, i), trail)),
             }
         }
-        (Value::Tuple(x), Value::Tuple(y)) => x.len() == y.len() && x.iter().zip(y.iter()).all(|(x, y)| eq(x, y)),
+        (Value::Tuple(x), Value::Tuple(y)) => x.len() == y.len() && x.iter().zip(y.iter()).all(|(x, y)| same(x, y, trail)),
         (Value::Record(x), Value::Record(y)) => {
-            if Rc::ptr_eq(x, y) {
+            if Rc::ptr_eq(x, y) || trail.again(x, y) {
                 return true;
             }
             let (u, v) = (x.values.borrow(), y.values.borrow());
             if Rc::ptr_eq(&x.shape, &y.shape) {
-                return u.iter().zip(v.iter()).all(|(x, y)| eq(x, y));
+                return u.iter().zip(v.iter()).all(|(x, y)| same(x, y, trail));
             }
-            let same = |(name, value): (&Rc<str>, &Value)| y.shape.index(name).is_some_and(|i| eq(value, &v[i]));
-            u.len() == v.len() && x.shape.names.iter().zip(u.iter()).all(same)
+            let field = |(name, value): (&Rc<str>, &Value)| {
+                y.shape.index(name).is_some_and(|i| same(value, &v[i], trail))
+            };
+            u.len() == v.len() && x.shape.names.iter().zip(u.iter()).all(field)
         }
         (Value::Map(x), Value::Map(y)) => {
+            if trail.again(x, y) {
+                return true;
+            }
             let (x, y) = (x.borrow(), y.borrow());
-            x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| eq(v, w)))
+            x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same(v, w, trail)))
         }
         (Value::Set(x), Value::Set(y)) => {
             let (x, y) = (x.borrow(), y.borrow());
@@ -110,14 +120,17 @@ pub fn eq(a: &Value, b: &Value) -> bool {
         }
         (Value::Json(x), Value::Json(y)) => json_eq(x, y),
         (Value::Table(x), Value::Table(y)) => {
+            if trail.again(x, y) {
+                return true;
+            }
             let (x, y) = (x.borrow(), y.borrow());
             if x.is_empty() || y.is_empty() {
                 return x.len() == y.len();
             }
-            let same = |(name, c): (&Rc<str>, &Col)| y.shape.index(name).is_some_and(|i| col_eq(c, &y.cols[i]));
-            x.cols.len() == y.cols.len() && x.shape.names.iter().zip(&x.cols).all(same)
+            let col = |(name, c): (&Rc<str>, &Col)| y.shape.index(name).is_some_and(|i| col_eq(c, &y.cols[i], trail));
+            x.cols.len() == y.cols.len() && x.shape.names.iter().zip(&x.cols).all(col)
         }
-        (Value::Col(x), Value::Col(y)) => col_eq(x, y),
+        (Value::Col(x), Value::Col(y)) => col_eq(x, y, trail),
         (Value::Dist(x), Value::Dist(y)) => Rc::ptr_eq(x, y),
         (Value::Fn(x), Value::Fn(y)) => Rc::ptr_eq(x, y),
         (Value::Builtin(x), Value::Builtin(y)) => std::ptr::eq(*x, *y),
@@ -134,11 +147,11 @@ fn at(l: &List, i: usize) -> Value {
     l.get(i).unwrap_or(Value::Nil)
 }
 
-fn col_eq(x: &Col, y: &Col) -> bool {
+fn col_eq(x: &Col, y: &Col, trail: &mut Trail) -> bool {
     match (x, y) {
         (Col::Num(x), Col::Num(y)) => x == y,
         (Col::Bool(x), Col::Bool(y)) => x == y,
-        _ => x.len() == y.len() && x.iter().zip(y.iter()).all(|(x, y)| eq(&x, &y)),
+        _ => x.len() == y.len() && x.iter().zip(y.iter()).all(|(x, y)| same(&x, &y, trail)),
     }
 }
 

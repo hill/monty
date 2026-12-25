@@ -10,6 +10,8 @@ use crate::Value;
 const SHOWN: usize = 12;
 const HEAD: usize = 6;
 const WIDTH: usize = 60;
+/// How far in a value still gets lines of its own.
+const DEEP: usize = 32;
 
 impl Machine {
     /// A value on one line, a string in quotes.
@@ -29,6 +31,12 @@ impl Machine {
     }
 
     fn write(&mut self, v: &Value, out: &mut String) {
+        if self.within(v, |m| m.spell(v, out)).is_none() {
+            out.push_str("...");
+        }
+    }
+
+    fn spell(&mut self, v: &Value, out: &mut String) {
         match v {
             Value::Nil | Value::Unset => out.push_str("()"),
             Value::Missing => out.push_str("missing"),
@@ -153,9 +161,14 @@ impl Machine {
             return text::json_block(j).replace('\n', &format!("\n{}", "  ".repeat(depth)));
         }
         let inline = self.pretty(v);
-        if inline.chars().take(WIDTH + 1).count() <= WIDTH {
+        if depth > DEEP || inline.chars().take(WIDTH + 1).count() <= WIDTH {
             return inline;
         }
+        self.within(v, |m| m.entries(v, depth)).flatten().unwrap_or(inline)
+    }
+
+    /// One entry to a line, for a value that has entries.
+    fn entries(&mut self, v: &Value, depth: usize) -> Option<String> {
         let pad = "  ".repeat(depth + 1);
         let (open, close, entries): (&str, &str, Vec<String>) = match v {
             Value::Record(r) => {
@@ -179,9 +192,9 @@ impl Machine {
                 };
                 ("[", "]", items.iter().map(|v| format!("{pad}{}", self.block(v, depth + 1))).collect())
             }
-            _ => return inline,
+            _ => return None,
         };
-        format!("{open}\n{},\n{}{close}", entries.join(",\n"), "  ".repeat(depth))
+        Some(format!("{open}\n{},\n{}{close}", entries.join(",\n"), "  ".repeat(depth)))
     }
 }
 
