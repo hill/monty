@@ -221,7 +221,8 @@ pub struct LayerCode {
 pub struct ServiceCode {
     pub id: Rc<str>,
     pub name: Rc<str>,
-    pub ops: Vec<Rc<str>>,
+    /// Each operation, with the function that fills in its defaults.
+    pub ops: Vec<(Rc<str>, Rc<Proto>)>,
     pub default: Option<u32>,
 }
 

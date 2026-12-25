@@ -1,6 +1,6 @@
 //! Services, the layers that answer them, and the stack of providers.
 
-use crate::code::{CallSite, Closure, Globals, LayerCode, ServiceCode};
+use crate::code::{CallSite, Closure, Globals, LayerCode, Proto, ServiceCode};
 use crate::host;
 use crate::machine::{bind, Args, Machine};
 use crate::module::{Module, Namespace};
@@ -24,7 +24,7 @@ pub struct Provider {
 pub struct Service {
     pub id: Rc<str>,
     pub name: Rc<str>,
-    ops: Vec<Rc<str>>,
+    ops: Vec<(Rc<str>, Rc<Proto>)>,
     default: Option<(Rc<Globals>, u32)>,
     pub host: bool,
     /// What the derives above it wrote. An operation of the same name wins.
@@ -49,7 +49,7 @@ impl Service {
     }
 
     fn has(&self, op: &str) -> bool {
-        if self.host { host::op(&self.name, op).is_some() } else { self.ops.iter().any(|o| **o == *op) }
+        if self.host { host::op(&self.name, op).is_some() } else { self.ops.iter().any(|(o, _)| **o == *op) }
     }
 
     /// A name a derive wrote.
@@ -205,6 +205,19 @@ impl Machine {
     /// runs under the providers outside that one, so a layer that calls its
     /// own service reaches the one it wraps.
     pub(crate) fn reach(&mut self, s: &Service, op: &str, args: Args, site: Option<&CallSite>) -> Result<Value> {
+        // A service speaks for its layers, so its names and defaults are the
+        // ones a caller goes by.
+        let (args, site) = match s.ops.iter().find(|(o, _)| **o == *op) {
+            Some((_, whole)) if site.is_some() || args.len() != whole.params.len() => {
+                let fill = Value::Fn(Rc::new(Closure { proto: whole.clone(), captured: Box::default() }));
+                let n = args.len();
+                match self.call_site(&fill, args.into_iter(), n, site)? {
+                    Value::Tuple(all) => (all.iter().cloned().collect(), None),
+                    _ => unreachable!("lined_up returns a tuple"),
+                }
+            }
+            _ => (args, site),
+        };
         let n = args.len();
         let mut at = self.context.clone();
         while let Some(p) = &at {

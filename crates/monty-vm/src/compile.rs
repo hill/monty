@@ -178,7 +178,6 @@ pub struct Compiler<'a> {
     pinned: Option<u32>,
     /// How many functions lie outside the module being compiled.
     floor: usize,
-    services: HashMap<String, ServiceDef>,
     before: Vec<&'a Block>,
     after: Vec<&'a Block>,
     tests: Vec<TestCode>,
@@ -207,7 +206,6 @@ pub fn compile<'a>(
         outer: None,
         pinned: None,
         floor: 0,
-        services: HashMap::new(),
         before: vec![],
         after: vec![],
         tests: vec![],
@@ -235,7 +233,6 @@ pub fn predicate(expr: &Expr, names: &[Rc<str>], globals: &Rc<Globals>, linker: 
         outer: None,
         pinned: None,
         floor: 0,
-        services: HashMap::new(),
         before: vec![],
         after: vec![],
         tests: vec![],
@@ -571,10 +568,7 @@ impl<'a> Compiler<'a> {
                     self.declare_global(second);
                 }
                 StmtKind::Use { alias, .. } => self.declare_global(alias),
-                StmtKind::Service(d) => {
-                    self.declare_global(&d.name);
-                    self.services.insert(d.name.clone(), (**d).clone());
-                }
+                StmtKind::Service(d) => self.declare_global(&d.name),
                 StmtKind::Layer(d) => self.declare_global(&d.name),
                 StmtKind::Module { name, .. } => self.declare_global(name),
                 StmtKind::Foreign { decls, .. } => {
@@ -1185,10 +1179,11 @@ impl<'a> Compiler<'a> {
         let key = self.globals.key.clone();
         let id = if key.is_empty() { def.name.clone() } else { format!("{key}::{}", def.name) };
         let default = def.default.as_ref().map(|n| self.globals.declare(n));
+        let ops = def.ops.iter().map(|o| Ok((o.name.as_str().into(), self.lined_up(o)?))).collect::<Result<_>>()?;
         self.f().services.push(ServiceCode {
             id: id.into(),
             name: def.name.as_str().into(),
-            ops: def.ops.iter().map(|o| o.name.as_str().into()).collect(),
+            ops,
             default,
         });
         let i = index(self.f().services.len(), self.line)?;
@@ -1199,10 +1194,21 @@ impl<'a> Compiler<'a> {
         Ok(())
     }
 
+    /// A function that takes an operation's arguments and gives all of them
+    /// back, with the defaults the service wrote. Those belong to its own
+    /// module, which a layer elsewhere cannot see into.
+    fn lined_up(&mut self, sig: &Signature) -> Result<Rc<Proto>> {
+        self.fns.push(FnState::new(sig.name.as_str().into()));
+        self.params(&sig.params)?;
+        let d = self.alloc(1)?;
+        self.emit(Op::Tuple { d, s: 0, n: sig.params.len() as u16 });
+        self.emit(Op::Return { s: d });
+        Ok(self.finish(false, false))
+    }
+
     fn layer(&mut self, def: &LayerDef) -> Result<()> {
         let d = self.alloc(1)?;
         self.dotted(&def.service, d)?;
-        let service = self.services.get(&def.service).cloned();
         self.fns.push(FnState::new(def.name.as_str().into()));
         self.params(&def.params)?;
         self.open();
@@ -1210,15 +1216,7 @@ impl<'a> Compiler<'a> {
         let s = self.alloc(def.ops.len() as u16)?;
         for (i, op) in def.ops.iter().enumerate() {
             self.line = op.sig.pos.line;
-            let mut params = op.sig.params.clone();
-            // A default written on the service holds for every layer.
-            let declared = service.as_ref().and_then(|s| s.ops.iter().find(|o| o.name == op.sig.name));
-            for (p, q) in params.iter_mut().zip(declared.iter().flat_map(|o| &o.params)) {
-                if p.default.is_none() {
-                    p.default = q.default.clone();
-                }
-            }
-            let proto = self.function(&op.sig.name, &params, &op.body, None)?;
+            let proto = self.function(&op.sig.name, &op.sig.params, &op.body, None)?;
             self.close_over(proto, s + i as u16)?;
         }
         let names: Vec<&str> = def.ops.iter().map(|o| o.sig.name.as_str()).collect();

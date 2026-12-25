@@ -208,3 +208,19 @@ let bus = image(\"../../examples/bus.jpg\")
 (note.width, note.height, bus.width, bus.height, note[0, 0])";
     assert_eq!(run(source), "(800, 400, 810, 1080, #ffffff)");
 }
+
+#[test]
+fn a_layer_goes_by_the_names_and_defaults_of_its_service() {
+    let dir = std::env::temp_dir().join(format!("monty-layers-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let names = "let usual = \"you\"\nservice Greeter { fn greet(name: str = usual, mark: str = \".\") -> str }\nfn hello() -> str => Greeter.greet()";
+    std::fs::write(dir.join("names.mt"), names).unwrap();
+    let source = "use \"./names\"
+layer Loud: names.Greeter { fn greet(name: str, mark: str) -> str => \"HEY \" + name + mark }
+let out: str[] = []
+provide Loud { out = [names.hello(), names.Greeter.greet(\"Ada\"), names.Greeter.greet(mark: \"!\")] }
+out";
+    let mut p = Program::new(Some(dir.join("main.mt")), &[]);
+    assert_eq!(shown(&mut p, source), r#"["HEY you.", "HEY Ada.", "HEY you!"]"#);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
