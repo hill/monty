@@ -274,11 +274,30 @@ fn _carried(extra: str[], from: str, to: str) -> str[] {
 
 # ---- reading a message head ----------------------------------------
 
-fn _read_headers(s: Socket) -> {chunked: bool, headers: Json, length: num, location: str} {
+## The number of bytes a content-length names, or missing when it is not a
+## plain count.
+##
+##   _count("12")  #=> 12
+##   _count("-5")  #=> missing
+##   _count("1e1")  #=> missing
+fn _count(value: str) -> num? {
+  if value == "" or len(value) > 15 {
+    return missing
+  }
+  for c in value {
+    if not c in "0123456789" {
+      return missing
+    }
+  }
+  return value as num
+}
+
+fn _read_headers(s: Socket) -> {chunked: bool, headers: Json, length: num, location: str, sound: bool} {
   let names = []
   let values = []
   let chunked = false
   let length = -1
+  let sound = true
   let location = ""
   while true {
     let line = s.read_line() ?? ""
@@ -296,12 +315,14 @@ fn _read_headers(s: Socket) -> {chunked: bool, headers: Json, length: num, locat
     if lower == "transfer-encoding" and "chunked" in value.lower() {
       chunked = true
     } else if lower == "content-length" {
-      length = value as? num ?? -1
+      let count = _count(value)
+      sound = sound and count != missing and (length == -1 or length == count)
+      length = count ?? -1
     } else if lower == "location" {
       location = value
     }
   }
-  return {headers: json_object(names, values), chunked: chunked, length: length, location: location}
+  return {headers: json_object(names, values), chunked: chunked, length: length, location: location, sound: sound}
 }
 
 fn _read_status(s: Socket, url: str) -> num {
@@ -375,6 +396,10 @@ fn _fetch(method: str, url: str, body: str, content_type: str, extra: str[], tim
   s.send(head + _header_lines(extra) + "\r\n" + body)
   let status = _read_status(s, url)
   let meta = _read_headers(s)
+  if not meta.sound {
+    s.close()
+    fail("${url} answered with a content-length that is not one plain count")
+  }
   let text = ""
   if method == "HEAD" or status == 204 or status == 304 {
     text = ""
@@ -639,7 +664,7 @@ fn listen(port: num) -> Stream[Request] {
     if len(words) >= 2 {
       let meta = _read_headers(peer)
       let body = ""
-      let whole = meta.length == floor(meta.length) and meta.length <= 10_000_000
+      let whole = meta.sound and meta.length <= 10_000_000
       if whole and meta.length > 0 {
         body = peer.read(meta.length)
       }
