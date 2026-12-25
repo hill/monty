@@ -141,6 +141,13 @@ Rules:
    `Model`, `Clock`, `Proc`, `Random`. Each has a host default, so scripts run
    as before, and a test replaces one with `provide MemFs({...})`.
 
+7. A provider is a promise that nothing goes around it. A native function that
+   declares `needs { Fs }` runs only while the host answers `Fs`. Under any
+   other provider it either reaches the service through `Host::op`, or it stops
+   with `sqlite.open works on the real disk, and Fs is answered by MemFs here`.
+   A package lists the natives that go through `Host::op` in
+   `Package::through`, and the machine refuses the rest.
+
 ## Derives
 
 `@derive(Name, ...)` above a type or service writes monty source, checked like
