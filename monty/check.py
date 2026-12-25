@@ -701,7 +701,8 @@ class Checker:
         import re
 
         candidates = None
-        for m in re.finditer(r"\[([A-Za-z_][\w.]*|@|~|\?\?|&|\|>)\](?!\()", doc):
+        # A bracket straight after a name is monty code, num[deg] or xs[i].
+        for m in re.finditer(r"(?<!\w)\[([A-Za-z_][\w.]*|@|~|\?\?|&|\|>)\](?!\()", doc):
             name = m.group(1)
             head = name.split(".")[0]
             if self.lookup(head) is not None or head in self.type_defs:

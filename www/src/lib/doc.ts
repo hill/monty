@@ -31,7 +31,7 @@ export function renderDoc(doc: string | null, names: Set<string> = new Set()): s
       spans.push(body);
       return `\u0000${spans.length - 1}\u0000`;
     });
-    out = out.replace(/\[([A-Za-z_][A-Za-z0-9_.]*)\]/g, (m, n) =>
+    out = out.replace(/(?<!\w)\[([A-Za-z_][A-Za-z0-9_.]*)\]/g, (m, n) =>
       names.has(n) ? `<a href="#${n}"><code>${n}</code></a>` : `<code>${n}</code>`
     );
     return out.replace(/\u0000(\d+)\u0000/g, (_m, i) => `<code>${spans[Number(i)]}</code>`);
