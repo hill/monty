@@ -40,6 +40,7 @@ fn site(request: http.Request) -> http.Response {
     return http.error(403, "that came from another site")
   }
   return http.dispatch(request, [
+    http.files("/public", "demos/apps/todo/public"),
     http.route("GET /", fn(_: http.Request) => page.show(store.Tasks.list())),
     http.route("POST /", add),
     http.route("POST /{id}/done", mark(true)),
