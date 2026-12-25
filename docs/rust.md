@@ -70,6 +70,22 @@ that afterwards, and its value is what the command shows. `monty test` and `use`
 leave `main` alone, so a server or a command-line program can be tested without
 starting it. `monty lint` checks the call as well as the function.
 
+## Missing values and powers
+
+`x?.name` and `x?.call(a)` are `missing` when `x` is, and then `a` is never
+evaluated. Each `?.` guards one step, so a chain writes one wherever a value may
+be missing. `x?.name = v` is a check error.
+
+`**` is a power. It binds tighter than a minus on its left, so `-x ** 2` is
+negative, and it groups from the right. A quantity takes a power written out as
+a number, and `(3 as num[m]) ** 2` is a `num[m^2]`. A power with no real answer
+stops the program.
+
+`xs.stream()` gives a list to a function that reads a `Stream`.
+
+A record, list or function written out takes the type it is wanted at. That is
+how `{name: "a", score: missing}` can fill a slot whose `score` is a `num?`.
+
 ## Tables and columns
 
 `Table[T]` holds one typed buffer per field of a record type `T`. `Table(rows)`

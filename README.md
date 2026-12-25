@@ -16,6 +16,24 @@ language features and ordinary libraries, including typed LLM extraction.
 
 If Brendan Eich could do JavaScript in 10 days, watch me do monty in 3.
 
+## Monty in Rust
+
+This branch holds a second implementation, written in Rust. It is one binary
+with no Python behind it, and it adds services, derives, units, tables and
+packages for statistics and genomics. [`demos`](demos/README.md) shows what it
+is for, and [`docs/rust.md`](docs/rust.md) has the design.
+
+```sh
+just rust-install
+monty run demos/genomes/variants.mt
+```
+
+`rust-install` puts `monty` in `~/.cargo/bin`, which may sit ahead of or behind
+the Python one on your PATH.
+
+It doesn't run the local models yet, so `photo.find`, transcription, audio and
+video still need the Python version described below.
+
 ## Inspiration
 
 Linus Lee, [Media-native programming languages](https://stream.thesephist.com/updates/1634798898):

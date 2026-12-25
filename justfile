@@ -101,6 +101,31 @@ sync:
 install:
     uv tool install --force --editable ".[lsp]"
 
+# ── rust ───────────────────────────────────────────────────────────────────
+
+rust-build:
+    cargo build --release -p monty-cli
+
+rust-install:
+    cargo install --locked --path crates/monty-cli
+
+# The crates, the packages' own tests and the demos, side by side.
+rust-test: rust-build
+    #!/usr/bin/env bash
+    set -uo pipefail
+    monty=$PWD/target/release/monty
+    logs=$(mktemp -d)
+    cargo test --workspace -q >"$logs/crates" 2>&1 & crates=$!
+    "$monty" test --packages >"$logs/packages" 2>&1 & packages=$!
+    (cd demos && "$monty" test && "$monty" lint && "$monty" fmt --check) >"$logs/demos" 2>&1 & demos=$!
+    fail=0
+    wait $crates || { cat "$logs/crates"; fail=1; }
+    wait $packages || { cat "$logs/packages"; fail=1; }
+    wait $demos || { cat "$logs/demos"; fail=1; }
+    tail -qn 1 "$logs/packages"
+    rm -r "$logs"
+    exit $fail
+
 # ── website ────────────────────────────────────────────────────────────────
 
 # Everything the site reads out of the Python source. Committed, so a changed
