@@ -1,0 +1,4 @@
+# synthetic capture targets
+chr1	450	1500	synA	0	+
+chr1	2950	3750	synB	0	-
+chr2	500	1300	synC	0	+

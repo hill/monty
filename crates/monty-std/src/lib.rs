@@ -1,6 +1,7 @@
 //! The packages that ship inside the binary. Each is a monty source file
 //! under `packages/` and a Rust module holding its native half.
 
+pub mod bio;
 pub mod csv;
 mod flags;
 pub mod http;
@@ -23,6 +24,7 @@ pub static PACKAGES: &[&Package] = &[
     &http::PACKAGE,
     &sqlite::PACKAGE,
     &csv::PACKAGE,
+    &bio::PACKAGE,
     &sys::PACKAGE,
     &web::PACKAGE,
 ];

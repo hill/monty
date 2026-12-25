@@ -1,0 +1,14 @@
+##gff-version 3
+# synthetic genes
+chr1	synthetic	gene	501	1450	.	+	.	ID=gene:synA;Name=synA
+chr1	synthetic	mRNA	501	1450	.	+	.	ID=synA.1;Parent=gene:synA;gene=synA
+chr1	synthetic	CDS	501	700	.	+	0	ID=cds:synA.1;Parent=synA.1
+chr1	synthetic	CDS	901	1000	.	+	1	ID=cds:synA.1;Parent=synA.1
+chr1	synthetic	CDS	1301	1450	.	+	0	ID=cds:synA.1;Parent=synA.1
+chr1	synthetic	gene	3001	3700	.	-	.	ID=gene:synB;Name=synB
+chr1	synthetic	mRNA	3001	3700	.	-	.	ID=synB.1;Parent=gene:synB;gene=synB
+chr1	synthetic	CDS	3001	3150	.	-	0	ID=cds:synB.1;Parent=synB.1
+chr1	synthetic	CDS	3401	3700	.	-	0	ID=cds:synB.1;Parent=synB.1
+chr2	synthetic	gene	601	1200	.	+	.	ID=gene:synC;Name=synC
+chr2	synthetic	mRNA	601	1200	.	+	.	ID=synC.1;Parent=gene:synC;gene=synC
+chr2	synthetic	CDS	601	1200	.	+	0	ID=cds:synC.1;Parent=synC.1
