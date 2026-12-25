@@ -245,10 +245,10 @@ impl Parser {
             Tok::Kw("let") => return self.let_stmt(),
             Tok::Kw("fn") if !self.op_at(1, "(") => {
                 self.pos += 1;
-                let sig = self.signature("a function name")?;
-                pos = sig.pos;
+                let mut sig = self.signature("a function name")?;
                 let (body, arrow) = self.fn_body()?;
-                pos.end = self.block_end;
+                sig.pos.end = self.block_end;
+                pos = sig.pos;
                 StmtKind::Fn(Box::new(FnDef { sig, body, arrow }))
             }
             Tok::Kw("type") => {
