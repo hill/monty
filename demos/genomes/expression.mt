@@ -30,7 +30,9 @@ fn main() {
     print(g.gene.pad_end(8), "${round(fold, 2)}".pad_end(12), "${g.adjusted ?? 1}")
   }
   let tested = genes.filter(fn(g) => g.adjusted != missing)
-  let chart = plot.volcano(tested.map(fn(g) => g.log2_fold), tested.map(fn(g) => g.adjusted ?? 1), names: tested.map(fn(g) => g.gene), title: "Treated against control", y_label: "-log10 adjusted p")
+  let folds = tested.map(fn(g) => g.log2_fold)
+  let ps = tested.map(fn(g) => g.adjusted ?? 1)
+  let chart = plot.volcano(folds, ps, names: tested.map(fn(g) => g.gene), title: "Treated against control")
   let path = data.report("volcano.svg")
   chart.save(path)
   print("\nwrote ${path}")

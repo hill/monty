@@ -25,10 +25,15 @@ fn long_enough(bases: num) -> num {
   return codons
 }
 
+fn candidate(chrom: str, orf: bio.Orf) -> Candidate {
+  let name = "${chrom}:${orf.start}-${orf.end}"
+  return {chrom: chrom, start: orf.start, end: orf.end, name: name, strand: orf.strand, protein: orf.protein}
+}
+
 fn candidates(path: str) -> Candidate[] {
   let entries = bio.fasta(path).collect()
   let least = long_enough(entries.sum_by(fn(e) => e.seq.size()))
-  return entries.flat_map(fn(e) => e.seq.orfs(min: least).map(fn(o) => {chrom: e.name, start: o.start, end: o.end, name: "${e.name}:${o.start}-${o.end}", strand: o.strand, protein: o.protein}))
+  return entries.flat_map(fn(e) => e.seq.orfs(min: least).map(fn(o) => candidate(e.name, o)))
 }
 
 fn main() {
@@ -39,8 +44,10 @@ fn main() {
   for c in found {
     let hits = exons.overlaps(c.chrom, c.start, c.end)
     let gene = if len(hits) > 0 { known[hits[0]].attributes["Parent"] } else { "unknown" }
-    let mass = c.protein.protein_mass() / 1000
-    print("${c.name} ${c.strand}  ${c.protein.protein_size()} aa, ${round(mass, 1)} kDa, pI ${round(c.protein.isoelectric_point(), 1)}  ${gene}")
+    let mass = round(c.protein.protein_mass() / 1000, 1)
+    let pi = round(c.protein.isoelectric_point(), 1)
+    let size = c.protein.protein_size()
+    print("${c.name} ${c.strand}  ${size} aa, ${mass} kDa, pI ${pi}  ${gene}")
     print("  ${c.protein.protein_text()[0:50]}...")
   }
   for t in bio.transcripts(known) {

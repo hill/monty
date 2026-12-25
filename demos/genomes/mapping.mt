@@ -20,12 +20,9 @@ fn confident(read: bio.Aligned) -> bool {
 
 fn summarise(reads: bio.Aligned[]) -> Outcome {
   let placed = reads.filter(fn(r) => r.place != missing)
-  return {
-    placed: len(placed),
-    unplaced: len(reads) - len(placed),
-    sure: placed.count(confident),
-    perfect: placed.count(fn(r) => r.tag("NM") == "0"),
-  }
+  let perfect = placed.count(fn(r) => r.tag("NM") == "0")
+  let sure = placed.count(confident)
+  return {placed: len(placed), unplaced: len(reads) - len(placed), sure: sure, perfect: perfect}
 }
 
 fn main() {
@@ -63,12 +60,8 @@ test "a read taken from the genome goes back where it came from" {
 }
 
 test "a read from nowhere in the genome is left unplaced" {
-  let read: bio.Read = {
-    name: "junk",
-    description: "",
-    seq: bio.dna("AT".repeat(50)),
-    quality: bio.quality("I".repeat(100)),
-  }
+  let seq = bio.dna("AT".repeat(50))
+  let read: bio.Read = {name: "junk", description: "", seq: seq, quality: bio.quality("I".repeat(100))}
   let placed = bio.genome(data.path("genome.fa")).index_reads().map_read(read)
   assert placed.place == missing
   assert summarise([placed]) == {placed: 0, unplaced: 1, sure: 0, perfect: 0}

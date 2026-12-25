@@ -25,12 +25,18 @@ type Layer = {
 ## a depth of [enough].
 fn one(target: bio.Bed, layers: Layer[], enough: num) -> Report {
   let size = target.end - target.start
-  let own = bio.intervals(layers).overlaps(target.chrom, target.start, target.end).map(fn(i) => layers[i])
+  let hits = bio.intervals(layers).overlaps(target.chrom, target.start, target.end)
+  let own = hits.map(fn(i) => layers[i])
   let shared = fn(d: Layer) => min(d.end, target.end) - max(d.start, target.start)
   let deep = bio.intervals(layers.filter(fn(d) => d.depth >= enough))
+  let thin = bio.intervals([target]).subtract(deep)
   # Single callable bases inside a thin stretch do not make two stretches.
-  let gaps = bio.intervals(bio.intervals([target]).subtract(deep)).merge(gap: 5)
-  return {name: target.name ?? target.chrom, bases: size, mean_depth: own.sum_by(fn(d) => d.depth * shared(d)) / size, lowest: if own.sum_by(shared) < size { 0 } else { own.map(fn(d) => d.depth).min() ?? 0 }, callable: 1 - gaps.sum_by(fn(g) => g.end - g.start) / size, gaps: gaps}
+  let gaps = bio.intervals(thin).merge(gap: 5)
+  let depth = own.sum_by(fn(d) => d.depth * shared(d)) / size
+  let lowest = if own.sum_by(shared) < size { 0 } else { own.map(fn(d) => d.depth).min() ?? 0 }
+  let callable = 1 - gaps.sum_by(fn(g) => g.end - g.start) / size
+  let name = target.name ?? target.chrom
+  return {name: name, bases: size, mean_depth: depth, lowest: lowest, callable: callable, gaps: gaps}
 }
 
 ## How each target is covered by the aligned reads.
@@ -44,7 +50,14 @@ fn main() {
   let targets = bio.bed(data.path("targets.bed")).collect()
   print("target  bases  mean depth  lowest  at 20 or more")
   for r in cover(targets, bio.bam(data.path("aligned.sam")), 20) {
-    print(r.name.pad_end(7), "${r.bases}".pad_start(5), "${round(r.mean_depth, 1)}".pad_start(11), "${r.lowest}".pad_start(7), "${round(r.callable * 100, 1)}%".pad_start(14))
+    let cells = [
+      r.name.pad_end(7),
+      "${r.bases}".pad_start(5),
+      "${round(r.mean_depth, 1)}".pad_start(11),
+      "${r.lowest}".pad_start(7),
+      "${round(r.callable * 100, 1)}%".pad_start(14),
+    ]
+    print(cells.join(" "))
     for g in r.gaps.filter(fn(g) => g.end - g.start >= 10) {
       print("        under 20 reads at ${g.chrom}:${g.start}-${g.end}")
     }
@@ -52,7 +65,9 @@ fn main() {
 }
 
 fn aligned(start: num, end: num) -> bio.Aligned {
-  let out: bio.Aligned = {name: "r", flag: 0, place: {chrom: "c", start: start, end: end, strand: "+"}, mapq: 60, cigar: "${end - start}M", mate: missing, insert: 0, seq: bio.dna(""), quality: bio.quality(""), tags: ""}
+  let place: bio.Place = {chrom: "c", start: start, end: end, strand: "+"}
+  let empty = bio.dna("")
+  let out: bio.Aligned = {name: "r", flag: 0, place: place, mapq: 60, cigar: "${end - start}M", mate: missing, insert: 0, seq: empty, quality: bio.quality(""), tags: ""}
   return out
 }
 

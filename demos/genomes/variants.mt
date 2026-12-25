@@ -41,7 +41,9 @@ fn findings(reads: str, reference: str, annotation: str) -> Table[Finding] {
           effect = "${change.kind} ${change.protein}"
         }
       }
-      out.push({site: "${call.chrom}:${call.start}", change: "${call.ref}>${call.alt}", genotype: genotype, gene: gene, effect: effect})
+      let site = "${call.chrom}:${call.start}"
+      let change = "${call.ref}>${call.alt}"
+      out.push({site: site, change: change, genotype: genotype, gene: gene, effect: effect})
     }
   }
   return out
