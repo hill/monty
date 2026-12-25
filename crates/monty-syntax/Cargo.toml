@@ -1,0 +1,4 @@
+[package]
+name = "monty-syntax"
+version.workspace = true
+edition.workspace = true

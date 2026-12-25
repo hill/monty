@@ -49,3 +49,7 @@ examples/rust/target/
 www/public/pyodide/
 www/public/monty-runtime.tar.gz
 www/.cache/
+
+# Rust build output
+/target/
+/target-*/

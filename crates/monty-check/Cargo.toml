@@ -1,0 +1,8 @@
+[package]
+name = "monty-check"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+monty-syntax.workspace = true
+rustc-hash = "2"

@@ -1,0 +1,163 @@
+# Monty in Rust
+
+> Status: in progress on the `rust-rewrite` branch.
+
+Monty is a statically typed language where a guess is never mistaken for a
+fact. Images, audio, sequences and tables are native values, and anything
+uncertain is a distribution. This document is the contract between the crates.
+
+The Python implementation in `monty/` is the reference. Where this document is
+silent, match its behaviour, including its error messages. `tests/golden` holds
+recorded output, and `monty test` runs the `test` blocks inside `.mt` files.
+
+## Crates
+
+| Crate | Holds |
+|---|---|
+| `monty-syntax` | Lexer, parser, syntax tree, formatter |
+| `monty-check` | Types, the checker, signatures, effects, derives |
+| `monty-vm` | Values, compiler to bytecode, the machine, core methods |
+| `monty-std` | Packages in the binary, each a `.mt` file and its native half |
+| `monty-cli` | The `monty` command |
+
+Data flows one way: source, tree, `Checked`, bytecode, run. The checker writes
+its facts against `Expr.id`. The compiler never infers a type.
+
+## What the checker hands over
+
+```rust
+pub struct Checked {
+    pub types: FxHashMap<NodeId, Ty>,        // every expression, resolved
+    pub targets: FxHashMap<NodeId, Ty>,      // the resolved type of each `as`
+    pub calls: FxHashMap<NodeId, Callee>,    // what a Call or Method means
+    pub coercions: FxHashMap<NodeId, Ty>,    // Json that an annotated let converts
+    pub diags: Vec<Diag>,
+    pub holes: Vec<HoleFact>,
+    pub occs: Vec<Occ>,
+}
+
+pub enum Callee {
+    Value,                          // call whatever the callee evaluates to
+    Builtin(&'static str),
+    Method(&'static str),           // a method of a core type
+    Function { module: Name, name: Name },  // a package function called as a method
+    Op { service: Name, op: Name },
+}
+```
+
+`Diag` has a line, column, end, message and hint. The checker reports every
+mistake in a file at once, and nothing runs until there are none.
+
+## Packages
+
+`use "stats"` looks beside the file, then in `$MONTY_PATH`, then any
+`monty_packages` above it, then `~/.monty/monty_packages`, then the packages in
+the binary. A shipped package is `crates/monty-std/packages/<name>.mt` and
+`crates/monty-std/src/<name>.rs`. The `.mt` file declares each native with
+`native fn`, writes everything else in monty, documents every public name with
+`##`, and carries its own `test` blocks. The Rust half exports one
+`pub static PACKAGE: Package`.
+
+**A package function is a method of the types its package declares.** When `x`
+has a type declared by a package, `x.f(a)` means `pkg.f(x, a)`. So
+`db.query(sql)` and `seq.translate()` read as they should with no method syntax
+to learn. A core type's own methods win.
+
+## Tables and columns
+
+`Table[T]` holds one typed buffer per field of a record type `T`.
+`Table(rows)` builds one, `t[i]` copies a row out, `t[i] = row` writes one
+back, and `for`, `len` and `push` work as on a list. `t.mass` is a `Col[num]`.
+
+`Col[T]` is elementwise. Arithmetic lifts over it and a plain value
+broadcasts, the way a `Dist` lifts. A comparison gives a `Col[bool]`, `and`,
+`or` and `not` combine those, and `t[mask]` keeps the rows where the mask is
+true. `Col(xs)` builds one and `col.list()` gives the list back. Two lists still
+join under `+`.
+
+## Services
+
+A service names something a program reaches outside itself. A layer answers it.
+
+```monty
+service Users {
+  fn get(id: num) -> User
+}
+
+layer Fixed(name: str): Users {
+  fn get(id: num) -> User => {id: id, name: name}
+}
+
+fn greet(id: num) -> str => "hello ${Users.get(id).name}"
+
+test "greeting" {
+  provide Fixed("Ada") {
+    assert greet(1) == "hello Ada"
+  }
+}
+```
+
+Rules:
+
+1. `Users.get(1)` calls the nearest enclosing provider at run time.
+2. The checker infers what each function needs. `needs { Users }` is optional,
+   and when written it has to list at least what the body reaches. An empty
+   `needs {}` is a promise of purity.
+3. A program whose top level reaches a service with no provider and no default
+   is refused, naming the call path. `service S default L` supplies one.
+4. Mentioning a function charges its needs to the mentioner, so passing a
+   closure to `map` hides nothing.
+5. A layer's `let` bindings run once, when it is provided. A layer may call the
+   service it answers, which reaches the provider outside it. That is how a
+   logging or caching layer wraps another.
+6. The host's own effects are services declared in a prelude: `Fs`, `Net`,
+   `Model`, `Clock`, `Proc`, `Random`. Each has a host default, so scripts run
+   as before, and a test replaces one with `provide MemFs({...})`.
+
+## Derives
+
+`@derive(Name, ...)` above a type or service writes monty source, checked like
+any other. `monty expand file.mt` prints it. The generated functions live under
+the name they derive from.
+
+| Derive | On | Gives |
+|---|---|---|
+| `Row` | type | `T.create(db)`, `insert`, `insert_all`, `all`, `find`, `where` over sqlite |
+| `Csv` | type | `T.read_csv(path)`, `T.write_csv(path, rows)` |
+| `Args` | type | `T.parse(args)`, with `--help` from the doc comments |
+| `Gen` | type | `T.gen() -> Dist[T]`, respecting `where` constraints |
+| `Http` | service | `S.serve(port)`, `S.handle(request)`, `S.client(url)`, `S.openapi()` |
+| `Cli` | service | `S.cli(args)`, one subcommand per operation |
+
+`Http` reads `@get("/users/{id}")`, `@post`, `@put` and `@delete` on operations.
+A path parameter fills the argument of that name, a record argument is the JSON
+body, and the rest are query parameters. The types validate all of it, and a
+request that does not fit is a 400 listing every issue. `S.client(url)` is a
+layer, so a caller cannot tell a remote service from a local one.
+
+A test may loop over a distribution. `test "round trips" for o in Order.gen()`
+runs 100 seeded samples and reports the smallest failure it can shrink to.
+
+## Evidence in science
+
+A sequencer's base call is a guess with a stated error, which is what `Dist` and
+`@` are for. `bio` carries quality through. A genotype is a
+`Dist[Genotype]`, so a program cannot treat a variant as called without
+writing the confidence it needs. A p-value is an ordinary number, and every test
+in `stats` returns its effect size and interval beside it.
+
+## Numbers
+
+A number is an `f64`. Whole numbers are exact to 2^53, which covers any genomic
+position. Literals may carry an exponent, `1e-6`, or separators, `3_200_000_000`.
+
+## Working rules
+
+- Match the reference for existing behaviour. Improve on it only where this
+  document says so.
+- No `unwrap` on anything a program or a file can cause. A user sees a monty
+  error with a line, never a panic.
+- Comments say why the code has its shape. They never mention the Python
+  version, a change, or a plan.
+- Every algorithm in `stats` and `bio` is tested against a value from a
+  published table or a reference implementation, named in the test.

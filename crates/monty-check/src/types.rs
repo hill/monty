@@ -1,0 +1,130 @@
+//! Resolved types. A type doubles as the validator that `as` runs.
+
+use monty_syntax::ast::{Expr, Lit};
+use std::rc::Rc;
+
+pub type Ty = Rc<Type>;
+pub type Name = Rc<str>;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Type {
+    Num,
+    Str,
+    Bool,
+    Dur,
+    Nil,
+    /// The type of `missing` alone.
+    Missing,
+    View,
+    Json,
+    /// A handle with no structure the language can see. The media types are
+    /// these, and so is a package's `native type`.
+    Opaque(Name),
+    List(Ty),
+    Stream(Ty),
+    Map(Ty, Ty),
+    Set(Ty),
+    Tuple(Vec<Ty>),
+    Dist(Ty),
+    Opt(Ty),
+    /// One typed buffer per field of a record type.
+    Table(Ty),
+    /// One of those buffers. Its operators are elementwise.
+    Col(Ty),
+    Fn(FnType),
+    Record(RecordType),
+    Lit(Lit),
+    /// A choice of literals, all of one kind.
+    Union(Vec<Lit>),
+    Refined(Rc<Refinement>),
+    /// A declared type parameter, opaque inside its function's body.
+    Param(Name, bool),
+    /// A unification variable.
+    Var(u32),
+    Module(Rc<ModuleType>),
+    Service(Rc<ServiceType>),
+    /// A layer ready to provide. A layer with parameters is a `Fn` giving one.
+    Layer(Rc<ServiceType>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FnType {
+    pub params: Vec<Ty>,
+    pub ret: Ty,
+    pub tyvars: Vec<Name>,
+    /// The type parameters that need an order.
+    pub ordered: Vec<Name>,
+    pub meta: FnMeta,
+    /// Services the function reaches, sorted by name.
+    pub needs: Vec<Name>,
+}
+
+/// What a call site and a hover need. Two function types with the same shape
+/// are the same type whatever the parameters are called.
+#[derive(Debug, Clone, Default)]
+pub struct FnMeta {
+    pub names: Vec<Name>,
+    /// None when every parameter is required.
+    pub required: Option<usize>,
+}
+
+impl PartialEq for FnMeta {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Field {
+    pub name: Name,
+    pub ty: Ty,
+    pub default: Option<Lit>,
+}
+
+/// Fields in the order they were written, which is a table's column order.
+/// Equality ignores that order.
+#[derive(Debug, Clone)]
+pub struct RecordType {
+    pub fields: Vec<Field>,
+}
+
+impl RecordType {
+    pub fn get(&self, name: &str) -> Option<&Field> {
+        self.fields.iter().find(|f| &*f.name == name)
+    }
+}
+
+impl PartialEq for RecordType {
+    fn eq(&self, other: &Self) -> bool {
+        self.fields.len() == other.fields.len()
+            && self.fields.iter().all(|f| {
+                other.get(&f.name).is_some_and(|g| g.ty == f.ty && g.default == f.default)
+            })
+    }
+}
+
+/// A base type narrowed by a predicate over `it` and its sibling fields.
+#[derive(Debug, Clone)]
+pub struct Refinement {
+    pub base: Ty,
+    pub pred: Rc<Expr>,
+}
+
+/// Compared by identity, since two predicates have no useful equality.
+impl PartialEq for Refinement {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.pred, &other.pred)
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub struct ModuleType {
+    pub name: Name,
+    pub values: Vec<(Name, Ty)>,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct ServiceType {
+    pub name: Name,
+    pub ops: Vec<(Name, Ty)>,
+}

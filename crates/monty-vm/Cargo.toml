@@ -1,0 +1,12 @@
+[package]
+name = "monty-vm"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+monty-syntax.workspace = true
+monty-check.workspace = true
+rustc-hash = "2"
+indexmap = "2"
+serde_json = { version = "1", features = ["preserve_order"] }
+regex = "1"

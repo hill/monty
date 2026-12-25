@@ -1,0 +1,10 @@
+[package]
+name = "monty-std"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+monty-vm.workspace = true
+serde_json = { version = "1", features = ["preserve_order"] }
+rayon = "1"
+flate2 = "1"
