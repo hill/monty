@@ -520,7 +520,8 @@ with `mix`, `ramp` and `fit` on top, and `paint(w, h, fn(x, y) =>
 Colour)` makes the image to show them in. `examples/colour.mt` is a
 notebook that walks from a hex code to a perceptual picker. `robot` has
 poses whose frames the checker compares, sensor logs lined up in time,
-LeRobot episodes as tables and a pretend clock to try a policy against.
+LeRobot episodes as tables, a client for openpi policy servers and a
+pretend clock to try a policy against.
 
 ```
 use "chroma"

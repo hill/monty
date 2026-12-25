@@ -15,7 +15,7 @@
       "doc": "Multiply an angle in radians by this to have it in degrees.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 15
+      "line": 16
     },
     {
       "name": "rad_per_deg",
@@ -24,7 +24,7 @@
       "doc": "Multiply an angle in degrees by this to have it in radians.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 18
+      "line": 19
     },
     {
       "name": "m_per_mm",
@@ -33,7 +33,7 @@
       "doc": "Multiply a length in millimetres by this to have it in metres.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 21
+      "line": 22
     },
     {
       "name": "Vec",
@@ -42,7 +42,7 @@
       "doc": "A point or a direction, and the frame its numbers are measured in.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 26
+      "line": 27
     },
     {
       "name": "Rotation",
@@ -51,7 +51,7 @@
       "doc": "A rotation that takes a direction measured in from and gives it\nmeasured in into. It is a unit quaternion whose parts are named, so\nthe order they are stored in is never a question.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 31
+      "line": 32
     },
     {
       "name": "Pose",
@@ -60,7 +60,7 @@
       "doc": "Where from sits in into, a rotation and an offset. A Pose goes\nwherever a [Rotation] does, and a Table of them is a trajectory.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 35
+      "line": 36
     },
     {
       "name": "AxisAngle",
@@ -69,7 +69,7 @@
       "doc": "A rotation as an axis scaled by its angle.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 48
+      "line": 49
     },
     {
       "name": "Rpy",
@@ -78,7 +78,7 @@
       "doc": "Turns about the fixed x, then y, then z axes, as URDF writes them.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 51
+      "line": 52
     },
     {
       "name": "from_wxyz",
@@ -87,7 +87,7 @@
       "doc": "A rotation from a quaternion stored w first, as MuJoCo and Eigen's\nconstructor have it. The four must already have a length close to 1,\nwhich numbers that are something else rarely do.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 56
+      "line": 57
     },
     {
       "name": "from_xyzw",
@@ -96,7 +96,7 @@
       "doc": "A rotation from a quaternion stored w last, as ROS, SciPy and PyBullet\nhave it.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 66
+      "line": 67
     },
     {
       "name": "from_axis_angle",
@@ -105,7 +105,7 @@
       "doc": "A rotation from an axis scaled by its angle.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 71
+      "line": 72
     },
     {
       "name": "from_rpy",
@@ -114,7 +114,7 @@
       "doc": "A rotation from roll, pitch and yaw.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 82
+      "line": 83
     },
     {
       "name": "from_axes",
@@ -123,7 +123,7 @@
       "doc": "A rotation from where from's x and y axes point in into, the six\nnumbers many policies answer with. These are the first two columns of\nthe matrix. A model that was trained on its first two rows gives the\ninverse, so [invert] what this returns. The axes are squared up first.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 106
+      "line": 107
     },
     {
       "name": "from_matrix",
@@ -132,7 +132,7 @@
       "doc": "A rotation from a 3 by 3 matrix given as its rows.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 115
+      "line": 116
     },
     {
       "name": "to_wxyz",
@@ -141,7 +141,7 @@
       "doc": "The quaternion, w first.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 157
+      "line": 158
     },
     {
       "name": "to_xyzw",
@@ -150,7 +150,7 @@
       "doc": "The quaternion, w last.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 162
+      "line": 163
     },
     {
       "name": "to_axis_angle",
@@ -159,7 +159,7 @@
       "doc": "The axis scaled by the angle. A quaternion and its negative are the same\nrotation, and this takes the shorter way round, so the angle is at most\npi. Some training code skips that step and lets the angle reach 2 * pi.\nA policy trained that way wants long: true.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 170
+      "line": 171
     },
     {
       "name": "to_rpy",
@@ -168,7 +168,7 @@
       "doc": "Roll, pitch and yaw. With the pitch at a quarter turn, roll and yaw turn\nabout the same axis and only their sum means anything.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 184
+      "line": 185
     },
     {
       "name": "invert",
@@ -177,7 +177,7 @@
       "doc": "The rotation the other way.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 196
+      "line": 197
     },
     {
       "name": "then",
@@ -186,7 +186,7 @@
       "doc": "One rotation after another. The frame in the middle has to be the same\none, which the types check.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 202
+      "line": 203
     },
     {
       "name": "turn",
@@ -195,7 +195,7 @@
       "doc": "A direction measured in the other frame. An offset plays no part, so use\n[place] for a point.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 215
+      "line": 216
     },
     {
       "name": "pose",
@@ -204,7 +204,7 @@
       "doc": "A pose from a rotation and where from's origin sits in into.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 228
+      "line": 229
     },
     {
       "name": "place",
@@ -213,7 +213,7 @@
       "doc": "A point measured in the other frame.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 243
+      "line": 244
     },
     {
       "name": "chain",
@@ -222,7 +222,7 @@
       "doc": "One pose after another, so the tool in the base from the wrist in the\nbase and the tool in the wrist.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 250
+      "line": 251
     },
     {
       "name": "invert_pose",
@@ -231,7 +231,7 @@
       "doc": "The pose the other way, the base in the tool from the tool in the base.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 255
+      "line": 256
     },
     {
       "name": "angle_between",
@@ -240,7 +240,7 @@
       "doc": "The angle that takes one rotation to the other, from 0 to pi.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 262
+      "line": 263
     },
     {
       "name": "nearest",
@@ -249,7 +249,7 @@
       "doc": "For each time in want, the row of have closest to it. Two sensors\nnever tick together, so this picks the frame that goes with each reading.\nA time with nothing within the limit stops the program.\n\n    let seen = frames[robot.nearest(frames.t, log.t, gap)]",
       "doctests": [],
       "file": "robot.mt",
-      "line": 275
+      "line": 276
     },
     {
       "name": "resample",
@@ -258,7 +258,7 @@
       "doc": "Readings taken at t as they would have been at the times at, on a\nstraight line between neighbours. A time outside the readings stops the\nprogram. An angle that wraps from pi to -pi has to be unwrapped first.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 299
+      "line": 300
     },
     {
       "name": "ticks",
@@ -267,7 +267,7 @@
       "doc": "Evenly spaced times, count of them, the first at start.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 334
+      "line": 335
     },
     {
       "name": "Stats",
@@ -276,7 +276,7 @@
       "doc": "What one column of training data looked like. low and high are its\nsmallest and largest values, or its 1st and 99th percentiles, whichever\nthe policy was trained with.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 349
+      "line": 350
     },
     {
       "name": "stats",
@@ -285,7 +285,7 @@
       "doc": "The statistics of a column, with the 1st and 99th percentiles as its low\nand high.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 353
+      "line": 354
     },
     {
       "name": "standardise",
@@ -294,7 +294,7 @@
       "doc": "How many spreads each value sits from the training mean. The unit goes,\nso a normalised column cannot be sent to a motor by mistake.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 381
+      "line": 382
     },
     {
       "name": "unstandardise",
@@ -303,7 +303,7 @@
       "doc": "A policy's answer back in the unit the robot works in.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 386
+      "line": 387
     },
     {
       "name": "squeeze",
@@ -312,7 +312,7 @@
       "doc": "Low to high as -1 to 1.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 391
+      "line": 392
     },
     {
       "name": "unsqueeze",
@@ -321,7 +321,7 @@
       "doc": "-1 to 1 back as low to high.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 396
+      "line": 397
     },
     {
       "name": "parquet",
@@ -330,7 +330,7 @@
       "doc": "A Parquet file as an object of columns, which `as` makes a [Table]. This\nneeds pyarrow.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 404
+      "line": 405
     },
     {
       "name": "Info",
@@ -339,7 +339,7 @@
       "doc": "What a LeRobot v3 dataset says about itself.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 412
+      "line": 413
     },
     {
       "name": "info",
@@ -348,7 +348,7 @@
       "doc": "The description of a LeRobot v3 dataset in a folder on this machine.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 420
+      "line": 421
     },
     {
       "name": "columns",
@@ -357,7 +357,7 @@
       "doc": "The names an episode's row type can use. A dot becomes an underscore, and\neach joint of a vector also has a column of its own, so \"action\" with a\njoint \"elbow.pos\" gives action and action_elbow_pos.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 427
+      "line": 428
     },
     {
       "name": "episode",
@@ -366,7 +366,7 @@
       "doc": "One episode of a LeRobot v3 dataset, without its camera frames. Name the\ncolumns and units wanted with `as Table[...]`, and the rest are left out.\nThe dataset does not record units, so check them against the robot's own\ndocumentation.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 435
+      "line": 436
     },
     {
       "name": "dataset_stats",
@@ -375,7 +375,7 @@
       "doc": "The training statistics of every number in the dataset, under the names\nthat [columns] gives, with the smallest and largest values as low and\nhigh. The dataset records no units, so put one on with `as`.\n\n    let all = robot.dataset_stats(root)\n    let elbow = all[\"action_elbow_pos\"] as robot.Stats[num[deg]]",
       "doctests": [],
       "file": "robot.mt",
-      "line": 445
+      "line": 446
     },
     {
       "name": "merge",
@@ -384,7 +384,7 @@
       "doc": "A new chunk of actions laid over what is left of the old one. skip is\nhow many of the new steps are already in the past, because the robot kept\nmoving while the policy thought. Where both have a step, blend is given\nthe old one and the new one.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 455
+      "line": 456
     },
     {
       "name": "Schedule",
@@ -393,7 +393,7 @@
       "doc": "How a policy is run. It is asked again once ask_at steps or fewer are\nleft. It is given up on once deadline has passed.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 471
+      "line": 472
     },
     {
       "name": "Report",
@@ -402,7 +402,7 @@
       "doc": "What happened in a [rehearse]. starved counts the ticks with no action\nto run, and late the calls that were given up on.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 475
+      "line": 476
     },
     {
       "name": "rehearse",
@@ -411,11 +411,57 @@
       "doc": "Run a policy against a pretend clock, to see whether it keeps up before\nit drives anything. latency gives how long each call takes, by its\nnumber, so measured times can be replayed. On every tick act is given\nthe step to run, or missing when there is none and the robot has to hold.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 481
+      "line": 482
+    },
+    {
+      "name": "Policy",
+      "kind": "type",
+      "signature": "type Policy = {about: Json, channels_first: bool, joints: str[], key: str, socket: Socket, url: str}",
+      "doc": "A policy served by openpi, from [openpi]. joints names the actions in the\norder the policy gives them, and about is what the server said of itself.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 546
+    },
+    {
+      "name": "Answer",
+      "kind": "type",
+      "signature": "type Answer = {rest: Json, steps: Json, took: num[s]}",
+      "doc": "One reply to [ask]. steps is an object of columns named by the policy's\njoints, so `as Table[Step]` makes it a chunk of actions. took is the time\nfrom sending to having the reply, and rest is whatever else came back.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 558
+    },
+    {
+      "name": "openpi",
+      "kind": "fn",
+      "signature": "fn openpi(url: str, joints: str[], key: str = \"\", channels_first: bool = true) -> Policy",
+      "doc": "Connect to an openpi policy server, such as \"ws://192.168.1.20:8000\". The\nserver does not name its actions, so joints does, in the order of the\nrobot the policy was trained on.\n\nImages go channels first, the one order that openpi's ALOHA, DROID and\nLIBERO policies all take. Turn channels_first off for a policy of your own\nthat wants them last.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 576
+    },
+    {
+      "name": "ask",
+      "kind": "fn",
+      "signature": "fn ask[O](p: Policy, seen: O, deadline: num[s] = 10) -> Answer?",
+      "doc": "Send one observation and wait for the actions. An observation is a record\nwith the names the policy was trained on, quoted when they hold a slash,\nand its values are images, numbers, lists of numbers and text.\n\nThe answer is missing when the deadline passes first, because a robot has\nto carry on without it. A reply with the wrong number of joints or a\nnumber that is not finite is an error. A server compiles its model on the\nfirst call, so give that one a minute or two.\n\nNothing here moves a robot. It gives back numbers.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 598
+    },
+    {
+      "name": "hang_up",
+      "kind": "fn",
+      "signature": "fn hang_up(p: Policy) -> nil",
+      "doc": "End the conversation. The next [ask] opens a new one.",
+      "doctests": [],
+      "file": "robot.mt",
+      "line": 614
     }
   ],
   "uses": [
-    "math"
+    "math",
+    "web"
   ],
   "native": true
 }

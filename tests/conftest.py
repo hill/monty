@@ -128,6 +128,7 @@ AREAS = [
     ("tables", "test_tables", "tables and columns"),
     ("units", "test_units", "numbers with units"),
     ("robot", "test_robot", "the robot package"),
+    ("openpi", "test_openpi", "the openpi client"),
     ("schemas", "test_schemas", "schemas and marshalling"),
     ("generics", "test_generics", "generics"),
     ("params", "test_params", "arguments and destructuring"),

@@ -141,3 +141,39 @@ print(starved(0), starved(6))
 ```text
 90 6
 ```
+
+## Asking an openpi server
+
+`openpi` connects to a policy server and `ask` sends it one observation. The
+server does not name its actions, so you do, in the order of the robot the
+policy was trained on.
+
+```monty
+use "robot"
+
+type Step = {shoulder: num[rad], elbow: num[rad], gripper: num}
+
+fn next(p: robot.Policy, state: Column[num[rad]], shot: Image) -> Table[Step]? {
+  let seen = {"observation/state": state, "observation/image": shot, prompt: "lift the cup"}
+  let answer = robot.ask(p, seen, deadline: 0.5 as num[s])
+  if answer == missing {
+    return missing
+  }
+  return answer.steps as Table[Step]
+}
+
+fn start(url: str) -> robot.Policy {
+  return robot.openpi(url, ["shoulder", "elbow", "gripper"])
+}
+```
+
+An answer that comes after the deadline is `missing`, and the checker makes
+you say what the robot does then. A reply with the wrong number of joints, or
+with a number that is not finite, stops the program.
+
+The names in an observation come from the policy's training config. A server
+compiles its model on the first call, so give that one a minute or two. This
+needs msgpack.
+
+`ask` returns numbers and moves nothing. Check them against the joint limits
+of your robot before you send them to it.

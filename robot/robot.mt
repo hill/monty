@@ -10,6 +10,7 @@
 # base is a Pose["base", "tool"] and cannot be used as anything else.
 
 use "math"
+use "web"
 
 ## Multiply an angle in radians by this to have it in degrees.
 let deg_per_rad: num[deg/rad] = 57.29577951308232
@@ -530,4 +531,86 @@ fn rehearse[O, S](
     }
   }
   return {ticks: ticks, asked: asked, late: late, starved: starved}
+}
+
+# ---- openpi servers -----------------------------------------------------
+
+native fn _greeting(s: Socket, deadline: num) -> Json
+native fn _alive(s: Socket) -> bool
+native fn _infer[O](s: Socket, seen: O, channels_first: bool, deadline: num) -> {reply: Json, took: num}?
+native fn _chunk(reply: Json, joints: str[]) -> Json
+native fn _rest(reply: Json) -> Json
+
+## A policy served by openpi, from [openpi]. joints names the actions in the
+## order the policy gives them, and about is what the server said of itself.
+type Policy = {
+  url: str,
+  key: str,
+  joints: str[],
+  channels_first: bool,
+  about: Json,
+  socket: Socket,
+}
+
+## One reply to [ask]. steps is an object of columns named by the policy's
+## joints, so `as Table[Step]` makes it a chunk of actions. took is the time
+## from sending to having the reply, and rest is whatever else came back.
+type Answer = {steps: Json, took: num[s], rest: Json}
+
+fn _greet(url: str, key: str) -> {about: Json, socket: Socket} {
+  let headers: str[] = []
+  if key != "" {
+    headers = ["Authorization: Api-Key ${key}"]
+  }
+  let socket = web.ws(url, headers: headers)
+  return {about: _greeting(socket, 10), socket: socket}
+}
+
+## Connect to an openpi policy server, such as "ws://192.168.1.20:8000". The
+## server does not name its actions, so joints does, in the order of the
+## robot the policy was trained on.
+##
+## Images go channels first, the one order that openpi's ALOHA, DROID and
+## LIBERO policies all take. Turn channels_first off for a policy of your own
+## that wants them last.
+fn openpi(url: str, joints: str[], key: str = "", channels_first: bool = true) -> Policy {
+  let met = _greet(url, key)
+  return {
+    url: url,
+    key: key,
+    joints: joints,
+    channels_first: channels_first,
+    about: met.about,
+    socket: met.socket,
+  }
+}
+
+## Send one observation and wait for the actions. An observation is a record
+## with the names the policy was trained on, quoted when they hold a slash,
+## and its values are images, numbers, lists of numbers and text.
+##
+## The answer is missing when the deadline passes first, because a robot has
+## to carry on without it. A reply with the wrong number of joints or a
+## number that is not finite is an error. A server compiles its model on the
+## first call, so give that one a minute or two.
+##
+## Nothing here moves a robot. It gives back numbers.
+fn ask[O](p: Policy, seen: O, deadline: num[s] = 10) -> Answer? {
+  if not _alive(p.socket) {
+    p.socket = _greet(p.url, p.key).socket
+  }
+  let got = _infer(p.socket, seen, p.channels_first, deadline as num)
+  if got == missing {
+    return missing
+  }
+  return {
+    steps: _chunk(got.reply, p.joints),
+    took: got.took as num[s],
+    rest: _rest(got.reply),
+  }
+}
+
+## End the conversation. The next [ask] opens a new one.
+fn hang_up(p: Policy) -> nil {
+  p.socket.close()
 }

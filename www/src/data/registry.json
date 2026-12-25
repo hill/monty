@@ -26,7 +26,7 @@
       "files": [
         "web.mt"
       ],
-      "lines": 1002,
+      "lines": 1004,
       "native": false,
       "uses": [
         "sys"
@@ -91,22 +91,23 @@
       "files": [
         "robot.mt"
       ],
-      "lines": 533,
+      "lines": 616,
       "native": true,
       "uses": [
-        "math"
+        "math",
+        "web"
       ],
       "kinds": {
         "let": 3,
-        "type": 9,
-        "fn": 32,
+        "type": 11,
+        "fn": 35,
         "native fn": 1
       },
-      "exports": 45,
-      "documented": 45,
+      "exports": 50,
+      "documented": 50,
       "doctests": 0,
       "bundled": true,
-      "haystack": "robot robot data and learned policies: frames and rotations that cannot be mixed up, sensor logs lined up in time, lerobot episodes as tables, and action chunks run against a clock. deg_per_rad rad_per_deg m_per_mm vec rotation pose axisangle rpy from_wxyz from_xyzw from_axis_angle from_rpy from_axes from_matrix to_wxyz to_xyzw to_axis_angle to_rpy invert then turn pose place chain invert_pose angle_between nearest resample ticks stats stats standardise unstandardise squeeze unsqueeze parquet info info columns episode dataset_stats merge schedule report rehearse multiply an angle in radians by this to have it in degrees. multiply an angle in degrees by this to have it in radians. multiply a length in millimetres by this to have it in metres. a point or a direction, and the frame its numbers are measured in. a rotation that takes a direction measured in from and gives it where from sits in into, a rotation and an offset. a pose goes a rotation as an axis scaled by its angle. turns about the fixed x, then y, then z axes, as urdf writes them. a rotation from a quaternion stored w first, as mujoco and eigen's a rotation from a quaternion stored w last, as ros, scipy and pybullet a rotation from an axis scaled by its angle. a rotation from roll, pitch and yaw. a rotation from where from's x and y axes point in into, the six a rotation from a 3 by 3 matrix given as its rows. the quaternion, w first. the quaternion, w last. the axis scaled by the angle. a quaternion and its negative are the same roll, pitch and yaw. with the pitch at a quarter turn, roll and yaw turn the rotation the other way. one rotation after another. the frame in the middle has to be the same a direction measured in the other frame. an offset plays no part, so use a pose from a rotation and where from's origin sits in into. a point measured in the other frame. one pose after another, so the tool in the base from the wrist in the the pose the other way, the base in the tool from the tool in the base. the angle that takes one rotation to the other, from 0 to pi. for each time in want, the row of have closest to it. two sensors readings taken at t as they would have been at the times at, on a evenly spaced times, count of them, the first at start. what one column of training data looked like. low and high are its the statistics of a column, with the 1st and 99th percentiles as its low how many spreads each value sits from the training mean. the unit goes, a policy's answer back in the unit the robot works in. low to high as -1 to 1. -1 to 1 back as low to high. a parquet file as an object of columns, which `as` makes a [table]. this what a lerobot v3 dataset says about itself. the description of a lerobot v3 dataset in a folder on this machine. the names an episode's row type can use. a dot becomes an underscore, and one episode of a lerobot v3 dataset, without its camera frames. name the the training statistics of every number in the dataset, under the names a new chunk of actions laid over what is left of the old one. skip is how a policy is run. it is asked again once ask_at steps or fewer are what happened in a [rehearse]. starved counts the ticks with no action run a policy against a pretend clock, to see whether it keeps up before"
+      "haystack": "robot robot data and learned policies: frames and rotations that cannot be mixed up, sensor logs lined up in time, lerobot episodes as tables, and action chunks run against a clock. deg_per_rad rad_per_deg m_per_mm vec rotation pose axisangle rpy from_wxyz from_xyzw from_axis_angle from_rpy from_axes from_matrix to_wxyz to_xyzw to_axis_angle to_rpy invert then turn pose place chain invert_pose angle_between nearest resample ticks stats stats standardise unstandardise squeeze unsqueeze parquet info info columns episode dataset_stats merge schedule report rehearse policy answer openpi ask hang_up multiply an angle in radians by this to have it in degrees. multiply an angle in degrees by this to have it in radians. multiply a length in millimetres by this to have it in metres. a point or a direction, and the frame its numbers are measured in. a rotation that takes a direction measured in from and gives it where from sits in into, a rotation and an offset. a pose goes a rotation as an axis scaled by its angle. turns about the fixed x, then y, then z axes, as urdf writes them. a rotation from a quaternion stored w first, as mujoco and eigen's a rotation from a quaternion stored w last, as ros, scipy and pybullet a rotation from an axis scaled by its angle. a rotation from roll, pitch and yaw. a rotation from where from's x and y axes point in into, the six a rotation from a 3 by 3 matrix given as its rows. the quaternion, w first. the quaternion, w last. the axis scaled by the angle. a quaternion and its negative are the same roll, pitch and yaw. with the pitch at a quarter turn, roll and yaw turn the rotation the other way. one rotation after another. the frame in the middle has to be the same a direction measured in the other frame. an offset plays no part, so use a pose from a rotation and where from's origin sits in into. a point measured in the other frame. one pose after another, so the tool in the base from the wrist in the the pose the other way, the base in the tool from the tool in the base. the angle that takes one rotation to the other, from 0 to pi. for each time in want, the row of have closest to it. two sensors readings taken at t as they would have been at the times at, on a evenly spaced times, count of them, the first at start. what one column of training data looked like. low and high are its the statistics of a column, with the 1st and 99th percentiles as its low how many spreads each value sits from the training mean. the unit goes, a policy's answer back in the unit the robot works in. low to high as -1 to 1. -1 to 1 back as low to high. a parquet file as an object of columns, which `as` makes a [table]. this what a lerobot v3 dataset says about itself. the description of a lerobot v3 dataset in a folder on this machine. the names an episode's row type can use. a dot becomes an underscore, and one episode of a lerobot v3 dataset, without its camera frames. name the the training statistics of every number in the dataset, under the names a new chunk of actions laid over what is left of the old one. skip is how a policy is run. it is asked again once ask_at steps or fewer are what happened in a [rehearse]. starved counts the ticks with no action run a policy against a pretend clock, to see whether it keeps up before a policy served by openpi, from [openpi]. joints names the actions in the one reply to [ask]. steps is an object of columns named by the policy's connect to an openpi policy server, such as \"ws://192.168.1.20:8000\". the send one observation and wait for the actions. an observation is a record end the conversation. the next [ask] opens a new one."
     }
   ]
 }

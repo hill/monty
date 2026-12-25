@@ -52,11 +52,24 @@ that passed while the policy was thinking. `rehearse` runs that loop against a
 pretend clock, with a deadline after which a call is given up on. Nothing in
 it knows about a network or a motor.
 
+`openpi` and `ask` talk to an openpi policy server.
+
+1. A late answer is `missing` and not an error. monty cannot catch an error,
+   and a robot has to carry on.
+2. After a late answer the connection is dropped. The old reply would
+   otherwise be read as the answer to the next observation.
+3. The server does not name its actions, so the caller does. A count that
+   differs is refused, and so is a number that is not finite.
+4. Images go channels first by default. openpi's ALOHA policy takes no other
+   order, and its DROID and LIBERO policies take either.
+5. The bytes are packed in `robot/native.py`. Two camera images are 300,000
+   bytes, too many to mask one at a time in monty.
+
 ## Not built
 
-- A client for a policy server. openpi speaks msgpack over a websocket and
-  LeRobot speaks gRPC, and monty has neither format.
-- A real clock. `rehearse` counts ticks.
+- A client for LeRobot's policy server, which speaks gRPC.
+- A real clock. `rehearse` counts ticks, and `ask` waits for its answer, so
+  nothing yet runs a robot while a policy thinks.
 - Camera frames of an episode. The numbers load and the video does not.
 - LeRobot datasets older than v3, which are refused by name.
 - A mark on a function that moves hardware.
