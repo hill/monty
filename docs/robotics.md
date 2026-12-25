@@ -64,17 +64,46 @@ it knows about a network or a motor.
    order, and its DROID and LIBERO policies take either.
 5. The bytes are packed in `crates/monty-std/src/robot/openpi.rs`. Two camera
    images are 300,000 bytes, too many to mask one at a time in monty.
-6. A provider is not gone around. Under a provided `Net` or `Fs`, a call that
-   needs the real one stops with a message.
+6. A provider is not gone around. Under a provided `Net`, `Fs`, `Proc` or
+   `Clock`, a call that needs the real one stops with a message.
+7. A server that is thinking may leave a new connection waiting. Time that runs
+   out while reconnecting makes the answer late, like any other.
+
+`drive` runs the plan of a `rehearse` on the real clock.
+
+1. The whole question runs on a thread, with any reconnection. The loop never
+   waits for the network.
+2. A tick that passed while `observe` or `act` was busy is skipped, along with
+   its step. Replaying it would leave the robot behind the clock for good.
+3. If the policy fails, `act` gets `missing` before the program stops. An
+   error in `observe` or `act` stops it at once, so the robot's own
+   controller still needs a timeout.
+4. A question still open when `drive` ends is hung up on. The next `ask`
+   reconnects.
+
+## Camera frames
+
+`frames` cuts an episode's images out of its video with ffmpeg, and stops with
+a message where that is not installed. Image `i` goes with row `i` of the
+episode. A video with too few frames is refused, because the images would no
+longer line up with the rows.
+
+The images wait in a temporary folder as PNG files, and each is decoded when a
+program looks at it. The folder goes with the last image. A process that is
+killed leaves it behind.
 
 ## Not built
 
 - A client for LeRobot's policy server, which speaks gRPC.
-- A real clock. `rehearse` counts ticks, and `ask` waits for its answer, so
-  nothing yet runs a robot while a policy thinks.
-- Camera frames of an episode. The numbers load and the video does not.
+- Hard timing. `drive` sleeps between ticks in an ordinary process, so the
+  system can wake it late.
+- A bound on name lookup. A deadline covers connecting and everything after
+  it, and the system decides how long finding the address may take. `drive`
+  keeps ticking through that and `ask` does not.
+- Datasets that keep camera images in Parquet and not in video.
 - LeRobot datasets older than v3, which are refused by name.
 - A mark on a function that moves hardware.
 
 `crates/monty-std/src/robot/tests.mt` states the behaviour in monty, and
-`tests.rs` beside it checks the bytes against a server on the loopback.
+`tests.rs` beside it checks the bytes and the timing against a server on the
+loopback. `demos/robots` has programs to run.
