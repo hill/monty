@@ -1,5 +1,7 @@
 """The canonical formatter for Monty source code."""
 
+from decimal import Decimal
+
 from . import ast as A
 from .ast import last_line
 from .cells import CELL_MARKER, parse_notebook
@@ -40,7 +42,8 @@ ATOMIC = UNARY + 1  # a receiver, a call target or anything else that never need
 
 
 def _number(value: float) -> str:
-    return str(int(value)) if value.is_integer() else repr(value)
+    # repr turns to an exponent below 0.0001, and the lexer reads none.
+    return str(int(value)) if value.is_integer() else format(Decimal(repr(value)), "f")
 
 
 class Formatter:

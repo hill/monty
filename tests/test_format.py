@@ -465,3 +465,8 @@ def test_a_number_before_a_dot_keeps_its_brackets():
     assert format_source("let a = (3).twice().twice()\n") == "let a = (3).twice().twice()\n"
     assert format_source("let a = (3).field\n") == "let a = (3).field\n"
     assert format_source("let a = (x).twice()\n") == "let a = x.twice()\n"
+
+
+def test_a_small_number_keeps_a_form_the_lexer_reads():
+    source = "let tiny = 0.0000001\nlet small = 0.000025\n"
+    assert format_source(source) == source
