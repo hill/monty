@@ -44,7 +44,10 @@ layer MemFs(held: Map[str, str]): Fs {
   fn write(path: str, text: str) -> nil {
     held[path] = text
   }
-  fn exists(path: str) -> bool => held.has(path)
+  fn exists(path: str) -> bool {
+    let folder = if path.ends_with("/") { path } else { path + "/" }
+    return held.has(path) or held.keys().any(fn(p: str) => p.starts_with(folder))
+  }
   fn files(pattern: str) -> str[] => glob(pattern, held.keys())
 }
 "#;
@@ -82,8 +85,10 @@ static OPS: &[(&str, Builtin)] = &[
         Ok(Value::nums(load(a[0].as_str()?)?.into_iter().map(f64::from).collect()))
     })),
     ("Fs", Builtin::new("write", "path text", |_, a| {
-        let path = a[0].as_str()?;
-        match std::fs::write(expand(path), a[1].as_str()?) {
+        let (path, text) = (a[0].as_str()?, a[1].as_str()?);
+        let at = expand(path);
+        let made = at.parent().map_or(Ok(()), std::fs::create_dir_all);
+        match made.and_then(|()| std::fs::write(&at, text)) {
             Ok(()) => Ok(Value::Nil),
             Err(e) => err(format!("could not write {path}: {}", reason(&e))),
         }
@@ -225,9 +230,15 @@ pub fn watch(text: &str) -> Value {
 
 // ---- sockets ---------------------------------------------------------
 
+/// How often a wait looks up for an interrupt.
+const LOOK_UP: Duration = Duration::from_millis(100);
+
 /// One conversation. Every reader shares one buffer, so a program can read a
 /// header line, then a counted body, then lines again.
-struct Socket(Rc<RefCell<Wire>>);
+///
+/// A package that speaks a protocol of its own takes a program's socket with
+/// `Value::downcast` and uses the methods that name a moment to give up at.
+pub struct Socket(Rc<RefCell<Wire>>);
 
 struct Wire {
     stream: Option<Link>,
@@ -252,18 +263,25 @@ impl Link {
         }
     }
 
-    fn send(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+    fn send(&mut self, mut bytes: &[u8], until: Option<Instant>) -> std::result::Result<(), Cut> {
         match self {
-            Link::Plain(tcp) => tcp.write_all(bytes),
+            Link::Plain(tcp) => {
+                while !bytes.is_empty() {
+                    let n = patiently(tcp, until, |tcp| tcp.write(bytes))?;
+                    bytes = &bytes[n..];
+                }
+            }
             Link::Secure(tls, tcp) => {
                 // A connection queues only so much before it has to go out.
                 for piece in bytes.chunks(16384) {
-                    tls.writer().write_all(piece)?;
-                    flush(tls, tcp)?;
+                    tls.writer().write_all(piece).map_err(Cut::lost)?;
+                    while tls.wants_write() {
+                        patiently(tcp, until, |tcp| tls.write_tls(tcp))?;
+                    }
                 }
-                Ok(())
             }
         }
+        Ok(())
     }
 
     /// Moves what has arrived into `out`. The descriptor has to be ready.
@@ -291,6 +309,47 @@ impl Link {
         match self {
             Link::Plain(_) => Ok(Arrived::Part),
             Link::Secure(tls, _) => drain(tls, out),
+        }
+    }
+}
+
+/// Why a conversation could not go on.
+#[derive(Debug)]
+pub enum Cut {
+    /// The moment to give up at came first.
+    Late,
+    /// The far end hung up.
+    Closed,
+    Lost(String),
+    /// The program itself has to stop.
+    Stopped(Error),
+}
+
+impl Cut {
+    fn lost(e: std::io::Error) -> Cut {
+        Cut::Lost(reason(&e))
+    }
+}
+
+/// Writes once, looking up now and then for an interrupt while the far end
+/// is not reading.
+fn patiently(
+    tcp: &mut TcpStream,
+    until: Option<Instant>,
+    mut write: impl FnMut(&mut TcpStream) -> std::io::Result<usize>,
+) -> std::result::Result<usize, Cut> {
+    loop {
+        check_interrupt().map_err(Cut::Stopped)?;
+        let left = until.map_or(LOOK_UP, |u| u.saturating_duration_since(Instant::now()).min(LOOK_UP));
+        if left.is_zero() {
+            return Err(Cut::Late);
+        }
+        tcp.set_write_timeout(Some(left)).map_err(Cut::lost)?;
+        match write(tcp) {
+            Ok(0) => return Err(Cut::Closed),
+            Ok(n) => return Ok(n),
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted) => {}
+            Err(e) => return Err(Cut::lost(e)),
         }
     }
 }
@@ -450,9 +509,11 @@ fn serve(v: &Value) -> Result<Value> {
 impl Wire {
     fn send(&mut self, bytes: &[u8]) -> Result<Value> {
         let Some(stream) = &mut self.stream else { return err("the socket is closed") };
-        match stream.send(bytes) {
+        match stream.send(bytes, None) {
             Ok(()) => Ok(Value::Nil),
-            Err(e) => err(format!("send to {} failed: {}", self.label, reason(&e))),
+            Err(Cut::Stopped(e)) => Err(e),
+            Err(Cut::Lost(why)) => err(format!("send to {} failed: {why}", self.label)),
+            Err(Cut::Closed | Cut::Late) => err(format!("send to {} failed: it hung up", self.label)),
         }
     }
 
@@ -469,6 +530,32 @@ impl Wire {
             }
             if !ready(stream.fd(), self.patience)? {
                 return err(format!("{} sent nothing for {}", self.label, duration(self.patience.unwrap_or(0.0))));
+            }
+            arrived = stream.receive(&mut self.waiting);
+        }
+    }
+
+    fn close(&mut self) {
+        if let Some(Link::Secure(mut tls, mut tcp)) = self.stream.take() {
+            // The far end may have gone already.
+            tls.send_close_notify();
+            let _ = flush(&mut tls, &mut tcp);
+        }
+    }
+
+    /// Adds what has arrived to the buffer, waiting no later than `until`.
+    fn fill_by(&mut self, until: Instant) -> std::result::Result<(), Cut> {
+        let Some(stream) = &mut self.stream else { return Err(Cut::Closed) };
+        let mut arrived = stream.held(&mut self.waiting);
+        loop {
+            match arrived.map_err(Cut::lost)? {
+                Arrived::Bytes => return Ok(()),
+                Arrived::End => return Err(Cut::Closed),
+                Arrived::Part => {}
+            }
+            let left = until.saturating_duration_since(Instant::now()).as_secs_f64();
+            if !ready(stream.fd(), Some(left)).map_err(Cut::Stopped)? {
+                return Err(Cut::Late);
             }
             arrived = stream.receive(&mut self.waiting);
         }
@@ -517,6 +604,51 @@ impl Wire {
     }
 }
 
+impl Socket {
+    /// The far end, as messages name it.
+    pub fn label(&self) -> String {
+        self.0.borrow().label.clone()
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.0.borrow().stream.is_some()
+    }
+
+    pub fn close(&self) {
+        self.0.borrow_mut().close();
+    }
+
+    /// Sends all of it. After an error some may have gone, so the
+    /// conversation is only good for closing.
+    pub fn send_by(&self, bytes: &[u8], until: Instant) -> std::result::Result<(), Cut> {
+        let mut wire = self.0.borrow_mut();
+        let Some(stream) = &mut wire.stream else { return Err(Cut::Closed) };
+        stream.send(bytes, Some(until))
+    }
+
+    /// Takes exactly `n` bytes. After an error they are still in the buffer.
+    pub fn take_by(&self, n: usize, until: Instant) -> std::result::Result<Vec<u8>, Cut> {
+        let mut wire = self.0.borrow_mut();
+        while wire.waiting.len() < n {
+            wire.fill_by(until)?;
+        }
+        Ok(wire.waiting.drain(..n).collect())
+    }
+
+    /// Up to the first `n` bytes that have already arrived, left where they
+    /// are. It is an error when the far end has gone.
+    pub fn peek(&self, n: usize) -> std::result::Result<Vec<u8>, Cut> {
+        let mut wire = self.0.borrow_mut();
+        loop {
+            match wire.fill_by(Instant::now()) {
+                Ok(()) => {}
+                Err(Cut::Late) => return Ok(wire.waiting.iter().take(n).copied().collect()),
+                Err(e) => return Err(e),
+            }
+        }
+    }
+}
+
 impl Object for Socket {
     fn type_name(&self) -> &str {
         "Socket"
@@ -560,11 +692,7 @@ impl Object for Socket {
                 })))
             }
             ("close", []) => {
-                if let Some(Link::Secure(mut tls, mut tcp)) = wire.stream.take() {
-                    // The far end may have gone already.
-                    tls.send_close_notify();
-                    let _ = flush(&mut tls, &mut tcp);
-                }
+                wire.close();
                 Ok(Value::Nil)
             }
             _ => err(format!("<socket {}> has no method '{name}'", wire.label)),

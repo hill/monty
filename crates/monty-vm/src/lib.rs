@@ -26,7 +26,9 @@ pub mod value;
 #[cfg(debug_assertions)]
 mod verify;
 
+pub use host::{Cut, Socket};
 pub use machine::{check_interrupt, interrupt, Machine};
+pub use media::{pixels, Pixels};
 pub use program::{Cases, Program, Stop, Test};
 pub use stream::Stream;
 

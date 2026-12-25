@@ -81,6 +81,21 @@ impl Object for Colour {
     }
 }
 
+/// The pixels of an image, for a package that sends or stores them.
+pub struct Pixels {
+    pub width: usize,
+    pub height: usize,
+    /// Red, green, blue and alpha, row by row from the top.
+    pub rgba: Vec<[u8; 4]>,
+}
+
+/// None when the value is not an image.
+pub fn pixels(v: &Value) -> Option<Pixels> {
+    let image = v.downcast::<Image>().ok()?;
+    let (width, height) = image.size();
+    Some(Pixels { width, height, rgba: image.all().map(|c| c.0).collect() })
+}
+
 pub fn rgb(m: &mut Machine, a: &[Value]) -> Result<Value> {
     let mut out = [255; 4];
     for ((slot, v), what) in out.iter_mut().zip(a).zip(["red", "green", "blue", "alpha"]) {
