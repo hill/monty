@@ -65,15 +65,32 @@ to learn. A core type's own methods win.
 
 ## Tables and columns
 
-`Table[T]` holds one typed buffer per field of a record type `T`.
-`Table(rows)` builds one, `t[i]` copies a row out, `t[i] = row` writes one
-back, and `for`, `len` and `push` work as on a list. `t.mass` is a `Col[num]`.
+`Table[T]` holds one typed buffer per field of a record type `T`. `Table(rows)`
+builds one from records, `Table({x: [1], y: [2]})` from columns, and `Table()`
+is empty. `for`, `len` and `push` work as on a list. `t.mass` is a
+`Column[num]`.
 
-`Col[T]` is elementwise. Arithmetic lifts over it and a plain value
-broadcasts, the way a `Dist` lifts. A comparison gives a `Col[bool]`, `and`,
+`Column[T]` is elementwise. Arithmetic lifts over it and a plain value
+broadcasts, the way a `Dist` lifts. A comparison gives a `Column[bool]`, `and`,
 `or` and `not` combine those, and `t[mask]` keeps the rows where the mask is
-true. `Col(xs)` builds one and `col.list()` gives the list back. Two lists still
-join under `+`.
+true. `Column(xs)` builds one and `col.list()` gives the list back. Two lists
+still join under `+`.
+
+- `t[i].x = v`, `t.x[i] = v`, `t[i] = row` and `t.x = column` write into the
+  table. `let r = t[i]` is a copy, so writing to `r` leaves the table alone.
+- In `for r in t`, `r.x = v` is a check error, because the write would be lost.
+- A column value never changes. `let xs = t.x` keeps its numbers when the table
+  is written later, which the shared buffer does by copying on write.
+- Column methods are `list`, `map`, `sum`, `mean`, `sd` (over n - 1), `min` and
+  `max`, with `any`, `all` and `count` on a `Column[bool]`.
+- Table methods are `rows`, `push`, `map` (which gives a Column), `filter`,
+  `with(name: column)`, `sort(by:, desc:)`, `group_by`, `take`, `drop`, `chunk`
+  and `windows`.
+- `raw as Table[Row]` takes a JSON array of rows, or an object of columns of
+  equal length.
+
+The Rust names stay `Type::Col` and `Value::Col`. A program and every message
+say `Column`.
 
 ## Services
 
