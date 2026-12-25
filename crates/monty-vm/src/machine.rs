@@ -1,11 +1,9 @@
 //! The machine: frames over one stack of values, and the loop that runs
 //! instructions.
 
-// The register macros nest, and each has to stand on its own elsewhere.
-#![allow(unused_unsafe)]
-
 use crate::code::*;
 use crate::convert::Predicates;
+use crate::foreign::Function;
 use crate::module::{Module, Namespace};
 use crate::native::{Host, Package};
 use crate::ops::{eq, rem};
@@ -20,6 +18,7 @@ use smallvec::SmallVec;
 use std::alloc::{alloc_zeroed, dealloc, handle_alloc_error, Layout};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::fmt::Write;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -113,10 +112,15 @@ pub struct Machine {
     /// otherwise allocate for every letter.
     letters: Vec<Value>,
     nested: usize,
+    /// What a callback raised while C was calling it.
+    pub(crate) failed: Option<Error>,
+    pub(crate) trampolines: Vec<&'static crate::foreign::Trampoline>,
     /// What the program was called with.
     pub(crate) args: Vec<String>,
 }
 
+/// # Safety
+/// `p` points to a value. `Value` is `repr(u8)`, so its tag is its first byte.
 #[inline(always)]
 unsafe fn tag(p: *const Value) -> u8 {
     *p.cast::<u8>()
@@ -125,6 +129,8 @@ unsafe fn tag(p: *const Value) -> u8 {
 /// The highest tag of a value that owns nothing.
 const PLAIN: u8 = 4;
 
+/// # Safety
+/// `p` points to a value nobody holds a reference to.
 #[inline(always)]
 unsafe fn put(p: *mut Value, v: Value) {
     if tag(p) > PLAIN {
@@ -136,11 +142,19 @@ unsafe fn put(p: *mut Value, v: Value) {
     }
 }
 
+/// A clone that skips the match for a value that owns nothing.
 #[inline(always)]
-unsafe fn dup(p: *const Value) -> Value {
-    if tag(p) <= PLAIN { p.read() } else { (*p).clone() }
+fn copy(v: &Value) -> Value {
+    // Safety: a reference points to a value, and one that owns nothing is no
+    // more than its bytes.
+    unsafe {
+        let p: *const Value = v;
+        if tag(p) <= PLAIN { p.read() } else { v.clone() }
+    }
 }
 
+/// # Safety
+/// `p` points to a value nobody holds a reference to.
 #[inline(always)]
 unsafe fn take(p: *mut Value) -> Value {
     std::ptr::replace(p, Value::Nil)
@@ -155,6 +169,8 @@ impl Machine {
         let samples = std::env::var("MONTY_SAMPLES").ok().and_then(|v| v.parse().ok()).unwrap_or(2000);
         Machine {
             stack: Stack::new(),
+            failed: None,
+            trampolines: vec![],
             frames: vec![],
             handlers: vec![],
             caught: vec![],
@@ -281,6 +297,10 @@ impl Machine {
             Value::Object(o) if o.as_any().is::<Layer>() => {
                 let layer = o.as_any().downcast_ref::<Layer>().expect("the guard matched a layer");
                 layer.with(bind(&layer.build.proto, args, site)?)
+            }
+            Value::Object(o) if o.as_any().is::<Function>() => {
+                let f = o.as_any().downcast_ref::<Function>().expect("the guard matched a function");
+                self.call_foreign(f, &args, site)?
             }
             Value::Object(o) if o.as_any().is::<Operation>() => {
                 self.call_operation(callee.downcast()?, args, site)?
@@ -431,12 +451,19 @@ impl Machine {
         let mut base: usize;
         let mut pc: usize;
 
-        // Safety, for all of this function. The frame holds its closure, so
-        // the code and its tables stay where they are while it runs. The
-        // stack never moves. The compiler numbers registers below the
-        // frame's `regs`, which `room` checked, and code that calls back
-        // into the machine only uses slots above them, so a reference to a
-        // register outlives the call it is passed to.
+        // Safety, for the macros down to `cap`.
+        //
+        // The newest frame holds its closure and the closure its proto. So
+        // `closure`, `proto` and `code` point at something alive until the
+        // frame ends or another begins, and `load` follows either.
+        //
+        // The stack is one allocation that never moves. `room` was asked
+        // for the frame's `regs` before it began, and every register,
+        // constant and jump in its code is within bounds, which `verify`
+        // checks in a debug build.
+        //
+        // A reference to a register stays good across a call back into the
+        // machine, because whatever that runs uses slots above this frame.
         macro_rules! load {
             () => {{
                 let f = self.frames.last().expect("a frame is running");
@@ -444,8 +471,8 @@ impl Machine {
                 proto = &*f.closure.proto;
                 base = f.base;
                 pc = f.pc;
-                code = unsafe { (*proto).code.as_ptr() };
-                regs = unsafe { self.stack.at.add(base) };
+                code = f.closure.proto.code.as_ptr();
+                regs = self.slot(base);
             }};
         }
         macro_rules! save {
@@ -453,14 +480,19 @@ impl Machine {
                 self.frames.last_mut().expect("a frame is running").pc = pc
             };
         }
-        macro_rules! at {
-            ($r:expr) => {
-                unsafe { regs.add($r as usize) }
-            };
-        }
         macro_rules! r {
             ($r:expr) => {
                 unsafe { &*regs.add($r as usize) }
+            };
+        }
+        macro_rules! dup {
+            ($r:expr) => {
+                copy(r!($r))
+            };
+        }
+        macro_rules! take {
+            ($r:expr) => {
+                unsafe { take(regs.add($r as usize)) }
             };
         }
         macro_rules! set {
@@ -490,7 +522,12 @@ impl Machine {
         }
         macro_rules! k {
             ($k:expr) => {
-                unsafe { p!().consts.get_unchecked($k as usize) }
+                unsafe { (&(*proto).consts).get_unchecked($k as usize) }
+            };
+        }
+        macro_rules! cap {
+            ($i:expr) => {
+                unsafe { &(&(*closure).captured)[$i as usize] }
             };
         }
         // For anything that may call back into the machine, which reads the
@@ -550,9 +587,9 @@ impl Machine {
             let op = unsafe { *code.add(pc) };
             pc += 1;
             match op {
-                Op::Const { d, k } => set!(d, unsafe { dup(k!(k)) }),
-                Op::Move { d, s } => set!(d, unsafe { dup(at!(s)) }),
-                Op::Take { d, s } => set!(d, unsafe { take(at!(s)) }),
+                Op::Const { d, k } => set!(d, copy(k!(k))),
+                Op::Move { d, s } => set!(d, dup!(s)),
+                Op::Take { d, s } => set!(d, take!(s)),
                 Op::GetGlobal { d, g } => {
                     let v = p!().module.get(g);
                     if matches!(v, Value::Unset) {
@@ -560,9 +597,9 @@ impl Machine {
                     }
                     set!(d, v)
                 }
-                Op::SetGlobal { s, g } => p!().module.set(g, unsafe { dup(at!(s)) }),
+                Op::SetGlobal { s, g } => p!().module.set(g, dup!(s)),
                 Op::NewCell { d, s } => {
-                    let v = unsafe { take(at!(s)) };
+                    let v = take!(s);
                     set!(d, Value::Cell(Rc::new(RefCell::new(v))))
                 }
                 Op::EmptyCell { d } => set!(d, Value::Cell(Rc::new(RefCell::new(Value::Unset)))),
@@ -572,18 +609,18 @@ impl Machine {
                 }
                 Op::SetCell { c, s } => {
                     if let Value::Cell(cell) = r!(c) {
-                        let v = unsafe { dup(at!(s)) };
+                        let v = dup!(s);
                         drop(cell.replace(v));
                     }
                 }
-                Op::GetCap { d, i } => set!(d, unsafe { dup(&(&(*closure).captured)[i as usize]) }),
+                Op::GetCap { d, i } => set!(d, copy(cap!(i))),
                 Op::GetCapCell { d, i } => {
-                    let v = ok!(read_cell(unsafe { &(&(*closure).captured)[i as usize] }));
+                    let v = ok!(read_cell(cap!(i)));
                     set!(d, v)
                 }
                 Op::SetCapCell { i, s } => {
-                    if let Value::Cell(cell) = unsafe { &(&(*closure).captured)[i as usize] } {
-                        let v = unsafe { dup(at!(s)) };
+                    if let Value::Cell(cell) = cap!(i) {
+                        let v = dup!(s);
                         drop(cell.replace(v));
                     }
                 }
@@ -725,22 +762,22 @@ impl Machine {
                 }
 
                 Op::List { d, s, n } => {
-                    let items: Vec<Value> = (0..n).map(|i| unsafe { take(at!(s + i)) }).collect();
+                    let items: Vec<Value> = (0..n).map(|i| take!(s + i)).collect();
                     set!(d, Value::list(items))
                 }
                 Op::Tuple { d, s, n } => {
-                    let items = (0..n).map(|i| unsafe { take(at!(s + i)) }).collect();
+                    let items = (0..n).map(|i| take!(s + i)).collect();
                     set!(d, Value::Tuple(Rc::new(items)))
                 }
                 Op::Record { d, s, i } => {
                     let shape = &p!().shapes[i as usize];
                     let n = shape.names.len() as u16;
-                    let values = (0..n).map(|i| unsafe { take(at!(s + i)) }).collect();
+                    let values = (0..n).map(|i| take!(s + i)).collect();
                     set!(d, Value::record(shape, values))
                 }
                 Op::Spread { d, s, i } => {
                     let names = &p!().spreads[i as usize];
-                    let items: Vec<Value> = (0..names.len()).map(|i| unsafe { take(at!(s + i as u16)) }).collect();
+                    let items: Vec<Value> = (0..names.len()).map(|i| take!(s + i as u16)).collect();
                     let v = slow!(self.spread(names, items));
                     set!(d, v)
                 }
@@ -750,6 +787,10 @@ impl Machine {
                     for i in 0..n {
                         match r!(s + i) {
                             Value::Str(t) => out.push_str(t.as_str()),
+                            Value::Num(n) => match crate::text::whole(*n) {
+                                Some(n) => _ = write!(out, "{n}"),
+                                None => out.push_str(&crate::text::number(*n)),
+                            },
                             v => out.push_str(&self.pretty(v)),
                         }
                     }
@@ -759,8 +800,8 @@ impl Machine {
                     let made = &p!().protos[i as usize];
                     let me = || self.frames.last().expect("a frame is running").closure.clone();
                     let capture = |c: &Capture| match c {
-                        Capture::Reg(reg) => unsafe { dup(at!(*reg)) },
-                        Capture::Outer(i) => unsafe { dup(&(&(*closure).captured)[*i as usize]) },
+                        Capture::Reg(reg) => dup!(*reg),
+                        Capture::Outer(i) => copy(cap!(*i)),
                         Capture::Me => Value::Fn(me()),
                     };
                     let captured = made.captures.iter().map(capture).collect();
@@ -783,7 +824,7 @@ impl Machine {
                             if i as f64 == *n && i < l.len() {
                                 match &*l {
                                     List::Nums(v) => Value::Num(v[i]),
-                                    List::Any(v) => unsafe { dup(&v[i]) },
+                                    List::Any(v) => copy(&v[i]),
                                 }
                             } else {
                                 let i = ok!(index(l.len(), r!(b)));
@@ -810,17 +851,17 @@ impl Machine {
                     set!(d, v)
                 }
                 Op::Pick { d, s, spans } => {
-                    let axes: Vec<Value> = (1..5).map(|i| unsafe { dup(at!(s + i)) }).collect();
+                    let axes: Vec<Value> = (1..5).map(|i| dup!(s + i)).collect();
                     let v = slow!(self.pick(r!(s), &axes, spans));
                     set!(d, v)
                 }
                 Op::SetField { o, i, s } => {
                     let site = &p!().fields[i as usize];
-                    let v = unsafe { dup(at!(s)) };
+                    let v = dup!(s);
                     slow!(self.set_field(r!(o), &site.name, v))
                 }
                 Op::SetIndex { o, k, s } => {
-                    let v = unsafe { dup(at!(s)) };
+                    let v = dup!(s);
                     if let (Value::List(l), Value::Num(n)) = (r!(o), r!(k)) {
                         let mut l = l.borrow_mut();
                         let i = *n as usize;
@@ -833,16 +874,16 @@ impl Machine {
                 }
                 Op::SetAtField { o, i } => {
                     let site = &p!().fields[i as usize];
-                    let v = unsafe { take(at!(o + 2)) };
+                    let v = take!(o + 2);
                     slow!(self.set_at_field(r!(o), r!(o + 1), &site.name, v))
                 }
                 Op::SetFieldAt { o, i } => {
                     let site = &p!().fields[i as usize];
-                    let v = unsafe { take(at!(o + 2)) };
+                    let v = take!(o + 2);
                     slow!(self.set_field_at(r!(o), &site.name, r!(o + 1), v))
                 }
                 Op::SetAtAt { o } => {
-                    let v = unsafe { take(at!(o + 3)) };
+                    let v = take!(o + 3);
                     slow!(self.set_at_at(r!(o), r!(o + 1), r!(o + 2), v))
                 }
 
@@ -885,7 +926,7 @@ impl Machine {
                 Op::Method { s, name, n } => {
                     if name == sym::PUSH && n == 1 {
                         if let Value::List(l) = r!(s) {
-                            let v = unsafe { take(at!(s + 1)) };
+                            let v = take!(s + 1);
                             l.borrow_mut().push(v);
                             set!(s, Value::Nil);
                             continue;
@@ -904,11 +945,11 @@ impl Machine {
                         load!();
                     }
                 }
-                Op::Return { s } => leave!(unsafe { take(at!(s)) }),
+                Op::Return { s } => leave!(take!(s)),
                 Op::ReturnNil => leave!(Value::Nil),
                 Op::Yield { s } => {
                     save!();
-                    return Ok(Flow::Yield(unsafe { dup(at!(s)) }));
+                    return Ok(Flow::Yield(dup!(s)));
                 }
                 Op::Guard => {
                     if self.context.is_some() {
@@ -917,7 +958,8 @@ impl Machine {
                     }
                 }
                 Op::CallNative { d, i } => {
-                    let args = unsafe { std::slice::from_raw_parts(regs, p!().params.len()) };
+                    let n = p!().params.len();
+                    let args = unsafe { std::slice::from_raw_parts(regs, n) };
                     let v = slow!((p!().natives[i as usize])(self, args));
                     set!(d, v)
                 }
@@ -934,7 +976,7 @@ impl Machine {
                     let v = match r!(s) {
                         Value::List(l) => match &*l.borrow() {
                             List::Nums(v) => v.get(i).map(|n| Value::Num(*n)),
-                            List::Any(v) => v.get(i).map(|v| unsafe { dup(v) }),
+                            List::Any(v) => v.get(i).map(|v| copy(v)),
                         },
                         Value::Str(t) => t.as_str().as_bytes().get(i).map(|b| self.letters[*b as usize].clone()),
                         Value::Table(t) => {
@@ -953,7 +995,7 @@ impl Machine {
                     }
                 }
                 Op::RangeIter { s, n } => {
-                    let bounds: Args = (0..n as u16).map(|i| unsafe { dup(at!(s + i)) }).collect();
+                    let bounds: Args = (0..n as u16).map(|i| dup!(s + i)).collect();
                     let (start, stop, step) = slow!(self.range_bounds(&bounds));
                     set!(s, Value::Num(start));
                     set!(s + 1, Value::Num(stop));
@@ -1493,7 +1535,7 @@ fn record_field(rec: &Rc<Record>, site: &FieldSite) -> Result<Value> {
         }
     }
     let values = rec.values.borrow();
-    Ok(unsafe { dup(&values[site.slot.get() as usize]) })
+    Ok(copy(&values[site.slot.get() as usize]))
 }
 
 fn rest_of_record(r: &Record, named: &[Option<Rc<str>>]) -> Value {

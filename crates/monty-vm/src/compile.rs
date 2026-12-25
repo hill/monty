@@ -463,7 +463,7 @@ impl<'a> Compiler<'a> {
 
     fn finish(&mut self, generator: bool, native: bool) -> Rc<Proto> {
         let f = self.fns.pop().expect("a function is being compiled");
-        Rc::new(Proto {
+        let proto = Proto {
             name: f.name,
             code: f.code,
             lines: f.lines,
@@ -488,7 +488,10 @@ impl<'a> Compiler<'a> {
             layers: f.layers,
             foreign: f.foreign,
             module_fns: f.module_fns,
-        })
+        };
+        #[cfg(debug_assertions)]
+        crate::verify::verify(&proto);
+        Rc::new(proto)
     }
 
     /// Opens a function and binds its parameters. A default is evaluated

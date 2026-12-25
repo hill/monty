@@ -23,6 +23,8 @@ mod sym;
 pub mod text;
 mod types;
 pub mod value;
+#[cfg(debug_assertions)]
+mod verify;
 
 pub use machine::{interrupt, Machine};
 pub use program::{Cases, Program, Stop, Test};

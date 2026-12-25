@@ -16,6 +16,11 @@ sha2 = "0.10"
 stacker = "0.1"
 glob = "0.3"
 libc = "0.2"
+libffi = "5.3"
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "aws_lc_rs"] }
+webpki-roots = "1"
+png = "0.18"
+zune-jpeg = "0.5"
 
 [dev-dependencies]
 monty-std.workspace = true

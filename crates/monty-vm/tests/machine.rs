@@ -153,3 +153,58 @@ got"
     assert_eq!(client, r#"("abc", [0, 255], missing)"#);
     assert_eq!(server.join().unwrap(), r#"["héllo"]"#);
 }
+
+#[test]
+fn c_writes_through_a_cell() {
+    let source = "foreign \"c\" { fn strtol(text: cstr, rest: out, base: i32) -> i64 }
+let rest = cell()
+(strtol(\"42abc\", rest, 10), is_null(cell_ptr(rest)), cell_str(cell()), strtol(base: 16, text: \"ff\", rest: rest))";
+    assert_eq!(run(source), "(42, false, missing, 255)");
+}
+
+#[test]
+fn c_calls_back_and_a_failure_waits_until_it_is_done() {
+    let block = "foreign \"c\" {
+  fn bsearch(key: cstr, from: cstr, count: i64, size: i64, order: fn(ptr, ptr) -> i32) -> ptr
+}
+let asked = 0
+";
+    let found = "let at = bsearch(\"k\", \"abc\", 3, 1, fn(a: ptr, b: ptr) -> num {
+  asked = asked + 1
+  return 1
+})
+(asked, is_null(at))";
+    assert_eq!(run(&format!("{block}{found}")), "(2, true)");
+    let failed = "bsearch(\"k\", \"abc\", 3, 1, fn(a: ptr, b: ptr) -> num { fail(\"boom\") })";
+    let got = run(&format!("{block}{failed}"));
+    assert!(got.contains("boom (raised inside a callback given to bsearch)"), "{got}");
+}
+
+#[test]
+fn a_foreign_block_names_the_line_that_is_wrong() {
+    let got = run("foreign \"c\" {\n  fn abs(i32) -> i32\n  fn no_such_thing(i32) -> i32\n}");
+    assert!(got.starts_with("error (line 3): c does not export 'no_such_thing'"), "{got}");
+    let got = run("foreign \"nosuchlib\" { fn f(i32) -> i32 }");
+    assert!(got.contains("cannot find the library 'nosuchlib'"), "{got}");
+}
+
+#[test]
+fn a_secure_socket_refuses_a_server_that_is_not_one() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        use std::io::Write;
+        let (mut socket, _) = listener.accept().unwrap();
+        socket.write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n").unwrap();
+    });
+    let got = run(&format!("connect(\"127.0.0.1\", {port}, timeout: 2s, tls: true)"));
+    assert!(got.contains(&format!("could not secure the connection to 127.0.0.1:{port}")), "{got}");
+}
+
+#[test]
+fn pictures_are_read_from_png_and_jpeg() {
+    let source = "let note = image(\"../../examples/note.png\")
+let bus = image(\"../../examples/bus.jpg\")
+(note.width, note.height, bus.width, bus.height, note[0, 0])";
+    assert_eq!(run(source), "(800, 400, 810, 1080, #ffffff)");
+}

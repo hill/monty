@@ -1,7 +1,7 @@
 //! The functions every program has.
 
 use crate::code::CallSite;
-use crate::foreign::Pointer;
+use crate::foreign::{Pointer, Slot};
 use crate::host::{self, stdin, tail, watch};
 use crate::json;
 use crate::machine::{row_values, table, Args, Machine, LINELESS};
@@ -214,10 +214,19 @@ static BUILTINS: &[Builtin] = &[
         }
         Ok(Value::Json(Rc::new(out.into())))
     }),
-    Builtin::new("cell", "*", |_, _| absent("cell")),
-    Builtin::new("cell_ptr", "*", |_, _| absent("cell_ptr")),
-    Builtin::new("cell_str", "*", |_, _| absent("cell_str")),
-    Builtin::new("ptr_of", "*", |_, _| absent("ptr_of")),
+    Builtin::new("cell", "", |_, _| Ok(Value::object(Slot::default()))),
+    Builtin::new("cell_ptr", "cell", |_, a| match a[0].downcast::<Slot>() {
+        Ok(slot) => Ok(slot.pointer()),
+        Err(_) => err("cell_ptr wants a cell"),
+    }),
+    Builtin::new("cell_str", "cell", |_, a| match a[0].downcast::<Slot>() {
+        Ok(slot) => slot.text(),
+        Err(_) => err("cell_str wants a cell"),
+    }),
+    Builtin::new("ptr_of", "address", |_, a| match a[0] {
+        Value::Num(n) => Ok(Value::object(Pointer(n as i64 as usize))),
+        _ => err("ptr_of wants a number"),
+    }),
     Builtin::new("null", "", |_, _| Ok(Value::object(Pointer(0)))),
     Builtin::new("is_null", "pointer", |_, a| match a[0].downcast::<Pointer>() {
         Ok(p) => Ok(Value::Bool(p.0 == 0)),

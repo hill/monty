@@ -9,14 +9,17 @@ use crate::stream::{pause, Stream};
 use crate::text::duration;
 use crate::value::{Object, Shape};
 use crate::{Error, Result, Value};
+use rustls::pki_types::ServerName;
+use rustls::{ClientConfig, ClientConnection, RootCertStore};
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::HashSet;
-use std::io::{BufRead, Read, Seek, SeekFrom, Write};
+use std::io::{BufRead, ErrorKind, Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream, ToSocketAddrs};
 use std::os::fd::{AsRawFd, RawFd};
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 fn err<T>(message: impl Into<String>) -> Result<T> {
@@ -227,13 +230,153 @@ pub fn watch(text: &str) -> Value {
 struct Socket(Rc<RefCell<Wire>>);
 
 struct Wire {
-    stream: Option<TcpStream>,
+    stream: Option<Link>,
     label: String,
     /// How long a read waits before it fails.
     patience: Option<f64>,
     waiting: Vec<u8>,
     /// The start of a character whose other bytes have not arrived.
     partial: Vec<u8>,
+}
+
+/// How the bytes travel.
+enum Link {
+    Plain(TcpStream),
+    Secure(Box<ClientConnection>, TcpStream),
+}
+
+impl Link {
+    fn fd(&self) -> RawFd {
+        match self {
+            Link::Plain(tcp) | Link::Secure(_, tcp) => tcp.as_raw_fd(),
+        }
+    }
+
+    fn send(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        match self {
+            Link::Plain(tcp) => tcp.write_all(bytes),
+            Link::Secure(tls, tcp) => {
+                // A connection queues only so much before it has to go out.
+                for piece in bytes.chunks(16384) {
+                    tls.writer().write_all(piece)?;
+                    flush(tls, tcp)?;
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Moves what has arrived into `out`. The descriptor has to be ready.
+    fn receive(&mut self, out: &mut Vec<u8>) -> std::io::Result<Arrived> {
+        match self {
+            Link::Plain(tcp) => {
+                let mut chunk = [0; 16384];
+                let n = tcp.read(&mut chunk)?;
+                out.extend(&chunk[..n]);
+                Ok(if n > 0 { Arrived::Bytes } else { Arrived::End })
+            }
+            Link::Secure(tls, tcp) => {
+                let open = pull(tls, tcp)?;
+                match drain(tls, out)? {
+                    Arrived::Part if !open => Ok(Arrived::End),
+                    arrived => Ok(arrived),
+                }
+            }
+        }
+    }
+
+    /// What was decrypted earlier and not read yet, such as an answer that
+    /// came with the end of the handshake.
+    fn held(&mut self, out: &mut Vec<u8>) -> std::io::Result<Arrived> {
+        match self {
+            Link::Plain(_) => Ok(Arrived::Part),
+            Link::Secure(tls, _) => drain(tls, out),
+        }
+    }
+}
+
+enum Arrived {
+    Bytes,
+    /// Some of a record, with nothing to read until the rest comes.
+    Part,
+    End,
+}
+
+fn drain(tls: &mut ClientConnection, out: &mut Vec<u8>) -> std::io::Result<Arrived> {
+    let before = out.len();
+    let mut chunk = [0; 16384];
+    loop {
+        let rest = match tls.reader().read(&mut chunk) {
+            Ok(n) if n > 0 => {
+                out.extend(&chunk[..n]);
+                continue;
+            }
+            Ok(_) => Arrived::End,
+            Err(e) => match e.kind() {
+                ErrorKind::WouldBlock => Arrived::Part,
+                // Many servers hang up without saying goodbye.
+                ErrorKind::UnexpectedEof => Arrived::End,
+                _ => return Err(e),
+            },
+        };
+        return Ok(if out.len() > before { Arrived::Bytes } else { rest });
+    }
+}
+
+fn flush(tls: &mut ClientConnection, tcp: &mut TcpStream) -> std::io::Result<()> {
+    while tls.wants_write() {
+        tls.write_tls(tcp)?;
+    }
+    Ok(())
+}
+
+fn mistrust(e: &rustls::Error) -> String {
+    use rustls::CertificateError as Bad;
+    let rustls::Error::InvalidCertificate(bad) = e else { return e.to_string() };
+    match bad {
+        Bad::Expired | Bad::ExpiredContext { .. } => "its certificate has expired",
+        Bad::NotValidForName | Bad::NotValidForNameContext { .. } => "its certificate is for another name",
+        _ => "its certificate is not one the mozilla roots vouch for",
+    }
+    .into()
+}
+
+/// Reads once from the network. False when the far end has closed.
+fn pull(tls: &mut ClientConnection, tcp: &mut TcpStream) -> std::io::Result<bool> {
+    let n = tls.read_tls(tcp)?;
+    let state = tls.process_new_packets().map_err(|e| std::io::Error::other(mistrust(&e)));
+    // An alert that says what went wrong is worth sending, and nothing is
+    // lost when it does not arrive.
+    let sent = flush(tls, tcp);
+    state?;
+    sent?;
+    Ok(n > 0)
+}
+
+/// Agrees on a key with the far end, and checks its certificate against the
+/// Mozilla roots.
+fn secure(host: &str, mut tcp: TcpStream, wait: f64) -> std::io::Result<Link> {
+    static CONFIG: OnceLock<Arc<ClientConfig>> = OnceLock::new();
+    let config = CONFIG.get_or_init(|| {
+        let roots = RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let versions = ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions();
+        let versions = versions.expect("the provider has a cipher for each version");
+        Arc::new(versions.with_root_certificates(roots).with_no_client_auth())
+    });
+    let name = ServerName::try_from(host.to_string()).map_err(std::io::Error::other)?;
+    let mut tls = ClientConnection::new(config.clone(), name).map_err(std::io::Error::other)?;
+    flush(&mut tls, &mut tcp)?;
+    while tls.is_handshaking() {
+        let answered = ready(tcp.as_raw_fd(), Some(wait)).map_err(|e| std::io::Error::other(e.message))?;
+        if !answered {
+            return Err(ErrorKind::TimedOut.into());
+        }
+        if !pull(&mut tls, &mut tcp)? && tls.is_handshaking() {
+            return Err(std::io::Error::other("it hung up before a key was agreed"));
+        }
+    }
+    Ok(Link::Secure(Box::new(tls), tcp))
 }
 
 /// Waits until a descriptor has something to read, looking up now and then
@@ -265,22 +408,27 @@ fn connect(a: &[Value]) -> Result<Value> {
     let (host, port) = (a[0].as_str()?, port(&a[1])?);
     let wait = seconds(&a[2]).unwrap_or(30.0);
     let label = format!("{host}:{port}");
-    if matches!(a[3], Value::Bool(true)) {
-        return Err(Error::new("a TLS socket is not available in this build of monty", 0)
-            .hint("the http package speaks https"));
-    }
+    let tls = matches!(a[3], Value::Bool(true));
     let fail = |e: std::io::Error| Error::new(format!("could not connect to {label}: {}", reason(&e)), 0);
     let mut last = std::io::Error::other("the name has no address");
     for at in (host, port).to_socket_addrs().map_err(fail)? {
         match TcpStream::connect_timeout(&at, Duration::from_secs_f64(wait.clamp(0.001, 1e9))) {
-            Ok(stream) => return Ok(socket(stream, label, Some(wait))),
+            Ok(tcp) if tls => {
+                let link = secure(host, tcp, wait);
+                check_interrupt()?;
+                return match link {
+                    Ok(link) => Ok(socket(link, label, Some(wait))),
+                    Err(e) => err(format!("could not secure the connection to {label}: {}", reason(&e))),
+                };
+            }
+            Ok(tcp) => return Ok(socket(Link::Plain(tcp), label, Some(wait))),
             Err(e) => last = e,
         }
     }
     Err(fail(last))
 }
 
-fn socket(stream: TcpStream, label: String, patience: Option<f64>) -> Value {
+fn socket(stream: Link, label: String, patience: Option<f64>) -> Value {
     let wire = Wire { stream: Some(stream), label, patience, waiting: vec![], partial: vec![] };
     Value::object(Socket(Rc::new(RefCell::new(wire))))
 }
@@ -293,7 +441,7 @@ fn serve(v: &Value) -> Result<Value> {
     Ok(Value::object(Stream::new(format!("serve {port}"), move |_| {
         ready(listener.as_raw_fd(), None)?;
         match listener.accept() {
-            Ok((stream, from)) => Ok(Some(socket(stream, from.to_string(), None))),
+            Ok((stream, from)) => Ok(Some(socket(Link::Plain(stream), from.to_string(), None))),
             Err(e) => err(format!("could not accept a connection: {}", reason(&e))),
         }
     })))
@@ -302,7 +450,7 @@ fn serve(v: &Value) -> Result<Value> {
 impl Wire {
     fn send(&mut self, bytes: &[u8]) -> Result<Value> {
         let Some(stream) = &mut self.stream else { return err("the socket is closed") };
-        match stream.write_all(bytes) {
+        match stream.send(bytes) {
             Ok(()) => Ok(Value::Nil),
             Err(e) => err(format!("send to {} failed: {}", self.label, reason(&e))),
         }
@@ -311,16 +459,18 @@ impl Wire {
     /// Adds what has arrived to the buffer. False at the far end's close.
     fn fill(&mut self) -> Result<bool> {
         let Some(stream) = &mut self.stream else { return Ok(false) };
-        if !ready(stream.as_raw_fd(), self.patience)? {
-            return err(format!("{} sent nothing for {}", self.label, duration(self.patience.unwrap_or(0.0))));
-        }
-        let mut chunk = [0; 16384];
-        match stream.read(&mut chunk) {
-            Ok(n) => {
-                self.waiting.extend(&chunk[..n]);
-                Ok(n > 0)
+        let mut arrived = stream.held(&mut self.waiting);
+        loop {
+            match arrived {
+                Ok(Arrived::Bytes) => return Ok(true),
+                Ok(Arrived::End) => return Ok(false),
+                Ok(Arrived::Part) => {}
+                Err(e) => return err(format!("read from {} failed: {}", self.label, reason(&e))),
             }
-            Err(e) => err(format!("read from {} failed: {}", self.label, reason(&e))),
+            if !ready(stream.fd(), self.patience)? {
+                return err(format!("{} sent nothing for {}", self.label, duration(self.patience.unwrap_or(0.0))));
+            }
+            arrived = stream.receive(&mut self.waiting);
         }
     }
 
@@ -410,7 +560,11 @@ impl Object for Socket {
                 })))
             }
             ("close", []) => {
-                wire.stream = None;
+                if let Some(Link::Secure(mut tls, mut tcp)) = wire.stream.take() {
+                    // The far end may have gone already.
+                    tls.send_close_notify();
+                    let _ = flush(&mut tls, &mut tcp);
+                }
                 Ok(Value::Nil)
             }
             _ => err(format!("<socket {}> has no method '{name}'", wire.label)),

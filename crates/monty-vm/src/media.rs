@@ -6,6 +6,8 @@ use crate::native::Host;
 use crate::text::number;
 use crate::value::Object;
 use crate::{Error, Result, Value};
+use zune_jpeg::zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
+use zune_jpeg::JpegDecoder;
 use std::any::Any;
 use std::rc::Rc;
 
@@ -205,8 +207,8 @@ impl Object for Image {
     }
 }
 
-/// A picture from a file. The portable pixmap formats need no decoder worth
-/// the name, and are the ones this reads.
+/// A picture from a file. The first bytes say which kind it is, whatever the
+/// file is called.
 pub fn image(m: &mut Machine, a: &[Value]) -> Result<Value> {
     let path = a[0].as_str()?;
     if !m.world("Fs", "exists", a)?.as_bool()? {
@@ -214,11 +216,39 @@ pub fn image(m: &mut Machine, a: &[Value]) -> Result<Value> {
     }
     let bytes: Vec<u8> = m.world("Fs", "read_bytes", a)?.to_nums()?.into_iter().map(|b| b as u8).collect();
     let name = path.rsplit('/').next().unwrap_or(path).to_string();
-    match pixmap(&bytes, name) {
+    let read = match bytes.as_slice() {
+        [0x89, b'P', b'N', b'G', ..] => png(&bytes, name),
+        [0xff, 0xd8, ..] => jpeg(&bytes, name),
+        _ => pixmap(&bytes, name),
+    };
+    match read {
         Some(of) => Ok(Value::object(Image { of: Rc::new(of), area: None })),
-        None => Err(Error::new(format!("cannot decode {path} in this build of monty"), 0)
-            .hint("it reads 8-bit PPM files, P3 or P6")),
+        None => Err(Error::new(format!("cannot decode {path}"), 0).hint("an image is a PNG, a JPEG or an 8-bit PPM")),
     }
+}
+
+fn png(bytes: &[u8], name: String) -> Option<Picture> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
+    let mut reader = decoder.read_info().ok()?;
+    let mut data = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut data).ok()?;
+    data.truncate(info.buffer_size());
+    let pixels = match info.color_type {
+        png::ColorType::Rgba => data.chunks_exact(4).map(|c| Colour([c[0], c[1], c[2], c[3]])).collect(),
+        png::ColorType::GrayscaleAlpha => data.chunks_exact(2).map(|c| Colour([c[0], c[0], c[0], c[1]])).collect(),
+        _ => return None,
+    };
+    Some(Picture { name, width: info.width as usize, height: info.height as usize, pixels })
+}
+
+fn jpeg(bytes: &[u8], name: String) -> Option<Picture> {
+    let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGB);
+    let mut decoder = JpegDecoder::new_with_options(ZCursor::new(bytes), options);
+    let data = decoder.decode().ok()?;
+    let (width, height) = decoder.dimensions()?;
+    let pixels: Vec<Colour> = data.chunks_exact(3).map(|c| Colour([c[0], c[1], c[2], 255])).collect();
+    (pixels.len() == width * height).then_some(Picture { name, width, height, pixels })
 }
 
 fn pixmap(bytes: &[u8], name: String) -> Option<Picture> {

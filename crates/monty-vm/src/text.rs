@@ -61,8 +61,8 @@ pub fn shortest(v: f64) -> String {
 /// Twelve digits is the line between them, because float noise always runs to
 /// sixteen.
 pub fn number(v: f64) -> String {
-    if v == 0.0 {
-        return "0".into();
+    if let Some(n) = whole(v) {
+        return n.to_string();
     }
     if !v.is_finite() {
         return special(v);
@@ -82,6 +82,12 @@ pub fn number(v: f64) -> String {
     let whole = format!("{:.0}", v.abs().trunc()).len();
     let decimals = 6usize.saturating_sub(whole).max(2);
     format!("{v:.decimals$}").trim_end_matches('0').to_string()
+}
+
+/// A number that an integer can stand for exactly, which prints several times
+/// faster than a float does.
+pub fn whole(v: f64) -> Option<i64> {
+    (v.abs() < 9e15 && v.fract() == 0.0).then_some(v as i64)
 }
 
 pub fn duration(s: f64) -> String {

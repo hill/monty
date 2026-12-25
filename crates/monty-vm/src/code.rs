@@ -5,6 +5,7 @@ use crate::value::Shape;
 use crate::Value;
 use monty_check::Ty;
 use monty_syntax::ast::BinOp;
+use rustc_hash::FxBuildHasher;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -265,7 +266,7 @@ pub struct Proto {
 pub struct Globals {
     pub key: Rc<str>,
     pub path: Option<PathBuf>,
-    pub names: RefCell<indexmap::IndexMap<Rc<str>, u32>>,
+    pub names: RefCell<indexmap::IndexMap<Rc<str>, u32, FxBuildHasher>>,
     values: std::cell::UnsafeCell<Vec<Value>>,
 }
 
