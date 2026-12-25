@@ -217,3 +217,58 @@ fn wrong_arguments_are_errors() {
     let far = run("intervals", &[Value::list(vec![])]);
     assert!(matches!(run("nearest", &[far, s("1"), n(0.), n(1.)]), Value::Missing));
 }
+
+/// Reads a file to its end or its first error.
+fn swallow(open: &str, next: &str, path: &Value) -> Result<()> {
+    let file = attempt(open, std::slice::from_ref(path))?;
+    while !attempt(next, std::slice::from_ref(&file))?.to_values()?.is_empty() {}
+    Ok(())
+}
+
+// Any panic here fails the test, and an error has to say which file it is in.
+#[test]
+fn a_damaged_file_is_an_error_and_never_a_panic() {
+    let packed: &[u8] = include_bytes!("../testdata/reads.bam");
+    let mut bam = Vec::new();
+    std::io::Read::read_to_end(&mut flate2::read::MultiGzDecoder::new(packed), &mut bam).unwrap();
+    let whole = |name: &str| std::fs::read(sample(name).as_str().unwrap()).unwrap();
+    let files: [(&str, &str, &str, Vec<u8>); 9] = [
+        ("_open", "_next_fasta", "d.fa", whole("genome.fa")),
+        ("_open", "_next_protein_fasta", "d.faa", whole("genome.fa")),
+        ("_open", "_next_fastq", "d.fq", b"@a\nACGT\n+\nIIII\n@b\nAC\n+\nII\n".repeat(8)),
+        ("_open", "_next_bed", "d.bed", whole("targets.bed")),
+        ("_open", "_next_gff", "d.gff", whole("genes.gff3")),
+        ("_open_vcf", "_next_vcf", "d.vcf", include_bytes!("../testdata/spec.vcf").to_vec()),
+        ("_open_bam", "_next_bam", "d.sam", include_bytes!("../testdata/spec.sam").to_vec()),
+        ("_open_bam", "_next_bam", "raw.bam", bam),
+        ("_open_bam", "_next_bam", "d.bam", packed.to_vec()),
+    ];
+    let mut seed = 11u64;
+    let mut next = |n: usize| {
+        seed = scramble(seed.wrapping_add(1));
+        (seed % n.max(1) as u64) as usize
+    };
+    for (open, step, name, good) in &files {
+        let mut refused = 0;
+        for _ in 0..400 {
+            let mut bytes = good[..good.len().min(6000)].to_vec();
+            for _ in 0..=next(3) {
+                let at = next(bytes.len());
+                match next(4) {
+                    0 => bytes.truncate(at),
+                    1 => drop(bytes.splice(at..at, *b"\t\n")),
+                    2 if at < bytes.len() => bytes[at] = [0, 0xff, b'-', b'9', b'\t'][next(5)],
+                    _ if at < bytes.len() => bytes[at] = next(256) as u8,
+                    _ => {}
+                }
+            }
+            let t = Temp::with(name, "");
+            std::fs::write(&t.0, &bytes).unwrap();
+            if let Err(e) = swallow(open, step, &s(&t.0)) {
+                assert!(e.message.contains(name), "{name}: {}", e.message);
+                refused += 1;
+            }
+        }
+        assert!(refused > 0, "{name} was never refused");
+    }
+}
