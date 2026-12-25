@@ -21,8 +21,8 @@ sha2 = "0.11"
 libm = "0.2"
 parquet = { version = "60.2", default-features = false, features = ["snap", "zstd", "lz4", "flate2-zlib-rs"] }
 rmpv = "1.3"
+base64 = "0.22"
 faer = { version = "0.24", default-features = false, features = ["std", "rayon", "linalg"] }
 
 [dev-dependencies]
-base64 = "0.22"
 monty-syntax.workspace = true

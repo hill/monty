@@ -2,17 +2,23 @@
 //! frames of many episodes in one file.
 
 use crate::sys::path_of;
-use crate::wire::{fail, json, json_num};
+use crate::wire::{brief, fail, json, json_num};
 use monty_vm::native::Host;
 use monty_vm::value::Json;
-use monty_vm::{Error, Result, Value};
+use monty_vm::{check_interrupt, stills, Error, Result, Value};
 use parquet::file::reader::{FileReader, SerializedFileReader};
 use parquet::file::statistics::Statistics;
 use parquet::record::Field;
 use parquet::schema::types::Type;
 use serde_json::{json, Map};
+use std::ffi::{OsStr, OsString};
 use std::fs::File;
+use std::io::{ErrorKind, Read};
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 type Columns = Vec<(String, Vec<Json>)>;
 
@@ -126,6 +132,14 @@ fn load(host: &mut dyn Host, path: &str) -> Result<Json> {
 struct Info {
     features: Map<String, Json>,
     data_path: String,
+    video_path: String,
+    fps: Option<f64>,
+}
+
+impl Info {
+    fn cameras(&self) -> Vec<&str> {
+        self.features.iter().filter(|(_, f)| is_a(f, &["video"])).map(|(name, _)| name.as_str()).collect()
+    }
 }
 
 fn info(host: &mut dyn Host, root: &str) -> Result<Info> {
@@ -138,7 +152,8 @@ fn info(host: &mut dyn Host, root: &str) -> Result<Info> {
     let Json::Object(features) = held["features"].take() else {
         return fail(format!("{root}/meta/info.json has no features"));
     };
-    Ok(Info { features, data_path: held["data_path"].as_str().unwrap_or_default().to_string() })
+    let text = |name: &str| held[name].as_str().unwrap_or_default().to_string();
+    Ok(Info { features, data_path: text("data_path"), video_path: text("video_path"), fps: held["fps"].as_f64() })
 }
 
 /// A dataset's name for something as a name monty can write.
@@ -230,45 +245,44 @@ fn below(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-struct Place {
-    chunk: u64,
-    file: u64,
-    length: usize,
-}
-
-/// Where one episode is stored, which the episode metadata says.
-fn place(root: &str, index: i64) -> Result<Place> {
+/// What the episode metadata says of one episode, a number for each column
+/// asked for.
+fn place<const N: usize>(root: &str, index: i64, wanted: [&str; N]) -> Result<[f64; N]> {
     let mut files = vec![];
     below(&path_of(root).join("meta/episodes"), &mut files);
     for path in files {
-        let row = read(&path, Some(&["data/chunk_index", "data/file_index", "length"]), Some(index))?;
-        let first = |name: &str| row.iter().find(|(n, _)| n == name).and_then(|(_, v)| v.first()?.as_u64());
-        if let (Some(chunk), Some(file), Some(length)) =
-            (first("data/chunk_index"), first("data/file_index"), first("length"))
-        {
-            return Ok(Place { chunk, file, length: length as usize });
+        let row = read(&path, Some(&wanted), Some(index))?;
+        let first = |name: &str| row.iter().find(|(n, _)| n == name).and_then(|(_, v)| v.first()?.as_f64());
+        if row.iter().any(|(_, v)| !v.is_empty()) {
+            let mut out = [0.0; N];
+            for (slot, name) in out.iter_mut().zip(wanted) {
+                *slot = first(name)
+                    .ok_or_else(|| Error::new(format!("{} has no number for {name}", path.display()), 0))?;
+            }
+            return Ok(out);
         }
     }
     fail(format!("{root} has no episode {index}"))
 }
 
 /// Fills in a path such as `data/chunk-{chunk_index:03d}/file.parquet`.
-fn fill(pattern: &str, at: &Place) -> Result<String> {
+fn fill(pattern: &str, camera: &str, chunk: f64, file: f64) -> Result<String> {
     let mut out = String::new();
     let mut rest = pattern;
     while let Some((before, after)) = rest.split_once('{') {
         let slot = after.split_once('}').and_then(|(slot, tail)| {
             let (name, format) = slot.split_once(':').unwrap_or((slot, "0d"));
             let value = match name {
-                "chunk_index" => at.chunk,
-                "file_index" => at.file,
+                "video_key" => return Some((camera.to_string(), tail)),
+                "chunk_index" => chunk as u64,
+                "file_index" => file as u64,
                 _ => return None,
             };
             let digits: usize = format.strip_suffix('d')?.parse().ok().filter(|n| *n < 32)?;
             Some((format!("{value:0digits$}"), tail))
         });
         let Some((value, tail)) = slot else {
-            return fail(format!("the dataset's data_path is '{pattern}', which this cannot follow"));
+            return fail(format!("the dataset keeps its files at '{pattern}', which this cannot follow"));
         };
         out += before;
         out += &value;
@@ -280,16 +294,16 @@ fn fill(pattern: &str, at: &Place) -> Result<String> {
 pub fn episode(host: &mut dyn Host, a: &[Value]) -> Result<Value> {
     let (root, index) = (a[0].as_str()?, a[1].as_count("an episode's number")? as i64);
     let info = info(host, root)?;
-    let at = place(root, index)?;
-    let path = path_of(root).join(fill(&info.data_path, &at)?);
+    let [chunk, file, length] = place(root, index, ["data/chunk_index", "data/file_index", "length"])?;
+    let length = length as usize;
+    let path = path_of(root).join(fill(&info.data_path, "", chunk, file)?);
     let raw = read(&path, None, Some(index))?;
     let Some((_, frames)) = raw.iter().find(|(name, _)| name == "frame_index") else {
         return fail(format!("{} has no column 'frame_index'", path.display()));
     };
-    if frames.len() != at.length {
+    if frames.len() != length {
         return fail(format!(
-            "episode {index} should have {} frames and {} holds {}",
-            at.length,
+            "episode {index} should have {length} frames and {} holds {}",
             path.display(),
             frames.len()
         ));
@@ -312,4 +326,109 @@ pub fn episode(host: &mut dyn Host, a: &[Value]) -> Result<Value> {
         out.extend(parts.into_iter().zip(split));
     }
     Ok(object(out))
+}
+
+pub fn cameras(host: &mut dyn Host, a: &[Value]) -> Result<Value> {
+    Ok(Value::list(info(host, a[0].as_str()?)?.cameras().into_iter().map(Value::str).collect()))
+}
+
+pub fn frames(host: &mut dyn Host, a: &[Value]) -> Result<Value> {
+    let (root, index) = (a[0].as_str()?, a[1].as_count("an episode's number")? as i64);
+    let (camera, every) = (a[2].as_str()?, a[3].as_count("every")?.max(1));
+    let info = info(host, root)?;
+    let known = info.cameras();
+    if !known.contains(&camera) {
+        let known = if known.is_empty() { "none".to_string() } else { known.join(", ") };
+        return Err(Error::new(format!("{root} has no video from {camera}"), 0).hint(format!("it has {known}")));
+    }
+    let Some(fps) = info.fps.filter(|f| *f > 0.0) else { return fail(format!("{root} does not say its fps")) };
+    let part = |name: &str| format!("videos/{camera}/{name}");
+    let names = [part("chunk_index"), part("file_index"), part("from_timestamp")];
+    let [chunk, file, from, length] = place(root, index, [&names[0], &names[1], &names[2], "length"])?;
+    let path = path_of(root).join(fill(&info.video_path, camera, chunk, file)?);
+    if !path.is_file() {
+        return fail(format!("no file at {}", path.display()));
+    }
+    let want = (length as usize).div_ceil(every);
+    // Several episodes share a video. Half a frame early, so that rounding in
+    // the stored time cannot lose the first frame or let in the one before it.
+    let start = (from - 0.5 / fps).max(0.0);
+    let folder = scratch()?;
+    let made = ffmpeg(&[
+        "-ss".into(),
+        format!("{start:.6}").into(),
+        "-i".into(),
+        // Named as a file, or ffmpeg would read a colon as another protocol.
+        [OsStr::new("file:"), path.as_os_str()].into_iter().collect(),
+        "-vf".into(),
+        format!("select=not(mod(n\\,{every}))").into(),
+        "-fps_mode".into(),
+        "passthrough".into(),
+        "-frames:v".into(),
+        want.to_string().into(),
+        "-compression_level".into(),
+        "1".into(),
+        folder.join("f%06d.png").into(),
+    ]);
+    if let Err(e) = made {
+        let _ = std::fs::remove_dir_all(&folder);
+        return Err(e);
+    }
+    let images = stills(folder)?;
+    if images.len() != want {
+        return fail(format!("episode {index} needs {want} frames and {} gave {}", path.display(), images.len()));
+    }
+    Ok(Value::list(images))
+}
+
+/// A new folder that only this user can look into.
+fn scratch() -> Result<PathBuf> {
+    static MADE: AtomicUsize = AtomicUsize::new(0);
+    let n = MADE.fetch_add(1, Ordering::Relaxed);
+    let at = std::env::temp_dir().join(format!("monty-frames-{}-{n}", std::process::id()));
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&at)
+        .map_err(|e| Error::new(format!("cannot make {}: {e}", at.display()), 0))?;
+    Ok(at)
+}
+
+fn ffmpeg(args: &[OsString]) -> Result<()> {
+    let start = Command::new("ffmpeg")
+        .args(["-nostdin", "-loglevel", "error"])
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn();
+    let mut child = match start {
+        Ok(child) => child,
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            return Err(Error::new("ffmpeg is not installed", 0).hint("brew install ffmpeg"));
+        }
+        Err(e) => return fail(format!("ffmpeg could not start: {e}")),
+    };
+    // Read while it runs, or a long complaint fills the pipe and it waits for
+    // ever.
+    let said = child.stderr.take().map(|mut pipe| {
+        std::thread::spawn(move || {
+            let mut text = vec![];
+            let _ = pipe.read_to_end(&mut text);
+            String::from_utf8_lossy(&text).into_owned()
+        })
+    });
+    let status = loop {
+        if let Err(stop) = check_interrupt() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(stop);
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => std::thread::sleep(Duration::from_millis(5)),
+            Err(e) => return fail(format!("ffmpeg was lost: {e}")),
+        }
+    };
+    let said = said.and_then(|s| s.join().ok()).unwrap_or_default();
+    if status.success() { Ok(()) } else { fail(format!("ffmpeg failed: {}", brief(&said))) }
 }

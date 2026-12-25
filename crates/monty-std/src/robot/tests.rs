@@ -237,6 +237,71 @@ fn a_dataset_answers_to_the_provided_disk() {
     assert!(got.contains("robot.parquet works on the real disk, and Fs is answered by MemFs here"), "{got}");
 }
 
+// ---- what the cameras saw --------------------------------------------
+
+/// Episodes of 3 and 4 frames that share one lossless video, in which frame n
+/// is a grey of 30 * n. None where there is no ffmpeg.
+fn filmed(second: i64) -> Option<Folder> {
+    let folder = Folder::new();
+    let camera = "videos/observation.images.up";
+    folder.json(
+        "meta/info.json",
+        &json!({
+            "codebase_version": "v3.0", "fps": 30,
+            "video_path": "videos/{video_key}/chunk-{chunk_index:03d}/file-{file_index:03d}.mkv",
+            "features": {"observation.images.up": {"dtype": "video"}, "action": {"dtype": "float32"}},
+        }),
+    );
+    write(
+        &folder.0.join("meta/episodes/chunk-000/file-000.parquet"),
+        &[
+            ("episode_index", Column::Whole(vec![0, 1])),
+            ("length", Column::Whole(vec![3, second])),
+            (&format!("{camera}/chunk_index"), Column::Whole(vec![0, 0])),
+            (&format!("{camera}/file_index"), Column::Whole(vec![0, 0])),
+            (&format!("{camera}/from_timestamp"), Column::Float(vec![0.0, 0.1])),
+        ],
+    );
+    let video = folder.0.join(camera).join("chunk-000/file-000.mkv");
+    std::fs::create_dir_all(video.parent().unwrap()).unwrap();
+    let made = std::process::Command::new("ffmpeg")
+        .args(["-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "color=black:s=16x16:r=30"])
+        .args(["-vf", "format=gray,geq=lum=30*N", "-frames:v", "7", "-c:v", "ffv1"])
+        .arg(&video)
+        .status();
+    match made {
+        Ok(status) => {
+            assert!(status.success(), "ffmpeg could not make the clip");
+            Some(folder)
+        }
+        Err(_) => {
+            eprintln!("skipped, because this needs ffmpeg");
+            None
+        }
+    }
+}
+
+#[test]
+fn a_frame_goes_with_each_row() {
+    let Some(d) = filmed(4) else { return };
+    let greys = |args: &str| {
+        d.run(&format!("robot.frames(root, {args}).map(fn(i: Image) => i[3, 3].r)").replace("CAM", "\"observation.images.up\""))
+    };
+    assert_eq!(greys("0, CAM"), "[0, 30, 60]");
+    assert_eq!(greys("1, CAM"), "[90, 120, 150, 180]");
+    assert_eq!(greys("1, CAM, every: 3"), "[90, 180]");
+    assert_eq!(d.run("robot.cameras(root)"), "[\"observation.images.up\"]");
+    let got = d.run("robot.frames(root, 0, \"action\")");
+    assert!(got.contains("no video from action") && got.contains("it has observation.images.up"), "{got}");
+}
+
+#[test]
+fn a_video_that_ends_early_is_not_passed_off_as_an_episode() {
+    let Some(d) = filmed(9) else { return };
+    let got = d.run("robot.frames(root, 1, \"observation.images.up\")");
+    assert!(got.contains("episode 1 needs 9 frames and") && got.contains("gave 4"), "{got}");
+}
+
 // ---- a policy server -------------------------------------------------
 
 /// What one observation is answered with. None hangs up.
@@ -534,4 +599,129 @@ fn an_observation_a_policy_cannot_read_is_never_sent() {
 fn a_server_of_another_kind_is_named() {
     let got = greeting_with(frame(2, b"\x01", true), vec![]).run("", "p.about");
     assert!(got.starts_with("error (line 2)") && got.contains("not openpi's"), "{got}");
+}
+
+// ---- the real clock --------------------------------------------------
+
+/// A chunk with `rows` for both joints, after a wait.
+fn slowly(rows: std::ops::Range<i32>, wait: u64) -> Reply {
+    Box::new(move |_| {
+        std::thread::sleep(Duration::from_millis(wait));
+        let rows: Vec<[f32; 2]> = rows.map(|n| [n as f32; 2]).collect();
+        Some(frame(2, &actions(&rows.iter().map(|r| r.as_slice()).collect::<Vec<_>>()), true))
+    })
+}
+
+fn drive(ticks: usize, ask_at: usize, deadline: f64, act: &str) -> String {
+    format!(
+        "{STEP}let ran: num[] = []\n\
+         let done = robot.drive({ticks}, {{rate: 50 as num[1/s], ask_at: {ask_at}, deadline: {deadline} as num[s]}}, p, \
+         fn(tick: num) => {{state: [tick]}}, fn(raw: Json) => raw as Table[Step], fn(old: Step, new: Step) => new, \
+         {act})\n"
+    )
+}
+
+const RECORD: &str = "fn(s: Step?) { ran.push(if s == missing { -1 } else { s.grip }) }";
+
+fn numbers(shown: &str) -> Vec<Vec<f64>> {
+    serde_json::from_str(shown).unwrap_or_else(|e| panic!("{e}: {shown}"))
+}
+
+/// The one number in an observation's state.
+fn state(seen: &Pack) -> f64 {
+    let part = |v: &Pack, name: &str| {
+        let parts = v.as_map().unwrap();
+        parts.iter().find(|(k, _)| *k == key(name) || k.as_str() == Some(name)).unwrap().1.clone()
+    };
+    let data = part(&part(seen, "state"), "data");
+    f64::from_le_bytes(data.as_slice().unwrap().try_into().unwrap())
+}
+
+#[test]
+fn a_robot_keeps_moving_while_the_policy_thinks() {
+    // The second answer is 5 ticks away, and 6 steps are left when it is
+    // asked for.
+    let server = serve(vec![slowly(0..10, 0), slowly(100..140, 90)]);
+    let source = drive(20, 6, 1.0, RECORD) + "[ran, [done.starved, done.late, len(done.took), done.skipped, done.asked]]";
+    let got = numbers(&server.run("", &source));
+    let (ran, counts) = (&got[0], &got[1]);
+    let held = ran.iter().filter(|n| **n == -1.0).count();
+    assert!(held as f64 == counts[0] && held <= 3 && ran[..held].iter().all(|n| *n == -1.0), "{got:?}");
+    assert!(ran.iter().filter(|n| (0.0..100.0).contains(*n)).count() >= 5, "{got:?}");
+    // The new chunk starts at the step that is due, and not at its first.
+    if counts[3] == 0.0 {
+        let first = ran.iter().position(|n| *n >= 100.0).unwrap();
+        assert_eq!(ran[first], 100.0 + first as f64 - state(&server.seen.lock().unwrap()[1]), "{got:?}");
+    }
+    assert_eq!((counts[1], counts[2]), (0.0, 2.0), "{got:?}");
+    assert_eq!(server.calls(), 1);
+}
+
+#[test]
+fn a_late_answer_does_not_stop_the_loop() {
+    let server = serve(vec![slowly(0..9, 300)]);
+    let source = drive(20, 4, 0.1, RECORD) + "[[done.late, done.starved]]";
+    let got = numbers(&server.run("", &source));
+    assert!(got[0][0] == 1.0 && (5.0..20.0).contains(&got[0][1]), "{got:?}");
+    assert_eq!(server.calls(), 2);
+}
+
+#[test]
+fn the_robot_is_told_to_hold_before_a_failure_stops_the_program() {
+    let server = serve(vec![slowly(0..8, 0), answer(frame(1, b"ValueError: lost camera", true))]);
+    let source = drive(50, 4, 0.3, "fn(s: Step?) { print(if s == missing { \"hold\" } else { \"go\" }) }");
+    let mut p = Program::new(None, PACKAGES);
+    let source = format!("use \"robot\"\nlet p = robot.openpi(\"{}\", [\"elbow\", \"grip\"])\n{source}", server.url);
+    let (result, said) = p.captured(|p| p.run(&source).map(|_| ()));
+    let error = result.unwrap_err().to_string();
+    assert!(error.contains("the policy failed: ValueError: lost camera"), "{error}");
+    assert!(said.contains("go") && said.ends_with("hold\n"), "{said}");
+}
+
+#[test]
+fn ticks_missed_by_a_slow_robot_are_counted_and_not_replayed() {
+    let act = "fn(s: Step?) {\n  if s != missing { ran.push(s.grip) }\n  if len(ran) == 3 { Clock.sleep(0.1s) }\n}";
+    let source = drive(20, 4, 1.0, act) + "[ran, [done.skipped]]";
+    let got = numbers(&serve(vec![slowly(0..40, 0)]).run("", &source));
+    let gap = got[0][3] - got[0][2];
+    assert!(got[1][0] >= 4.0 && gap >= 5.0, "{got:?}");
+}
+
+#[test]
+fn ending_with_a_question_open_leaves_the_policy_usable() {
+    let server = serve(vec![slowly(0..9, 400)]);
+    assert_eq!(server.run("", &(drive(3, 4, 5.0, RECORD) + ASK + " != missing")), "true");
+    assert_eq!(server.calls(), 2);
+}
+
+#[test]
+fn a_server_that_is_slow_to_take_a_new_call_gives_a_late_answer() {
+    // It hangs up after the greeting, and then takes calls and says nothing.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let hello = frame(2, &pack(&Pack::Map(vec![])), true);
+    let none: Mutex<std::vec::IntoIter<Reply>> = Mutex::new(vec![answer(frame(8, b"", true))].into_iter());
+    std::thread::spawn(move || {
+        let (first, _) = listener.accept().unwrap();
+        let (seen, heads, pongs) = Default::default();
+        let greeting = [hello, frame(8, b"\x03\xe8", true)].concat();
+        std::thread::spawn(move || talk(first, &greeting, &none, &seen, &heads, &pongs));
+        let silent = listener.accept();
+        std::thread::sleep(Duration::from_secs(5));
+        drop(silent);
+    });
+    let source = format!(
+        "let p = robot.openpi(\"{url}\", [\"elbow\", \"grip\"])\nClock.sleep(0.05s)\n\
+         robot.ask(p, {{state: [1]}}, 0.2 as num[s]) == missing"
+    );
+    assert_eq!(run(&source), "true");
+}
+
+#[test]
+fn an_address_is_read_as_a_browser_would() {
+    let bad = |url: &str| run(&format!("robot.openpi(\"{url}\", [])"));
+    for url in ["http://127.0.0.1:1", "ws://", "ws://127.0.0.1:99999", "ws://127.0.0.1:1/a b", "ws://me@127.0.0.1:1"] {
+        assert!(bad(url).contains("is not a ws:// or wss:// address"), "{url}: {}", bad(url));
+    }
+    assert!(bad("ws://127.0.0.1:1/x").contains("could not connect to 127.0.0.1:1"), "{}", bad("ws://127.0.0.1:1/x"));
 }

@@ -5,11 +5,17 @@
 //! images are 300,000 bytes, and masking those one at a time in monty takes
 //! longer than the policy does.
 
-use crate::wire::{entries, fail, json, json_num, record};
+use crate::wire::{entries, fail, field, json, json_num, record, text_field};
 use monty_vm::native::Host;
-use monty_vm::value::Json;
-use monty_vm::{pixels, Cut, Error, Pixels, Result, Socket, Value};
+use base64::prelude::{Engine, BASE64_STANDARD};
+use monty_vm::value::{Json, Object};
+use monty_vm::{check_interrupt, pixels, Cut, Error, Pixels, Result, Socket, Value, Wire};
 use rmpv::Value as Pack;
+use sha1::{Digest, Sha1};
+use std::any::Any;
+use std::net::{Shutdown, TcpStream};
+use std::sync::mpsc::{sync_channel, Receiver, TryRecvError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 const TEXT: u8 = 1;
@@ -96,7 +102,7 @@ fn numbers(v: &Value, name: &str) -> Result<Pack> {
 
 fn outgoing(v: &Value, name: &str, channels_first: bool) -> Result<Pack> {
     let v = &plain(v);
-    if let Some(p) = pixels(v) {
+    if let Some(p) = pixels(v)? {
         return Ok(image(&p, channels_first));
     }
     match v {
@@ -265,7 +271,7 @@ fn read(data: &[u8], label: &str) -> Result<Vec<(String, Got)>> {
 
 type Talk<T> = std::result::Result<T, Cut>;
 
-fn send(s: &Socket, opcode: u8, payload: &[u8], until: Instant) -> Talk<()> {
+fn send(s: &mut Wire, opcode: u8, payload: &[u8], until: Instant) -> Talk<()> {
     let size = payload.len();
     let mut frame = Vec::with_capacity(size + 14);
     frame.push(128 | opcode);
@@ -288,7 +294,7 @@ fn send(s: &Socket, opcode: u8, payload: &[u8], until: Instant) -> Talk<()> {
 }
 
 /// The next whole message. Pings are answered on the way.
-fn message(s: &Socket, until: Instant) -> Talk<(u8, Vec<u8>)> {
+fn message(s: &mut Wire, until: Instant) -> Talk<(u8, Vec<u8>)> {
     let (mut kind, mut whole) = (0, vec![]);
     loop {
         let head = s.take_by(2, until)?;
@@ -315,74 +321,137 @@ fn message(s: &Socket, until: Instant) -> Talk<(u8, Vec<u8>)> {
     }
 }
 
-/// Gives up on this connection. A reply still on its way would otherwise be
-/// read as the answer to the next observation.
-fn drop_it<T>(s: &Socket, message: String) -> Result<T> {
-    s.close();
-    fail(message)
+/// Why there is no answer. Running out of time is no fault of the program's.
+enum Miss {
+    Late,
+    Failed(Error),
 }
 
-/// The result of talking, or None when the time ran out.
-fn settle<T>(s: &Socket, talk: Talk<T>) -> Result<Option<T>> {
-    match talk {
-        Ok(v) => Ok(Some(v)),
-        Err(cut) => {
-            s.close();
-            match cut {
-                Cut::Late => Ok(None),
-                Cut::Closed => fail(format!("lost {}: it closed the connection", s.label())),
-                Cut::Lost(why) => fail(format!("lost {}: {why}", s.label())),
-                Cut::Stopped(e) => Err(e),
-            }
-        }
+impl From<Error> for Miss {
+    fn from(e: Error) -> Miss {
+        Miss::Failed(e)
     }
 }
 
-/// The next answer, or None with the connection given up on.
-fn reply(s: &Socket, until: Instant) -> Result<Option<Vec<u8>>> {
-    let Some((kind, data)) = settle(s, message(s, until))? else { return Ok(None) };
+type Tried<T> = std::result::Result<T, Miss>;
+
+fn miss<T>(message: String) -> Tried<T> {
+    Err(Miss::Failed(Error::new(message, 0)))
+}
+
+/// What a break in the conversation means for the question being asked.
+fn lost(cut: Cut, whom: &str) -> Miss {
+    match cut {
+        Cut::Late => Miss::Late,
+        Cut::Closed => Miss::Failed(Error::new(format!("lost {whom}: it closed the connection"), 0)),
+        Cut::Lost(why) => Miss::Failed(Error::new(format!("lost {whom}: {why}"), 0)),
+        Cut::Stopped(e) => Miss::Failed(e),
+    }
+}
+
+fn reply(s: &mut Wire, until: Instant) -> Tried<Vec<u8>> {
+    let (kind, data) = message(s, until).map_err(|cut| lost(cut, s.label()))?;
     match kind {
         CLOSE => {
             let why = text(data.get(2..).unwrap_or_default());
-            drop_it(s, format!("{} closed the connection: {why}", s.label()))
+            miss(format!("{} closed the connection: {why}", s.label()))
         }
         // The server sends a traceback as text, and then hangs up.
         TEXT => {
             let said = text(&data);
-            drop_it(s, format!("the policy failed: {}", said.trim().lines().last().unwrap_or("no reason given")))
+            miss(format!("the policy failed: {}", said.trim().lines().last().unwrap_or("no reason given")))
         }
-        _ => Ok(Some(data)),
+        _ => Ok(data),
     }
 }
 
-// ---- the natives -----------------------------------------------------
+// ---- opening a conversation ------------------------------------------
 
-fn seconds(v: &Value) -> Result<Duration> {
-    Ok(Duration::from_secs_f64(v.as_num()?.clamp(0.0, 1e9)))
+struct Address<'a> {
+    secret: bool,
+    /// The host and port as the url writes them.
+    place: &'a str,
+    host: &'a str,
+    port: u16,
+    path: String,
 }
 
-pub fn greeting(_: &mut dyn Host, a: &[Value]) -> Result<Value> {
-    let s: &Socket = a[0].downcast()?;
-    match reply(s, Instant::now() + seconds(&a[1])?)? {
-        Some(data) => Ok(json(Got::Map(read(&data, &s.label())?).json())),
-        None => Err(Error::new(format!("{} did not introduce itself", s.label()), 0)
-            .hint("is it an openpi policy server?")),
+fn address(url: &str) -> Option<Address<'_>> {
+    let (secret, rest) = match url.split_once("://")? {
+        ("ws", rest) => (false, rest),
+        ("wss", rest) => (true, rest),
+        _ => return None,
+    };
+    if url.contains(|c: char| c.is_control() || c.is_whitespace()) {
+        return None;
     }
+    let rest = rest.split('#').next()?;
+    let (place, path) = rest.split_at(rest.find(['/', '?']).unwrap_or(rest.len()));
+    let (host, port) = match place.strip_prefix('[') {
+        Some(v6) => v6.split_once(']').map(|(host, port)| (host, port.strip_prefix(':')))?,
+        None => place.split_once(':').map_or((place, None), |(host, port)| (host, Some(port))),
+    };
+    let port = match port {
+        Some(p) => p.parse().ok()?,
+        None => if secret { 443 } else { 80 },
+    };
+    let path = if path.starts_with('/') { path.to_string() } else { format!("/{path}") };
+    (!host.is_empty() && !host.contains('@')).then_some(Address { secret, place, host, port, path })
+}
+
+/// A websocket to a policy server, and what the server says first. A server
+/// that is still thinking accepts the connection and says nothing, so that is
+/// late and not a failure.
+fn dial(url: &str, key: &str, until: Instant, line: &Line) -> Tried<(Wire, Json)> {
+    let Some(at) = address(url) else { return miss(format!("{url} is not a ws:// or wss:// address")) };
+    if key.contains(char::is_control) {
+        return miss("a key cannot hold a line break".into());
+    }
+    let mut s = Wire::open(at.host, at.port, at.secret, until).map_err(|cut| match cut {
+        Cut::Lost(why) => Miss::Failed(Error::new(why, 0)),
+        cut => lost(cut, url),
+    })?;
+    line.hold(&s);
+    let mut nonce = [0; 16];
+    getrandom::fill(&mut nonce).map_err(|e| Error::new(format!("no random bytes: {e}"), 0))?;
+    let nonce = BASE64_STANDARD.encode(nonce);
+    let mut head = format!(
+        "GET {} HTTP/1.1\r\nHost: {}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+         Sec-WebSocket-Key: {nonce}\r\nSec-WebSocket-Version: 13\r\n",
+        at.path, at.place
+    );
+    if !key.is_empty() {
+        head += &format!("Authorization: Api-Key {key}\r\n");
+    }
+    head += "\r\n";
+    s.send_by(head.as_bytes(), until).map_err(|cut| lost(cut, url))?;
+    let mut given = vec![];
+    while !given.ends_with(b"\r\n\r\n") {
+        given.extend(s.take_by(1, until).map_err(|cut| lost(cut, url))?);
+        if given.len() > 65536 {
+            return miss(format!("{url} did not answer the websocket handshake"));
+        }
+    }
+    let given = text(&given);
+    let mut lines = given.lines();
+    let status = lines.next().unwrap_or_default();
+    if status.split(' ').nth(1) != Some("101") {
+        return miss(format!("{url} refused the websocket with {status}"));
+    }
+    let accept = BASE64_STANDARD.encode(Sha1::digest(format!("{nonce}258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
+    let mut fields = lines.filter_map(|l| l.split_once(':'));
+    if !fields.any(|(k, v)| k.trim().eq_ignore_ascii_case("sec-websocket-accept") && v.trim() == accept) {
+        return miss(format!("{url} answered the websocket handshake with the wrong key"));
+    }
+    let data = reply(&mut s, until)?;
+    let about = Got::Map(read(&data, s.label())?).json();
+    Ok((s, about))
 }
 
 /// Whether the server is still there, after answering the pings that arrived
 /// since the last call. A server hangs up on a client that leaves them
 /// unanswered.
-pub fn alive(_: &mut dyn Host, a: &[Value]) -> Result<Value> {
-    let s: &Socket = a[0].downcast()?;
-    let up = s.is_open() && matches!(catch_up(s), Ok(true));
-    if !up {
-        s.close();
-    }
-    Ok(Value::Bool(up))
-}
-
-fn catch_up(s: &Socket) -> Talk<bool> {
+fn alive(s: &mut Wire) -> Talk<bool> {
     let until = Instant::now() + Duration::from_secs(1);
     while let [first, ..] = s.peek(1)?[..] {
         if !matches!(first & 15, PING | PONG) {
@@ -398,29 +467,71 @@ fn catch_up(s: &Socket) -> Talk<bool> {
     Ok(true)
 }
 
-pub fn infer(_: &mut dyn Host, a: &[Value]) -> Result<Value> {
-    let s: &Socket = a[0].downcast()?;
-    let seen = plain(&a[1]);
-    if !matches!(seen, Value::Record(_) | Value::Map(_) | Value::Json(_)) {
-        return Err(Error::new("an observation is a record", 0).hint("{state: [0, 1], prompt: \"lift\"}"));
+// ---- one question ----------------------------------------------------
+
+/// What an exchange needs, with nothing in it that belongs to the program, so
+/// it can go to another thread.
+struct Question {
+    url: String,
+    key: String,
+    joints: Vec<String>,
+    payload: Vec<u8>,
+    limit: Duration,
+}
+
+struct Answer {
+    steps: Json,
+    rest: Json,
+    took: f64,
+}
+
+impl Question {
+    fn new(policy: &Value, seen: &Value, limit: &Value) -> Result<Question> {
+        let seen = plain(seen);
+        if !matches!(seen, Value::Record(_) | Value::Map(_) | Value::Json(_)) {
+            return Err(Error::new("an observation is a record", 0).hint("{state: [0, 1], prompt: \"lift\"}"));
+        }
+        let first = field(policy, "channels_first")?.as_bool()?;
+        let mut payload = vec![];
+        rmpv::encode::write_value(&mut payload, &outgoing(&seen, "the observation", first)?)
+            .map_err(|e| Error::new(format!("cannot pack the observation: {e}"), 0))?;
+        let joints = field(policy, "joints")?.to_values()?;
+        Ok(Question {
+            url: text_field(policy, "url")?,
+            key: text_field(policy, "key")?,
+            joints: joints.iter().map(|j| Ok(j.as_str()?.to_string())).collect::<Result<_>>()?,
+            payload,
+            limit: seconds(limit)?,
+        })
     }
-    let joints: Vec<String> =
-        a[2].to_values()?.iter().map(|j| Ok(j.as_str()?.to_string())).collect::<Result<_>>()?;
-    let mut payload = vec![];
-    rmpv::encode::write_value(&mut payload, &outgoing(&seen, "the observation", a[3].as_bool()?)?)
-        .map_err(|e| Error::new(format!("cannot pack the observation: {e}"), 0))?;
-    let start = Instant::now();
-    let until = start + seconds(&a[4])?;
-    if settle(s, send(s, BINARY, &payload, until))?.is_none() {
-        return Ok(Value::Missing);
+
+    /// Asks over `wire`, or over a new one when the server has gone. A wire
+    /// that did not carry a whole answer is closed. A reply still on its way
+    /// would otherwise be read as the answer to the next question.
+    fn ask(&self, wire: &mut Wire, line: &Line) -> Tried<Answer> {
+        let out = self.exchange(wire, line);
+        if out.is_err() {
+            wire.close();
+        }
+        out
     }
-    let Some(data) = reply(s, until)? else { return Ok(Value::Missing) };
-    let took = start.elapsed().as_secs_f64();
-    let mut parts = read(&data, &s.label())?;
-    let names = parts.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>().join(", ");
-    let actions = parts.iter().position(|(k, _)| k == "actions").map(|i| parts.remove(i).1);
-    let steps = chunk(actions, &names, &joints)?;
-    Ok(record([("rest", json(Got::Map(parts).json())), ("steps", json(steps)), ("took", Value::Num(took))]))
+
+    fn exchange(&self, wire: &mut Wire, line: &Line) -> Tried<Answer> {
+        let start = Instant::now();
+        let until = start + self.limit;
+        line.hold(wire);
+        if !wire.is_open() || !alive(wire).unwrap_or(false) {
+            wire.close();
+            *wire = dial(&self.url, &self.key, until, line)?.0;
+        }
+        send(wire, BINARY, &self.payload, until).map_err(|cut| lost(cut, wire.label()))?;
+        let data = reply(wire, until)?;
+        let took = start.elapsed().as_secs_f64();
+        let mut parts = read(&data, wire.label())?;
+        let names = parts.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>().join(", ");
+        let actions = parts.iter().position(|(k, _)| k == "actions").map(|i| parts.remove(i).1);
+        Ok(Answer { steps: chunk(actions, &names, &self.joints)?, rest: Got::Map(parts).json(), took })
+    }
 }
 
 /// The actions as a column for each joint.
@@ -442,4 +553,161 @@ fn chunk(actions: Option<Got>, names: &str, joints: &[String]) -> Result<Json> {
         }
     }
     Ok(Json::Object(joints.iter().cloned().zip(columns.into_iter().map(Json::Array)).collect()))
+}
+
+// ---- a question on a thread of its own -------------------------------
+
+/// Lets one thread hang up on a conversation that another is waiting on.
+#[derive(Default)]
+struct Line(Mutex<(bool, Option<TcpStream>)>);
+
+impl Line {
+    fn hold(&self, wire: &Wire) {
+        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        held.1 = wire.handle();
+        if held.0 {
+            hang_up(&held.1);
+        }
+    }
+
+    /// Lets go, once the conversation is back with the program.
+    fn release(&self) {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).1 = None;
+    }
+
+    fn cut(&self) {
+        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        held.0 = true;
+        hang_up(&held.1);
+    }
+}
+
+fn hang_up(line: &Option<TcpStream>) {
+    if let Some(tcp) = line {
+        // The far end may have gone already.
+        let _ = tcp.shutdown(Shutdown::Both);
+    }
+}
+
+struct Call {
+    /// The policy's socket, which gets the conversation back.
+    socket: Value,
+    line: Arc<Line>,
+    done: Receiver<(Wire, Tried<Answer>)>,
+}
+
+impl Drop for Call {
+    fn drop(&mut self) {
+        self.line.cut();
+    }
+}
+
+impl Object for Call {
+    fn type_name(&self) -> &str {
+        "_Call"
+    }
+
+    fn present(&self) -> String {
+        "<question>".into()
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+// ---- the natives -----------------------------------------------------
+
+fn seconds(v: &Value) -> Result<Duration> {
+    Ok(Duration::from_secs_f64(v.as_num()?.clamp(0.0, 1e9)))
+}
+
+pub fn open(_: &mut dyn Host, a: &[Value]) -> Result<Value> {
+    let url = a[0].as_str()?;
+    match dial(url, a[1].as_str()?, Instant::now() + seconds(&a[2])?, &Line::default()) {
+        Ok((wire, about)) => Ok(record([("about", json(about)), ("socket", Socket::new(wire))])),
+        Err(Miss::Late) => {
+            Err(Error::new(format!("{url} did not introduce itself"), 0).hint("is it an openpi policy server?"))
+        }
+        Err(Miss::Failed(e)) => Err(e),
+    }
+}
+
+pub fn infer(_: &mut dyn Host, a: &[Value]) -> Result<Value> {
+    let question = Question::new(&a[0], &a[1], &a[2])?;
+    let socket = field(&a[0], "socket")?;
+    let socket: &Socket = socket.downcast()?;
+    let mut wire = socket.take();
+    let answer = question.ask(&mut wire, &Line::default());
+    socket.put(wire);
+    match answer {
+        Ok(got) => Ok(record([("rest", json(got.rest)), ("steps", json(got.steps)), ("took", Value::Num(got.took))])),
+        Err(Miss::Late) => Ok(Value::Missing),
+        Err(Miss::Failed(e)) => Err(e),
+    }
+}
+
+pub fn start(_: &mut dyn Host, a: &[Value]) -> Result<Value> {
+    let question = Question::new(&a[0], &a[1], &a[2])?;
+    let socket = field(&a[0], "socket")?;
+    let mut wire = socket.downcast::<Socket>()?.take();
+    let line = Arc::new(Line::default());
+    let (to, done) = sync_channel(1);
+    let theirs = line.clone();
+    std::thread::Builder::new()
+        .spawn(move || {
+            let answer = question.ask(&mut wire, &theirs);
+            // Nobody is waiting when the loop has ended.
+            let _ = to.send((wire, answer));
+        })
+        .map_err(|e| Error::new(format!("cannot start a thread to ask on: {e}"), 0))?;
+    Ok(Value::object(Call { socket, line, done }))
+}
+
+/// The answer once there is one. A failure is given as text, because the loop
+/// has to hold the robot before it stops.
+pub fn poll(_: &mut dyn Host, a: &[Value]) -> Result<Value> {
+    let call: &Call = a[0].downcast()?;
+    let answer = match call.done.try_recv() {
+        Ok((wire, answer)) => {
+            call.line.release();
+            call.socket.downcast::<Socket>()?.put(wire);
+            answer
+        }
+        Err(TryRecvError::Empty) => return Ok(Value::Missing),
+        Err(TryRecvError::Disconnected) => miss("the question was lost".into()),
+    };
+    let (failed, late, steps, took) = match answer {
+        Ok(got) => (String::new(), false, got.steps, got.took),
+        Err(Miss::Late) => (String::new(), true, Json::Object(Default::default()), 0.0),
+        Err(Miss::Failed(e)) => (e.message, false, Json::Object(Default::default()), 0.0),
+    };
+    Ok(record([
+        ("failed", Value::str(failed)),
+        ("late", Value::Bool(late)),
+        ("steps", json(steps)),
+        ("took", Value::Num(took)),
+    ]))
+}
+
+/// Seconds since some moment, by a clock that nobody sets.
+fn elapsed() -> f64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_secs_f64()
+}
+
+pub fn now(_: &mut dyn Host, _: &[Value]) -> Result<Value> {
+    Ok(Value::Num(elapsed()))
+}
+
+pub fn wait(_: &mut dyn Host, a: &[Value]) -> Result<Value> {
+    let until = a[0].as_num()?;
+    loop {
+        check_interrupt()?;
+        let left = until - elapsed();
+        if left <= 0.0 {
+            return Ok(Value::Nil);
+        }
+        std::thread::sleep(Duration::from_secs_f64(left.min(0.05)));
+    }
 }

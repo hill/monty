@@ -9,6 +9,9 @@ use crate::{Error, Result, Value};
 use zune_jpeg::zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
 use zune_jpeg::JpegDecoder;
 use std::any::Any;
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 /// Rec. 709 luma coefficients. They weight the encoded channels, which is
@@ -90,10 +93,10 @@ pub struct Pixels {
 }
 
 /// None when the value is not an image.
-pub fn pixels(v: &Value) -> Option<Pixels> {
-    let image = v.downcast::<Image>().ok()?;
+pub fn pixels(v: &Value) -> Result<Option<Pixels>> {
+    let Ok(image) = v.downcast::<Image>() else { return Ok(None) };
     let (width, height) = image.size();
-    Some(Pixels { width, height, rgba: image.all().map(|c| c.0).collect() })
+    Ok(Some(Pixels { width, height, rgba: image.all()?.into_iter().map(|c| c.0).collect() }))
 }
 
 pub fn rgb(m: &mut Machine, a: &[Value]) -> Result<Value> {
@@ -136,7 +139,77 @@ struct Picture {
     name: String,
     width: usize,
     height: usize,
-    pixels: Vec<Colour>,
+    held: Held,
+}
+
+enum Held {
+    Here(Rc<Vec<Colour>>),
+    /// A PNG among many, read when somebody looks at it.
+    There(PathBuf, #[allow(dead_code)] Rc<Folder>),
+}
+
+/// A folder that goes when the last picture in it does.
+struct Folder(PathBuf);
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// How many pictures read from a folder stay in memory.
+const KEPT: usize = 4;
+
+thread_local! {
+    static LOOKED_AT: RefCell<VecDeque<(PathBuf, Rc<Vec<Colour>>)>> = const { RefCell::new(VecDeque::new()) };
+}
+
+impl Picture {
+    fn new(name: String, width: usize, height: usize, pixels: Vec<Colour>) -> Picture {
+        Picture { name, width, height, held: Held::Here(Rc::new(pixels)) }
+    }
+
+    fn pixels(&self) -> Result<Rc<Vec<Colour>>> {
+        let path = match &self.held {
+            Held::Here(pixels) => return Ok(pixels.clone()),
+            Held::There(path, _) => path,
+        };
+        let kept = LOOKED_AT.with_borrow(|l| l.iter().find(|(p, _)| p == path).map(|(_, pixels)| pixels.clone()));
+        if let Some(pixels) = kept {
+            return Ok(pixels);
+        }
+        let read = std::fs::read(path).ok().and_then(|bytes| png(&bytes, String::new()));
+        let Some(Picture { held: Held::Here(pixels), width, height, .. }) = read else {
+            return err(format!("cannot read {} back from {}", self.name, path.display()));
+        };
+        if (width, height) != (self.width, self.height) {
+            return err(format!("{} changed after it was made", path.display()));
+        }
+        LOOKED_AT.with_borrow_mut(|l| {
+            l.truncate(KEPT - 1);
+            l.push_front((path.clone(), pixels.clone()));
+        });
+        Ok(pixels)
+    }
+}
+
+/// An image for each PNG in a folder, by name. They take the folder over, and
+/// it is deleted with the last of them. A film's worth would not fit in
+/// memory, so each is read when a program looks at it.
+pub fn stills(folder: PathBuf) -> Result<Vec<Value>> {
+    let folder = Rc::new(Folder(folder));
+    let broken = |e: std::io::Error| Error::new(format!("cannot read {}: {e}", folder.0.display()), 0);
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(&folder.0).map_err(broken)?.flatten().map(|e| e.path()).collect();
+    paths.sort();
+    let one = |path: PathBuf| {
+        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let file = std::io::BufReader::new(std::fs::File::open(&path).map_err(broken)?);
+        let size = png::Decoder::new(file).read_info().ok().map(|r| (r.info().width, r.info().height));
+        let Some((width, height)) = size else { return err(format!("cannot decode {}", path.display())) };
+        let of = Picture { name, width: width as usize, height: height as usize, held: Held::There(path, folder.clone()) };
+        Ok(Value::object(Image { of: Rc::new(of), area: None }))
+    };
+    paths.into_iter().map(one).collect()
 }
 
 /// A picture, or a rectangle of one. Taking a rectangle copies nothing.
@@ -157,16 +230,17 @@ impl Image {
     }
 
     /// The pixels of a part of this view, row by row.
-    fn part(&self, xs: (usize, usize), ys: (usize, usize)) -> impl Iterator<Item = Colour> + '_ {
+    fn part(&self, xs: (usize, usize), ys: (usize, usize)) -> Result<Vec<Colour>> {
         let [x0, y0, ..] = self.area();
-        let row = move |y: usize| {
+        let pixels = self.of.pixels()?;
+        let row = |y: usize| {
             let start = (y0 + y) * self.of.width + x0;
-            &self.of.pixels[start + xs.0..start + xs.1]
+            &pixels[start + xs.0..start + xs.1]
         };
-        (ys.0..ys.1).flat_map(row).copied()
+        Ok((ys.0..ys.1).flat_map(row).copied().collect())
     }
 
-    fn all(&self) -> impl Iterator<Item = Colour> + '_ {
+    fn all(&self) -> Result<Vec<Colour>> {
         let (w, h) = self.size();
         self.part((0, w), (0, h))
     }
@@ -198,14 +272,14 @@ impl Object for Image {
 
     fn method(&self, _: &mut dyn Host, name: &str, args: &[Value]) -> Result<Value> {
         match (name, args) {
-            ("pixels", []) => Ok(Value::list(self.all().map(Value::object).collect())),
+            ("pixels", []) => Ok(Value::list(self.all()?.into_iter().map(Value::object).collect())),
             ("near", [other, within]) => {
                 let (other, within) = (other.downcast::<Image>()?, within.as_num()?);
                 let ((w, h), (ow, oh)) = (self.size(), other.size());
                 if (w, h) != (ow, oh) {
                     return err(format!("near wants images of one size, got {w}x{h} and {ow}x{oh}"));
                 }
-                let same = self.all().zip(other.all()).all(|(a, b)| f64::from(a.distance(&b)) <= within);
+                let same = self.all()?.iter().zip(&other.all()?).all(|(a, b)| f64::from(a.distance(b)) <= within);
                 Ok(Value::Bool(same))
             }
             _ => err(format!("an image's {name} is not available in this build of monty")),
@@ -254,7 +328,7 @@ fn png(bytes: &[u8], name: String) -> Option<Picture> {
         png::ColorType::GrayscaleAlpha => data.chunks_exact(2).map(|c| Colour([c[0], c[0], c[0], c[1]])).collect(),
         _ => return None,
     };
-    Some(Picture { name, width: info.width as usize, height: info.height as usize, pixels })
+    Some(Picture::new(name, info.width as usize, info.height as usize, pixels))
 }
 
 fn jpeg(bytes: &[u8], name: String) -> Option<Picture> {
@@ -263,7 +337,7 @@ fn jpeg(bytes: &[u8], name: String) -> Option<Picture> {
     let data = decoder.decode().ok()?;
     let (width, height) = decoder.dimensions()?;
     let pixels: Vec<Colour> = data.chunks_exact(3).map(|c| Colour([c[0], c[1], c[2], 255])).collect();
-    (pixels.len() == width * height).then_some(Picture { name, width, height, pixels })
+    (pixels.len() == width * height).then(|| Picture::new(name, width, height, pixels))
 }
 
 fn pixmap(bytes: &[u8], name: String) -> Option<Picture> {
@@ -295,7 +369,7 @@ fn pixmap(bytes: &[u8], name: String) -> Option<Picture> {
     };
     let channel = |v: usize| (v.min(most) * 255 / most) as u8;
     let pixels = channels.chunks(3).map(|c| Colour([channel(c[0]), channel(c[1]), channel(c[2]), 255])).collect();
-    Some(Picture { name, width, height, pixels })
+    Some(Picture::new(name, width, height, pixels))
 }
 
 /// Every pixel from a function of its position.
@@ -316,7 +390,7 @@ pub fn paint(m: &mut Machine, a: &[Value]) -> Result<Value> {
             pixels.push(*c);
         }
     }
-    let of = Picture { name: format!("{width}x{height}"), width, height, pixels };
+    let of = Picture::new(format!("{width}x{height}"), width, height, pixels);
     Ok(Value::object(Image { of: Rc::new(of), area: None }))
 }
 
@@ -338,7 +412,7 @@ impl Machine {
             return Ok(Value::object(Image { of: image.of.clone(), area }));
         }
         // An axis given as one position drops out of the result.
-        let mut line: Vec<Value> = image.part(xs, ys).map(Value::object).collect();
+        let mut line: Vec<Value> = image.part(xs, ys)?.into_iter().map(Value::object).collect();
         Ok(if spans == 0 { line.swap_remove(0) } else { Value::list(line) })
     }
 
@@ -366,7 +440,8 @@ impl Machine {
 pub fn difference(a: &Value, b: &Value, within: &Value) -> Option<String> {
     let (a, b) = (a.downcast::<Image>().ok()?, b.downcast::<Image>().ok()?);
     let within = within.as_num().unwrap_or(0.0);
-    let gaps = a.all().zip(b.all()).enumerate().map(|(i, (p, q))| (i, p, q, p.distance(&q)));
+    let (left, right) = (a.all().ok()?, b.all().ok()?);
+    let gaps = left.iter().zip(&right).enumerate().map(|(i, (p, q))| (i, p, q, p.distance(q)));
     let differ: Vec<_> = gaps.filter(|g| f64::from(g.3) > within).collect();
     let most = differ.iter().map(|g| g.3).max()?;
     let (i, p, q, _) = differ.iter().find(|g| g.3 == most)?;

@@ -13,15 +13,20 @@ pub static PACKAGE: Package = Package {
     name: "robot",
     source: include_str!("../../packages/robot.mt"),
     // Parquet is read in place, which no operation of `Fs` can do.
-    through: &["_read_json", "_dataset_columns", "_stats_data"],
+    through: &["_read_json", "_dataset_columns", "_stats_data", "_cameras"],
     natives: &[
         ("parquet", dataset::parquet),
         ("_read_json", dataset::read_json),
         ("_dataset_columns", dataset::columns),
         ("_stats_data", dataset::stats),
         ("_episode_data", dataset::episode),
-        ("_greeting", openpi::greeting),
-        ("_alive", openpi::alive),
+        ("_cameras", dataset::cameras),
+        ("_frames", dataset::frames),
+        ("_open", openpi::open),
         ("_infer", openpi::infer),
+        ("_start", openpi::start),
+        ("_poll", openpi::poll),
+        ("_now", openpi::now),
+        ("_wait", openpi::wait),
     ],
 };

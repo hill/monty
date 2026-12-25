@@ -10,7 +10,6 @@
 # base is a Pose["base", "tool"] and cannot be used as anything else.
 
 use "math"
-use "web"
 
 ## Multiply an angle in radians by this to have it in degrees.
 let deg_per_rad: num[deg/rad] = 57.29577951308232
@@ -408,6 +407,8 @@ native fn _read_json(path: str) -> Json needs { Fs }
 native fn _dataset_columns(root: str) -> str[] needs { Fs }
 native fn _stats_data(root: str) -> Json needs { Fs }
 native fn _episode_data(root: str, index: num) -> Json needs { Fs }
+native fn _cameras(root: str) -> str[] needs { Fs }
+native fn _frames(root: str, index: num, camera: str, every: num) -> Image[] needs { Fs, Proc }
 
 ## What a LeRobot v3 dataset says about itself.
 type Info = {
@@ -435,6 +436,18 @@ fn columns(root: str) -> str[] {
 ## documentation.
 fn episode(root: str, index: num) -> Json {
   return _episode_data(root, index)
+}
+
+## The names of a LeRobot v3 dataset's cameras, for [frames].
+fn cameras(root: str) -> str[] {
+  return _cameras(root)
+}
+
+## What one camera saw in an episode. Image i goes with row i of [episode].
+## Pass every to keep only one row in that many, so with 10 image i goes with
+## row 10 * i. This needs ffmpeg.
+fn frames(root: str, index: num, camera: str, every: num where it >= 1 = 1) -> Image[] {
+  return _frames(root, index, camera, every)
 }
 
 ## The training statistics of every number in the dataset, under the names
@@ -535,15 +548,15 @@ fn rehearse[O, S](
 
 # ---- openpi servers -----------------------------------------------------
 
-native fn _greeting(s: Socket, deadline: num) -> Json needs { Net }
-native fn _alive(s: Socket) -> bool needs { Net }
-native fn _infer[O](
-  s: Socket,
-  seen: O,
-  joints: str[],
-  channels_first: bool,
-  deadline: num,
-) -> {rest: Json, steps: Json, took: num}? needs { Net }
+# A question on its way to a policy. Letting go of one hangs up on the server.
+native type _Call
+
+native fn _open(url: str, key: str, deadline: num) -> {about: Json, socket: Socket} needs { Net }
+native fn _infer[P, O](p: P, seen: O, deadline: num) -> {rest: Json, steps: Json, took: num}? needs { Net }
+native fn _start[P, O](p: P, seen: O, deadline: num) -> _Call needs { Net }
+native fn _poll(call: _Call) -> {failed: str, late: bool, steps: Json, took: num}?
+native fn _now() -> num needs { Clock }
+native fn _wait(until: num) -> nil needs { Clock }
 
 ## A policy served by openpi, from [openpi]. joints names the actions in the
 ## order the policy gives them, and about is what the server said of itself.
@@ -561,15 +574,6 @@ type Policy = {
 ## from sending to having the reply, and rest is whatever else came back.
 type Answer = {steps: Json, took: num[s], rest: Json}
 
-fn _greet(url: str, key: str) -> {about: Json, socket: Socket} {
-  let headers: str[] = []
-  if key != "" {
-    headers = ["Authorization: Api-Key ${key}"]
-  }
-  let socket = web.ws(url, headers: headers)
-  return {about: _greeting(socket, 10), socket: socket}
-}
-
 ## Connect to an openpi policy server, such as "ws://192.168.1.20:8000". The
 ## server does not name its actions, so joints does, in the order of the
 ## robot the policy was trained on.
@@ -578,7 +582,7 @@ fn _greet(url: str, key: str) -> {about: Json, socket: Socket} {
 ## LIBERO policies all take. Turn channels_first off for a policy of your own
 ## that wants them last.
 fn openpi(url: str, joints: str[], key: str = "", channels_first: bool = true) -> Policy {
-  let met = _greet(url, key)
+  let met = _open(url, key, 10)
   return {
     url: url,
     key: key,
@@ -600,10 +604,7 @@ fn openpi(url: str, joints: str[], key: str = "", channels_first: bool = true) -
 ##
 ## Nothing here moves a robot. It gives back numbers.
 fn ask[O](p: Policy, seen: O, deadline: num[s] = 10) -> Answer? {
-  if not _alive(p.socket) {
-    p.socket = _greet(p.url, p.key).socket
-  }
-  let got = _infer(p.socket, seen, p.joints, p.channels_first, deadline as num)
+  let got = _infer(p, seen, deadline as num)
   if got == missing {
     return missing
   }
@@ -613,4 +614,88 @@ fn ask[O](p: Policy, seen: O, deadline: num[s] = 10) -> Answer? {
 ## End the conversation. The next [ask] opens a new one.
 fn hang_up(p: Policy) -> nil {
   p.socket.close()
+}
+
+## What happened in a [drive]. ticks, asked, late and starved count as they
+## do in a [Report]. skipped counts the ticks that passed while observe or
+## act was still busy, and took holds how long each answer needed.
+type Drive = {ticks: num, asked: num, late: num, starved: num, skipped: num, took: num[s][]}
+
+## Run a policy on the real clock. The policy thinks in the background while
+## the steps it already gave go on. On every tick act is given the step to
+## run, or missing when there is none and the robot has to hold.
+##
+## read turns a reply into steps, as `fn(raw: Json) => raw as Table[Step]`
+## does. An answer that needs more time than the plan's deadline is dropped.
+## When the policy fails, act is given missing once more before the program
+## stops.
+##
+## Use [ask] once first, because a server compiles its model on that call. To
+## try a plan with nothing connected, give took to [rehearse].
+fn drive[O, S](
+  ticks: num,
+  plan: Schedule,
+  p: Policy,
+  observe: fn(num) -> O,
+  read: fn(Json) -> Table[S],
+  blend: fn(S, S) -> S,
+  act: fn(S?) -> nil,
+) -> Drive {
+  let rate = plan.rate as num
+  let queue: Table[S] = Table()
+  let took: num[s][] = []
+  let call: _Call? = missing
+  let asked_on = 0
+  let asked = 0
+  let late = 0
+  let starved = 0
+  let skipped = 0
+  let tick = 0
+  let start = _now()
+  while tick < ticks {
+    _wait(start + tick / rate)
+    if call != missing {
+      let got = _poll(call)
+      if got != missing {
+        call = missing
+        if got.failed != "" {
+          act(missing)
+          fail(got.failed)
+        } else if got.late {
+          late = late + 1
+        } else {
+          took.push(got.took as num[s])
+          queue = merge(queue, read(got.steps), tick - asked_on, blend)
+        }
+      }
+    }
+    if call == missing and len(queue) <= plan.ask_at {
+      call = _start(p, observe(tick), plan.deadline as num)
+      asked_on = tick
+      asked = asked + 1
+    }
+    if len(queue) > 0 {
+      act(queue[0])
+      queue = queue.drop(1)
+    } else {
+      starved = starved + 1
+      act(missing)
+    }
+    let next = tick + 1
+    let due = min(ticks, floor((_now() - start) * rate))
+    if due > next {
+      skipped = skipped + due - next
+      queue = queue.drop(due - next)
+      next = due
+    }
+    tick = next
+  }
+  return {
+    ticks: ticks,
+    asked: asked,
+    late: late,
+    starved: starved,
+    skipped: skipped,
+    took: took,
+  }
 }
