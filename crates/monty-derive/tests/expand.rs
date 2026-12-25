@@ -73,3 +73,16 @@ fn a_service_that_does_not_map_to_http_says_why() {
     refuses(&service("  @post(\"/u\")\n  fn feed() -> Stream[U]"), 5, "only a @get");
     refuses(&service("  @get(\"/u\")\n  fn pic() -> Image"), 5, "Image has no JSON form");
 }
+
+/// `tests/programs` holds an app for each derive, to run with `monty test`.
+#[test]
+fn programs_expand() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/programs");
+    for entry in fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        let source = fs::read_to_string(&path).unwrap();
+        let made = run(&source).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert!(!made.is_empty(), "{}", path.display());
+        assert_eq!(format_source(&source).unwrap(), source, "{} is not laid out", path.display());
+    }
+}

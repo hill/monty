@@ -131,18 +131,7 @@ native fn migrate(db: Db, migrations: Migration[]) -> num
 
 before {
   let db = memory()
-  script(db, "
-    create table orders (
-      id text not null,
-      customer text not null,
-      total real not null,
-      currency text,
-      shipped integer not null default 0
-    );
-    insert into orders values ('a-1', 'Nadia', 129.5, 'AUD', 0);
-    insert into orders values ('a-2', 'Ori', 12.0, 'USD', 1);
-    insert into orders values ('a-3', 'Sam', -3.0, null, 0);
-  ")
+  script(db, "\n    create table orders (\n      id text not null,\n      customer text not null,\n      total real not null,\n      currency text,\n      shipped integer not null default 0\n    );\n    insert into orders values ('a-1', 'Nadia', 129.5, 'AUD', 0);\n    insert into orders values ('a-2', 'Ori', 12.0, 'USD', 1);\n    insert into orders values ('a-3', 'Sam', -3.0, null, 0);\n  ")
 }
 
 after {
@@ -222,10 +211,7 @@ test "a transaction that finishes keeps its work" {
 
 test "a transaction that fails leaves nothing behind" {
   assert fails {
-    transaction(db, fn() {
-      run(db, "delete from orders")
-      fail("changed my mind")
-    })
+    transaction(db, fn() { run(db, "delete from orders") fail("changed my mind") })
   }
   assert count(db, "orders") == 3
 }

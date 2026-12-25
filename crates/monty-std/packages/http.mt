@@ -129,13 +129,7 @@ native fn with_cookie(response: Response, name: str, value: str, age: dur? = mis
 ## has one thread, so a stream that waits holds up every other visitor. Use
 ## a [room] to send events when something happens.
 fn feed[T](items: Stream[T]) -> Response {
-  return _events(_feed(fn() -> str? {
-    let next = items.take(1).collect().first()
-    if next == missing {
-      return missing
-    }
-    return json_of(next).text()
-  }))
+  return _events(_feed(fn() -> str? { let next = items.take(1).collect().first() if next == missing { return missing } return json_of(next).text() }))
 }
 
 fn _events(source: Source) -> Response {
@@ -189,13 +183,7 @@ fn mount(prefix: str, answer: fn(Request) -> Response) -> Route {
 ## The files in a directory. Nothing outside [root] is ever served, and
 ## neither is a name that starts with a dot.
 fn files(prefix: str, root: str) -> Route {
-  let answer = fn(r: Request) -> Response {
-    let source = _file(root, param(r, "path") ?? "")
-    if source == missing {
-      return error(404, "there is nothing here")
-    }
-    return {body: "", headers: [], source: source, status: 200}
-  }
+  let answer = fn(r: Request) -> Response { let source = _file(root, param(r, "path") ?? "") if source == missing { return error(404, "there is nothing here") } return {body: "", headers: [], source: source, status: 200} }
   return {answer: answer, pattern: "GET ${prefix}/{path...}"}
 }
 
