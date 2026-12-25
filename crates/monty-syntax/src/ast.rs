@@ -234,7 +234,7 @@ pub struct Doc {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TyVars {
     pub names: Vec<String>,
-    /// (parameter, bound) for the ones written `T: ord`.
+    /// (parameter, bound) for the ones written `T: ord` or `T: lit`.
     pub bounds: Vec<(String, String)>,
 }
 
@@ -345,6 +345,8 @@ pub enum StmtKind {
 pub enum TypeExpr {
     Named(String, Pos),
     App(String, Vec<TypeExpr>, Pos),
+    /// `num[m/s^2]`, as (unit, signed power) in the order written.
+    Quantity(Vec<(String, i32)>),
     List(Box<TypeExpr>),
     Opt(Box<TypeExpr>),
     Tuple(Vec<TypeExpr>),

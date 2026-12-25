@@ -95,6 +95,7 @@ still join under `+`.
 - Table methods are `rows`, `push`, `map` (which gives a Column), `filter`,
   `with(name: column)`, `sort(by:, desc:)`, `group_by`, `take`, `drop`, `chunk`
   and `windows`.
+- `t[picks]` and `c[picks]`, with a `Column[num]`, pick rows by position.
 - `raw as Table[Row]` takes a JSON array of rows, or an object of columns of
   equal length.
 
@@ -176,6 +177,23 @@ in `stats` returns its effect size and interval beside it.
 
 A number is an `f64`. Whole numbers are exact to 2^53, which covers any genomic
 position. Literals may carry an exponent, `1e-6`, or separators, `3_200_000_000`.
+
+### Units
+
+`num[m/s^2]` is a number with a unit. `*` and `/` combine units, and `+`, `-`,
+`%` and the comparisons want the same one on both sides. A number written out
+takes its unit from an annotation, `0` fits any unit, and `as` puts one on or
+takes one off. `docs/robotics.md` on the `soa-tables` branch has the full rules
+and `tests/units.mt` there is the shared test.
+
+A unit exists only in the checker. The types in `Checked` have units erased to
+`num`, so the compiler still sees one number type. Hovers and messages keep
+them.
+
+A type parameter bounded `[F: lit]` keeps a string argument as its literal
+type. A package's generic type applies as `robot.Pose["base", "tool"]`.
+`json as Map[str, T]` converts an object. An `as` inside a package resolves its
+types in that package.
 
 ## Working rules
 

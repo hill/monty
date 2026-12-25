@@ -37,6 +37,7 @@ impl Checker {
         match t {
             TypeExpr::Named(name, pos) => self.named_type(name, *pos, at),
             TypeExpr::App(name, args, pos) => self.applied_type(name, args, *pos, at),
+            TypeExpr::Quantity(_) => Rc::new(Type::Num),
             TypeExpr::List(x) => one(self, x, Type::List),
             TypeExpr::Opt(x) => one(self, x, Type::Opt),
             TypeExpr::Tuple(parts) => Rc::new(Type::Tuple(parts.iter().map(|p| self.annotation(p, at)).collect())),

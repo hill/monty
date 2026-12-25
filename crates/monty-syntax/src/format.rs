@@ -157,6 +157,7 @@ pub fn type_source(t: &TypeExpr) -> String {
     match t {
         TypeExpr::Named(name, _) => name.clone(),
         TypeExpr::App(name, args, _) => format!("{name}[{}]", joined(args, type_source)),
+        TypeExpr::Quantity(factors) => quantity_source(factors),
         TypeExpr::List(inner) => format!("{}[]", suffixed(inner)),
         TypeExpr::Opt(inner) => format!("{}?", suffixed(inner)),
         TypeExpr::Tuple(parts) => format!("({})", joined(parts, type_source)),
@@ -178,6 +179,24 @@ pub fn type_source(t: &TypeExpr) -> String {
             format!("{left} & {right}")
         }
     }
+}
+
+fn quantity_source(factors: &[(String, i32)]) -> String {
+    let mut out = String::from("num[");
+    for (i, (name, power)) in factors.iter().enumerate() {
+        out.push_str(match (i, *power > 0) {
+            (0, true) => "",
+            (0, false) => "1/",
+            (_, true) => "*",
+            (_, false) => "/",
+        });
+        out.push_str(name);
+        if power.abs() > 1 {
+            out.push_str(&format!("^{}", power.abs()));
+        }
+    }
+    out.push(']');
+    out
 }
 
 /// Past three members the ors stop reading as a choice, so the same type is
@@ -340,7 +359,7 @@ fn lines_of_type(t: &TypeExpr, see: &mut dyn FnMut(u32)) {
             lines_of_type(ret, see);
         }
         TypeExpr::Record(fields) => fields.iter().for_each(|f| lines_of_type(&f.ty, see)),
-        TypeExpr::Lit(_) | TypeExpr::Union(_) => {}
+        TypeExpr::Lit(_) | TypeExpr::Union(_) | TypeExpr::Quantity(_) => {}
         TypeExpr::Refined(base, pred) => {
             lines_of_type(base, see);
             lines_of_expr(pred, see);

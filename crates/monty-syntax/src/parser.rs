@@ -811,9 +811,9 @@ impl Parser {
             let (name, _) = self.name("a type parameter name")?;
             if self.eat_op(":") {
                 let (bound, pos) = self.name("a bound")?;
-                if bound != "ord" {
+                if bound != "ord" && bound != "lit" {
                     return Err(Error::new(format!("'{bound}' is not a bound"), pos.line)
-                        .hint("'ord' is the only one, and it means the type has an order"));
+                        .hint("'ord' means the type has an order, and 'lit' that it is one written-out string"));
                 }
                 out.bounds.push((name.clone(), bound));
             }
@@ -871,7 +871,7 @@ impl Parser {
         let line = self.line();
         self.pos += 1;
         let fits = match &base {
-            TypeExpr::List(_) => true,
+            TypeExpr::List(_) | TypeExpr::Quantity(_) => true,
             TypeExpr::Named(n, _) => {
                 n.contains('.') || !BUILTIN_TYPES.contains(&n.as_str()) || matches!(n.as_str(), "num" | "str" | "bool" | "dur")
             }
@@ -944,7 +944,9 @@ impl Parser {
                     self.pos += 1;
                     name = format!("{name}.{}", self.name("a type name")?.0);
                 }
-                if self.at_op("[") && !self.op_at(1, "]") {
+                if name == "num" && self.at_op("[") && !self.op_at(1, "]") {
+                    self.unit()?
+                } else if self.at_op("[") && !self.op_at(1, "]") {
                     self.pos += 1;
                     let mut args = vec![self.type_expr()?];
                     while self.eat_op(",") {
@@ -978,6 +980,49 @@ impl Parser {
             }
             other => return Err(Error::new(format!("expected a type, found {}", show(&other)), pos.line)),
         })
+    }
+
+    /// The brackets of `num[m/s^2]`. Each `/` divides by the one name after
+    /// it, and 1 stands where nothing is on top, as in `num[1/s]`.
+    fn unit(&mut self) -> Result<TypeExpr> {
+        self.expect_op("[")?;
+        let mut factors = Vec::new();
+        let mut sign = 1;
+        loop {
+            let line = self.line();
+            match self.next().tok {
+                Tok::Num(1.0) if factors.is_empty() && sign == 1 && self.at_op("/") => {}
+                Tok::Name(name) => {
+                    let power = self.unit_power()?;
+                    factors.push((name, sign * power));
+                }
+                other => {
+                    return Err(Error::new(format!("expected a unit, found {}", show(&other)), line)
+                        .hint("num[m], num[m/s^2], num[1/s]"))
+                }
+            }
+            if self.eat_op("]") {
+                return Ok(TypeExpr::Quantity(factors));
+            }
+            sign = if self.eat_op("*") {
+                1
+            } else if self.eat_op("/") {
+                -1
+            } else {
+                return self.fail(format!("expected * or / between units, found {}", show(&self.peek().tok)));
+            };
+        }
+    }
+
+    fn unit_power(&mut self) -> Result<i32> {
+        if !self.eat_op("^") {
+            return Ok(1);
+        }
+        let line = self.line();
+        match self.next().tok {
+            Tok::Num(n) if n >= 1.0 && n.fract() == 0.0 && n <= 99.0 => Ok(n as i32),
+            _ => Err(Error::new("a unit's power is a whole number from 1 to 99", line)),
+        }
     }
 
     fn record_type(&mut self) -> Result<TypeExpr> {
