@@ -1,0 +1,121 @@
+id,region,product,units,price
+1001,north,tea towel,4,14.5
+1002,north,mug,1,22
+1003,west,mug,1,22
+1004,south,tea towel,3,14.5
+1005,east,tray,3,38.5
+1006,west,tea towel,6,14.5
+1007,east,strainer,2,12
+1008,north,tea towel,6,14.5
+1009,east,strainer,3,12
+1010,east,tea towel,6,14.5
+1011,north,mug,2,22
+1012,north,mug,5,22
+1013,north,strainer,3,12
+1014,west,kettle,5,89
+1015,south,tea towel,3,14.5
+1016,north,mug,3,22
+1017,north,mug,two,22
+1018,east,tea towel,3,14.5
+1019,east,mug,6,22
+1020,west,mug,2,22
+1021,west,tea towel,6,14.5
+1022,north,kettle,3,89
+1023,east,mug,6,22
+1024,west,kettle,1,89
+1025,east,strainer,3,12
+1026,east,tray,2,38.5
+1027,west,tea towel,3,14.5
+1028,north,mug,6,22
+1029,west,tea towel,3,14.5
+1030,west,teapot,1,64
+1031,north,mug,2,22
+1032,south,tray,5,38.5
+1033,north,teapot,5,64
+1034,south,tea towel,2,14.5
+1035,east,mug,2,22
+1036,north,mug,1,22
+1037,south,mug,3,22
+1038,east,strainer,4,12
+1039,south,strainer,2,12
+1040,north,tea towel,6,14.5
+1041,east,tea towel,2,14.5
+1042,south,kettle,5,89
+1043,west,tea towel,1,14.5
+1044,north,strainer,4,12
+1045,north,teapot,2,64
+1046,south,tea towel,1,14.5
+1047,south,tea towel,6,14.5
+1048,east,strainer,4,12
+1049,north,tea towel,3,14.5
+1050,north,tea towel,2,14.5
+1051,north,mug,3,22
+1052,west,tea towel,5,14.5
+1053,south,tea towel,6,14.5
+1054,,kettle,1,89
+1055,south,tea towel,4,14.5
+1056,west,tea towel,2,14.5
+1057,east,mug,6,22
+1058,south,mug,2,22
+1059,east,teapot,3,64
+1060,south,mug,4,22
+1061,west,tea towel,6,14.5
+1062,north,teapot,5,64
+1063,west,tea towel,6,14.5
+1064,west,strainer,6,12
+1065,south,kettle,6,89
+1066,south,mug,1,22
+1067,north,tea towel,5,14.5
+1068,north,strainer,4,12
+1069,south,strainer,2,12
+1070,east,tea towel,5,14.5
+1071,south,tray,5,38.5
+1072,north,mug,6,22
+1073,south,kettle,3,89
+1074,north,kettle,3,89
+1075,west,tea towel,1,14.5
+1076,north,mug,1,22
+1077,south,tea towel,4,14.5
+1078,west,tea towel,4,14.5
+1079,south,tea towel,4,14.5
+1080,north,tea towel,5,14.5
+1081,south,tray,4,38.5
+1082,east,mug,4,22
+1083,west,tea towel,2,14.5
+1084,west,kettle,4,89
+1085,east,mug,2,22
+1086,north,mug,6,22
+1087,south,tea towel,3,14.5
+1088,west,mug,1,22
+1089,north,teapot,3,64
+1090,north,tea towel,6,14.5
+1091,west,tray,3,-38.5
+1092,east,tea towel,3,14.5
+1093,north,tea towel,6,14.5
+1094,north,tea towel,3,14.5
+1095,west,mug,5,22
+1096,west,mug,4,22
+1097,south,kettle,2,89
+1098,east,mug,6,22
+1099,south,mug,5,22
+1100,east,tea towel,2,14.5
+1101,west,mug,2,22
+1102,north,kettle,5,89
+1103,north,strainer,6,12
+1104,north,strainer,6,12
+1105,north,mug,1,22
+1106,south,kettle,1,89
+1107,east,strainer,1,12
+1108,east,tea towel,4,14.5
+1109,west,teapot,1,64
+1110,west,tray,1,38.5
+1111,south,tea towel,6,14.5
+1112,east,tea towel,6,14.5
+1113,west,mug,4,22
+1114,north,strainer,4,12
+1115,north,teapot,2,64
+1116,south,teapot,5,64
+1117,west,strainer,4,12
+1118,west,mug,3,22
+1119,south,mug,1,22
+1120,west,mug,4,22
