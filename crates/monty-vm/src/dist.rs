@@ -1,0 +1,414 @@
+//! Distributions: paired samples, and the evidence that weights them.
+
+use crate::machine::Machine;
+use crate::native::Host;
+use crate::ops::Side;
+use crate::text::{general, shortest, sum};
+use crate::value::{Col, Dist, DistSamples, Later, Sampler};
+use crate::{Error, Result, Value};
+use monty_syntax::ast::BinOp;
+use std::cell::OnceCell;
+use std::rc::Rc;
+
+/// The 95th percentile of the standard normal.
+const Z90: f64 = 1.6448536269514722;
+
+fn err<T>(message: impl Into<String>) -> Result<T> {
+    Err(Error::new(message, 0))
+}
+
+fn buffer(s: DistSamples) -> Col {
+    match s {
+        DistSamples::Num(v) => Col::Num(v),
+        DistSamples::Bool(v) => Col::Bool(v),
+        DistSamples::Any(v) => Col::Any(v),
+        DistSamples::Later(_) => unreachable!("a drawn sample is never pending"),
+    }
+}
+
+/// The product of every factor, or None when nothing weights the samples.
+fn weights(d: &Dist) -> Option<Vec<f64>> {
+    let (first, rest) = d.factors.split_first()?;
+    let mut w = first.1.to_vec();
+    for (_, factor) in rest {
+        w.iter_mut().zip(factor.iter()).for_each(|(a, b)| *a *= b);
+    }
+    Some(w)
+}
+
+fn total(w: &[f64]) -> Result<f64> {
+    let t = sum(w.iter().copied());
+    if t <= 0.0 {
+        return err("the evidence has zero weight in the sample set");
+    }
+    Ok(t)
+}
+
+type Factors = Vec<(usize, Rc<Vec<f64>>)>;
+
+/// Every observation behind some values, each counted once.
+fn joint(parts: &[&Value]) -> (Factors, Option<Rc<str>>) {
+    let mut factors: Factors = vec![];
+    let mut vias: Vec<Rc<str>> = vec![];
+    for part in parts {
+        let Value::Dist(d) = part else { continue };
+        for f in &d.factors {
+            if !factors.iter().any(|(id, _)| *id == f.0) {
+                factors.push(f.clone());
+            }
+        }
+        if let Some(via) = &d.via {
+            if !vias.contains(via) {
+                vias.push(via.clone());
+            }
+        }
+    }
+    let via = (!vias.is_empty()).then(|| vias.join(", ").into());
+    (factors, via)
+}
+
+impl Machine {
+    /// Every distribution takes two numbers, its own and the next one for
+    /// the factor a condition on it makes.
+    fn dist_id(&mut self) -> usize {
+        self.dists += 2;
+        self.dists
+    }
+
+    fn dist(&mut self, samples: DistSamples, factors: Factors, label: Option<String>, via: Option<Rc<str>>) -> Value {
+        let id = self.dist_id();
+        Value::Dist(Rc::new(Dist { samples, factors, id, label: label.map(Into::into), via }))
+    }
+
+    fn later(&mut self, sampler: Sampler, label: Option<String>) -> Value {
+        let later = DistSamples::Later(Rc::new(Later { sampler, done: OnceCell::new() }));
+        self.dist(later, vec![], label, None)
+    }
+
+    pub(crate) fn drawn(&mut self, d: &Dist) -> DistSamples {
+        let DistSamples::Later(later) = &d.samples else { return d.samples.clone() };
+        if let Some(done) = later.done.get() {
+            return done.clone();
+        }
+        let (n, rng) = (self.samples, &mut self.rng);
+        let nums = |v: Vec<f64>| DistSamples::Num(Rc::new(v));
+        let samples = match &later.sampler {
+            Sampler::Gauss(mu, sigma) => nums((0..n).map(|_| rng.gauss(*mu, *sigma)).collect()),
+            Sampler::LogNormal(mu, sigma) => nums((0..n).map(|_| rng.normal(*mu, *sigma).exp()).collect()),
+            Sampler::Uniform(a, b) => nums((0..n).map(|_| a + (b - a) * rng.random()).collect()),
+            Sampler::Bernoulli(p) => DistSamples::Bool(Rc::new((0..n).map(|_| rng.random() < *p).collect())),
+            Sampler::Choice(options) => {
+                DistSamples::from((0..n).map(|_| options[rng.below(options.len())].clone()).collect::<Vec<_>>())
+            }
+        };
+        later.done.get_or_init(|| samples).clone()
+    }
+
+    pub(crate) fn gauss(&mut self, mu: f64, sigma: f64) -> Result<Value> {
+        if !(sigma > 0.0) {
+            return err("gauss wants a positive spread");
+        }
+        let label = format!("gauss({}, {})", general(mu, 6), general(sigma, 6));
+        Ok(self.later(Sampler::Gauss(mu, sigma), Some(label)))
+    }
+
+    pub(crate) fn uniform(&mut self, a: f64, b: f64) -> Result<Value> {
+        if !(a < b) {
+            return err("uniform wants the smaller number first");
+        }
+        let label = format!("uniform({}, {})", general(a, 6), general(b, 6));
+        Ok(self.later(Sampler::Uniform(a, b), Some(label)))
+    }
+
+    pub(crate) fn bernoulli(&mut self, p: f64) -> Result<Value> {
+        if !(0.0..=1.0).contains(&p) {
+            return err("bernoulli wants a probability between 0 and 1");
+        }
+        Ok(self.later(Sampler::Bernoulli(p), Some(format!("bernoulli({p:.2})"))))
+    }
+
+    pub(crate) fn choice(&mut self, options: Vec<Value>) -> Result<Value> {
+        if options.is_empty() {
+            return err("choice needs a non-empty list");
+        }
+        Ok(self.later(Sampler::Choice(options), None))
+    }
+
+    /// `low to high`, a stated 90% interval. Lognormal when both ends are
+    /// positive, because an estimated quantity spreads out on the high side
+    /// and never goes below zero.
+    pub(crate) fn estimate(&mut self, low: &Value, high: &Value) -> Result<Value> {
+        let (Value::Num(low), Value::Num(high)) = (low, high) else {
+            return Err(Error::new("'to' wants two numbers", 0).hint("10 to 100"));
+        };
+        let (low, high) = (*low, *high);
+        if !(low < high) {
+            return Err(Error::new("'to' wants the smaller number first", 0).hint("10 to 100"));
+        }
+        let label = Some(format!("{} to {}", general(low, 6), general(high, 6)));
+        let sampler = if low > 0.0 {
+            Sampler::LogNormal((low.ln() + high.ln()) / 2.0, (high.ln() - low.ln()) / (2.0 * Z90))
+        } else {
+            Sampler::Gauss((low + high) / 2.0, (high - low) / (2.0 * Z90))
+        };
+        Ok(self.later(sampler, label))
+    }
+
+    fn side(&mut self, v: &Value) -> Side {
+        match v {
+            Value::Dist(d) => Side::Many(buffer(self.drawn(d))),
+            v => Side::One(v.clone()),
+        }
+    }
+
+    pub(crate) fn lift2(&mut self, op: BinOp, a: &Value, b: &Value) -> Result<Value> {
+        let (x, y) = (self.side(a), self.side(b));
+        let samples = self.lift(op, &x, &y)?;
+        let (factors, via) = joint(&[a, b]);
+        Ok(self.dist(dist_samples(samples), factors, None, via))
+    }
+
+    /// The same function over every sample of one or two values.
+    pub(crate) fn lift_with(
+        &mut self,
+        a: &Value,
+        b: Option<&Value>,
+        f: &mut dyn FnMut(&Value, &Value) -> Result<Value>,
+    ) -> Result<Value> {
+        let x = self.side(a);
+        let y = b.map_or(Side::One(Value::Nil), |b| self.side(b));
+        let n = x.len().or(y.len()).unwrap_or(0);
+        let samples = (0..n).map(|i| f(&x.at(i), &y.at(i))).collect::<Result<Vec<_>>>()?;
+        let (factors, via) = match b {
+            Some(b) => joint(&[a, b]),
+            None => joint(&[a]),
+        };
+        Ok(self.dist(samples.into(), factors, None, via))
+    }
+
+    fn weighted(&mut self, d: &Dist, who: &str) -> Result<(Rc<Vec<f64>>, Vec<f64>)> {
+        let DistSamples::Num(s) = self.drawn(d) else {
+            return err(format!("{who} wants a numeric distribution"));
+        };
+        let w = weights(d).unwrap_or_else(|| vec![1.0; s.len()]);
+        Ok((s, w))
+    }
+
+    pub(crate) fn prob(&mut self, v: &Value) -> Result<f64> {
+        if let Value::Bool(b) = v {
+            return Ok(if *b { 1.0 } else { 0.0 });
+        }
+        if let Value::Dist(d) = v {
+            if let DistSamples::Bool(s) = self.drawn(d) {
+                return Ok(match weights(d) {
+                    None => s.iter().filter(|b| **b).count() as f64 / s.len() as f64,
+                    Some(w) => sum(w.iter().zip(s.iter()).filter(|(_, b)| **b).map(|(w, _)| *w)) / total(&w)?,
+                });
+            }
+        }
+        err("prob wants a boolean-valued distribution, like prob(d > 3)")
+    }
+
+    pub(crate) fn mean(&mut self, d: &Dist) -> Result<f64> {
+        let (s, w) = self.weighted(d, "mean")?;
+        Ok(sum(s.iter().zip(&w).map(|(x, y)| x * y)) / total(&w)?)
+    }
+
+    pub(crate) fn sd(&mut self, d: &Dist) -> Result<f64> {
+        let (s, w) = self.weighted(d, "sd")?;
+        let t = total(&w)?;
+        let m = sum(s.iter().zip(&w).map(|(x, y)| x * y)) / t;
+        Ok((sum(s.iter().zip(&w).map(|(x, y)| y * (x - m).powi(2))) / t).sqrt())
+    }
+
+    pub(crate) fn sample(&mut self, d: &Dist) -> Result<Value> {
+        let s = buffer(self.drawn(d));
+        let at = match weights(d) {
+            None => self.rng.below(s.len()),
+            Some(w) => {
+                let mut run = 0.0;
+                let sums: Vec<f64> = w.iter().map(|x| { run += x; run }).collect();
+                if run <= 0.0 {
+                    return err("the evidence has zero weight in the sample set");
+                }
+                let mark = self.rng.random() * run;
+                sums.partition_point(|x| *x <= mark).min(sums.len() - 1)
+            }
+        };
+        Ok(s.at(at))
+    }
+
+    /// Effective sample size, which falls as evidence concentrates the
+    /// weight on a few samples.
+    pub(crate) fn ess(&mut self, d: &Dist) -> Result<f64> {
+        let Some(w) = weights(d) else { return Ok(buffer(self.drawn(d)).len() as f64) };
+        let t = total(&w)?;
+        Ok(t * t / sum(w.iter().map(|x| x * x)))
+    }
+
+    pub(crate) fn given(&mut self, a: &Value, cond: &Value) -> Result<Value> {
+        let evidence = match cond {
+            Value::Dist(c) => match self.drawn(c) {
+                DistSamples::Bool(s) => Some((c.id + 1, s)),
+                _ => None,
+            },
+            _ => None,
+        };
+        let (Value::Dist(d), Some((id, s))) = (a, evidence) else {
+            return err("given wants a boolean-valued distribution as its condition");
+        };
+        let (mut factors, _) = joint(&[a, cond]);
+        if !factors.iter().any(|(f, _)| *f == id) {
+            factors.push((id, Rc::new(s.iter().map(|ok| if *ok { 1.0 } else { 0.0 }).collect())));
+        }
+        let samples = self.drawn(d);
+        let out = self.dist(samples, factors, None, d.via.clone());
+        if let Value::Dist(d) = &out {
+            total(&weights(d).unwrap_or_default())?;
+        }
+        Ok(out)
+    }
+
+    /// Evidence that `d` was measured as `value` with Gaussian noise. The
+    /// noise defaults to a tenth of the prior's spread.
+    pub(crate) fn observe(&mut self, d: &Dist, value: f64, noise: Option<f64>) -> Result<Value> {
+        let (s, _) = self.weighted(d, "observe")?;
+        let noise = match noise {
+            Some(n) => n,
+            None => self.sd(d)? / 10.0,
+        };
+        if !(noise > 0.0) {
+            return Err(Error::new("observe needs a positive sd", 0).hint("observe(d, 0.3, sd: 0.1)"));
+        }
+        let w: Vec<f64> = s.iter().map(|x| (-0.5 * ((x - value) / noise).powi(2)).exp()).collect();
+        let id = self.dist_id();
+        let label = format!("observe({}, sd: {})", general(value, 6), general(noise, 3));
+        let samples = DistSamples::Bool(Rc::new(vec![true; w.len()]));
+        Ok(self.dist(samples, vec![(id, Rc::new(w))], Some(label), None))
+    }
+
+    pub(crate) fn dist_text(&mut self, d: &Dist) -> String {
+        let core = match &d.label {
+            Some(label) => label.to_string(),
+            None => self.describe(d),
+        };
+        match &d.via {
+            Some(via) => format!("{core} via {via}"),
+            None => core,
+        }
+    }
+
+    fn describe(&mut self, d: &Dist) -> String {
+        match self.drawn(d) {
+            DistSamples::Bool(_) => {
+                format!("bernoulli({:.2})", self.prob_of(d))
+            }
+            DistSamples::Num(_) => {
+                let (m, s) = (self.mean(d).unwrap_or(f64::NAN), self.sd(d).unwrap_or(f64::NAN));
+                format!("dist(mean {}, sd {})", general(m, 3), general(s, 3))
+            }
+            other => {
+                let names = self.categories(&buffer(other));
+                let more = if names.len() > 4 { ", ..." } else { "" };
+                format!("dist over {{{}{more}}}", names[..names.len().min(4)].join(", "))
+            }
+        }
+    }
+
+    fn prob_of(&mut self, d: &Dist) -> f64 {
+        let Some(w) = weights(d) else {
+            let DistSamples::Bool(s) = self.drawn(d) else { return f64::NAN };
+            return s.iter().filter(|b| **b).count() as f64 / s.len() as f64;
+        };
+        let DistSamples::Bool(s) = self.drawn(d) else { return f64::NAN };
+        sum(w.iter().zip(s.iter()).filter(|(_, b)| **b).map(|(w, _)| *w)) / sum(w.iter().copied())
+    }
+
+    /// How a category reads in a chart. Text goes in single quotes, so that
+    /// it stands apart from the chart's own words.
+    fn category(&mut self, v: &Value) -> String {
+        match v {
+            Value::Str(s) => format!("'{}'", s.as_str()),
+            Value::Num(n) => shortest(*n),
+            v => self.pretty(v),
+        }
+    }
+
+    fn categories(&mut self, s: &Col) -> Vec<String> {
+        let mut names: Vec<String> = s.iter().map(|v| self.category(&v)).collect();
+        names.sort();
+        names.dedup();
+        names
+    }
+
+    pub(crate) fn histogram(&mut self, d: &Dist) -> Result<String> {
+        const WIDTH: f64 = 40.0;
+        let samples = self.drawn(d);
+        let s = buffer(samples.clone());
+        let w = weights(d).unwrap_or_else(|| vec![1.0; s.len()]);
+        let all = total(&w)?;
+        let bars: Vec<(String, f64)> = match samples {
+            DistSamples::Bool(v) => [false, true]
+                .map(|want| {
+                    let mass = sum(v.iter().zip(&w).filter(|(b, _)| **b == want).map(|(_, w)| *w));
+                    (want.to_string(), mass)
+                })
+                .to_vec(),
+            DistSamples::Num(v) => {
+                let mut whole: Vec<f64> = v.to_vec();
+                whole.sort_by(f64::total_cmp);
+                whole.dedup();
+                if whole.len() <= 15 && whole.iter().all(|x| x.fract() == 0.0) {
+                    let mass = |k: f64| sum(v.iter().zip(&w).filter(|(x, _)| **x == k).map(|(_, w)| *w));
+                    whole.iter().map(|k| (format!("{k:.0}"), mass(*k))).collect()
+                } else {
+                    // The range is the one that carries the weight, so a
+                    // posterior is not one bar in its prior's range.
+                    let cutoff = w.iter().copied().fold(0.0, f64::max) * 1e-3;
+                    let kept = || v.iter().zip(&w).filter(|(_, w)| **w > cutoff).map(|(x, _)| *x);
+                    let (lo, hi) = (kept().fold(f64::INFINITY, f64::min), kept().fold(f64::NEG_INFINITY, f64::max));
+                    let span = if hi > lo { hi - lo } else { 1.0 };
+                    let mut bins = [0.0; 10];
+                    for (x, w) in v.iter().zip(&w) {
+                        bins[((x - lo) / span * 10.0).clamp(0.0, 9.0) as usize] += w;
+                    }
+                    let label = |i: usize| general(lo + span * i as f64 / 10.0, 3);
+                    bins.iter().enumerate().map(|(i, mass)| (label(i), *mass)).collect()
+                }
+            }
+            _ => {
+                let names: Vec<String> = s.iter().map(|v| self.category(&v)).collect();
+                let mut keys = self.categories(&s);
+                keys.truncate(15);
+                keys.into_iter()
+                    .map(|k| {
+                        let mass = sum(names.iter().zip(&w).filter(|(n, _)| **n == k).map(|(_, w)| *w));
+                        (k, mass)
+                    })
+                    .collect()
+            }
+        };
+        let top = bars.iter().map(|b| b.1).fold(0.0, f64::max);
+        let top = if top > 0.0 { top } else { 1.0 };
+        let wide = bars.iter().map(|b| b.0.chars().count()).max().unwrap_or(0);
+        let line = |(label, mass): &(String, f64)| {
+            let least = if *mass > 0.0 { 1.0 } else { 0.0 };
+            let bar = "█".repeat((mass / top * WIDTH).round_ties_even().max(least) as usize);
+            format!("{label:>wide$} | {bar} {:.2}", mass / all)
+        };
+        Ok(bars.iter().map(line).collect::<Vec<_>>().join("\n"))
+    }
+
+    pub(crate) fn sample_values(&mut self, d: &Dist) -> Vec<Value> {
+        buffer(Host::draw(self, d)).iter().collect()
+    }
+}
+
+fn dist_samples(c: Col) -> DistSamples {
+    match c {
+        Col::Num(v) => DistSamples::Num(v),
+        Col::Bool(v) => DistSamples::Bool(v),
+        Col::Str(v) => DistSamples::Any(Rc::new(v.iter().cloned().map(Value::Str).collect())),
+        Col::Any(v) => DistSamples::Any(v),
+    }
+}

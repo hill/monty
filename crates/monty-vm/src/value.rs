@@ -1,17 +1,23 @@
 //! Runtime values. Cloning one copies at most sixteen bytes.
 
+use crate::builtins::Builtin;
+use crate::code::Closure;
 use crate::native::{Host, NativeFn};
 use crate::{Error, Result};
 use indexmap::{IndexMap, IndexSet};
 use rustc_hash::FxBuildHasher;
 use std::any::Any;
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 pub type Json = serde_json::Value;
 
+/// The tag comes first, and everything up to `Dur` owns nothing, which is
+/// what lets the machine overwrite a number without asking what it was.
 #[derive(Clone)]
+#[repr(u8)]
 pub enum Value {
     Nil,
     Missing,
@@ -30,9 +36,16 @@ pub enum Value {
     Table(Rc<RefCell<Table>>),
     Col(Rc<Col>),
     Native(Rc<Native>),
-    /// A closure, stream, module, layer, database handle or image. Anything
-    /// the hot path never has to look inside.
+    /// A stream, module, layer, database handle or image. Anything the hot
+    /// path never has to look inside.
     Object(Rc<Box<dyn Object>>),
+    Fn(Rc<Closure>),
+    Builtin(&'static Builtin),
+    /// The box behind a variable that a closure captures and somebody
+    /// assigns. Only registers hold one, never a program.
+    Cell(Rc<RefCell<Value>>),
+    /// No binding, as against a binding whose value is nil.
+    Unset,
 }
 
 /// Immutable text that knows whether a character is a byte, so indexing a
@@ -152,13 +165,28 @@ impl From<Vec<Value>> for List {
 
 /// Field names, shared by every record built at one place in a program.
 #[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Shape {
     pub names: Vec<Rc<str>>,
 }
 
 impl Shape {
+    /// The one shape with these names in this order. Field access caches a
+    /// shape by address, so equal shapes have to be the same shape.
     pub fn new<S: AsRef<str>>(names: &[S]) -> Rc<Shape> {
-        Rc::new(Shape { names: names.iter().map(|n| Rc::from(n.as_ref())).collect() })
+        thread_local! {
+            static SHAPES: RefCell<HashMap<Vec<Rc<str>>, Rc<Shape>>> = RefCell::new(HashMap::new());
+        }
+        let names: Vec<Rc<str>> = names.iter().map(|n| Rc::from(n.as_ref())).collect();
+        SHAPES.with(|shapes| {
+            let mut shapes = shapes.borrow_mut();
+            if let Some(shape) = shapes.get(&names) {
+                return shape.clone();
+            }
+            let shape = Rc::new(Shape { names: names.clone() });
+            shapes.insert(names, shape.clone());
+            shape
+        })
     }
 
     pub fn index(&self, name: &str) -> Option<usize> {
@@ -238,6 +266,121 @@ pub enum Col {
     Any(Rc<Vec<Value>>),
 }
 
+impl From<Vec<Value>> for Col {
+    fn from(v: Vec<Value>) -> Self {
+        match v.first() {
+            Some(Value::Num(_)) if v.iter().all(|x| matches!(x, Value::Num(_))) => {
+                Col::Num(Rc::new(v.iter().filter_map(|x| x.as_num().ok()).collect()))
+            }
+            Some(Value::Bool(_)) if v.iter().all(|x| matches!(x, Value::Bool(_))) => {
+                Col::Bool(Rc::new(v.iter().map(|x| matches!(x, Value::Bool(true))).collect()))
+            }
+            Some(Value::Str(_)) if v.iter().all(|x| matches!(x, Value::Str(_))) => {
+                let strs = v.into_iter().filter_map(|x| if let Value::Str(s) = x { Some(s) } else { None });
+                Col::Str(Rc::new(strs.collect()))
+            }
+            _ => Col::Any(Rc::new(v)),
+        }
+    }
+}
+
+impl Col {
+    pub fn len(&self) -> usize {
+        match self {
+            Col::Num(v) => v.len(),
+            Col::Bool(v) => v.len(),
+            Col::Str(v) => v.len(),
+            Col::Any(v) => v.len(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The value at a position already known to be inside.
+    pub fn at(&self, i: usize) -> Value {
+        match self {
+            Col::Num(v) => Value::Num(v[i]),
+            Col::Bool(v) => Value::Bool(v[i]),
+            Col::Str(v) => Value::Str(v[i].clone()),
+            Col::Any(v) => v[i].clone(),
+        }
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = Value> + '_ {
+        (0..self.len()).map(|i| self.at(i))
+    }
+
+    /// Room for any kind of value, for a write the packed form cannot take.
+    fn boxed(&mut self) -> &mut Vec<Value> {
+        if !matches!(self, Col::Any(_)) {
+            *self = Col::Any(Rc::new(self.iter().collect()));
+        }
+        let Col::Any(v) = self else { unreachable!("the buffer was just unpacked") };
+        Rc::make_mut(v)
+    }
+
+    pub fn put(&mut self, i: usize, value: Value) {
+        match (&mut *self, value) {
+            (Col::Num(v), Value::Num(n)) => Rc::make_mut(v)[i] = n,
+            (Col::Bool(v), Value::Bool(b)) => Rc::make_mut(v)[i] = b,
+            (Col::Str(v), Value::Str(s)) => Rc::make_mut(v)[i] = s,
+            (_, value) => self.boxed()[i] = value,
+        }
+    }
+
+    pub fn push(&mut self, value: Value) {
+        if self.is_empty() {
+            *self = Col::from(vec![value]);
+            return;
+        }
+        match (&mut *self, value) {
+            (Col::Num(v), Value::Num(n)) => Rc::make_mut(v).push(n),
+            (Col::Bool(v), Value::Bool(b)) => Rc::make_mut(v).push(b),
+            (Col::Str(v), Value::Str(s)) => Rc::make_mut(v).push(s),
+            (_, value) => self.boxed().push(value),
+        }
+    }
+
+    pub fn range(&self, a: usize, b: usize) -> Col {
+        match self {
+            Col::Num(v) => Col::Num(Rc::new(v[a..b].to_vec())),
+            Col::Bool(v) => Col::Bool(Rc::new(v[a..b].to_vec())),
+            Col::Str(v) => Col::Str(Rc::new(v[a..b].to_vec())),
+            Col::Any(v) => Col::Any(Rc::new(v[a..b].to_vec())),
+        }
+    }
+
+    pub fn gather(&self, spots: &[usize]) -> Col {
+        match self {
+            Col::Num(v) => Col::Num(Rc::new(spots.iter().map(|&i| v[i]).collect())),
+            Col::Bool(v) => Col::Bool(Rc::new(spots.iter().map(|&i| v[i]).collect())),
+            Col::Str(v) => Col::Str(Rc::new(spots.iter().map(|&i| v[i].clone()).collect())),
+            Col::Any(v) => Col::Any(Rc::new(spots.iter().map(|&i| v[i].clone()).collect())),
+        }
+    }
+}
+
+impl Table {
+    pub fn len(&self) -> usize {
+        self.cols.first().map_or(0, Col::len)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Row `i` as a record of its own.
+    pub fn row(&self, i: usize) -> Value {
+        Value::record(&self.shape, self.cols.iter().map(|c| c.at(i)).collect())
+    }
+
+    pub fn each_col(&self, f: impl Fn(&Col) -> Col) -> Table {
+        Table { shape: self.shape.clone(), cols: self.cols.iter().map(f).collect() }
+    }
+}
+
 pub struct Table {
     pub shape: Rc<Shape>,
     /// One per name in the shape, all of one length.
@@ -255,10 +398,28 @@ pub struct Dist {
     pub via: Option<Rc<str>>,
 }
 
+#[derive(Clone)]
 pub enum DistSamples {
     Num(Rc<Vec<f64>>),
     Bool(Rc<Vec<bool>>),
     Any(Rc<Vec<Value>>),
+    /// Not drawn yet. The first use draws, so a seeded program's numbers
+    /// depend on the order it uses its distributions in.
+    /// `Host::draw` gives one of the other three.
+    Later(Rc<Later>),
+}
+
+pub struct Later {
+    pub sampler: Sampler,
+    pub done: OnceCell<DistSamples>,
+}
+
+pub enum Sampler {
+    Gauss(f64, f64),
+    Uniform(f64, f64),
+    LogNormal(f64, f64),
+    Bernoulli(f64),
+    Choice(Vec<Value>),
 }
 
 pub struct Native {
@@ -282,6 +443,11 @@ pub trait Object: Any {
 
     fn method(&self, _host: &mut dyn Host, name: &str, _args: &[Value]) -> Result<Value> {
         Err(Error::new(format!("{} has no method '{name}'", self.present()), 0))
+    }
+
+    /// Equality with another object. Identity is tried first.
+    fn equals(&self, _other: &dyn Object) -> bool {
+        false
     }
 
     fn as_any(&self) -> &dyn Any;
@@ -377,3 +543,37 @@ impl Value {
 }
 
 const _: () = assert!(std::mem::size_of::<Value>() == 16);
+
+impl Sampler {
+    /// `n` samples from a source of numbers in [0, 1).
+    pub fn draw(&self, n: usize, random: &mut dyn FnMut() -> f64) -> DistSamples {
+        let mut normal = |mu: f64, sigma: f64| {
+            let angle = random() * std::f64::consts::TAU;
+            mu + sigma * angle.cos() * (-2.0 * (1.0 - random()).ln()).sqrt()
+        };
+        match *self {
+            Sampler::Gauss(mu, sigma) => DistSamples::Num(Rc::new((0..n).map(|_| normal(mu, sigma)).collect())),
+            Sampler::LogNormal(mu, sigma) => {
+                DistSamples::Num(Rc::new((0..n).map(|_| normal(mu, sigma).exp()).collect()))
+            }
+            Sampler::Uniform(a, b) => DistSamples::Num(Rc::new((0..n).map(|_| a + (b - a) * random()).collect())),
+            Sampler::Bernoulli(p) => DistSamples::Bool(Rc::new((0..n).map(|_| random() < p).collect())),
+            Sampler::Choice(ref options) => {
+                let size = options.len();
+                let pick = |_| options[((random() * size as f64) as usize).min(size - 1)].clone();
+                DistSamples::from((0..n).map(pick).collect::<Vec<_>>())
+            }
+        }
+    }
+}
+
+impl From<Vec<Value>> for DistSamples {
+    fn from(v: Vec<Value>) -> Self {
+        match Col::from(v) {
+            Col::Num(v) => DistSamples::Num(v),
+            Col::Bool(v) => DistSamples::Bool(v),
+            Col::Str(v) => DistSamples::Any(Rc::new(v.iter().cloned().map(Value::Str).collect())),
+            Col::Any(v) => DistSamples::Any(v),
+        }
+    }
+}

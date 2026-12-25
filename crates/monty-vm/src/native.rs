@@ -1,5 +1,6 @@
 //! The boundary a package written in Rust sits behind.
 
+use crate::value::{Dist, DistSamples};
 use crate::{Result, Value};
 
 /// What a native function may ask of the machine that called it.
@@ -12,6 +13,21 @@ pub trait Host {
     fn samples(&self) -> usize;
     /// Writes to the program's standard output.
     fn print(&mut self, text: &str);
+    /// The next element of a stream, or None at its end.
+    fn next(&mut self, _stream: &Value) -> Result<Option<Value>> {
+        Err(crate::Error::new("this host has no streams", 0))
+    }
+    /// A distribution's samples, drawn now if nothing has used them yet.
+    /// Never `DistSamples::Later`.
+    fn draw(&mut self, d: &Dist) -> DistSamples {
+        match &d.samples {
+            DistSamples::Later(later) => {
+                let n = self.samples();
+                later.done.get_or_init(|| later.sampler.draw(n, &mut || self.random())).clone()
+            }
+            drawn => drawn.clone(),
+        }
+    }
 }
 
 /// Arguments arrive in declaration order with defaults filled in, already

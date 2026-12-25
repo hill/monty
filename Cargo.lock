@@ -891,7 +891,9 @@ dependencies = [
  "libc",
  "monty-check",
  "monty-derive",
+ "monty-std",
  "monty-syntax",
+ "monty-vm",
  "serde_json",
 ]
 
@@ -917,6 +919,7 @@ dependencies = [
  "monty-vm",
  "rayon",
  "rusqlite",
+ "rustc-hash",
  "serde_json",
  "sha1",
  "sha2 0.11.3",
@@ -937,6 +940,8 @@ dependencies = [
  "indexmap",
  "libc",
  "monty-check",
+ "monty-derive",
+ "monty-std",
  "monty-syntax",
  "rustc-hash",
  "serde_json",

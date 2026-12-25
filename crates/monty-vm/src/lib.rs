@@ -1,7 +1,32 @@
 //! Values, and the machine that runs a checked program.
 
+mod builtins;
+mod code;
+mod compile;
+mod convert;
+mod dist;
+mod foreign;
+mod host;
+mod json;
+mod machine;
+mod media;
+mod methods;
+mod module;
 pub mod native;
+mod ops;
+mod present;
+mod program;
+mod rng;
+mod service;
+mod stream;
+mod sym;
+pub mod text;
+mod types;
 pub mod value;
+
+pub use machine::{interrupt, Machine};
+pub use program::{Cases, Program, Stop, Test};
+pub use stream::Stream;
 
 pub use monty_syntax::{Error, Result};
 pub use value::Value;

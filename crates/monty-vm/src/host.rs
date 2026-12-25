@@ -1,0 +1,423 @@
+//! What answers a host service when nothing is provided: files, the
+//! network, the clock and the process.
+
+use crate::builtins::Builtin;
+use crate::machine::check_interrupt;
+use crate::native::{Host, NativeFn};
+use crate::ops::seconds;
+use crate::stream::{pause, Stream};
+use crate::text::duration;
+use crate::value::{Object, Shape};
+use crate::{Error, Result, Value};
+use std::any::Any;
+use std::cell::RefCell;
+use std::collections::HashSet;
+use std::io::{BufRead, Read, Seek, SeekFrom, Write};
+use std::net::{TcpListener, TcpStream, ToSocketAddrs};
+use std::os::fd::{AsRawFd, RawFd};
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+fn err<T>(message: impl Into<String>) -> Result<T> {
+    Err(Error::new(message, 0))
+}
+
+/// Files in memory, written in monty so that it is a layer like any other.
+pub const SOURCE: &str = r#"
+native fn glob(pattern: str, paths: str[]) -> str[]
+native fn bytes(text: str) -> num[]
+
+fn text_of(held: Map[str, str], path: str) -> str {
+  if not held.has(path) {
+    fail("no such file: ${path}")
+  }
+  return held[path]
+}
+
+layer Memory(held: Map[str, str]): Fs {
+  fn read(path: str) -> str => text_of(held, path)
+  fn read_bytes(path: str) -> num[] => bytes(text_of(held, path))
+  fn write(path: str, text: str) -> nil {
+    held[path] = text
+  }
+  fn exists(path: str) -> bool => held.has(path)
+  fn files(pattern: str) -> str[] => glob(pattern, held.keys())
+}
+"#;
+
+const MATCH: glob::MatchOptions = glob::MatchOptions {
+    case_sensitive: true,
+    require_literal_separator: true,
+    require_literal_leading_dot: true,
+};
+
+fn pattern(text: &str) -> Result<glob::Pattern> {
+    glob::Pattern::new(text).map_err(|e| Error::new(format!("bad file pattern: {e}"), 0))
+}
+
+pub static NATIVES: &[(&str, NativeFn)] = &[
+    ("glob", |_, a| {
+        let p = pattern(a[0].as_str()?)?;
+        let mut paths = a[1].to_values()?;
+        paths.retain(|v| v.as_str().is_ok_and(|s| p.matches_with(s, MATCH)));
+        paths.sort_by(|a, b| a.as_str().unwrap_or("").cmp(b.as_str().unwrap_or("")));
+        Ok(Value::list(paths))
+    }),
+    ("bytes", |_, a| Ok(Value::nums(a[0].as_str()?.bytes().map(f64::from).collect()))),
+];
+
+static OPS: &[(&str, Builtin)] = &[
+    ("Fs", Builtin::new("read", "path", |_, a| {
+        let path = a[0].as_str()?;
+        let text =
+            String::from_utf8(load(path)?).map_err(|_| Error::new(format!("{path} is not UTF-8 text"), 0))?;
+        // Every line ends one way inside a program, whoever wrote the file.
+        Ok(Value::str(if text.contains('\r') { text.replace("\r\n", "\n").replace('\r', "\n") } else { text }))
+    })),
+    ("Fs", Builtin::new("read_bytes", "path", |_, a| {
+        Ok(Value::nums(load(a[0].as_str()?)?.into_iter().map(f64::from).collect()))
+    })),
+    ("Fs", Builtin::new("write", "path text", |_, a| {
+        let path = a[0].as_str()?;
+        match std::fs::write(expand(path), a[1].as_str()?) {
+            Ok(()) => Ok(Value::Nil),
+            Err(e) => err(format!("could not write {path}: {}", reason(&e))),
+        }
+    })),
+    ("Fs", Builtin::new("exists", "path", |_, a| Ok(Value::Bool(expand(a[0].as_str()?).exists())))),
+    ("Fs", Builtin::new("files", "pattern", |_, a| {
+        Ok(Value::list(files(a[0].as_str()?)?.into_iter().map(Value::str).collect()))
+    })),
+    ("Net", Builtin::new("connect", "host port timeout? tls?", |_, a| connect(a))),
+    ("Net", Builtin::new("serve", "port", |_, a| serve(&a[0]))),
+    ("Model", Builtin::new("ask", "question about", |_, _| {
+        Err(Error::new("this build of monty has no model to ask", 0).hint("provide a layer for Model"))
+    })),
+    ("Clock", Builtin::new("now", "", |_, _| {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+        Ok(Value::Num(now.as_secs_f64()))
+    })),
+    ("Clock", Builtin::new("sleep", "time", |_, a| {
+        pause(seconds(&a[0]).unwrap_or(0.0))?;
+        Ok(Value::Nil)
+    })),
+    ("Proc", Builtin::new("args", "", |m, _| {
+        Ok(Value::list(m.args.iter().map(|a| Value::str(a.as_str())).collect()))
+    })),
+    ("Proc", Builtin::new("env", "name", |_, a| Ok(Value::opt(std::env::var(a[0].as_str()?).ok().map(Value::str))))),
+    ("Proc", Builtin::new("sh", "command", |_, a| {
+        let out = std::process::Command::new("sh")
+            .args(["-c", a[0].as_str()?])
+            .output()
+            .map_err(|e| Error::new(format!("could not start a shell: {}", reason(&e)), 0))?;
+        let text = |b: &[u8]| Value::str(String::from_utf8_lossy(b).into_owned());
+        let code = Value::Num(out.status.code().unwrap_or(-1).into());
+        Ok(Value::record(&Shape::new(&["code", "out", "err"]), vec![code, text(&out.stdout), text(&out.stderr)]))
+    })),
+    ("Random", Builtin::new("next", "", |m, _| Ok(Value::Num(m.rng.random())))),
+];
+
+pub fn op(service: &str, name: &str) -> Option<&'static Builtin> {
+    OPS.iter().find(|(s, b)| *s == service && b.name == name).map(|(_, b)| b)
+}
+
+pub fn is_service(name: &str) -> bool {
+    OPS.iter().any(|(s, _)| *s == name)
+}
+
+// ---- files -----------------------------------------------------------
+
+/// An operating system's reason, without the number it adds.
+fn reason(e: &std::io::Error) -> String {
+    e.to_string().split(" (os error").next().unwrap_or_default().to_lowercase()
+}
+
+fn expand(path: &str) -> PathBuf {
+    match (path.strip_prefix('~'), std::env::var_os("HOME")) {
+        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => {
+            PathBuf::from(home).join(rest.trim_start_matches('/'))
+        }
+        _ => path.into(),
+    }
+}
+
+fn load(path: &str) -> Result<Vec<u8>> {
+    std::fs::read(expand(path)).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => Error::new(format!("no such file: {path}"), 0),
+        _ => Error::new(format!("could not read {path}: {}", reason(&e)), 0),
+    })
+}
+
+fn files(text: &str) -> Result<Vec<String>> {
+    let found = glob::glob_with(text, MATCH).map_err(|e| Error::new(format!("bad file pattern: {e}"), 0))?;
+    let mut out: Vec<String> = found.flatten().map(|p| p.to_string_lossy().into_owned()).collect();
+    // The walk drops a leading ./ that the author wrote.
+    if text.starts_with("./") {
+        out.iter_mut().filter(|p| !p.starts_with("./")).for_each(|p| p.insert_str(0, "./"));
+    }
+    out.sort();
+    Ok(out)
+}
+
+pub fn stdin() -> Value {
+    Value::object(Stream::new("stdin", |_| {
+        let mut line = String::new();
+        match std::io::stdin().lock().read_line(&mut line) {
+            Ok(0) => Ok(None),
+            Ok(_) => Ok(Some(Value::str(line.trim_end_matches(['\r', '\n'])))),
+            Err(e) => {
+                check_interrupt()?;
+                err(format!("could not read standard input: {}", reason(&e)))
+            }
+        }
+    }))
+}
+
+/// Lines added to a file from now on.
+pub fn tail(path: &str) -> Result<Value> {
+    let at = expand(path);
+    if !at.exists() {
+        return err(format!("no such file: {path}"));
+    }
+    let name = at.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let broken = |e: std::io::Error| Error::new(format!("could not follow the file: {}", reason(&e)), 0);
+    let mut file = None;
+    let mut line = vec![];
+    Ok(Value::object(Stream::new(format!("tail {name}"), move |_| {
+        if file.is_none() {
+            let mut f = std::fs::File::open(&at).map_err(broken)?;
+            f.seek(SeekFrom::End(0)).map_err(broken)?;
+            file = Some(std::io::BufReader::new(f));
+        }
+        let Some(f) = &mut file else { return Ok(None) };
+        loop {
+            f.read_until(b'\n', &mut line).map_err(broken)?;
+            if line.last() == Some(&b'\n') {
+                let whole = String::from_utf8_lossy(&line).into_owned();
+                line.clear();
+                return Ok(Some(Value::str(whole.trim_end_matches(['\r', '\n']))));
+            }
+            pause(0.2)?;
+        }
+    })))
+}
+
+/// Each path that starts to match a pattern, those already there first.
+pub fn watch(text: &str) -> Value {
+    let text = text.to_string();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut ready: Vec<String> = vec![];
+    Value::object(Stream::new(format!("watch {text}"), move |_| loop {
+        if let Some(path) = ready.pop() {
+            return Ok(Some(Value::str(path)));
+        }
+        ready = files(&text)?.into_iter().filter(|p| seen.insert(p.clone())).collect();
+        ready.reverse();
+        if ready.is_empty() {
+            pause(0.5)?;
+        }
+    }))
+}
+
+// ---- sockets ---------------------------------------------------------
+
+/// One conversation. Every reader shares one buffer, so a program can read a
+/// header line, then a counted body, then lines again.
+struct Socket(Rc<RefCell<Wire>>);
+
+struct Wire {
+    stream: Option<TcpStream>,
+    label: String,
+    /// How long a read waits before it fails.
+    patience: Option<f64>,
+    waiting: Vec<u8>,
+    /// The start of a character whose other bytes have not arrived.
+    partial: Vec<u8>,
+}
+
+/// Waits until a descriptor has something to read, looking up now and then
+/// for an interrupt. False once the time is over.
+fn ready(fd: RawFd, patience: Option<f64>) -> Result<bool> {
+    let end = patience.map(|s| Instant::now() + Duration::from_secs_f64(s.clamp(0.0, 1e9)));
+    loop {
+        check_interrupt()?;
+        let left = end.map_or(100, |e| e.saturating_duration_since(Instant::now()).as_millis().min(100) as i32);
+        let mut poll = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+        // Safety: one valid pollfd, and the count says one.
+        if unsafe { libc::poll(&mut poll, 1, left) } > 0 {
+            return Ok(true);
+        }
+        if end.is_some_and(|e| Instant::now() >= e) {
+            return Ok(false);
+        }
+    }
+}
+
+fn port(v: &Value) -> Result<u16> {
+    match v {
+        Value::Num(n) if n.fract() == 0.0 && (0.0..=65535.0).contains(n) => Ok(*n as u16),
+        _ => err("a port is a whole number from 0 to 65535"),
+    }
+}
+
+fn connect(a: &[Value]) -> Result<Value> {
+    let (host, port) = (a[0].as_str()?, port(&a[1])?);
+    let wait = seconds(&a[2]).unwrap_or(30.0);
+    let label = format!("{host}:{port}");
+    if matches!(a[3], Value::Bool(true)) {
+        return Err(Error::new("a TLS socket is not available in this build of monty", 0)
+            .hint("the http package speaks https"));
+    }
+    let fail = |e: std::io::Error| Error::new(format!("could not connect to {label}: {}", reason(&e)), 0);
+    let mut last = std::io::Error::other("the name has no address");
+    for at in (host, port).to_socket_addrs().map_err(fail)? {
+        match TcpStream::connect_timeout(&at, Duration::from_secs_f64(wait.clamp(0.001, 1e9))) {
+            Ok(stream) => return Ok(socket(stream, label, Some(wait))),
+            Err(e) => last = e,
+        }
+    }
+    Err(fail(last))
+}
+
+fn socket(stream: TcpStream, label: String, patience: Option<f64>) -> Value {
+    let wire = Wire { stream: Some(stream), label, patience, waiting: vec![], partial: vec![] };
+    Value::object(Socket(Rc::new(RefCell::new(wire))))
+}
+
+fn serve(v: &Value) -> Result<Value> {
+    let port = port(v)?;
+    // This machine only. Opening a port to the world is a proxy's work.
+    let listener = TcpListener::bind(("127.0.0.1", port))
+        .map_err(|e| Error::new(format!("could not serve on port {port}: {}", reason(&e)), 0))?;
+    Ok(Value::object(Stream::new(format!("serve {port}"), move |_| {
+        ready(listener.as_raw_fd(), None)?;
+        match listener.accept() {
+            Ok((stream, from)) => Ok(Some(socket(stream, from.to_string(), None))),
+            Err(e) => err(format!("could not accept a connection: {}", reason(&e))),
+        }
+    })))
+}
+
+impl Wire {
+    fn send(&mut self, bytes: &[u8]) -> Result<Value> {
+        let Some(stream) = &mut self.stream else { return err("the socket is closed") };
+        match stream.write_all(bytes) {
+            Ok(()) => Ok(Value::Nil),
+            Err(e) => err(format!("send to {} failed: {}", self.label, reason(&e))),
+        }
+    }
+
+    /// Adds what has arrived to the buffer. False at the far end's close.
+    fn fill(&mut self) -> Result<bool> {
+        let Some(stream) = &mut self.stream else { return Ok(false) };
+        if !ready(stream.as_raw_fd(), self.patience)? {
+            return err(format!("{} sent nothing for {}", self.label, duration(self.patience.unwrap_or(0.0))));
+        }
+        let mut chunk = [0; 16384];
+        match stream.read(&mut chunk) {
+            Ok(n) => {
+                self.waiting.extend(&chunk[..n]);
+                Ok(n > 0)
+            }
+            Err(e) => err(format!("read from {} failed: {}", self.label, reason(&e))),
+        }
+    }
+
+    fn exactly(&mut self, n: usize) -> Result<Vec<u8>> {
+        while self.waiting.len() < n {
+            if !self.fill()? {
+                return err(format!("{} closed after {} of {n} bytes", self.label, self.waiting.len()));
+            }
+        }
+        Ok(self.waiting.drain(..n).collect())
+    }
+
+    fn line(&mut self) -> Result<Option<Value>> {
+        let mut looked = 0;
+        loop {
+            if let Some(at) = self.waiting[looked..].iter().position(|b| *b == b'\n') {
+                let mut line: Vec<u8> = self.waiting.drain(..=looked + at).collect();
+                while matches!(line.last(), Some(b'\n' | b'\r')) {
+                    line.pop();
+                }
+                return Ok(Some(self.decode(line)));
+            }
+            looked = self.waiting.len();
+            if !self.fill()? {
+                if self.waiting.is_empty() {
+                    return Ok(None);
+                }
+                let rest = std::mem::take(&mut self.waiting);
+                return Ok(Some(self.decode(rest)));
+            }
+        }
+    }
+
+    fn decode(&mut self, bytes: Vec<u8>) -> Value {
+        let mut all = std::mem::take(&mut self.partial);
+        all.extend(bytes);
+        let lead = (1..=all.len().min(3)).map(|back| all.len() - back).find(|at| all[*at] >= 0xc0);
+        if let Some(at) = lead {
+            if std::str::from_utf8(&all[at..]).is_err_and(|e| e.error_len().is_none()) {
+                self.partial = all.split_off(at);
+            }
+        }
+        Value::str(String::from_utf8_lossy(&all).into_owned())
+    }
+}
+
+impl Object for Socket {
+    fn type_name(&self) -> &str {
+        "Socket"
+    }
+
+    fn present(&self) -> String {
+        format!("<socket {}>", self.0.borrow().label)
+    }
+
+    fn method(&self, _: &mut dyn Host, name: &str, args: &[Value]) -> Result<Value> {
+        let mut wire = self.0.borrow_mut();
+        match (name, args) {
+            ("send", [text]) => wire.send(text.as_str()?.as_bytes()),
+            ("send_raw", [bytes]) => {
+                let byte = |n: f64| (0.0..256.0).contains(&n).then_some(n as u8);
+                match bytes.to_nums()?.into_iter().map(byte).collect::<Option<Vec<u8>>>() {
+                    Some(bytes) => wire.send(&bytes),
+                    None => err("send_raw wants numbers from 0 to 255"),
+                }
+            }
+            ("read", [n]) => {
+                let bytes = wire.exactly(n.as_count("read's count")?)?;
+                Ok(wire.decode(bytes))
+            }
+            ("read_raw", [n]) => {
+                let bytes = wire.exactly(n.as_count("read_raw's count")?)?;
+                Ok(Value::nums(bytes.into_iter().map(f64::from).collect()))
+            }
+            ("read_line", []) => Ok(Value::opt(wire.line()?)),
+            ("read_all", []) => {
+                while wire.fill()? {}
+                let all = std::mem::take(&mut wire.waiting);
+                Ok(wire.decode(all))
+            }
+            ("lines", [] | [_]) => {
+                let (inner, idle) = (self.0.clone(), args.first().and_then(seconds));
+                Ok(Value::object(Stream::new(format!("lines {}", wire.label), move |_| {
+                    let mut wire = inner.borrow_mut();
+                    wire.patience = idle;
+                    wire.line()
+                })))
+            }
+            ("close", []) => {
+                wire.stream = None;
+                Ok(Value::Nil)
+            }
+            _ => err(format!("<socket {}> has no method '{name}'", wire.label)),
+        }
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}

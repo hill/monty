@@ -6,7 +6,16 @@ edition.workspace = true
 [dependencies]
 monty-syntax.workspace = true
 monty-check.workspace = true
+monty-derive.workspace = true
 rustc-hash = "2"
 indexmap = "2"
 serde_json = { version = "1", features = ["preserve_order"] }
-regex = "1"
+fancy-regex = "0.14"
+smallvec = "1"
+sha2 = "0.10"
+stacker = "0.1"
+glob = "0.3"
+libc = "0.2"
+
+[dev-dependencies]
+monty-std.workspace = true
