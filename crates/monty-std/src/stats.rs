@@ -1,0 +1,858 @@
+//! The native half of `stats`: arguments in, checked, and records out. The
+//! submodules hold the mathematics and know nothing of monty values.
+
+pub mod cluster;
+pub mod describe;
+pub mod dist;
+pub mod hypothesis;
+pub mod regression;
+pub mod resample;
+
+use dist::{Tails, Urn};
+use monty_vm::native::{Host, NativeFn, Package};
+use monty_vm::value::{Col, DistSamples, Dist, Shape};
+use monty_vm::{Error, Result, Value};
+use regression::{Cox, Design, Family, Glm, Linear, Term};
+use std::rc::Rc;
+
+pub fn fail<T>(message: impl Into<String>) -> Result<T> {
+    Err(Error::new(message, 0))
+}
+
+pub fn need(xs: &[f64], least: usize, what: &str) -> Result<()> {
+    if xs.len() >= least {
+        Ok(())
+    } else {
+        fail(format!("{what} needs at least {least} number{}, and got {}", if least == 1 { "" } else { "s" }, xs.len()))
+    }
+}
+
+/// A quantity in units a reader knows, with its interval.
+pub struct Estimate {
+    pub what: &'static str,
+    pub value: f64,
+    pub low: f64,
+    pub high: f64,
+    pub level: f64,
+}
+
+impl Estimate {
+    pub fn new(what: &'static str, value: f64, low: f64, high: f64, level: f64) -> Self {
+        Estimate { what, value, low, high, level }
+    }
+
+    fn value(&self) -> Value {
+        record(
+            &["what", "value", "low", "high", "level"],
+            vec![Value::str(self.what), num(self.value), num(self.low), num(self.high), num(self.level)],
+        )
+    }
+}
+
+pub struct Test {
+    pub name: &'static str,
+    pub statistic: f64,
+    pub df: Option<f64>,
+    pub p: f64,
+    pub effect: Estimate,
+    /// The effect without units, where the effect itself has them.
+    pub standard: Option<f64>,
+}
+
+impl Test {
+    fn value(&self) -> Value {
+        record(
+            &["name", "statistic", "df", "p", "effect", "standard"],
+            vec![
+                Value::str(self.name),
+                num(self.statistic),
+                opt(self.df),
+                num(self.p),
+                self.effect.value(),
+                opt(self.standard),
+            ],
+        )
+    }
+}
+
+pub fn record(names: &[&str], values: Vec<Value>) -> Value {
+    Value::record(&Shape::new(names), values)
+}
+
+fn num(x: f64) -> Value {
+    Value::Num(x)
+}
+
+fn opt(x: Option<f64>) -> Value {
+    Value::opt(x.map(Value::Num))
+}
+
+fn grid(rows: Vec<Vec<f64>>) -> Value {
+    Value::list(rows.into_iter().map(Value::nums).collect())
+}
+
+// ── arguments ──────────────────────────────────────────────────────────
+
+/// Numbers that are all finite.
+pub fn nums(v: &Value) -> Result<Vec<f64>> {
+    let xs = v.to_nums()?;
+    match xs.iter().position(|x| !x.is_finite()) {
+        Some(i) => fail(format!("the number at {i} is not finite")),
+        None => Ok(xs),
+    }
+}
+
+fn sample(v: &Value, least: usize, what: &str) -> Result<Vec<f64>> {
+    let xs = nums(v)?;
+    need(&xs, least, what)?;
+    Ok(xs)
+}
+
+pub fn elements(v: &Value) -> Result<Vec<Value>> {
+    match v {
+        Value::Col(c) => Ok(match &**c {
+            Col::Num(v) => v.iter().map(|x| Value::Num(*x)).collect(),
+            Col::Bool(v) => v.iter().map(|x| Value::Bool(*x)).collect(),
+            Col::Str(v) => v.iter().map(|x| Value::Str(x.clone())).collect(),
+            Col::Any(v) => v.to_vec(),
+        }),
+        _ => v.to_values(),
+    }
+}
+
+fn bools(v: &Value) -> Result<Vec<bool>> {
+    elements(v)?.iter().map(Value::as_bool).collect()
+}
+
+/// Rows of one length, as clustering and components want them.
+pub fn table(v: &Value, what: &str) -> Result<Vec<Vec<f64>>> {
+    let rows = elements(v)?.iter().map(nums).collect::<Result<Vec<_>>>()?;
+    let width = rows.first().map_or(0, Vec::len);
+    if width == 0 {
+        return fail(format!("{what} needs at least one row and one column"));
+    }
+    match rows.iter().position(|r| r.len() != width) {
+        Some(i) => fail(format!("{what} wants rows of one length, and row {i} has {} where row 0 has {width}", rows[i].len())),
+        None => Ok(rows),
+    }
+}
+
+fn level(v: &Value) -> Result<f64> {
+    let l = v.as_num()?;
+    if l > 0.0 && l < 1.0 { Ok(l) } else { fail(format!("a confidence level lies between 0 and 1, not {l}")) }
+}
+
+/// Lists by name, out of a record, a table or a map. A plain list of lists is
+/// named by position.
+fn named(v: &Value, what: &str) -> Result<Vec<(String, Value)>> {
+    match v {
+        Value::Record(r) => {
+            Ok(r.shape.names.iter().map(|n| n.to_string()).zip(r.values.borrow().iter().cloned()).collect())
+        }
+        Value::Table(t) => {
+            let t = t.borrow();
+            Ok(t.shape
+                .names
+                .iter()
+                .zip(&t.cols)
+                .map(|(n, c)| (n.to_string(), Value::Col(Rc::new(c.clone()))))
+                .collect())
+        }
+        Value::Map(m) => {
+            m.borrow().iter().map(|(k, v)| Ok((k.0.as_str()?.to_string(), v.clone()))).collect::<Result<Vec<_>>>()
+        }
+        Value::List(_) => Ok(v.to_values()?.into_iter().enumerate().map(|(i, v)| (i.to_string(), v)).collect()),
+        _ => Err(Error::new(format!("{what} wants lists by name"), 0).hint("{dose: [1, 2, 4], age: [30, 41, 28]}")),
+    }
+}
+
+pub fn groups(v: &Value, what: &str) -> Result<(Vec<String>, Vec<Vec<f64>>)> {
+    let mut names = Vec::new();
+    let mut lists = Vec::new();
+    for (name, list) in named(v, what)? {
+        lists.push(nums(&list).map_err(|e| Error::new(format!("group '{name}': {}", e.message), 0))?);
+        names.push(name);
+    }
+    Ok((names, lists))
+}
+
+/// The numeric columns a named predictor stands for. A bool is 0 or 1. A
+/// category becomes one column for each level after the first in sorted
+/// order, so every coefficient reads against that first level.
+fn predictor(name: &str, v: &Value) -> Result<Vec<(String, Vec<f64>)>> {
+    let bad = |why: String| fail(format!("predictor '{name}' {why}"));
+    let Ok(items) = elements(v) else {
+        return bad("is not a list".into());
+    };
+    let mut numbers = Vec::with_capacity(items.len());
+    let mut words = Vec::new();
+    for (i, item) in items.iter().enumerate() {
+        match item {
+            Value::Num(x) if x.is_finite() => numbers.push(*x),
+            Value::Num(_) => return bad(format!("holds a number that is not finite, at {i}")),
+            Value::Bool(b) => numbers.push(f64::from(*b)),
+            Value::Str(s) => words.push(s.as_str().to_string()),
+            Value::Missing => return bad(format!("is missing at {i}")),
+            _ => return bad("wants numbers, bools or strings".into()),
+        }
+    }
+    if words.is_empty() {
+        return Ok(vec![(name.to_string(), numbers)]);
+    }
+    let mut levels = words.clone();
+    levels.sort_unstable();
+    levels.dedup();
+    if levels.len() < 2 {
+        return bad(format!("has one level, '{}', so it explains nothing", levels[0]));
+    }
+    Ok(levels[1..]
+        .iter()
+        .map(|l| (format!("{name}[{l}]"), words.iter().map(|w| f64::from(w == l)).collect()))
+        .collect())
+}
+
+fn design(v: &Value, n: usize, intercept: bool) -> Result<Design> {
+    let mut columns = Vec::new();
+    for (name, list) in named(v, "a model")? {
+        columns.extend(predictor(&name, &list)?);
+    }
+    Design::new(columns, n, intercept)
+}
+
+/// The log of the exposure of each row, or zeros when none was given.
+fn offset(v: &Value, n: usize) -> Result<Vec<f64>> {
+    let xs = nums(v)?;
+    if xs.is_empty() {
+        return Ok(vec![0.0; n]);
+    }
+    if xs.len() != n {
+        return fail(format!("there are {} exposures for {n} outcomes", xs.len()));
+    }
+    if xs.iter().any(|x| *x <= 0.0) {
+        return fail("an exposure must be above 0");
+    }
+    Ok(xs.iter().map(|x| x.ln()).collect())
+}
+
+fn outcome_counts(v: &Value) -> Result<Vec<f64>> {
+    let y = sample(v, 1, "a model")?;
+    if y.iter().any(|x| *x < 0.0 || x.fract() != 0.0) {
+        return fail("a count model wants whole counts, 0 or more");
+    }
+    if y.iter().all(|x| *x == 0.0) {
+        return fail("every count is 0, so there is nothing to model");
+    }
+    Ok(y)
+}
+
+/// Times above 0 with whether each ended in an event.
+fn follow_up(time: &Value, event: &Value) -> Result<(Vec<f64>, Vec<bool>)> {
+    let (time, event) = (sample(time, 1, "a survival analysis")?, bools(event)?);
+    if time.len() != event.len() {
+        return fail(format!("there are {} times and {} events", time.len(), event.len()));
+    }
+    if time.iter().any(|t| *t < 0.0) {
+        return fail("a follow-up time cannot be below 0");
+    }
+    Ok((time, event))
+}
+
+// ── results ────────────────────────────────────────────────────────────
+
+fn terms(ts: &[Term]) -> Value {
+    let shape = Shape::new(&["name", "estimate", "se", "statistic", "p", "low", "high"]);
+    Value::list(
+        ts.iter()
+            .map(|t| {
+                Value::record(
+                    &shape,
+                    vec![
+                        Value::str(t.name.as_str()),
+                        num(t.estimate),
+                        num(t.se),
+                        num(t.statistic),
+                        num(t.p),
+                        num(t.low),
+                        num(t.high),
+                    ],
+                )
+            })
+            .collect(),
+    )
+}
+
+fn linear(m: Linear) -> Value {
+    let (f, p) = m.f.unzip();
+    record(
+        &[
+            "terms", "n", "df", "sigma", "r_squared", "adjusted_r_squared", "f", "p", "log_likelihood", "aic", "fitted",
+            "residuals",
+        ],
+        vec![
+            terms(&m.terms),
+            num(m.n as f64),
+            num(m.df),
+            num(m.sigma),
+            num(m.r_squared),
+            num(m.adjusted),
+            opt(f),
+            opt(p),
+            num(m.log_likelihood),
+            num(m.aic),
+            Value::nums(m.fitted),
+            Value::nums(m.residuals),
+        ],
+    )
+}
+
+fn generalised(m: Glm) -> Value {
+    record(
+        &[
+            "family", "terms", "n", "df", "deviance", "null_deviance", "log_likelihood", "aic", "dispersion", "fitted",
+        ],
+        vec![
+            Value::str(m.family),
+            terms(&m.terms),
+            num(m.n as f64),
+            num(m.df),
+            num(m.deviance),
+            num(m.null_deviance),
+            num(m.log_likelihood),
+            num(m.aic),
+            opt(m.dispersion),
+            Value::nums(m.fitted),
+        ],
+    )
+}
+
+fn hazards(m: Cox) -> Value {
+    let ratio = 2.0 * (m.log_likelihood - m.null_log_likelihood);
+    record(
+        &["terms", "n", "events", "log_likelihood", "statistic", "p", "concordance"],
+        vec![
+            terms(&m.terms),
+            num(m.n as f64),
+            num(m.events as f64),
+            num(m.log_likelihood),
+            num(ratio),
+            num(dist::chi_squared(ratio, m.terms.len() as f64).1),
+            num(m.concordance),
+        ],
+    )
+}
+
+// ── distributions ──────────────────────────────────────────────────────
+
+fn probability(p: f64) -> Result<f64> {
+    if (0.0..=1.0).contains(&p) { Ok(p) } else { fail(format!("a probability runs from 0 to 1, not {p}")) }
+}
+
+fn above_zero(x: f64, what: &str) -> Result<f64> {
+    if x > 0.0 { Ok(x) } else { fail(format!("{what} must be above 0, not {x}")) }
+}
+
+/// The parameters of one family of distributions, read and checked once for
+/// all three of its functions.
+#[derive(Clone, Copy)]
+enum Law {
+    Normal(f64, f64),
+    T(f64),
+    ChiSquared(f64),
+    F(f64, f64),
+    Beta(f64, f64),
+    Gamma(f64, f64),
+    Binomial(f64, f64),
+    Poisson(f64),
+    NegativeBinomial(f64, f64),
+    Hypergeometric(Urn),
+}
+
+type Reader = fn(&[Value]) -> Result<Law>;
+
+fn two(a: &[Value]) -> Result<(f64, f64)> {
+    Ok((a[0].as_num()?, a[1].as_num()?))
+}
+
+const NORMAL: Reader = |a| {
+    let (mean, sd) = two(a)?;
+    Ok(Law::Normal(mean, above_zero(sd, "the standard deviation")?))
+};
+const T: Reader = |a| Ok(Law::T(above_zero(a[0].as_num()?, "the degrees of freedom")?));
+const CHI_SQUARED: Reader = |a| Ok(Law::ChiSquared(above_zero(a[0].as_num()?, "the degrees of freedom")?));
+const F: Reader = |a| {
+    let (d1, d2) = two(a)?;
+    Ok(Law::F(above_zero(d1, "the degrees of freedom")?, above_zero(d2, "the degrees of freedom")?))
+};
+const BETA: Reader = |a| {
+    let (x, y) = two(a)?;
+    Ok(Law::Beta(above_zero(x, "the first shape")?, above_zero(y, "the second shape")?))
+};
+const GAMMA: Reader = |a| {
+    let (shape, rate) = two(a)?;
+    Ok(Law::Gamma(above_zero(shape, "the shape")?, above_zero(rate, "the rate")?))
+};
+const BINOMIAL: Reader = |a| Ok(Law::Binomial(a[0].as_count("the number of trials")? as f64, probability(a[1].as_num()?)?));
+const POISSON: Reader = |a| {
+    let mean = a[0].as_num()?;
+    if mean >= 0.0 && mean.is_finite() { Ok(Law::Poisson(mean)) } else { fail(format!("the mean must be 0 or more, not {mean}")) }
+};
+const NEGATIVE_BINOMIAL: Reader = |a| {
+    let (size, prob) = two(a)?;
+    Ok(Law::NegativeBinomial(above_zero(size, "the size")?, above_zero(probability(prob)?, "the probability")?))
+};
+const HYPERGEOMETRIC: Reader = |a| {
+    let population = a[0].as_count("the population")? as f64;
+    let successes = a[1].as_count("the number of successes")? as f64;
+    let draws = a[2].as_count("the number of draws")? as f64;
+    if successes > population || draws > population {
+        return fail(format!("the successes and the draws cannot outnumber the population of {population}"));
+    }
+    Ok(Law::Hypergeometric(Urn { population, successes, draws }))
+};
+
+impl Law {
+    fn density(self, x: f64) -> f64 {
+        match self {
+            Law::Normal(mean, sd) => dist::normal_pdf((x - mean) / sd) / sd,
+            Law::T(df) if df.is_infinite() => dist::normal_pdf(x),
+            Law::T(df) => dist::t_pdf(x, df),
+            Law::ChiSquared(df) => dist::chi_squared_pdf(x, df),
+            Law::F(d1, d2) => dist::f_pdf(x, d1, d2),
+            Law::Beta(a, b) => dist::beta_pdf(x, a, b),
+            Law::Gamma(shape, rate) => dist::gamma_pdf(x, shape, rate),
+            Law::Binomial(n, p) => dist::binomial_pmf(x, n, p),
+            Law::Poisson(mean) => dist::poisson_pmf(x, mean),
+            Law::NegativeBinomial(size, prob) => dist::negative_binomial_pmf(x, size, prob),
+            Law::Hypergeometric(urn) => urn.pmf(x),
+        }
+    }
+
+    fn tails(self, x: f64) -> Tails {
+        match self {
+            Law::Normal(mean, sd) => dist::normal((x - mean) / sd),
+            Law::T(df) => dist::t(x, df),
+            Law::ChiSquared(df) => dist::chi_squared(x, df),
+            Law::F(d1, d2) => dist::f(x, d1, d2),
+            Law::Beta(a, b) => dist::beta(x, a, b),
+            Law::Gamma(shape, rate) => dist::gamma(x, shape, rate),
+            Law::Binomial(n, p) => dist::binomial(x, n, p),
+            Law::Poisson(mean) => dist::poisson(x, mean),
+            Law::NegativeBinomial(size, prob) => dist::negative_binomial(x, size, prob),
+            Law::Hypergeometric(urn) => urn.cdf(x),
+        }
+    }
+
+    fn quantile(self, p: f64) -> f64 {
+        match self {
+            Law::Normal(mean, sd) => mean + sd * dist::normal_quantile(p),
+            Law::T(df) => dist::t_quantile(p, df),
+            Law::ChiSquared(df) => dist::chi_squared_quantile(p, df),
+            Law::F(d1, d2) => dist::f_quantile(p, d1, d2),
+            Law::Beta(a, b) => dist::beta_quantile(p, a, b),
+            Law::Gamma(shape, rate) => dist::gamma_quantile(p, shape, rate),
+            Law::Binomial(n, _) => dist::count_quantile(p, 0.0, n, |k| self.tails(k)),
+            Law::Hypergeometric(urn) => dist::count_quantile(p, urn.lowest(), urn.highest(), |k| self.tails(k)),
+            Law::Poisson(_) | Law::NegativeBinomial(..) => {
+                dist::count_quantile(p, 0.0, f64::INFINITY, |k| self.tails(k))
+            }
+        }
+    }
+}
+
+fn density(a: &[Value], read: Reader) -> Result<Value> {
+    Ok(num(read(&a[1..])?.density(a[0].as_num()?)))
+}
+
+/// The last argument asks for the upper tail.
+fn cumulative(a: &[Value], read: Reader) -> Result<Value> {
+    let (last, rest) = a.split_last().expect("a cdf takes at least two arguments");
+    let x = rest[0].as_num()?;
+    if x.is_nan() {
+        return fail("a cdf wants a number");
+    }
+    let (lower, upper) = read(&rest[1..])?.tails(x);
+    Ok(num(if last.as_bool()? { upper } else { lower }))
+}
+
+fn quantile_of(a: &[Value], read: Reader) -> Result<Value> {
+    let law = read(&a[1..])?;
+    Ok(num(law.quantile(probability(a[0].as_num()?)?)))
+}
+
+// ── posteriors ─────────────────────────────────────────────────────────
+
+fn posterior(samples: Vec<f64>, label: String) -> Value {
+    let samples = Rc::new(samples);
+    Value::Dist(Rc::new(Dist {
+        // The buffer lives as long as the distribution, so its address is
+        // an identity no other living one shares.
+        id: Rc::as_ptr(&samples) as usize,
+        samples: DistSamples::Num(samples),
+        factors: Vec::new(),
+        label: Some(Rc::from(label)),
+        via: None,
+    }))
+}
+
+/// A uniform draw that is never exactly 0, for a quantile to take.
+fn open_uniform(host: &mut dyn Host) -> f64 {
+    host.random().max(f64::EPSILON / 4.0)
+}
+
+/// Marsaglia and Tsang's method.
+fn gamma_draw(host: &mut dyn Host, shape: f64) -> f64 {
+    if shape < 1.0 {
+        let boost = open_uniform(host).powf(1.0 / shape);
+        return gamma_draw(host, shape + 1.0) * boost;
+    }
+    let d = shape - 1.0 / 3.0;
+    let c = 1.0 / (9.0 * d).sqrt();
+    loop {
+        let z = dist::normal_quantile(open_uniform(host));
+        let v = (1.0 + c * z).powi(3);
+        if v > 0.0 && open_uniform(host).ln() < 0.5 * z * z + d - d * v + d * v.ln() {
+            return d * v;
+        }
+    }
+}
+
+fn posterior_proportion(host: &mut dyn Host, a: &[Value]) -> Result<Value> {
+    let (hits, n) = (a[0].as_count("the successes")? as f64, a[1].as_count("the trials")? as f64);
+    if hits > n {
+        return fail(format!("{hits} successes do not fit in {n} trials"));
+    }
+    let alpha = above_zero(a[2].as_num()?, "the prior's successes")? + hits;
+    let beta = above_zero(a[3].as_num()?, "the prior's failures")? + n - hits;
+    let draws = (0..host.samples())
+        .map(|_| {
+            let (x, y) = (gamma_draw(host, alpha), gamma_draw(host, beta));
+            // Both can underflow under a prior far below 1.
+            if x + y > 0.0 { x / (x + y) } else { alpha / (alpha + beta) }
+        })
+        .collect();
+    Ok(posterior(draws, format!("beta({alpha}, {beta})")))
+}
+
+fn posterior_rate(host: &mut dyn Host, a: &[Value]) -> Result<Value> {
+    // Jeffreys's prior for a rate adds half an event.
+    let shape = a[0].as_count("the events")? as f64 + 0.5;
+    let exposure = above_zero(a[1].as_num()?, "the exposure")?;
+    let draws = (0..host.samples()).map(|_| gamma_draw(host, shape) / exposure).collect();
+    Ok(posterior(draws, format!("gamma({shape}, {exposure})")))
+}
+
+fn posterior_mean(host: &mut dyn Host, a: &[Value]) -> Result<Value> {
+    let xs = sample(&a[0], 2, "a posterior for a mean")?;
+    let (n, mean, sd) = (xs.len() as f64, describe::mean(&xs), describe::sd(&xs));
+    if sd == 0.0 {
+        return fail("the sample has no spread, so its mean has no posterior");
+    }
+    let df = n - 1.0;
+    let draws = (0..host.samples())
+        .map(|_| {
+            let z = dist::normal_quantile(open_uniform(host));
+            mean + sd / n.sqrt() * z * (df / (2.0 * gamma_draw(host, df / 2.0))).sqrt()
+        })
+        .collect();
+    Ok(posterior(draws, format!("mean of {n} numbers")))
+}
+
+// ── the package ────────────────────────────────────────────────────────
+
+fn summary(a: &[Value], least: usize, what: &str, f: fn(&[f64]) -> f64) -> Result<Value> {
+    Ok(num(f(&sample(&a[0], least, what)?)))
+}
+
+/// Shape measures divide by the spread.
+fn shape(a: &[Value], what: &str, f: fn(&[f64]) -> f64) -> Result<Value> {
+    let xs = sample(&a[0], 2, what)?;
+    if xs.iter().all(|x| *x == xs[0]) {
+        return fail(format!("{what} needs numbers that vary"));
+    }
+    Ok(num(f(&xs)))
+}
+
+fn adjust(a: &[Value], f: fn(&[f64]) -> Vec<f64>) -> Result<Value> {
+    let ps = a[0].to_nums()?;
+    hypothesis::check_p_values(&ps)?;
+    Ok(Value::nums(f(&ps)))
+}
+
+fn tested(t: Result<Test>) -> Result<Value> {
+    t.map(|t| t.value())
+}
+
+fn cell_table(v: &Value) -> Result<Vec<Vec<f64>>> {
+    elements(v)?.iter().map(nums).collect()
+}
+
+fn two_lists(a: &[Value]) -> Result<(Vec<f64>, Vec<f64>)> {
+    Ok((nums(&a[0])?, nums(&a[1])?))
+}
+
+pub static PACKAGE: Package = Package {
+    name: "stats",
+    source: include_str!("../packages/stats.mt"),
+    natives: &[
+        ("mean", (|_, a| summary(a, 1, "a mean", describe::mean)) as NativeFn),
+        ("median", |_, a| summary(a, 1, "a median", describe::median)),
+        ("variance", |_, a| summary(a, 2, "a variance", describe::variance)),
+        ("sd", |_, a| summary(a, 2, "a standard deviation", describe::sd)),
+        ("skew", |_, a| shape(a, "skewness", describe::skew)),
+        ("kurtosis", |_, a| shape(a, "kurtosis", describe::kurtosis)),
+        ("mad", |_, a| Ok(num(describe::mad(&sample(&a[0], 1, "a median deviation")?) * a[1].as_num()?))),
+        ("quantile", |_, a| {
+            let xs = sample(&a[0], 1, "a quantile")?;
+            Ok(num(describe::quantile_sorted(&describe::sorted(&xs), probability(a[1].as_num()?)?)))
+        }),
+        ("quantiles", |_, a| {
+            let xs = describe::sorted(&sample(&a[0], 1, "a quantile")?);
+            let at = a[1].to_nums()?.into_iter().map(|q| probability(q).map(|q| describe::quantile_sorted(&xs, q)));
+            Ok(Value::nums(at.collect::<Result<_>>()?))
+        }),
+        ("ranks", |_, a| Ok(Value::nums(describe::ranks(&nums(&a[0])?).0))),
+        ("cor", |_, a| {
+            let (x, y) = two_lists(a)?;
+            Ok(num(hypothesis::correlation(&x, &y, a[2].as_str()?)?))
+        }),
+        ("cor_test", |_, a| {
+            let (x, y) = two_lists(a)?;
+            tested(hypothesis::correlation_test(&x, &y, a[2].as_str()?, level(&a[3])?))
+        }),
+        // distributions
+        ("normal_pdf", |_, a| density(a, NORMAL)),
+        ("normal_cdf", |_, a| cumulative(a, NORMAL)),
+        ("normal_quantile", |_, a| quantile_of(a, NORMAL)),
+        ("t_pdf", |_, a| density(a, T)),
+        ("t_cdf", |_, a| cumulative(a, T)),
+        ("t_quantile", |_, a| quantile_of(a, T)),
+        ("chi_squared_pdf", |_, a| density(a, CHI_SQUARED)),
+        ("chi_squared_cdf", |_, a| cumulative(a, CHI_SQUARED)),
+        ("chi_squared_quantile", |_, a| quantile_of(a, CHI_SQUARED)),
+        ("f_pdf", |_, a| density(a, F)),
+        ("f_cdf", |_, a| cumulative(a, F)),
+        ("f_quantile", |_, a| quantile_of(a, F)),
+        ("beta_pdf", |_, a| density(a, BETA)),
+        ("beta_cdf", |_, a| cumulative(a, BETA)),
+        ("beta_quantile", |_, a| quantile_of(a, BETA)),
+        ("gamma_pdf", |_, a| density(a, GAMMA)),
+        ("gamma_cdf", |_, a| cumulative(a, GAMMA)),
+        ("gamma_quantile", |_, a| quantile_of(a, GAMMA)),
+        ("binomial_pmf", |_, a| density(a, BINOMIAL)),
+        ("binomial_cdf", |_, a| cumulative(a, BINOMIAL)),
+        ("binomial_quantile", |_, a| quantile_of(a, BINOMIAL)),
+        ("poisson_pmf", |_, a| density(a, POISSON)),
+        ("poisson_cdf", |_, a| cumulative(a, POISSON)),
+        ("poisson_quantile", |_, a| quantile_of(a, POISSON)),
+        ("negative_binomial_pmf", |_, a| density(a, NEGATIVE_BINOMIAL)),
+        ("negative_binomial_cdf", |_, a| cumulative(a, NEGATIVE_BINOMIAL)),
+        ("negative_binomial_quantile", |_, a| quantile_of(a, NEGATIVE_BINOMIAL)),
+        ("hypergeometric_pmf", |_, a| density(a, HYPERGEOMETRIC)),
+        ("hypergeometric_cdf", |_, a| cumulative(a, HYPERGEOMETRIC)),
+        ("hypergeometric_quantile", |_, a| quantile_of(a, HYPERGEOMETRIC)),
+        // tests
+        ("t_test", |_, a| tested(hypothesis::t_one_sample(&nums(&a[0])?, a[1].as_num()?, level(&a[2])?))),
+        ("t_test_paired", |_, a| {
+            let (x, y) = two_lists(a)?;
+            tested(hypothesis::t_paired(&x, &y, level(&a[2])?))
+        }),
+        ("t_test_two", |_, a| {
+            let (x, y) = two_lists(a)?;
+            tested(hypothesis::t_two_sample(&x, &y, a[2].as_bool()?, level(&a[3])?))
+        }),
+        ("mann_whitney", |_, a| {
+            let (x, y) = two_lists(a)?;
+            tested(hypothesis::mann_whitney(&x, &y, level(&a[2])?))
+        }),
+        ("wilcoxon", |_, a| tested(hypothesis::wilcoxon(&nums(&a[0])?, a[1].as_num()?, level(&a[2])?))),
+        ("wilcoxon_paired", |_, a| {
+            let (x, y) = two_lists(a)?;
+            hypothesis::same_length(&x, &y, "a paired Wilcoxon test")?;
+            let gaps: Vec<f64> = x.iter().zip(&y).map(|(x, y)| x - y).collect();
+            tested(hypothesis::wilcoxon(&gaps, 0.0, level(&a[2])?))
+        }),
+        ("chi_squared_test", |_, a| {
+            tested(hypothesis::chi_squared(&cell_table(&a[0])?, a[1].as_bool()?, level(&a[2])?))
+        }),
+        ("goodness_of_fit", |_, a| {
+            let (seen, expected) = two_lists(a)?;
+            tested(hypothesis::goodness_of_fit(&seen, &expected, level(&a[2])?))
+        }),
+        ("fisher_exact", |_, a| tested(hypothesis::fisher(&cell_table(&a[0])?, level(&a[1])?))),
+        ("proportion_test", |_, a| {
+            let (hits, n) = (a[0].as_count("the successes")?, a[1].as_count("the trials")?);
+            tested(hypothesis::proportion(hits as f64, n as f64, a[2].as_num()?, level(&a[3])?))
+        }),
+        ("shapiro_wilk", |_, a| tested(hypothesis::shapiro(&nums(&a[0])?, level(&a[1])?))),
+        ("ks_test", |host, a| {
+            let xs = describe::sorted(&nums(&a[0])?);
+            let at = xs.iter().map(|x| host.call(&a[1], &[num(*x)])?.as_num()).collect::<Result<Vec<_>>>()?;
+            tested(hypothesis::ks_one_sample(&at, level(&a[2])?))
+        }),
+        ("ks_test_two", |_, a| {
+            let (x, y) = two_lists(a)?;
+            tested(hypothesis::ks_two_sample(&x, &y, level(&a[2])?))
+        }),
+        ("anova", |_, a| {
+            let (names, lists) = groups(&a[0], "an analysis of variance")?;
+            let found = hypothesis::anova(&names, &lists, level(&a[1])?)?;
+            let pairs = found
+                .pairs
+                .iter()
+                .map(|p| {
+                    record(
+                        &["a", "b", "p", "effect"],
+                        vec![Value::str(p.a.as_str()), Value::str(p.b.as_str()), num(p.p), p.effect.value()],
+                    )
+                })
+                .collect();
+            Ok(record(
+                &["statistic", "df_between", "df_within", "p", "effect", "omega_squared", "pairs"],
+                vec![
+                    num(found.f),
+                    num(found.df_between),
+                    num(found.df_within),
+                    num(found.p),
+                    found.effect.value(),
+                    num(found.omega_squared),
+                    Value::list(pairs),
+                ],
+            ))
+        }),
+        ("kruskal_wallis", |_, a| {
+            let (_, lists) = groups(&a[0], "a Kruskal-Wallis test")?;
+            tested(hypothesis::kruskal(&lists, level(&a[1])?))
+        }),
+        // many tests
+        ("bonferroni", |_, a| adjust(a, |ps| ps.iter().map(|p| (p * ps.len() as f64).min(1.0)).collect())),
+        ("holm", |_, a| adjust(a, hypothesis::holm)),
+        ("benjamini_hochberg", |_, a| adjust(a, hypothesis::benjamini_hochberg)),
+        // models
+        ("ols", |_, a| {
+            let y = sample(&a[0], 1, "a model")?;
+            let x = design(&a[1], y.len(), a[2].as_bool()?)?;
+            Ok(linear(regression::ols(&y, &x, level(&a[3])?)?))
+        }),
+        ("logistic", |_, a| {
+            let y: Vec<f64> = bools(&a[0])?.into_iter().map(f64::from).collect();
+            if y.iter().all(|v| *v == 0.0) || y.iter().all(|v| *v == 1.0) {
+                return fail("a logistic model needs both outcomes to occur");
+            }
+            let x = design(&a[1], y.len(), true)?;
+            Ok(generalised(regression::glm(&y, &x, &vec![0.0; y.len()], Family::Binomial, level(&a[2])?)?))
+        }),
+        ("poisson", |_, a| {
+            let y = outcome_counts(&a[0])?;
+            let x = design(&a[1], y.len(), true)?;
+            Ok(generalised(regression::glm(&y, &x, &offset(&a[2], y.len())?, Family::Poisson, level(&a[3])?)?))
+        }),
+        ("negative_binomial", |_, a| {
+            let y = outcome_counts(&a[0])?;
+            let x = design(&a[1], y.len(), true)?;
+            Ok(generalised(regression::negative_binomial(&y, &x, &offset(&a[2], y.len())?, level(&a[3])?)?))
+        }),
+        // survival
+        ("kaplan_meier", |_, a| {
+            let (time, event) = follow_up(&a[0], &a[1])?;
+            let s = regression::kaplan_meier(&time, &event, level(&a[2])?);
+            Ok(record(
+                &["time", "at_risk", "events", "censored", "survival", "low", "high", "median"],
+                vec![
+                    Value::nums(s.time),
+                    Value::nums(s.at_risk),
+                    Value::nums(s.events),
+                    Value::nums(s.censored),
+                    Value::nums(s.survival),
+                    Value::nums(s.low),
+                    Value::nums(s.high),
+                    opt(s.median),
+                ],
+            ))
+        }),
+        ("log_rank", |_, a| {
+            let (time, event) = follow_up(&a[0], &a[1])?;
+            let treated = bools(&a[2])?;
+            if treated.len() != time.len() {
+                return fail(format!("there are {} times and {} group labels", time.len(), treated.len()));
+            }
+            tested(regression::log_rank(&time, &event, &treated, level(&a[3])?))
+        }),
+        ("cox", |_, a| {
+            let (time, event) = follow_up(&a[0], &a[1])?;
+            let x = design(&a[2], time.len(), false)?;
+            Ok(hazards(regression::cox(&time, &event, &x, level(&a[3])?)?))
+        }),
+        // resampling
+        ("bootstrap", |host, a| {
+            let xs = nums(&a[0])?;
+            let rounds = a[2].as_count("the number of rounds")?;
+            Ok(resample::bootstrap(host, &xs, &a[1], rounds, level(&a[3])?)?.value())
+        }),
+        ("permutation_test", |host, a| {
+            let (x, y) = two_lists(a)?;
+            let rounds = a[3].as_count("the number of rounds")?;
+            tested(resample::permutation(host, &x, &y, &a[2], rounds, level(&a[4])?))
+        }),
+        ("posterior_proportion", posterior_proportion),
+        ("posterior_rate", posterior_rate),
+        ("posterior_mean", posterior_mean),
+        // clustering
+        ("kmeans", |host, a| {
+            let rows = table(&a[0], "k-means")?;
+            let (k, starts) = (a[1].as_count("the number of clusters")?, a[2].as_count("the number of starts")?);
+            let found = cluster::kmeans(&rows, k, starts, &mut || host.random())?;
+            Ok(record(
+                &["labels", "centres", "inertia", "iterations"],
+                vec![Value::nums(found.labels), grid(found.centres), num(found.inertia), num(found.iterations as f64)],
+            ))
+        }),
+        ("hierarchical", |_, a| {
+            let merges = cluster::hierarchical(&table(&a[0], "clustering")?, a[1].as_str()?)?;
+            let order = cluster::leaf_order(&merges).into_iter().map(|i| i as f64).collect();
+            let shape = Shape::new(&["a", "b", "height", "size"]);
+            let rows = merges
+                .iter()
+                .map(|m| {
+                    Value::record(&shape, vec![num(m.a as f64), num(m.b as f64), num(m.height), num(m.size as f64)])
+                })
+                .collect();
+            Ok(record(&["merges", "order"], vec![Value::list(rows), Value::nums(order)]))
+        }),
+        ("cut", |_, a| {
+            let Value::Record(tree) = &a[0] else { return fail("cut wants a tree") };
+            let merges = tree.get("merges").ok_or_else(|| Error::new("cut wants a tree", 0))?;
+            let part = |m: &Value, name: &str| match m {
+                Value::Record(r) => r.get(name).unwrap_or(Value::Missing).as_count("a cluster"),
+                _ => fail("cut wants a tree"),
+            };
+            let pairs = merges
+                .to_values()?
+                .iter()
+                .map(|m| Ok((part(m, "a")?, part(m, "b")?)))
+                .collect::<Result<Vec<_>>>()?;
+            Ok(Value::nums(cluster::cut(&pairs, a[1].as_count("the number of clusters")?)?))
+        }),
+        ("pca", |_, a| {
+            let rows = table(&a[0], "principal components")?;
+            let k = match &a[1] {
+                Value::Missing => None,
+                k => Some(k.as_count("the number of components")?),
+            };
+            let found = cluster::pca(&rows, k, a[2].as_bool()?)?;
+            Ok(record(
+                &["scores", "loadings", "variance", "explained", "centre", "scale"],
+                vec![
+                    grid(found.scores),
+                    grid(found.loadings),
+                    Value::nums(found.variance),
+                    Value::nums(found.explained),
+                    Value::nums(found.centre),
+                    Value::nums(found.scale),
+                ],
+            ))
+        }),
+    ],
+};
+
+#[cfg(test)]
+mod tests;

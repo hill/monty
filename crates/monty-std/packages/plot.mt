@@ -1,0 +1,157 @@
+# Charts, as an SVG file or as text in a terminal.
+#
+#     use "plot"
+#     let chart = plot.scatter(mass, height, title: "Mass against height")
+#     chart.save("mass.svg")
+#     print(chart.text())
+#
+# A chart is a value. [over] lays one on another and [rule] draws a reference
+# line, and both give back a new chart. The colours suit a light page and a
+# dark one, from one file.
+
+## A chart, which displays as its text.
+native type Plot
+
+## A point for each pair. [by] names the group of each point and gives every
+## group a colour, up to 8 of them.
+native fn scatter(
+  x: num[],
+  y: num[],
+  by: str[] = [],
+  title: str = "",
+  x_label: str = "",
+  y_label: str = "",
+) -> Plot
+
+## A line through the points in order of x. `steps: true` holds each value
+## until the next, which a survival curve wants.
+native fn line(
+  x: num[],
+  y: num[],
+  by: str[] = [],
+  title: str = "",
+  x_label: str = "",
+  y_label: str = "",
+  steps: bool = false,
+) -> Plot
+
+## A shaded band between two edges, to lay under a line.
+native fn band(
+  x: num[],
+  low: num[],
+  high: num[],
+  title: str = "",
+  x_label: str = "",
+  y_label: str = "",
+) -> Plot
+
+## How a sample is spread. The bins are Freedman and Diaconis's unless their
+## number is given.
+native fn histogram(
+  xs: num[],
+  bins: num? = missing,
+  title: str = "",
+  x_label: str = "",
+  y_label: str = "count",
+) -> Plot
+
+## A bar for each label, with an interval on each when [low] and [high] are
+## given.
+native fn bar(
+  labels: str[],
+  values: num[],
+  low: num[] = [],
+  high: num[] = [],
+  title: str = "",
+  x_label: str = "",
+  y_label: str = "",
+) -> Plot
+
+## The median, the middle half and Tukey's whiskers of each group, with the
+## groups given by name.
+##
+##     plot.box({control: a, treated: b})
+native fn box[G](groups: G, title: str = "", x_label: str = "", y_label: str = "") -> Plot
+
+## A coloured cell for each entry. Values on both sides of 0 take two hues
+## that meet at 0.
+native fn heatmap(rows: num[][], row_names: str[] = [], column_names: str[] = [], title: str = "") -> Plot
+
+## Effects against the strength of their evidence. A point counts as up or
+## down when its p-value is at most [alpha] and its effect is at least
+## [cutoff]. The strongest of the named ones are labelled.
+native fn volcano(
+  effects: num[],
+  ps: num[],
+  names: str[] = [],
+  alpha: num = 0.05,
+  cutoff: num = 1,
+  title: str = "",
+  x_label: str = "log2 fold change",
+  y_label: str = "-log10 p",
+) -> Plot
+
+## The evidence along a genome. The line is at [threshold], and the default is
+## the usual one for a genome-wide scan.
+native fn manhattan(
+  chromosomes: str[],
+  positions: num[],
+  ps: num[],
+  names: str[] = [],
+  threshold: num = 5e-8,
+  title: str = "",
+) -> Plot
+
+## One chart laid on another, sharing the axes of both. The first is
+## underneath.
+native fn over(under: Plot, top: Plot) -> Plot
+
+## A dashed reference line up from x, across at y, or both.
+native fn rule(chart: Plot, x: num? = missing, y: num? = missing, label: str = "") -> Plot
+
+## The chart as the text of an SVG file.
+native fn svg(chart: Plot) -> str
+
+## The chart in characters.
+native fn text(chart: Plot) -> str
+
+## Write the chart to an SVG file.
+fn save(chart: Plot, path: str) {
+  if not path.ends_with(".svg") {
+    fail("a chart saves as SVG, so name the file with .svg and not '${path}'")
+  }
+  Fs.write(path, svg(chart))
+}
+
+test "every chart draws" for chart in [
+  scatter([1, 2, 3], [2, 4, 5], by: ["a", "b", "a"]),
+  line([1, 2, 3], [2, 4, 5], steps: true),
+  histogram([1, 2, 2, 3, 3, 3]),
+  bar(["a", "b"], [1, -2]),
+  box({control: [1, 2, 3, 9], treated: [2, 3, 4]}),
+  heatmap([[1, 2], [3, -4]], row_names: ["x", "y"]),
+  volcano([-2, 0.1, 3], [0.001, 0.8, 0.0001], names: ["A", "B", "C"]),
+  manhattan(["1", "2", "X"], [100, 200, 50], [0.1, 1e-9, 0.02]),
+] {
+  assert svg(chart).starts_with("<svg")
+  assert len(text(chart)) > 0
+}
+
+test "a fit lies over its points" {
+  let chart = scatter([1, 2, 3], [2, 4, 5]).over(line([1, 3], [2, 5])).rule(y: 3, label: "limit")
+  assert chart.svg().contains("limit")
+}
+
+test "text in a chart cannot end the markup" {
+  assert not scatter([1], [1], title: "<script>").svg().contains("<script>")
+}
+
+test "a chart that cannot be drawn is refused" for bad in [
+  fn() { scatter([1, 2], [1]) },
+  fn() { histogram([]) },
+  fn() { save(scatter([1], [1]), "chart.png") },
+] {
+  assert fails {
+    bad()
+  }
+}

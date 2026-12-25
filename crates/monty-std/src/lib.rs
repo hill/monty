@@ -1,6 +1,28 @@
 //! The packages that ship inside the binary. Each is a monty source file
 //! under `packages/` and a Rust module holding its native half.
 
+pub mod csv;
+mod flags;
+pub mod http;
+pub mod linalg;
+pub mod math;
+pub mod plot;
+pub mod sqlite;
+pub mod stats;
+pub mod sys;
+pub mod web;
+mod wire;
+
 use monty_vm::native::Package;
 
-pub static PACKAGES: &[&Package] = &[];
+pub static PACKAGES: &[&Package] = &[
+    &math::PACKAGE,
+    &stats::PACKAGE,
+    &linalg::PACKAGE,
+    &plot::PACKAGE,
+    &http::PACKAGE,
+    &sqlite::PACKAGE,
+    &csv::PACKAGE,
+    &sys::PACKAGE,
+    &web::PACKAGE,
+];

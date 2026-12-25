@@ -1,0 +1,674 @@
+# Statistics: summaries, distributions, tests, models, survival, resampling
+# and clusters.
+#
+#     use "stats"
+#     let result = stats.t_test_two(treated, control)
+#     print(result.p, result.effect.value, result.effect.low, result.effect.high)
+#
+#     let model = stats.ols(yield, {dose: doses, strain: strains})
+#     for t in model.terms { print(t.name, t.estimate, t.p) }
+#
+# A test never answers with a bare p-value. It gives the statistic, the
+# effect with its interval, and the p-value beside them. A p-value is an
+# ordinary number. A belief about a proportion, a rate or a mean is a
+# distribution, from the posterior functions.
+#
+# Data that a method has no answer for stops the program: a sample with no
+# spread, a number that is not finite, a predictor that repeats another.
+
+use "math"
+
+## A quantity with its interval. [what] names it, as in "mean difference",
+## "odds ratio" or "Cramer's V", and [level] is the confidence of the interval.
+type Estimate = {
+  what: str,
+  value: num,
+  low: num,
+  high: num,
+  level: num,
+}
+
+## The result of a test. [standard] is the effect without units, which is
+## Cohen's d after a t-test and the rank-biserial correlation after a rank
+## test. It is missing where the effect has no units to begin with.
+type Test = {
+  name: str,
+  statistic: num,
+  df: num?,
+  p: num,
+  effect: Estimate,
+  standard: num?,
+}
+
+## One pair of groups after [anova], with the p-value and the interval
+## widened for every pair being compared at once.
+type Comparison = {
+  a: str,
+  b: str,
+  p: num,
+  effect: Estimate,
+}
+
+## A one-way analysis of variance. The effect is eta squared, the share of
+## the variance between groups, and [omega_squared] corrects its upward bias.
+type Anova = {
+  statistic: num,
+  df_between: num,
+  df_within: num,
+  p: num,
+  effect: Estimate,
+  omega_squared: num,
+  pairs: Comparison[],
+}
+
+## One coefficient of a model, on the scale the model is linear in. That is
+## the log odds for [logistic], the log rate for [poisson] and
+## [negative_binomial], and the log hazard for [cox].
+type Term = {
+  name: str,
+  estimate: num,
+  se: num,
+  statistic: num,
+  p: num,
+  low: num,
+  high: num,
+}
+
+## A coefficient as a ratio, from [ratios].
+type Ratio = {
+  name: str,
+  ratio: num,
+  low: num,
+  high: num,
+  p: num,
+}
+
+## A linear model. [f] and [p] judge all of the predictors together and are
+## missing when there are none.
+type LinearModel = {
+  terms: Term[],
+  n: num,
+  df: num,
+  sigma: num,
+  r_squared: num,
+  adjusted_r_squared: num,
+  f: num?,
+  p: num?,
+  log_likelihood: num,
+  aic: num,
+  fitted: num[],
+  residuals: num[],
+}
+
+## A generalised linear model. [dispersion] is there for a negative binomial,
+## whose variance is `mean + dispersion * mean * mean`, and is 0 when the
+## counts spread no more than Poisson counts do.
+type Model = {
+  family: str,
+  terms: Term[],
+  n: num,
+  df: num,
+  deviance: num,
+  null_deviance: num,
+  log_likelihood: num,
+  aic: num,
+  dispersion: num?,
+  fitted: num[],
+}
+
+## A proportional hazards model. [statistic] and [p] are its likelihood ratio
+## test, and [concordance] is the share of comparable pairs whose order of
+## events it gets right.
+type CoxModel = {
+  terms: Term[],
+  n: num,
+  events: num,
+  log_likelihood: num,
+  statistic: num,
+  p: num,
+  concordance: num,
+}
+
+## A survival curve, with one entry for each distinct time. [median] is
+## missing when more than half are alive at the end.
+type Survival = {
+  time: num[],
+  at_risk: num[],
+  events: num[],
+  censored: num[],
+  survival: num[],
+  low: num[],
+  high: num[],
+  median: num?,
+}
+
+## Rows sorted into groups. [labels] holds one number for each row, and
+## [inertia] is the summed squared distance from each row to its centre.
+type Clusters = {
+  labels: num[],
+  centres: num[][],
+  inertia: num,
+  iterations: num,
+}
+
+## Two clusters becoming one. A cluster below the number of rows is that row,
+## and the merge at place i makes the cluster numbered rows + i.
+type Merge = {
+  a: num,
+  b: num,
+  height: num,
+  size: num,
+}
+
+## A tree of merges. [order] is the rows in the order a dendrogram draws them.
+type Tree = {
+  merges: Merge[],
+  order: num[],
+}
+
+## Principal components, strongest first. [scores] has a row for each row of
+## the data and [loadings] a row for each of its columns.
+type Components = {
+  scores: num[][],
+  loadings: num[][],
+  variance: num[],
+  explained: num[],
+  centre: num[],
+  scale: num[],
+}
+
+## A sample at a glance, from [describe].
+type Summary = {
+  n: num,
+  mean: num,
+  sd: num,
+  min: num,
+  q1: num,
+  median: num,
+  q3: num,
+  max: num,
+}
+
+# ---- summaries ----------------------------------------------------------
+
+## The average.
+native fn mean(xs: num[]) -> num
+
+## The middle value, or the average of the middle two.
+native fn median(xs: num[]) -> num
+
+## The variance of a sample, over n - 1.
+native fn variance(xs: num[]) -> num
+
+## The standard deviation of a sample, over n - 1.
+native fn sd(xs: num[]) -> num
+
+## The value a share q of the way through the sorted sample, by the rule R
+## and numpy use, which joins neighbours with a straight line.
+native fn quantile(xs: num[], q: num) -> num
+
+## Several quantiles for the price of one sort.
+native fn quantiles(xs: num[], qs: num[]) -> num[]
+
+## How far the sample leans to the right. A symmetric one gives 0.
+native fn skew(xs: num[]) -> num
+
+## The weight of the tails, less the 3 of a normal.
+native fn kurtosis(xs: num[]) -> num
+
+## The median distance from the median. The default scale makes it estimate
+## the standard deviation of a normal sample. A scale of 1 leaves it raw.
+native fn mad(xs: num[], scale: num = 1.4826022185056018) -> num
+
+## Each value's place from 1 up, with ties sharing their average place.
+native fn ranks(xs: num[]) -> num[]
+
+## The standard error of the mean.
+fn sem(xs: num[]) -> num {
+  return sd(xs) / math.sqrt(len(xs))
+}
+
+## The interquartile range.
+fn iqr(xs: num[]) -> num {
+  let q = quantiles(xs, [0.25, 0.75])
+  return q[1] - q[0]
+}
+
+## How many standard deviations each value sits from the mean.
+fn zscores(xs: num[]) -> num[] {
+  let m = mean(xs)
+  let s = sd(xs)
+  if s == 0 {
+    fail("the sample has no spread, so it has no z-scores")
+  }
+  return xs.map(fn(x: num) => (x - m) / s)
+}
+
+## The size, centre, spread and quartiles of a sample.
+fn describe(xs: num[]) -> Summary {
+  let q = quantiles(xs, [0, 0.25, 0.5, 0.75, 1])
+  return {n: len(xs), mean: mean(xs), sd: sd(xs), min: q[0], q1: q[1], median: q[2], q3: q[3], max: q[4]}
+}
+
+## The correlation of two lists, by "pearson", "spearman" or "kendall".
+native fn cor(xs: num[], ys: num[], method: str = "pearson") -> num
+
+# ---- distributions ------------------------------------------------------
+#
+# Each has a density or a probability, a cumulative chance and a quantile.
+# Ask for the upper tail by name in place of taking 1 less the lower one,
+# which has no digits left once the tail is small.
+#
+#     stats.normal_cdf(9, upper: true)
+
+## The density at x of a normal distribution.
+native fn normal_pdf(x: num, mean: num = 0, sd: num = 1) -> num
+
+## The chance of a value up to x, or above it with `upper: true`.
+native fn normal_cdf(x: num, mean: num = 0, sd: num = 1, upper: bool = false) -> num
+
+## The value with a chance q of being at or below it.
+native fn normal_quantile(q: num, mean: num = 0, sd: num = 1) -> num
+
+## The density at x of Student's t with `df` degrees of freedom.
+native fn t_pdf(x: num, df: num) -> num
+
+## The chance of a value up to x, or above it with `upper: true`.
+native fn t_cdf(x: num, df: num, upper: bool = false) -> num
+
+## The value with a chance q of being at or below it.
+native fn t_quantile(q: num, df: num) -> num
+
+## The density at x of chi-squared with `df` degrees of freedom.
+native fn chi_squared_pdf(x: num, df: num) -> num
+
+## The chance of a value up to x, or above it with `upper: true`.
+native fn chi_squared_cdf(x: num, df: num, upper: bool = false) -> num
+
+## The value with a chance q of being at or below it.
+native fn chi_squared_quantile(q: num, df: num) -> num
+
+## The density at x of F with `df1` and `df2` degrees of freedom.
+native fn f_pdf(x: num, df1: num, df2: num) -> num
+
+## The chance of a value up to x, or above it with `upper: true`.
+native fn f_cdf(x: num, df1: num, df2: num, upper: bool = false) -> num
+
+## The value with a chance q of being at or below it.
+native fn f_quantile(q: num, df1: num, df2: num) -> num
+
+## The density at x of the beta distribution.
+native fn beta_pdf(x: num, a: num, b: num) -> num
+
+## The chance of a value up to x, or above it with `upper: true`.
+native fn beta_cdf(x: num, a: num, b: num, upper: bool = false) -> num
+
+## The value with a chance q of being at or below it.
+native fn beta_quantile(q: num, a: num, b: num) -> num
+
+## The density at x of the gamma distribution, whose mean is `shape / rate`.
+native fn gamma_pdf(x: num, shape: num, rate: num = 1) -> num
+
+## The chance of a value up to x, or above it with `upper: true`.
+native fn gamma_cdf(x: num, shape: num, rate: num = 1, upper: bool = false) -> num
+
+## The value with a chance q of being at or below it.
+native fn gamma_quantile(q: num, shape: num, rate: num = 1) -> num
+
+## The probability at k of the successes in `n` trials.
+native fn binomial_pmf(k: num, n: num, chance: num) -> num
+
+## The chance of a value up to k, or above it with `upper: true`.
+native fn binomial_cdf(k: num, n: num, chance: num, upper: bool = false) -> num
+
+## The smallest count with a chance q of being at or below it.
+native fn binomial_quantile(q: num, n: num, chance: num) -> num
+
+## The probability at k of a Poisson count.
+native fn poisson_pmf(k: num, mean: num) -> num
+
+## The chance of a value up to k, or above it with `upper: true`.
+native fn poisson_cdf(k: num, mean: num, upper: bool = false) -> num
+
+## The smallest count with a chance q of being at or below it.
+native fn poisson_quantile(q: num, mean: num) -> num
+
+## The probability at k of the failures before `size` successes. For a count with a given mean,
+## `chance` is `size / (size + mean)`.
+native fn negative_binomial_pmf(k: num, size: num, chance: num) -> num
+
+## The chance of a value up to k, or above it with `upper: true`.
+native fn negative_binomial_cdf(k: num, size: num, chance: num, upper: bool = false) -> num
+
+## The smallest count with a chance q of being at or below it.
+native fn negative_binomial_quantile(q: num, size: num, chance: num) -> num
+
+## The probability at k of the successes among `draws` taken from `population` without
+## replacement.
+native fn hypergeometric_pmf(k: num, population: num, successes: num, draws: num) -> num
+
+## The chance of a value up to k, or above it with `upper: true`.
+native fn hypergeometric_cdf(k: num, population: num, successes: num, draws: num, upper: bool = false) -> num
+
+## The smallest count with a chance q of being at or below it.
+native fn hypergeometric_quantile(q: num, population: num, successes: num, draws: num) -> num
+
+# ---- tests --------------------------------------------------------------
+#
+# Every p-value here is two-sided.
+
+## Whether the mean of a sample is [mu].
+native fn t_test(xs: num[], mu: num = 0, level: num = 0.95) -> Test
+
+## Whether two groups have the same mean, by Welch's test. The effect is the
+## mean of the first less the mean of the second. `pooled: true` asserts that
+## the groups share one variance, which gives Student's test.
+native fn t_test_two(a: num[], b: num[], pooled: bool = false, level: num = 0.95) -> Test
+
+## Whether the mean difference within pairs is 0.
+native fn t_test_paired(a: num[], b: num[], level: num = 0.95) -> Test
+
+## Whether one group tends to hold larger values than another. The effect is
+## the median difference between a member of each. The p-value is exact below
+## 50 in each group with no ties, and a normal approximation otherwise.
+native fn mann_whitney(a: num[], b: num[], level: num = 0.95) -> Test
+
+## Whether a sample is centred on [mu], by the signed ranks. Values equal to
+## [mu] are left out.
+native fn wilcoxon(xs: num[], mu: num = 0, level: num = 0.95) -> Test
+
+## Whether the differences within pairs are centred on 0.
+native fn wilcoxon_paired(a: num[], b: num[], level: num = 0.95) -> Test
+
+## Whether the rows and columns of a table of counts are independent.
+## `yates: true` corrects a table of 2 by 2 towards the exact test.
+native fn chi_squared_test(counts: num[][], yates: bool = false, level: num = 0.95) -> Test
+
+## Whether counts follow expected proportions, which need not sum to 1.
+native fn goodness_of_fit(observed: num[], expected: num[], level: num = 0.95) -> Test
+
+## Whether the rows and columns of a table of 2 by 2 are independent, exactly.
+## The odds ratio is the conditional estimate, as R gives it, and not the
+## ratio of the cross products. With a zero in the table it is 0 or infinite.
+native fn fisher_exact(counts: num[][], level: num = 0.95) -> Test
+
+## Whether a proportion is [expected], exactly. See [posterior_proportion] for
+## what the data says the proportion is.
+native fn proportion_test(successes: num, trials: num, expected: num = 0.5, level: num = 0.95) -> Test
+
+## Whether a sample of 3 to 5000 came from a normal distribution. W has no
+## accepted interval, so the effect is the skewness.
+native fn shapiro_wilk(xs: num[], level: num = 0.95) -> Test
+
+## Whether a sample came from the distribution with this cdf. A cdf whose
+## parameters were fitted to the same sample gives a p-value that is too
+## large.
+##
+##     stats.ks_test(xs, fn(x: num) => stats.normal_cdf(x, 5, 2))
+native fn ks_test(xs: num[], cdf: fn(num) -> num, level: num = 0.95) -> Test
+
+## Whether two samples came from one distribution.
+native fn ks_test_two(a: num[], b: num[], level: num = 0.95) -> Test
+
+## Whether several groups have one mean, then Tukey's comparison of every
+## pair. The groups come by name.
+##
+##     stats.anova({control: a, low: b, high: c})
+native fn anova[G](groups: G, level: num = 0.95) -> Anova
+
+## Whether several groups, given by name, sit at one place, by ranks.
+native fn kruskal_wallis[G](groups: G, level: num = 0.95) -> Test
+
+## Whether two lists are correlated, by "pearson", "spearman" or "kendall".
+native fn cor_test(xs: num[], ys: num[], method: str = "pearson", level: num = 0.95) -> Test
+
+# ---- many tests at once -------------------------------------------------
+
+## P-values adjusted so that the chance of any false positive stays at the
+## level they are compared with. [holm] promises the same and rejects more.
+native fn bonferroni(ps: num[]) -> num[]
+
+## P-values adjusted as in [bonferroni], by Holm's step-down rule.
+native fn holm(ps: num[]) -> num[]
+
+## P-values adjusted so that comparing them with 0.05 leaves an expected 5%
+## of the discoveries false.
+native fn benjamini_hochberg(ps: num[]) -> num[]
+
+# ---- models -------------------------------------------------------------
+#
+# Predictors come by name, in a record of lists or in a table. A list of
+# bools counts as 0 and 1. A list of strings becomes a term for each level
+# after the first in sorted order, named as in "strain[wt]".
+
+## A linear model by least squares.
+native fn ols[X](y: num[], predictors: X, intercept: bool = true, level: num = 0.95) -> LinearModel
+
+## The log odds of an outcome. A predictor that separates the outcomes
+## completely has no finite coefficient and stops the program.
+native fn logistic[X](y: bool[], predictors: X, level: num = 0.95) -> Model
+
+## The log rate of a count. [exposure] is how long or how much each count was
+## taken over, such as hours watched or reads sequenced.
+native fn poisson[X](y: num[], predictors: X, exposure: num[] = [], level: num = 0.95) -> Model
+
+## The log rate of a count that varies more than a Poisson count does, with
+## the dispersion estimated from the data.
+native fn negative_binomial[X](y: num[], predictors: X, exposure: num[] = [], level: num = 0.95) -> Model
+
+## The coefficients of a model on a log scale as ratios, which are odds
+## ratios for [logistic], rate ratios for the counts and hazard ratios for
+## [cox].
+fn ratios(terms: Term[]) -> Ratio[] {
+  return terms.map(fn(t: Term) -> Ratio => {
+    name: t.name,
+    ratio: math.exp(t.estimate),
+    low: math.exp(t.low),
+    high: math.exp(t.high),
+    p: t.p,
+  })
+}
+
+## The term of a model with this name.
+fn term(terms: Term[], name: str) -> Term {
+  for t in terms {
+    if t.name == name {
+      return t
+    }
+  }
+  fail("no term is named '${name}', there are ${terms.map(fn(t: Term) => t.name).join(", ")}")
+  return terms[0]
+}
+
+# ---- survival -----------------------------------------------------------
+#
+# `event` is true where the time ended in the event and false where the
+# subject was last seen without it.
+
+## The share still free of the event over time.
+native fn kaplan_meier(time: num[], event: bool[], level: num = 0.95) -> Survival
+
+## Whether two groups survive alike. The effect is the hazard ratio of the
+## treated to the rest.
+native fn log_rank(time: num[], event: bool[], treated: bool[], level: num = 0.95) -> Test
+
+## How predictors scale the hazard, with Efron's handling of tied times.
+native fn cox[X](time: num[], event: bool[], predictors: X, level: num = 0.95) -> CoxModel
+
+# ---- resampling ---------------------------------------------------------
+
+## An interval for any statistic of one sample, by the bias-corrected and
+## accelerated bootstrap.
+##
+##     stats.bootstrap(xs, fn(v: num[]) => stats.median(v))
+native fn bootstrap(xs: num[], statistic: fn(num[]) -> num, rounds: num = 2000, level: num = 0.95) -> Estimate
+
+## Whether a statistic of two groups is larger than shuffling their members
+## explains. The interval is the bootstrap's.
+native fn permutation_test(
+  a: num[],
+  b: num[],
+  statistic: fn(num[], num[]) -> num,
+  rounds: num = 2000,
+  level: num = 0.95,
+) -> Test
+
+# ---- posteriors ---------------------------------------------------------
+
+## What is known about a proportion after some trials. The prior is a beta
+## distribution, and its default of 1 and 1 holds every proportion equally
+## likely.
+##
+##     let better = stats.posterior_proportion(18, 20) > stats.posterior_proportion(11, 20)
+##     if better @ 0.95 { print("ship it") }
+native fn posterior_proportion(successes: num, trials: num, prior_successes: num = 1, prior_failures: num = 1) -> Dist[num]
+
+## What is known about a rate after counting events over an exposure, under
+## Jeffreys's prior.
+native fn posterior_rate(events: num, exposure: num = 1) -> Dist[num]
+
+## What is known about the mean of a normal population after a sample, under
+## the reference prior. Its central 95% is the interval [t_test] gives.
+native fn posterior_mean(xs: num[]) -> Dist[num]
+
+# ---- clusters and components --------------------------------------------
+
+## Sort rows into k groups around their means, from the best of several
+## random starts. Groups are numbered by first appearance.
+native fn kmeans(rows: num[][], k: num, starts: num = 10) -> Clusters
+
+## Join the nearest clusters until one is left. The linkage is "average",
+## "single", "complete" or "ward".
+native fn hierarchical(rows: num[][], linkage: str = "average") -> Tree
+
+## The group of each row when the tree is cut into k.
+native fn cut(tree: Tree, k: num) -> num[]
+
+## The directions the rows vary along most. `scaled: true` gives every column
+## unit variance first, which columns in different units need.
+native fn pca(rows: num[][], components: num? = missing, scaled: bool = false) -> Components
+
+# ---- tests of this file -------------------------------------------------
+
+let _a = [5.1, 4.9, 6.2, 5.8, 6, 5.5, 7.1, 6.6]
+let _b = [4.1, 5, 4.4, 5.2, 3.9, 4.7, 5.3]
+
+test "a summary describes a sample" {
+  let s = describe([4, 1, 3, 2])
+  assert s.n == 4
+  assert s.mean == 2.5
+  assert s.median == 2.5
+  assert s.q1 == 1.75
+  assert s.max == 4
+  assert sd([2, 4, 4, 4, 5, 5, 7, 9]) near 2.138089935
+  assert mad([1, 1, 2, 2, 4, 6, 9], scale: 1) == 1
+  assert mean(zscores(_a)) near 0 within 0.000001
+}
+
+test "a quantile undoes a cdf" for q in [0.001, 0.2, 0.5, 0.99] {
+  assert normal_cdf(normal_quantile(q)) near q
+  assert t_cdf(t_quantile(q, 5), 5) near q
+  assert gamma_cdf(gamma_quantile(q, 2, 3), 2, 3) near q
+  assert beta_cdf(beta_quantile(q, 2, 3), 2, 3) near q
+}
+
+test "an upper tail keeps its digits" {
+  assert normal_cdf(10, upper: true) > 0
+  assert normal_cdf(10, upper: true) < 1e-22
+  assert binomial_cdf(2, 5, 0.5) near 0.5
+}
+
+test "a test gives an effect with its interval" {
+  let result = t_test_two(_a, _b)
+  assert result.name == "Welch's two-sample t-test"
+  assert result.p near 0.0026159014
+  assert result.effect.value near mean(_a) - mean(_b)
+  assert result.effect.low near 0.5215843660
+  assert result.effect.low < result.effect.value
+}
+
+test "rank tests agree on the direction" {
+  let result = mann_whitney(_a, _b)
+  assert result.statistic == 51
+  assert (result.standard ?? 0) > 0
+}
+
+test "groups come by name" {
+  let result = anova({low: _a, high: _b, other: [5, 5.5, 6, 5.8]})
+  assert len(result.pairs) == 3
+  assert result.pairs[0].a == "low"
+  assert result.pairs[0].b == "high"
+}
+
+test "adjusted p-values never shrink" {
+  let ps = [0.01, 0.02, 0.03, 0.04]
+  assert bonferroni(ps)[0] near 0.04
+  assert holm(ps)[1] near 0.06
+  assert benjamini_hochberg(ps)[0] near 0.04
+}
+
+test "a model labels its terms" {
+  let model = ols([1, 2.5, 3.1, 4.4, 4.9, 6.2], {
+    dose: [1, 2, 3, 4, 5, 6],
+    strain: ["wt", "ko", "wt", "ko", "wt", "ko"],
+  })
+  assert model.terms.map(fn(t: Term) => t.name) == ["intercept", "dose", "strain[wt]"]
+  assert term(model.terms, "dose").estimate near 0.95 within 0.1
+  assert model.r_squared > 0.95
+}
+
+test "a table is a design" {
+  let design = Table([{dose: 1, old: true}, {dose: 2, old: false}, {dose: 3, old: false}, {dose: 4, old: true}, {
+    dose: 5,
+    old: true,
+  }])
+  let model = ols([1.1, 2.3, 2.9, 4.2, 5.1], design)
+  assert model.terms[2].name == "old"
+}
+
+test "study hours raise the odds of a pass" {
+  let hours = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.25, 3.5, 4, 4.25, 4.5, 4.75, 5, 5.5]
+  let passed = [0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1].map(fn(x: num) => x == 1)
+  let model = logistic(passed, {hours: hours})
+  assert model.terms[1].estimate near 1.5046454284
+  assert ratios(model.terms)[1].ratio near 4.4816890703 within 0.1
+}
+
+test "a survival curve only falls" {
+  let curve = kaplan_meier([1, 2, 3, 4, 5], [true, false, true, true, false])
+  assert curve.survival[0] near 0.8
+  assert curve.survival.pairs().all(fn(w: num[]) => w[1] <= w[0])
+}
+
+test "a posterior is a distribution" {
+  let rate = posterior_proportion(18, 20)
+  assert p(rate > 0.5) > 0.99
+  assert (rate > 0.5) @ 0.95
+}
+
+test "a bootstrap brackets its statistic" {
+  let found = bootstrap(_a, fn(v: num[]) => median(v))
+  assert found.low <= found.value
+  assert found.value <= found.high
+}
+
+test "clusters find the groups" {
+  let rows = [[0, 0], [1, 0.2], [5, 5], [6, 5.5], [0.3, 1.1]]
+  assert kmeans(rows, 2).labels == [0, 0, 1, 1, 0]
+  assert cut(hierarchical(rows), 2) == [0, 0, 1, 1, 0]
+  assert pca(rows).explained.sum() near 1
+}
+
+test "data with no answer is refused" for bad in [
+  fn() { mean([]) },
+  fn() { sd([1]) },
+  fn() { t_test([2, 2, 2]) },
+  fn() { cor([1, 1], [1, 2]) },
+  fn() { ols([1, 2, 3, 4], {a: [1, 2, 3, 5], b: [2, 4, 6, 10]}) },
+  fn() { normal_quantile(1.5) },
+  fn() { benjamini_hochberg([1.2]) },
+] {
+  assert fails {
+    bad()
+  }
+}
