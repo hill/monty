@@ -44,11 +44,18 @@ def _simple(param_types, ret):
     return handler
 
 
+def _numbers(t) -> bool:
+    """A number, or a distribution or a column of them, in any unit."""
+    if isinstance(t, (DistT, T.ColumnT)):
+        t = t.elem if isinstance(t, T.ColumnT) else t.payload
+    return T.numeric(t)
+
+
 def _numeric_lift(c, node, args, arg_types):
     if len(arg_types) != 1:
         return c.error(node, "wanted 1 argument")
     at = arg_types[0]
-    if at in (NUM, DistT(NUM), T.ColumnT(NUM)):
+    if _numbers(at):
         return at
     return c.error(node, f"wanted num or Dist[num], got {c.pretty(at)}")
 
@@ -57,7 +64,7 @@ def _round_builtin(c, node, args, arg_types):
     if len(arg_types) not in (1, 2):
         return c.error(node, "round wants (value) or (value, places)")
     at = arg_types[0]
-    if at not in (NUM, DistT(NUM), T.ColumnT(NUM)):
+    if not _numbers(at):
         return c.error(node, f"round wants num or Dist[num], got {c.pretty(at)}")
     if len(args) == 2:
         c.expect(args[1], arg_types[1], NUM, "round's places")
@@ -78,10 +85,10 @@ def _sample(c, node, args, arg_types):
 
 def _mean(name):
     def handler(c, node, args, arg_types):
-        if len(arg_types) != 1 or arg_types[0] != DistT(NUM):
+        if len(arg_types) != 1 or not (isinstance(arg_types[0], DistT) and _numbers(arg_types[0])):
             got = c.pretty(arg_types[0]) if arg_types else "nothing"
             return c.error(node, f"{name} wants a numeric distribution, got {got}")
-        return NUM
+        return arg_types[0].payload
 
     return handler
 
@@ -193,9 +200,11 @@ def _minmax(name):
     def handler(c, node, args, arg_types):
         if len(arg_types) < 2:
             return c.error(node, f"{name} wants two or more numbers", hint=f"xs.{name}() for a list")
+        # The first says which unit the rest have to be in.
+        want = arg_types[0] if T.numeric(arg_types[0]) else NUM
         for a, at in zip(args, arg_types):
-            c.expect(a, at, NUM, name)
-        return NUM
+            c.expect(a, at, want, name)
+        return want
 
     return handler
 

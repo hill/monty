@@ -67,6 +67,8 @@ def _type_data(type_: T.Type, names: dict | None = None) -> dict:  # noqa: C901
         return {"display": display, "kind": "stream", "element": _type_data(type_.elem, names)}
     if isinstance(type_, T.SetT):
         return {"display": display, "kind": "set", "element": _type_data(type_.elem, names)}
+    if isinstance(type_, T.QuantityT):
+        return {"display": display, "kind": "quantity", "unit": display[4:-1]}
     if isinstance(type_, T.TableT):
         return {"display": display, "kind": "table", "row": _type_data(type_.elem, names)}
     if isinstance(type_, T.ColumnT):

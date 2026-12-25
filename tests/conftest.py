@@ -126,6 +126,8 @@ AREAS = [
     ("media", "test_media", "media"),
     ("pixels", "test_pixels", "pixels and colours"),
     ("tables", "test_tables", "tables and columns"),
+    ("units", "test_units", "numbers with units"),
+    ("robot", "test_robot", "the robot package"),
     ("schemas", "test_schemas", "schemas and marshalling"),
     ("generics", "test_generics", "generics"),
     ("params", "test_params", "arguments and destructuring"),

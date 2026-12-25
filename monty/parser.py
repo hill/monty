@@ -684,10 +684,10 @@ class Parser:
 
     def tyvar_bound(self) -> str:
         t = self.expect_name("a bound")
-        if t.value != "ord":
+        if t.value not in ("ord", "lit"):
             raise MontyError(
                 f"{t.value!r} is not a bound", t.line,
-                hint="'ord' is the only one, and it means the type has an order",
+                hint="'ord' means the type has an order, and 'lit' that it is one written-out string",
             )
         return t.value
 
@@ -754,7 +754,8 @@ class Parser:
     def type_refinement(self, base: T.Type) -> T.Type:
         """`num where it > 0`, the values a predicate accepts."""
         t = self.next()
-        if not (isinstance(base, (T.ListT, T.NamedT)) or base in (T.NUM, T.STR, T.BOOL, T.DUR)):
+        if not (isinstance(base, (T.ListT, T.NamedT)) or base in (T.STR, T.BOOL, T.DUR)
+                or T.numeric(base)):
             raise MontyError(
                 f"where constrains num, str, bool, dur or a list, not {T.pretty_type(base)}",
                 t.line,
@@ -835,24 +836,62 @@ class Parser:
             inner = self.type_expr()
             self.expect_op("]")
             return WRAPPERS[t.value](inner)
+        if t.value == "num" and self.at_op("[") and not self.at_list_suffix():
+            return self.unit()
         # Only a declared name can be applied or dotted, so a built-in name
         # never has to be told apart from an alias of the same spelling.
         if t.value in TYPE_NAMES:
             return TYPE_NAMES[t.value]
         if self.at_op("[") and not self.at_list_suffix():
-            return self.applied_type(t)
+            return self.applied_type(t.value, t)
         if self.at_op(".") and self.peek(1).kind == "NAME":
             # A type reached through a module namespace, sqlite.Db. It
             # travels as one dotted name, so every later stage that
             # handles NamedT handles it unchanged.
             self.next()
-            member = self.next()
-            return T.NamedT(f"{t.value}.{member.value}", t.line, t.col)
+            name = f"{t.value}.{self.next().value}"
+            if self.at_op("[") and not self.at_list_suffix():
+                return self.applied_type(name, t)
+            return T.NamedT(name, t.line, t.col)
         # The checker resolves it, so a notebook cell can use a type an
         # earlier cell declares.
         return T.NamedT(t.value, t.line, t.col)
 
-    def applied_type(self, t: Token) -> T.Type:
+    def unit(self) -> T.Type:
+        """The brackets of num[m/s^2]. Each / divides by the one name after
+        it, and 1 stands where nothing is on top, num[1/s]."""
+        self.next()
+        factors = []
+        sign = 1
+        while True:
+            t = self.next()
+            if t.kind == "NUM" and t.value == 1 and not factors and self.at_op("/"):
+                pass
+            elif t.kind == "NAME":
+                factors.append((t.value, sign * self.unit_power()))
+            else:
+                raise MontyError(
+                    f"expected a unit, found {t.value!r}", t.line, hint="num[m], num[m/s^2], num[1/s]"
+                )
+            if self.at_op("]"):
+                self.next()
+                return T.quantity(factors)
+            if not (self.at_op("*") or self.at_op("/")):
+                raise MontyError(
+                    f"expected * or / between units, found {self.peek().value!r}", t.line
+                )
+            sign = 1 if self.next().value == "*" else -1
+
+    def unit_power(self) -> int:
+        if not self.at_op("^"):
+            return 1
+        self.next()
+        t = self.next()
+        if t.kind != "NUM" or t.value < 1 or not t.value.is_integer():
+            raise MontyError("a unit's power is a whole number of at least 1", t.line)
+        return int(t.value)
+
+    def applied_type(self, name: str, t: Token) -> T.Type:
         """Pair[num], a generic alias with its arguments."""
         self.next()
         args = [self.type_expr()]
@@ -860,7 +899,7 @@ class Parser:
             self.next()
             args.append(self.type_expr())
         self.expect_op("]")
-        return T.AppT(t.value, tuple(args), t.line, t.col)
+        return T.AppT(name, tuple(args), t.line, t.col)
 
     def fn_type(self) -> T.Type:
         self.expect_op("(")

@@ -80,6 +80,15 @@ test "a mask keeps the rows where it is true" {
   }
 }
 
+test "a column of numbers picks rows by position" {
+  let t = bodies()
+  assert t[Column([2, 0, 2])].name.list() == ["c", "a", "c"]
+  assert t.x[Column([-1])].list() == [4]
+  assert fails {
+    t[Column([3])]
+  }
+}
+
 test "every write through the table lands" {
   let t = bodies()
   t[0].x = 7

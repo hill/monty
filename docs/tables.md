@@ -20,7 +20,8 @@ bodies.x = bodies.x + bodies.v * 0.1
    columns. One function cannot do both without a reader guessing which.
 3. An operator on a column works a value at a time and pairs a lone value
    with every one. Two columns of different lengths stop the program.
-4. A comparison gives a `Column[bool]`. It picks rows, and it cannot be a
+4. A comparison gives a `Column[bool]`. It picks rows, as a column of row
+   numbers does, and it cannot be a
    condition without `all()` or `any()`. In `and` and `or` a column goes on
    the left, because a lone bool there can settle the answer by itself.
 5. A write through the table lands. `t[i].x = v`, `t.x[i] = v`,
@@ -47,6 +48,7 @@ when its first `missing` arrives.
 - One number type, so a `float32` or `uint8` buffer is widened to doubles.
 - One dimension. A 7-joint action is seven columns or a list per row, and
   there is no tensor type.
-- No Parquet or Arrow reader.
+- Parquet is read through the `robot` package and its pyarrow extra, and
+  every value passes through Python on the way in.
 
 `tests/tables.mt` states these rules as tests in monty.

@@ -96,6 +96,15 @@ class ColumnT(Type):
 
 
 @dataclass(frozen=True)
+class QuantityT(Type):
+    """A number with a unit, num[m/s]. The unit is a claim the checker
+    keeps and the value at run time is an ordinary num. An atom is a unit's
+    name, or a type parameter standing for a whole unit."""
+
+    factors: tuple  # ((atom, exponent), ...), no exponent of 0
+
+
+@dataclass(frozen=True)
 class TupleT(Type):
     """A fixed number of positions, each with its own type. A list is one
     type repeated and a record names its parts, so this is what is left
@@ -274,9 +283,65 @@ _PARTS = {
 }
 
 
+def quantity(factors) -> Type:
+    """The number type with these (atom, exponent) factors multiplied out.
+    Factors that cancel leave a plain num."""
+    powers: dict = {}
+    for atom, power in factors:
+        powers[atom] = powers.get(atom, 0) + power
+    kept = [(atom, power) for atom, power in powers.items() if power]
+    return QuantityT(tuple(sorted(kept, key=lambda f: _atom_name(f[0])))) if kept else NUM
+
+
+def _atom_name(atom) -> str:
+    return f"?{atom.id}" if isinstance(atom, Var) else getattr(atom, "name", atom)
+
+
+def numeric(t: Type) -> bool:
+    """A number, with a unit or without one."""
+    return t == NUM or isinstance(t, QuantityT)
+
+
+def _factors(t: Type) -> tuple:
+    return t.factors if isinstance(t, QuantityT) else ()
+
+
+def multiply(left: Type, right: Type, power: int = 1) -> Type:
+    """The type of left * right, or of left / right when power is -1."""
+    return quantity([*_factors(left), *((a, p * power) for a, p in _factors(right))])
+
+
+def _map_quantity(t: QuantityT, f) -> Type:
+    factors = []
+    for atom, power in t.factors:
+        got = f(atom) if isinstance(atom, Type) else atom
+        if numeric(got):
+            factors.extend((a, p * power) for a, p in _factors(got))
+        else:
+            factors.append((got, power))
+    return quantity(factors)
+
+
+def _same_unit(src: Type, dst: Type, subst: dict) -> bool:
+    """Whether two number types agree, solving for one open unit if there
+    is one. num[U] against num[m/s] says U is m/s."""
+    ratio = _factors(multiply(src, dst, -1))
+    if not ratio:
+        return True
+    for atom, power in ratio:
+        if isinstance(atom, Var) and all(p % power == 0 for _, p in ratio):
+            subst[atom.id] = quantity(
+                (a, -p // power) for a, p in ratio if a is not atom
+            )
+            return True
+    return False
+
+
 def _inner_types(t: Type) -> tuple:
     """The types a compound type holds, in the order they were written.
     A type with nothing inside it gives back nothing."""
+    if isinstance(t, QuantityT):
+        return tuple(atom for atom, _ in t.factors if isinstance(atom, Type))
     held: list = []
     for attr, (read, _) in _PARTS.get(type(t), ()):
         held.extend(read(getattr(t, attr)))
@@ -286,6 +351,8 @@ def _inner_types(t: Type) -> tuple:
 def _map_inner(t: Type, f) -> Type:
     """Rebuild a compound type with f applied to every type it holds.
     Anything with nothing inside it comes back as it is."""
+    if isinstance(t, QuantityT):
+        return _map_quantity(t, f)
     parts = _PARTS.get(type(t))
     if parts is None:
         return t
@@ -470,7 +537,7 @@ def orderable(t: Type) -> bool:
     # when every position does. That is what makes it a map key.
     if isinstance(t, TupleT):
         return all(orderable(part) for part in t.parts)
-    return isinstance(t, Var) or t in ORDERABLE
+    return isinstance(t, (Var, QuantityT)) or t in ORDERABLE
 
 
 def resolve(t: Type, subst: dict) -> Type:
@@ -506,6 +573,8 @@ def assignable(src: Type, dst: Type, subst: dict) -> bool:
         return False
     if isinstance(src, RefinedT):
         return assignable(src.base, dst, subst)
+    if numeric(src) and numeric(dst):
+        return _same_unit(src, dst, subst)
     if isinstance(src, (LitT, UnionT)):
         return _schema_assignable(src, dst, subst)
     return _shape_assignable(src, dst, subst)
@@ -633,6 +702,15 @@ def _r_column(t: ColumnT, subst, names) -> str:
     return f"Column[{pretty_type(t.elem, subst, names)}]"
 
 
+def _r_quantity(t: QuantityT, subst, names) -> str:
+    over, under = [], []
+    for atom, power in t.factors:
+        name = pretty_type(atom, subst, names) if isinstance(atom, Type) else atom
+        text = name if abs(power) == 1 else f"{name}^{abs(power)}"
+        (over if power > 0 else under).append(text)
+    return f"num[{'/'.join(['*'.join(over) or '1', *under])}]"
+
+
 def _r_tuple(t: TupleT, subst, names) -> str:
     return "(" + ", ".join(pretty_type(p, subst, names) for p in t.parts) + ")"
 
@@ -706,5 +784,5 @@ _RENDER = {
     MapT: _r_map, SetT: _r_set, TableT: _r_table, ColumnT: _r_column, TupleT: _r_tuple,
     FnT: _r_fn, RecordT: _r_record, LitT: _r_lit, UnionT: _r_union,
     RefinedT: _r_refined, AppT: _r_app, AliasScheme: _r_scheme, AndT: _r_and,
-    Var: _r_var,
+    Var: _r_var, QuantityT: _r_quantity,
 }

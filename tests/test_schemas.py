@@ -464,3 +464,13 @@ def test_a_json_annotation_leaves_the_value_as_json(run):
 
 def test_a_non_json_source_is_still_checked():
     assert "let x" in errors("let x: num = \"a\"")[0]
+
+
+def test_an_object_converts_to_a_map(run):
+    got = run('json_text("{\\"a\\": 1, \\"b\\": 2}") as Map[str, num]')
+    assert got.items == {"a": 1, "b": 2}
+
+
+def test_a_map_names_the_key_that_does_not_fit(run):
+    source = 'let m, issues = json_text("{\\"a\\": 1, \\"b\\": true}") as Map[str, num]\nissues'
+    assert run(source) == [{"path": "b", "message": "wanted num, got true"}]

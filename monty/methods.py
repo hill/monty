@@ -125,6 +125,8 @@ def bind_receiver(shape, t: T.Type, binding: dict) -> bool:
         return parts is not None and all(
             bind_receiver(inner, part, binding) for inner, part in zip(shape.args, parts)
         )
+    if shape.name == "num":
+        return T.numeric(t)
     return T.SUPERTYPE.get(t, t) == NAMES[shape.name]
 
 
@@ -275,6 +277,11 @@ def _group_by(c, node, ot, binding, given):
     return _ordered_key(c, node, binding, "group_by's key returns")
 
 
+def _same_unit(c, node, ot, binding, given):
+    """A total, an average and a spread are in the unit of the values."""
+    return ot.elem
+
+
 def _extreme(c, node, ot, binding, given):
     if orderable(ot.elem):
         return None
@@ -342,6 +349,9 @@ SIDE_CONDITIONS = {
     ("T[]", "chunk"): _chunk,
     ("Table[T]", "sort"): _table_sort,
     ("Table[T]", "group_by"): _group_by,
+    ("Column[T]", "sum"): _same_unit,
+    ("Column[T]", "mean"): _same_unit,
+    ("Column[T]", "sd"): _same_unit,
     ("Column[T]", "min"): _extreme,
     ("Column[T]", "max"): _extreme,
     ("Map[K, V]", "get"): _map_key,

@@ -163,10 +163,20 @@ def same_length(columns: dict, line: int | None) -> None:
 
 
 def spots(mask: Column, size: int, line: int) -> list:
-    """The positions a column of bools keeps."""
+    """The positions a column picks. One of bools keeps the rows where it
+    is true, and one of numbers names the rows, in any order, repeats and
+    all. An empty one picks nothing either way."""
+    if len(mask) and not isinstance(mask.data[0], bool):
+        return [_spot(value, size, line) for value in mask.data]
     if len(mask) != size:
         raise MontyError(f"the mask has {len(mask)} values for {size} rows", line)
     return [i for i, keep in enumerate(mask.data) if keep]
+
+
+def _spot(value, size: int, line: int) -> int:
+    if not float(value).is_integer() or not -size <= value < size:
+        raise MontyError(f"index {pretty(value)} out of range for length {size}", line)
+    return int(value)
 
 
 def lift(f, left, right, line: int) -> Column:
