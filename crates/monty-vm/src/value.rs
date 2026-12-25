@@ -231,7 +231,7 @@ impl PartialEq for Key {
             (Value::Str(a), Value::Str(b)) => a.text == b.text,
             (Value::Bool(a), Value::Bool(b)) => a == b,
             (Value::Missing, Value::Missing) => true,
-            (Value::Object(a), Value::Object(b)) => a.equals(&**b),
+            (Value::Object(a), Value::Object(b)) => a.equals(&***b),
             (Value::Tuple(a), Value::Tuple(b)) => {
                 a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| Key(x.clone()) == Key(y.clone()))
             }
