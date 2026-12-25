@@ -201,6 +201,12 @@ native fn files(pattern: str) -> str[]
 ## The whole contents of a text file.
 native fn read(path: str) -> str
 
+## The path of a file next to the module that calls this, wherever the program
+## was started from.
+##
+##     read(beside("words.txt"))
+native fn beside(path: str) -> str
+
 ## Standard input as a lazy stream of lines, so a program can start work
 ## before the input ends.
 native fn stdin() -> Stream[str]

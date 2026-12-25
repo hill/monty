@@ -1960,6 +1960,7 @@ foreign "c" {
 let d = nothing({x: 1})
 %%
 error (line 5, col 17): argument wants Point, got {x: num}
+  try: it has no y: num
 %%%%
 foreign "c" {
   fn takes(f: fn(i32) -> i32, n: i32) -> i32

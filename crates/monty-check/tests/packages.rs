@@ -149,3 +149,15 @@ fn a_local_package_that_wants_native_code_gives_way_to_the_shipped_one() {
     assert_eq!(errors("use \"bank\"\nlet a: str = bank.cash()"), Vec::<String>::new());
     assert_eq!(errors("use \"mine\"\nlet a: num = mine.one()"), Vec::<String>::new());
 }
+
+#[test]
+fn a_record_short_of_a_field_is_told_which() {
+    let hints = |source: &str| {
+        let (out, _) = check_with(loader(), None, source);
+        out.diags.into_iter().map(|d| d.hint).collect::<Vec<_>>()
+    };
+    let node = "type Node = {value: num, next: Node?, tag: str = \"\"}\n";
+    let want = [Some("it has no next: Node?".to_string())];
+    assert_eq!(hints(&format!("{node}fn one() -> Node {{ return {{value: 1}} }}")), want);
+    assert_eq!(hints(&format!("{node}let n: Node = {{value: 1}}")), want);
+}

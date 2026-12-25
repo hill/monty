@@ -684,8 +684,22 @@ impl Checker {
             return;
         }
         let message = format!("{what} wants {}, got {}", self.pretty(&want), self.pretty(src));
-        let hint = self.annotate_hint(node, src, &want);
+        let hint = self.absent_hint(src, &want).or_else(|| self.annotate_hint(node, src, &want));
         self.report(at, message, hint);
+    }
+
+    /// The fields a record would need to be the type wanted. A field that may
+    /// be missing still has to be written, which is easy to forget.
+    fn absent_hint(&self, src: &Ty, want: &Ty) -> Option<String> {
+        let (src, want) = (self.w.subst.head(src), self.w.subst.head(want));
+        let (Type::Record(have), Type::Record(need)) = (&*src, &*want) else { return None };
+        let absent: Vec<_> = need
+            .fields
+            .iter()
+            .filter(|f| f.default.is_none() && !have.fields.iter().any(|h| h.name == f.name))
+            .map(|f| format!("{}: {}", f.name, self.pretty(&f.ty)))
+            .collect();
+        (!absent.is_empty()).then(|| format!("it has no {}", absent.join(", ")))
     }
 
     /// A name whose value may well have fitted, had its type not been widened
@@ -1229,8 +1243,9 @@ impl Checker {
             None => (nil(), self.w.subst.assignable(&nil(), &want)),
         };
         if !fits {
+            let hint = self.absent_hint(&have, &want);
             let (want, have) = (self.pretty(&want), self.pretty(&have));
-            self.error(s.pos, format!("return type mismatch, this function returns {want}, got {have}"));
+            self.report(s.pos.into(), format!("return type mismatch, this function returns {want}, got {have}"), hint);
         }
     }
 
