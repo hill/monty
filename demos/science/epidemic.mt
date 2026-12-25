@@ -1,11 +1,10 @@
-# Influenza in a boarding school. The model starts out unsure of how the flu
+# Flu in a boarding school, with made-up numbers. The model starts out unsure of how the flu
 # spreads, and the first days of the outbreak narrow it down.
 # Run: monty run demos/science/epidemic.mt
 
-# Boys confined to bed on each day, out of 763. Anonymous, British Medical
-# Journal, 4 March 1978.
-let boys = 763
-let in_bed = [3, 8, 26, 76, 225, 298, 258, 233, 189, 128, 68, 29, 14, 4]
+# Made up. How many of the boys are ill in bed on each day.
+let boys = 600
+let in_bed = [2, 6, 19, 58, 150, 232, 221, 190, 140, 95, 55, 27, 12, 5]
 
 type Outbreak = {
   spread: Dist[num],

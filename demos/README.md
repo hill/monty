@@ -38,7 +38,7 @@ The reads and the genome are synthetic, and live in `examples/data/bio`.
 |---|---|
 | [trial](science/trial.mt) | Survival in a leukaemia trial, with Kaplan-Meier, log-rank and Cox |
 | [ab_test](science/ab_test.mt) | Asks how likely a new page is to be better before it says to ship |
-| [epidemic](science/epidemic.mt) | Fits an outbreak of flu in a boarding school |
+| [epidemic](science/epidemic.mt) | Fits a made-up outbreak of flu in a boarding school |
 | [boiling_point](science/boiling_point.mt) | A regression whose residuals find one bad reading |
 | [pendulum](science/pendulum.mt) | Measures gravity with checked units and followed uncertainty |
 | [law_school](science/law_school.mt) | The first example of the bootstrap |
