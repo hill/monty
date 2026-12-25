@@ -1,6 +1,6 @@
 //! Types as written, turned into types as meant.
 
-use crate::algebra::{self, function, merge_records, opaque, orderable, substitute, var, widen};
+use crate::algebra::{self, function, merge_records, opaque, orderable, quantity, substitute, var, widen};
 use crate::checker::{span_of, Binding, Checker, Scope};
 use crate::effects::Span;
 use crate::pred::{literal_misfit, Const};
@@ -37,7 +37,7 @@ impl Checker {
         match t {
             TypeExpr::Named(name, pos) => self.named_type(name, *pos, at),
             TypeExpr::App(name, args, pos) => self.applied_type(name, args, *pos, at),
-            TypeExpr::Quantity(_) => Rc::new(Type::Num),
+            TypeExpr::Quantity(factors) => self.unit(factors, at),
             TypeExpr::List(x) => one(self, x, Type::List),
             TypeExpr::Opt(x) => one(self, x, Type::Opt),
             TypeExpr::Tuple(parts) => Rc::new(Type::Tuple(parts.iter().map(|p| self.annotation(p, at)).collect())),
@@ -61,6 +61,20 @@ impl Checker {
             }
             TypeExpr::Record(fields) => self.record_type(fields, at),
         }
+    }
+
+    /// A name in the brackets is a type parameter if one is in scope, and a unit
+    /// otherwise. Units need no declaring.
+    fn unit(&mut self, factors: &[(String, i32)], at: Span) -> Ty {
+        let mut out = Vec::new();
+        for (name, power) in factors {
+            if self.types.get(name).is_some() {
+                return self.error(at, format!("{name} is a type, and num[...] wants a unit"));
+            }
+            let open = self.w.tyvars.iter().rev().find_map(|s| s.types.get(name.as_str()));
+            out.push((open.map_or_else(|| Unit::Name(name.as_str().into()), |t| Unit::Open(t.clone())), *power));
+        }
+        quantity(out)
     }
 
     fn refined(&mut self, base: Ty, pred: &Expr) -> Ty {
@@ -97,7 +111,7 @@ impl Checker {
     }
 
     fn named_type(&mut self, name: &str, pos: Pos, at: Span) -> Ty {
-        if let Some(t) = self.w.tyvars.iter().rev().find_map(|s| s.get(name)) {
+        if let Some(t) = self.w.tyvars.iter().rev().find_map(|s| s.types.get(name)) {
             return t.clone();
         }
         // `Seq` may come from a package that declares its own.
@@ -286,11 +300,15 @@ fn builtin_word(word: &str) -> bool {
         || table().all().iter().any(|s| s.name == word)
 }
 
-/// The names in square brackets, except a markdown link's text.
+/// The names in square brackets, except a markdown link's text and brackets
+/// straight after a word, as in `num[deg]` or `xs[i]`, which are code.
 fn doc_references(doc: &str) -> Vec<String> {
     let mut out = Vec::new();
     for (i, _) in doc.match_indices('[') {
         let Some((inside, after)) = doc[i + 1..].split_once(']') else { continue };
+        if doc[..i].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_') {
+            continue;
+        }
         let word = |c: char| c.is_alphanumeric() || c == '_' || c == '.';
         let named = inside.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && inside.chars().all(word);
         if (named || matches!(inside, "@" | "~" | "??" | "&" | "|>")) && !after.starts_with('(') {

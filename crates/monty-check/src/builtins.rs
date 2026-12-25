@@ -1,6 +1,6 @@
 //! Typing a call to a builtin.
 
-use crate::algebra::{boolean, dist, dur, function, json, list, nil, num, opaque, opt, stream, text, var};
+use crate::algebra::{boolean, dist, dur, function, json, list, nil, num, numeric, opaque, opt, stream, text, var, widen};
 use crate::checker::Checker;
 use crate::types::*;
 use monty_syntax::ast::*;
@@ -57,9 +57,8 @@ fn is_num_dist(t: &Ty) -> bool {
 /// A number, or a distribution or a column of them.
 fn numbers(t: &Ty) -> bool {
     match &**t {
-        Type::Num => true,
-        Type::Dist(x) | Type::Col(x) => *crate::algebra::widen(x) == Type::Num,
-        _ => false,
+        Type::Dist(x) | Type::Col(x) => numeric(&widen(x)),
+        _ => numeric(t),
     }
 }
 
@@ -93,7 +92,7 @@ impl Checker {
             })
             .collect();
         // A constrained number is a number to every builtin.
-        let plain: Vec<Ty> = types.iter().map(crate::algebra::widen).collect();
+        let plain: Vec<Ty> = types.iter().map(widen).collect();
         if !matches!(name, "slider" | "observe" | "connect") {
             self.no_names(node, name, call);
         }
@@ -150,10 +149,12 @@ impl Checker {
                     let hint = format!("xs.{name}() for a list");
                     return self.error_try(node, format!("{name} wants two or more numbers"), hint);
                 }
+                // The first with a unit says which one the rest have to be in.
+                let want = plain.iter().find(|t| matches!(***t, Type::Quantity(_))).cloned().unwrap_or_else(num);
                 for (a, t) in args.iter().zip(&types) {
-                    self.expect(a, t, &num(), name);
+                    self.expect(a, t, &want, name);
                 }
-                num()
+                want
             }
             "abs" | "floor" => match one {
                 Some(t) if numbers(t) => t.clone(),
@@ -305,8 +306,8 @@ impl Checker {
                 None => self.error(node, "ess wants one distribution"),
             },
             "mean" | "sd" => {
-                if one.is_some_and(is_num_dist) {
-                    return num();
+                if let Some(x) = one.and_then(payload).filter(|x| numeric(x)) {
+                    return x.clone();
                 }
                 let shown = types.first().map_or_else(|| "nothing".into(), |t| self.pretty(t));
                 self.error(node, format!("{name} wants a numeric distribution, got {shown}"))

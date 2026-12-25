@@ -2,7 +2,7 @@
 //! `impl Checker` is split by what it types: `expr`, `calls`, `builtins`,
 //! `patterns`, `annotate` and `services`.
 
-use crate::algebra::{self, contains_param, nil, stream, text, var, widen, Subst};
+use crate::algebra::{self, contains_param, erase, list, nil, stream, text, var, widen, Subst};
 use crate::effects::{DefId, Effects, Span, TOP};
 use crate::exhaustive::check_match;
 use crate::loader::{Loader, Module, Target};
@@ -93,6 +93,14 @@ impl Frame {
     }
 }
 
+/// The type parameters one declaration brings into scope.
+#[derive(Default)]
+pub(crate) struct TyScope {
+    pub types: FxHashMap<Name, Ty>,
+    /// The ones that stand for a written-out string.
+    pub written: Vec<Name>,
+}
+
 /// What one walk over a program builds, thrown away before the next.
 pub(crate) struct Walk {
     pub out: Checked,
@@ -100,7 +108,14 @@ pub(crate) struct Walk {
     /// Variables standing for a parameter written `T: ord`, and its name.
     pub ordered: FxHashMap<u32, Name>,
     pub frames: Vec<Frame>,
-    pub tyvars: Vec<FxHashMap<Name, Ty>>,
+    /// The same for one written `T: lit`.
+    pub written: FxHashMap<u32, Name>,
+    pub tyvars: Vec<TyScope>,
+    /// Judging a value whose type is written beside it, so a number written
+    /// out there takes the unit it is annotated with. An argument does not,
+    /// because its unit is out of sight in the signature, which is where
+    /// degrees get passed for radians.
+    pub beside: bool,
     pub effects: Effects,
     /// The layer behind each default this program declares.
     pub default_defs: Vec<(Name, DefId)>,
@@ -117,7 +132,9 @@ impl Walk {
             subst: Subst::default(),
             ordered: FxHashMap::default(),
             frames: vec![Frame::top()],
+            written: FxHashMap::default(),
             tyvars: vec![],
+            beside: false,
             effects: Effects::new(),
             default_defs: vec![],
             quiet: None,
@@ -195,7 +212,7 @@ impl Checker {
         let mut out = self.walk(stmts);
         if out.diags.is_empty() {
             for t in out.types.values_mut().chain(out.targets.values_mut()).chain(out.coercions.values_mut()) {
-                *t = self.w.subst.resolve(t);
+                *t = erase(&self.w.subst.resolve(t));
             }
         } else {
             (self.scopes[0], self.types, self.modules, self.defaults) = saved;
@@ -418,6 +435,13 @@ impl Checker {
         self.expect_at(node.into(), node, src, dst, what);
     }
 
+    /// The same, for a value whose type is written beside it.
+    fn expect_beside(&mut self, node: &Expr, src: &Ty, dst: &Ty, what: &str) {
+        self.w.beside = true;
+        self.expect(node, src, dst, what);
+        self.w.beside = false;
+    }
+
     /// The same, reported somewhere other than the value.
     pub(crate) fn expect_at(&mut self, at: Span, node: &Expr, src: &Ty, dst: &Ty, what: &str) {
         let want = self.resolve(dst);
@@ -448,6 +472,10 @@ impl Checker {
     fn literal_reason(&self, node: &Expr, want: &Ty) -> Option<Option<String>> {
         let narrow = matches!(**want, Type::Union(_) | Type::Lit(_) | Type::Refined(_));
         let value = narrow.then(|| literal_value(node))??;
+        let bare = matches!(value, Const::Num(n) if n != 0.0) && !self.w.beside && !self.pure;
+        if bare && matches!(*widen(want), Type::Quantity(_)) {
+            return None;
+        }
         Some(literal_misfit(&value, want))
     }
 
@@ -467,12 +495,23 @@ impl Checker {
         args.positional.first().filter(|_| builtin)
     }
 
+    /// Whether a node is `Column([...])` written out.
+    fn written_column(&self, node: &Expr) -> bool {
+        let ExprKind::Call(f, args) = &node.kind else { return false };
+        matches!(&f.kind, ExprKind::Name(n) if n == "Column")
+            && self.lookup("Column").is_none()
+            && matches!(args.positional.as_slice(), [Expr { kind: ExprKind::List(_), .. }])
+    }
+
     pub(crate) fn fits(&mut self, node: &Expr, src: &Ty, dst: &Ty) -> bool {
         let want = self.resolve(dst);
         if let Some(reason) = self.literal_reason(node, &want) {
             return reason.is_none();
         }
         let have = self.resolve(src);
+        if self.takes_unit(node, &have, &want) {
+            return true;
+        }
         let mark = self.w.subst.mark();
         let fits = match (&node.kind, &*want) {
             (_, Type::Opt(inner)) if !matches!(*have, Type::Opt(_) | Type::Missing) => self.fits(node, src, inner),
@@ -505,6 +544,11 @@ impl Checker {
             (ExprKind::Call(..), Type::Table(row)) if self.table_source(node).is_some() => {
                 self.fits_table(node, &have, row)
             }
+            (ExprKind::Call(_, args), Type::Col(elem)) if self.written_column(node) => {
+                let slot = list(elem.clone());
+                let have = self.type_at(&args.positional[0]);
+                self.fits(&args.positional[0], &have, &slot)
+            }
             _ => self.w.subst.assignable(&have, &want),
         };
         if !fits {
@@ -514,6 +558,14 @@ impl Checker {
             self.w.out.types.insert(node.id, want);
         }
         fits
+    }
+
+    /// Zero of anything is zero, so it needs no unit. Any other number needs
+    /// its unit in sight.
+    fn takes_unit(&self, node: &Expr, have: &Ty, want: &Ty) -> bool {
+        matches!(**want, Type::Quantity(_))
+            && **have == Type::Num
+            && (literal_value(node) == Some(Const::Num(0.0)) || self.w.beside && written_out(node))
     }
 
     fn fits_table(&mut self, node: &Expr, have: &Ty, row: &Ty) -> bool {
@@ -526,10 +578,25 @@ impl Checker {
         let (Type::Table(from), Type::Record(want)) = (&**have, &**row) else {
             return self.w.subst.assignable(have, &Rc::new(Type::Table(row.clone())));
         };
+        let source = self.table_source(node);
         let Type::Record(from) = &**from else {
             return self.w.subst.assignable(have, &Rc::new(Type::Table(row.clone())));
         };
-        want.fields.iter().all(|f| from.get(&f.name).is_some_and(|g| self.w.subst.assignable(&g.ty, &f.ty)))
+        let columns: &[RecordItem] = match source.map(|s| &s.kind) {
+            Some(ExprKind::Record(items)) => items,
+            _ => &[],
+        };
+        want.fields.iter().all(|f| {
+            let Some(g) = from.get(&f.name) else { return false };
+            let written = columns.iter().rev().find_map(|i| match i {
+                RecordItem::Field(n, v) if **n == *f.name && matches!(v.kind, ExprKind::List(_)) => Some(v),
+                _ => None,
+            });
+            match written {
+                Some(v) => self.fits(v, &list(g.ty.clone()), &list(f.ty.clone())),
+                None => self.w.subst.assignable(&g.ty, &f.ty),
+            }
+        })
     }
 
     /// Whether an annotation converts Json by itself, so `let r: Repo =
@@ -656,7 +723,7 @@ impl Checker {
                 if self.converts(&have, &want) {
                     self.w.out.coercions.insert(value.id, want.clone());
                 } else {
-                    self.expect(value, &have, &want, &format!("let {name}"));
+                    self.expect_beside(value, &have, &want, &format!("let {name}"));
                 }
                 want
             }
@@ -690,12 +757,13 @@ impl Checker {
         self.w.out.types.insert(value.id, kept.clone());
         self.bind(first, &kept, s.pos.line, s.pos.col);
         let issue = algebra::record(vec![("path".into(), text()), ("message".into(), text())]);
-        self.bind(second, &algebra::list(issue), s.pos.line, second_col);
+        self.bind(second, &list(issue), s.pos.line, second_col);
     }
 
     fn type_decl(&mut self, s: &Stmt, name: &str, tyvars: &[String], ty: &TypeExpr) {
         let vars: Vec<Name> = tyvars.iter().map(|v| v.as_str().into()).collect();
-        self.w.tyvars.push(vars.iter().map(|v| (v.clone(), Rc::new(Type::Param(v.clone(), false)))).collect());
+        let types = vars.iter().map(|v| (v.clone(), Rc::new(Type::Param(v.clone(), false)))).collect();
+        self.w.tyvars.push(TyScope { types, written: vec![] });
         let t = self.annotation(ty, s.pos.into());
         self.w.tyvars.pop();
         self.bind_type(name, vars, t, s.pos);
@@ -875,8 +943,9 @@ impl Checker {
             ret = stream(elem.clone());
             yields = Some(elem);
         }
-        let (tyvars, ordered) = h.tyvars.map(tyvar_names).unwrap_or_default();
-        let ty = Rc::new(Type::Fn(FnType { params: params.clone(), ret: ret.clone(), tyvars, ordered, meta, needs: vec![] }));
+        let (tyvars, ordered, written) = h.tyvars.map(tyvar_names).unwrap_or_default();
+        let ty = FnType { params: params.clone(), ret: ret.clone(), tyvars, ordered, written, meta, needs: vec![] };
+        let ty = Rc::new(Type::Fn(ty));
         if let Some(name) = h.name {
             self.bind(name, &ty, h.at.line, h.at.col);
             let scope = self.scopes.last_mut().expect("the top level never closes");
@@ -932,7 +1001,7 @@ impl Checker {
             let Some(default) = &p.default else { continue };
             required.get_or_insert(i);
             let have = self.expect_type(default, Some(&types[i]));
-            self.expect(default, &have, &types[i], &format!("the default for '{}'", p.name));
+            self.expect_beside(default, &have, &types[i], &format!("the default for '{}'", p.name));
         }
         FnMeta { names: params.iter().map(|p| p.name.as_str().into()).collect(), required }
     }
@@ -959,17 +1028,17 @@ impl Checker {
         let meta = self.param_meta(&sig.params, &params);
         let ret = sig.ret.as_ref().map_or_else(nil, |t| self.annotation(t, sig.pos.into()));
         self.w.tyvars.pop();
-        let (tyvars, ordered) = tyvar_names(&sig.tyvars);
-        Rc::new(Type::Fn(FnType { params, ret, tyvars, ordered, meta, needs: vec![] }))
+        let (tyvars, ordered, written) = tyvar_names(&sig.tyvars);
+        Rc::new(Type::Fn(FnType { params, ret, tyvars, ordered, written, meta, needs: vec![] }))
     }
 
     fn push_tyvars(&mut self, tyvars: Option<&TyVars>) {
-        let (names, ordered) = tyvars.map(tyvar_names).unwrap_or_default();
+        let (names, ordered, written) = tyvars.map(tyvar_names).unwrap_or_default();
         let param = |v: Name| {
             let bounded = ordered.contains(&v);
             (v.clone(), Rc::new(Type::Param(v, bounded)))
         };
-        self.w.tyvars.push(names.into_iter().map(param).collect());
+        self.w.tyvars.push(TyScope { types: names.into_iter().map(param).collect(), written });
     }
 
     // ── flow ───────────────────────────────────────────────────────────
@@ -1231,9 +1300,11 @@ pub(crate) struct Head<'a> {
     pub def: DefId,
 }
 
-pub(crate) fn tyvar_names(t: &TyVars) -> (Vec<Name>, Vec<Name>) {
-    let bounded = t.bounds.iter().filter(|(_, b)| b == "ord").map(|(n, _)| n.as_str().into());
-    (t.names.iter().map(|n| n.as_str().into()).collect(), bounded.collect())
+/// A declaration's type parameters, the ones that need an order, and the ones
+/// that stand for a written-out string.
+pub(crate) fn tyvar_names(t: &TyVars) -> (Vec<Name>, Vec<Name>, Vec<Name>) {
+    let bounded = |bound: &str| t.bounds.iter().filter(|(_, b)| b == bound).map(|(n, _)| n.as_str().into()).collect();
+    (t.names.iter().map(|n| n.as_str().into()).collect(), bounded("ord"), bounded("lit"))
 }
 
 /// The same type, saying what calling it reaches.
@@ -1270,6 +1341,17 @@ fn access_path(e: &Expr) -> Option<Vec<&str>> {
             Some(path)
         }
         _ => None,
+    }
+}
+
+/// Whether an expression is numbers and arithmetic on them, `180 / 3.14`.
+fn written_out(e: &Expr) -> bool {
+    use BinOp::*;
+    match &e.kind {
+        ExprKind::Num(_) => true,
+        ExprKind::Unary(UnOp::Neg, x) => written_out(x),
+        ExprKind::Binary(Add | Sub | Mul | Div | Rem, a, b) => written_out(a) && written_out(b),
+        _ => false,
     }
 }
 

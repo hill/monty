@@ -67,6 +67,7 @@ pub fn function(params: Vec<Ty>, ret: Ty) -> Ty {
         ret,
         tyvars: vec![],
         ordered: vec![],
+        written: vec![],
         meta: FnMeta::default(),
         needs: vec![],
     }))
@@ -76,6 +77,53 @@ impl FnType {
     pub fn required(&self) -> usize {
         self.meta.required.unwrap_or(self.params.len())
     }
+}
+
+/// A number, with a unit or without one.
+pub fn numeric(t: &Ty) -> bool {
+    matches!(**t, Type::Num | Type::Quantity(_))
+}
+
+fn unit_name(u: &Unit) -> String {
+    match u {
+        Unit::Name(n) => n.to_string(),
+        Unit::Open(t) => match &**t {
+            Type::Param(n, _) => n.to_string(),
+            Type::Var(id) => format!("?{id}"),
+            _ => String::new(),
+        },
+    }
+}
+
+/// The number type with these factors multiplied out. Factors that cancel
+/// leave a plain num.
+pub fn quantity(factors: impl IntoIterator<Item = (Unit, i32)>) -> Ty {
+    let mut out: Vec<(Unit, i32)> = Vec::new();
+    for (unit, power) in factors {
+        match out.iter_mut().find(|(u, _)| *u == unit) {
+            Some(slot) => slot.1 += power,
+            None => out.push((unit, power)),
+        }
+    }
+    out.retain(|(_, power)| *power != 0);
+    out.sort_by_cached_key(|(u, _)| unit_name(u));
+    if out.is_empty() { num() } else { Rc::new(Type::Quantity(out)) }
+}
+
+fn factors(t: &Ty) -> &[(Unit, i32)] {
+    if let Type::Quantity(fs) = &**t { fs } else { &[] }
+}
+
+/// The type of `a * b`, or of `a / b` when the power is -1.
+pub fn multiply(a: &Ty, b: &Ty, power: i32) -> Ty {
+    let under = factors(b).iter().map(|(u, p)| (u.clone(), p * power));
+    quantity(factors(a).iter().cloned().chain(under))
+}
+
+/// The same type with every unit taken off, which is all a running program
+/// knows of it.
+pub fn erase(t: &Ty) -> Ty {
+    if matches!(**t, Type::Quantity(_)) { num() } else { map_inner(t, &mut erase) }
 }
 
 /// The part of an identity a reader wrote. A module's key ends in `::`.
@@ -111,6 +159,22 @@ pub fn map_inner(t: &Ty, f: &mut dyn FnMut(&Ty) -> Ty) -> Ty {
         if Rc::ptr_eq(x, &y) { t.clone() } else { Rc::new(make(y)) }
     };
     match &**t {
+        Type::Quantity(fs) => {
+            let mut out = Vec::new();
+            for (unit, power) in fs {
+                let Unit::Open(x) = unit else {
+                    out.push((unit.clone(), *power));
+                    continue;
+                };
+                let y = f(x);
+                if numeric(&y) {
+                    out.extend(factors(&y).iter().map(|(u, p)| (u.clone(), p * power)));
+                } else {
+                    out.push((Unit::Open(y), *power));
+                }
+            }
+            if out == *fs { t.clone() } else { quantity(out) }
+        }
         Type::List(x) => one(x, f, Type::List),
         Type::Stream(x) => one(x, f, Type::Stream),
         Type::Set(x) => one(x, f, Type::Set),
@@ -159,6 +223,7 @@ fn same(a: &[Ty], b: &[Ty]) -> bool {
 
 pub(crate) fn any_inner(t: &Ty, f: &mut dyn FnMut(&Ty) -> bool) -> bool {
     match &**t {
+        Type::Quantity(fs) => fs.iter().any(|(u, _)| matches!(u, Unit::Open(x) if f(x))),
         Type::List(x) | Type::Stream(x) | Type::Set(x) | Type::Dist(x) | Type::Opt(x) | Type::Table(x)
         | Type::Col(x) => f(x),
         Type::Map(k, v) => f(k) || f(v),
@@ -170,9 +235,14 @@ pub(crate) fn any_inner(t: &Ty, f: &mut dyn FnMut(&Ty) -> bool) -> bool {
     }
 }
 
-/// Whether a declared type parameter sits anywhere inside.
+/// Whether a declared type parameter sits anywhere inside. One standing for a
+/// unit does not count, since a running value has no unit to be wrong about.
 pub fn contains_param(t: &Ty) -> bool {
-    matches!(**t, Type::Param(..)) || any_inner(t, &mut contains_param)
+    match &**t {
+        Type::Param(..) => true,
+        Type::Quantity(_) => false,
+        _ => any_inner(t, &mut contains_param),
+    }
 }
 
 /// Replaces type parameters by name.
@@ -194,7 +264,7 @@ pub fn substitute(t: &Ty, mapping: &FxHashMap<Name, Ty>) -> Ty {
 /// open variable passes, and is judged wherever it is pinned down.
 pub fn orderable(t: &Ty) -> bool {
     match &**t {
-        Type::Num | Type::Str | Type::Dur | Type::Var(_) => true,
+        Type::Num | Type::Quantity(_) | Type::Str | Type::Dur | Type::Var(_) => true,
         Type::Param(_, ordered) => *ordered,
         Type::Tuple(parts) => parts.iter().all(orderable),
         Type::Refined(_) | Type::Lit(_) | Type::Union(_) => orderable(&widen(t)),
@@ -339,6 +409,7 @@ impl Subst {
             (_, Type::Opt(b)) => self.assignable(&src, b),
             (_, Type::Refined(_)) => false,
             (Type::Refined(r), _) => self.assignable(&r.base, &dst),
+            _ if numeric(&src) && numeric(&dst) => self.same_unit(&src, &dst),
             (Type::Lit(_), Type::Lit(_)) => false,
             (Type::Lit(l), Type::Union(ls)) => ls.contains(l),
             (Type::Union(a), Type::Union(b)) => a.iter().all(|m| b.contains(m)),
@@ -366,6 +437,25 @@ impl Subst {
             }
             _ => false,
         }
+    }
+
+    /// Whether two number types agree, solving for one open unit if there is
+    /// one. `num[U]` against `num[m/s]` says U is m/s.
+    fn same_unit(&mut self, src: &Ty, dst: &Ty) -> bool {
+        let ratio = multiply(&self.resolve(src), &self.resolve(dst), -1);
+        let left = factors(&ratio);
+        if left.is_empty() {
+            return true;
+        }
+        for (at, (unit, power)) in left.iter().enumerate() {
+            let Unit::Open(t) = unit else { continue };
+            if let (Type::Var(id), true) = (&**t, left.iter().all(|(_, p)| p % power == 0)) {
+                let rest = left.iter().enumerate().filter(|(i, _)| *i != at);
+                self.bind(*id, quantity(rest.map(|(_, (u, p))| (u.clone(), -p / power))));
+                return true;
+            }
+        }
+        false
     }
 
     /// A mutable position has to let values flow both ways.
@@ -437,6 +527,19 @@ pub fn pretty(t: &Ty, names: &dyn Fn(&Ty) -> Option<String>) -> String {
     let all = |ts: &[Ty]| ts.iter().map(show).collect::<Vec<_>>().join(", ");
     match &**t {
         Type::Num => "num".into(),
+        Type::Quantity(fs) => {
+            let (mut over, mut under) = (Vec::new(), String::new());
+            for (unit, power) in fs {
+                let name = match unit {
+                    Unit::Name(n) => n.to_string(),
+                    Unit::Open(x) => show(x),
+                };
+                let raised = if power.abs() == 1 { name } else { format!("{name}^{}", power.abs()) };
+                if *power > 0 { over.push(raised) } else { under += &format!("/{raised}") }
+            }
+            let over = if over.is_empty() { "1".to_string() } else { over.join("*") };
+            format!("num[{over}{under}]")
+        }
         Type::Str => "str".into(),
         Type::Bool => "bool".into(),
         Type::Dur => "dur".into(),
@@ -483,7 +586,15 @@ pub fn pretty(t: &Ty, names: &dyn Fn(&Ty) -> Option<String>) -> String {
                 None => show(p),
             };
             let params: Vec<_> = ft.params.iter().enumerate().map(param).collect();
-            let bound = |v: &Name| if ft.ordered.contains(v) { format!("{v}: ord") } else { v.to_string() };
+            let bound = |v: &Name| {
+                if ft.ordered.contains(v) {
+                    format!("{v}: ord")
+                } else if ft.written.contains(v) {
+                    format!("{v}: lit")
+                } else {
+                    v.to_string()
+                }
+            };
             let tyvars = if ft.tyvars.is_empty() {
                 String::new()
             } else {

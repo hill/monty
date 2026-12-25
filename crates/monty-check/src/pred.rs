@@ -341,7 +341,7 @@ pub fn literal_misfit(value: &Const, ty: &Ty) -> Option<String> {
         _ => {
             let fits = matches!(
                 (value, &*widen(ty)),
-                (Const::Num(_), Type::Num | Type::Dur)
+                (Const::Num(_), Type::Num | Type::Quantity(_) | Type::Dur)
                     | (Const::Dur(_), Type::Dur)
                     | (Const::Bool(_), Type::Bool)
                     | (Const::Str(_), Type::Str)

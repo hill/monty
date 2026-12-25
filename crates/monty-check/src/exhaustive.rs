@@ -176,7 +176,7 @@ fn fresh_literal(t: &Ty, rows: &[Row]) -> Pattern {
     let seen: Vec<&Lit> = rows.iter().filter_map(|r| if let Pat::Lit(l) = &r[0] { Some(l) } else { None }).collect();
     let found = match &*strip(t) {
         _ if seen.is_empty() => None,
-        Type::Num => (0..).map(|n| Lit::Num(n as f64)).find(|l| !seen.contains(&l)),
+        Type::Num | Type::Quantity(_) => (0..).map(|n| Lit::Num(n as f64)).find(|l| !seen.contains(&l)),
         Type::Str => ["x", "y", "z"].into_iter().map(|s| Lit::Str(s.into())).find(|l| !seen.contains(&l)),
         _ => None,
     };

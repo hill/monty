@@ -1,6 +1,6 @@
 //! What a pattern binds, and whether it can match at all.
 
-use crate::algebra::{boolean, dur, list, num, text, var, widen};
+use crate::algebra::{boolean, dur, list, num, numeric, text, var, widen};
 use crate::checker::{Checker, Scope};
 use crate::print::literal;
 use crate::types::*;
@@ -94,7 +94,7 @@ impl Checker {
                     Lit::Bool(_) => ("bool", boolean()),
                     Lit::Dur(_) => ("dur", dur()),
                 };
-                if base != want {
+                if base != want && !(want == num() && numeric(&base)) {
                     self.error(p, format!("a {kind} literal can never match {shown}"));
                 }
                 return;

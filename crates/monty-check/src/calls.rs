@@ -1,7 +1,7 @@
 //! Calls: of functions, of the methods in the table, and of package functions
 //! written as methods.
 
-use crate::algebra::{boolean, function, list, num, opaque, opt, orderable, record, supertype, text, var, widen};
+use crate::algebra::{boolean, function, list, num, numeric, opaque, opt, orderable, record, supertype, text, var, widen};
 use crate::checker::{Checker, JSON_HINT};
 use crate::expr::is_handle;
 use crate::signatures::{by_name, reaches, table, Shape, Sig};
@@ -87,6 +87,7 @@ fn bind_receiver(shape: &Shape, t: &Ty, b: &mut Bound) -> bool {
             _ => false,
         },
         (Shape::Name(n), Type::Opaque(o)) => **o == **n || supertype(o) == Some(n),
+        (Shape::Name("num"), _) => numeric(t),
         (Shape::Name(n), _) => *t == named(n),
         _ => false,
     }
@@ -234,7 +235,18 @@ impl Checker {
         for last in [false, true] {
             for (i, a) in given.iter().enumerate() {
                 if let Some(a) = a.filter(|a| bare_lambda(a) == last) {
-                    self.wants(a, &f.params[i], "argument");
+                    // A parameter bounded by lit takes the string as written,
+                    // where any other would widen it to str.
+                    let slot = self.resolve(&f.params[i]);
+                    if let (Type::Var(id), ExprKind::Str(s)) = (&*slot, &a.kind) {
+                        if self.w.written.contains_key(id) {
+                            let t = Rc::new(Type::Lit(Lit::Str(s.clone())));
+                            self.w.subst.bind(*id, t);
+                            self.expr(a);
+                            continue;
+                        }
+                    }
+                    self.wants(a, &slot, "argument");
                 }
             }
         }
@@ -407,6 +419,10 @@ impl Checker {
         }
         if let Some(refused) = self.side_condition(node, ot, sig, &mut binding, &|n| find(n).is_some()) {
             return refused;
+        }
+        // A total, an average and a spread are in the unit of the values.
+        if let (Type::Col(x), "sum" | "mean" | "sd") = (&**ot, name) {
+            return x.clone();
         }
         to_type(&sig.ret, &mut binding)
     }

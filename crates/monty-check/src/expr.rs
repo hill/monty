@@ -1,10 +1,11 @@
 //! The type of every expression that is not a call.
 
 use crate::algebra::{
-    any_inner, boolean, contains_param, dist, dur, list, num, opaque, opt, orderable, record, text, var, widen,
+    any_inner, boolean, contains_param, dist, dur, list, multiply, num, numeric, opaque, opt, orderable, record, text, var, widen,
 };
-use crate::checker::{span_of, Checker, Head, Scope, JSON_HINT};
+use crate::checker::{literal_value, span_of, Checker, Head, Scope, JSON_HINT};
 use crate::effects::Span;
+use crate::pred::Const;
 use crate::services::builtin_need;
 use crate::types::*;
 use crate::{Callee, OccKind};
@@ -42,11 +43,7 @@ fn lifted(t: Ty, lift: bool) -> Ty {
 }
 
 fn is_num(t: &Ty) -> bool {
-    match &**t {
-        Type::Num => true,
-        Type::Dist(x) => **x == Type::Num,
-        _ => false,
-    }
+    if let Type::Dist(x) = &**t { numeric(x) } else { numeric(t) }
 }
 
 fn is_evidence(t: &Ty) -> bool {
@@ -162,6 +159,7 @@ impl Checker {
                     let rt = self.expect_type(b, want.as_ref());
                     (lt, self.resolve(&rt))
                 };
+                let (lt, rt) = (self.lend_unit(*op, a, lt.clone(), &rt), self.lend_unit(*op, b, rt, &lt));
                 self.binary(node, *op, &lt, &rt)
             }
             ExprKind::Call(f, args) => self.call(node, f, args),
@@ -216,7 +214,7 @@ impl Checker {
         let head = Head {
             at: node.into(),
             name: None,
-            what: "an anonymous function".into(),
+            what: "an anonymous fn".into(),
             tyvars: None,
             params: &f.params,
             ret: f.ret.as_ref(),
@@ -294,7 +292,7 @@ impl Checker {
     }
 
     fn as_expr(&mut self, node: &Expr, inner: &Expr, ty: &TypeExpr, optional: bool) -> Ty {
-        self.expr(inner);
+        let held = self.known(inner);
         let t = self.annotation(ty, node.into());
         self.w.out.targets.insert(node.id, t.clone());
         if is_var(&t) {
@@ -302,6 +300,11 @@ impl Checker {
         }
         if contains_param(&t) {
             return self.error(node, "cannot convert to a type parameter; conversion needs a concrete type");
+        }
+        if let Some((have, want)) = self.unit_clash(&held, &t) {
+            let message = format!("as does not convert {} to {}", self.pretty(&have), self.pretty(&want));
+            let hint = self.rate_hint(&have, &want);
+            return self.error_try(node, message, hint);
         }
         if optional && !matches!(*t, Type::Opt(_)) { opt(t) } else { t }
     }
@@ -697,7 +700,7 @@ impl Checker {
             (UnOp::Neg | UnOp::BitNot, Type::Var(_)) => num(),
             (UnOp::Not, Type::Var(_)) => boolean(),
             (UnOp::Neg, _) if is_num(t) => t.clone(),
-            (UnOp::Neg, Type::Col(x)) if matches!(*widen(x), Type::Num | Type::Dur) => t.clone(),
+            (UnOp::Neg, Type::Col(x)) if *widen(x) == Type::Dur || numeric(&widen(x)) => t.clone(),
             (UnOp::Neg, _) => self.error(node, format!("cannot negate {shown}")),
             (UnOp::BitNot, Type::Num) => num(),
             (UnOp::BitNot, _) => self.error(node, format!("~ flips the bits of a number, got {shown}")),
@@ -765,7 +768,7 @@ impl Checker {
             }
             Add | Sub | Mul | Div | Rem => self.arith(node, op, lt, rt),
             Eq | Ne => self.equality(node, lt, rt),
-            Lt | Le | Gt | Ge => self.ordering(node, lt, rt),
+            Lt | Le | Gt | Ge => self.ordering(node, op, lt, rt),
             Coalesce => unreachable!("handled before widening"),
         }
     }
@@ -811,10 +814,10 @@ impl Checker {
         }
         if matches!(*lt, Type::Col(_)) || matches!(*rt, Type::Col(_)) {
             let mut sides = vec![widen(&element(&lt)), widen(&element(&rt))];
-            if let Some(w) = within {
+            if let Some(w) = within.filter(|w| !self.bare_tolerance(w, &sides)) {
                 sides.push(self.plain(w));
             }
-            if [Type::Num, Type::Dur].iter().any(|k| sides.iter().all(|s| **s == *k)) {
+            if sides.iter().all(|s| *s == sides[0]) && (numeric(&sides[0]) || *sides[0] == Type::Dur) {
                 return Rc::new(Type::Col(boolean()));
             }
             let (a, b) = (self.pretty(&lt), self.pretty(&rt));
@@ -841,10 +844,14 @@ impl Checker {
         } else if pixels("Image") || pixels("Region") {
             ("Image", "two images", "near golden within 2")
         } else {
-            let kind = if *lp == Type::Dur && *rp == Type::Dur { dur() } else { num() };
+            let kind = match &*lp {
+                Type::Dur if *rp == Type::Dur => dur(),
+                _ if numeric(&lp) => lp.clone(),
+                _ => num(),
+            };
             self.expect(left, &lp, &kind, "near");
             self.expect(right, &rp, &kind, "near");
-            if let Some(w) = within {
+            if let Some(w) = within.filter(|w| !self.bare_tolerance(w, &[kind.clone()])) {
                 self.wants(w, &kind, "near's within");
             }
             return lifted(boolean(), lift);
@@ -856,6 +863,17 @@ impl Checker {
         };
         self.wants(w, &num(), "near's within");
         lifted(boolean(), lift)
+    }
+
+    /// A number written out after `within` is in the unit of the two things
+    /// compared, which are on the same line.
+    fn bare_tolerance(&mut self, within: &Expr, sides: &[Ty]) -> bool {
+        let bare = matches!(literal_value(within), Some(Const::Num(_)));
+        if !bare || !sides.iter().any(|t| matches!(**t, Type::Quantity(_))) {
+            return false;
+        }
+        self.expr(within);
+        true
     }
 
     fn given(&mut self, node: &Expr, lt: &Ty, rt: &Ty) -> Ty {
@@ -903,7 +921,14 @@ impl Checker {
     fn arith(&mut self, node: &Expr, op: BinOp, lt: &Ty, rt: &Ty) -> Ty {
         use BinOp::*;
         if is_num(lt) && is_num(rt) {
-            return lifted(num(), **lt != Type::Num || **rt != Type::Num);
+            let (a, b, lift) = lift(lt, rt);
+            let t = match op {
+                Mul => multiply(&a, &b, 1),
+                Div => multiply(&a, &b, -1),
+                _ if self.w.subst.assignable(&a, &b) => self.resolve(&a),
+                _ => return self.unit_error(node, op, lt, rt),
+            };
+            return lifted(t, lift);
         }
         match (op, &**lt, &**rt) {
             (Add, Type::Str, Type::Str) => return text(),
@@ -918,7 +943,62 @@ impl Checker {
         if matches!(**lt, Type::Opt(_)) || matches!(**rt, Type::Opt(_)) {
             return self.error_try(node, message, "give the optional a default first, x ?? 0");
         }
+        let timed = **lt == Type::Dur && numeric(rt) || **rt == Type::Dur && numeric(lt);
+        if timed {
+            return self.error_try(node, message, "d / 1s is a duration as a plain number of seconds");
+        }
         self.error(node, message)
+    }
+
+    fn unit_error(&mut self, node: &Expr, op: BinOp, lt: &Ty, rt: &Ty) -> Ty {
+        let (a, b, _) = lift(lt, rt);
+        let message = format!("cannot {} {} and {}", op.source(), self.pretty(lt), self.pretty(rt));
+        let hint = if *a == Type::Num || *b == Type::Num {
+            let unit = if *a == Type::Num { &b } else { &a };
+            format!("give the bare number its unit, x as {}", self.pretty(unit))
+        } else {
+            self.rate_hint(&b, &a)
+        };
+        self.error_try(node, message, hint)
+    }
+
+    fn rate_hint(&self, have: &Ty, want: &Ty) -> String {
+        format!("multiply by a rate, let per: {} = ...", self.pretty(&multiply(want, have, -1)))
+    }
+
+    /// The type of one side of an operator. A written-out 0 takes the other
+    /// side's unit, and so does any number in a constraint, whose unit is
+    /// written just before it.
+    fn lend_unit(&self, op: BinOp, node: &Expr, t: Ty, peer: &Ty) -> Ty {
+        use BinOp::*;
+        if *t != Type::Num || !matches!(op, Add | Sub | Rem | Eq | Ne | Lt | Le | Gt | Ge | Coalesce) {
+            return t;
+        }
+        match literal_value(node) {
+            Some(Const::Num(n)) if n == 0.0 || self.pure => {}
+            _ => return t,
+        }
+        let peer = if let Type::Opt(x) = &**peer { x.clone() } else { widen(peer) };
+        let peer = widen(&element(&peer));
+        if matches!(*peer, Type::Quantity(_)) { peer } else { t }
+    }
+
+    /// The first place `as` would relabel one unit as another. Giving a bare
+    /// number a unit is fine, and so is taking the unit off.
+    fn unit_clash(&self, have: &Ty, want: &Ty) -> Option<(Ty, Ty)> {
+        let (have, want) = (widen(have), widen(want));
+        let inner = |t: &Ty| if let Type::Opt(x) = &**t { x.clone() } else { t.clone() };
+        match (&*have, &*want) {
+            (Type::Quantity(a), Type::Quantity(b)) => (a != b).then(|| (have.clone(), want.clone())),
+            (Type::Opt(_), _) | (_, Type::Opt(_)) => self.unit_clash(&inner(&have), &inner(&want)),
+            (Type::Record(a), Type::Record(b)) => {
+                b.fields.iter().find_map(|f| self.unit_clash(&a.get(&f.name)?.ty, &f.ty))
+            }
+            (Type::List(a), Type::List(b)) | (Type::Col(a), Type::Col(b)) | (Type::Table(a), Type::Table(b)) => {
+                self.unit_clash(a, b)
+            }
+            _ => None,
+        }
     }
 
     /// The literal `missing`, or an optional nothing has been assigned to yet,
@@ -956,9 +1036,13 @@ impl Checker {
         self.error(node, format!("cannot compare {a} and {b}"))
     }
 
-    fn ordering(&mut self, node: &Expr, lt: &Ty, rt: &Ty) -> Ty {
+    fn ordering(&mut self, node: &Expr, op: BinOp, lt: &Ty, rt: &Ty) -> Ty {
         if is_num(lt) && is_num(rt) {
-            return lifted(boolean(), **lt != Type::Num || **rt != Type::Num);
+            let (a, b, lift) = lift(lt, rt);
+            if !self.w.subst.assignable(&a, &b) {
+                return self.unit_error(node, op, lt, rt);
+            }
+            return lifted(boolean(), lift);
         }
         let (a, b) = (self.pretty(lt), self.pretty(rt));
         if lt != rt || !matches!(**lt, Type::Tuple(_) | Type::Str | Type::Dur | Type::Param(..)) {
@@ -1031,7 +1115,20 @@ impl Checker {
         }
         for id in found {
             let got = self.resolve(&Rc::new(Type::Var(id)));
-            if !orderable(&got) {
+            if let Some(name) = self.w.written.get(&id).cloned() {
+                let written = match &*got {
+                    Type::Lit(_) | Type::Var(_) => true,
+                    Type::Param(p, _) => {
+                        let scope = self.w.tyvars.iter().rev().find(|s| s.types.contains_key(p));
+                        scope.is_some_and(|s| s.written.contains(p))
+                    }
+                    _ => false,
+                };
+                if !written {
+                    let shown = self.pretty(&got);
+                    self.error(node, format!("{name} wants one written-out string, got {shown}"));
+                }
+            } else if !orderable(&got) {
                 let name = self.w.ordered[&id].clone();
                 let shown = self.pretty(&got);
                 self.error(node, format!("{name} must have an order, and {shown} has none"));
@@ -1041,7 +1138,7 @@ impl Checker {
 
     fn bounded(&self, t: &Ty, out: &mut Vec<u32>) {
         if let Type::Var(id) = &**t {
-            if self.w.ordered.contains_key(id) && !out.contains(id) {
+            if (self.w.ordered.contains_key(id) || self.w.written.contains_key(id)) && !out.contains(id) {
                 out.push(*id);
             }
         }

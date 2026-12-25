@@ -9,6 +9,9 @@ pub type Name = Rc<str>;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Type {
     Num,
+    /// A number with a unit, `num[m/s]`. The unit is a claim the checker keeps,
+    /// and nothing in a finished `Checked` holds one.
+    Quantity(Vec<(Unit, i32)>),
     Str,
     Bool,
     Dur,
@@ -48,6 +51,14 @@ pub enum Type {
     Layer(Rc<ServiceType>),
 }
 
+/// One factor of a unit, which carries a power that is never 0.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Unit {
+    Name(Name),
+    /// A type parameter or a variable, standing for a whole unit.
+    Open(Ty),
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct FnType {
     pub params: Vec<Ty>,
@@ -55,6 +66,8 @@ pub struct FnType {
     pub tyvars: Vec<Name>,
     /// The type parameters that need an order.
     pub ordered: Vec<Name>,
+    /// The type parameters that stand for one written-out string.
+    pub written: Vec<Name>,
     pub meta: FnMeta,
     /// Services the function reaches, sorted by name.
     pub needs: Vec<Name>,

@@ -168,6 +168,7 @@ impl Checker {
                 ret: layer,
                 tyvars: vec![],
                 ordered: vec![],
+                written: vec![],
                 meta,
                 needs: vec![],
             }))
@@ -491,9 +492,12 @@ impl Checker {
             if f.ordered.contains(v) {
                 self.w.ordered.insert(id, v.clone());
             }
+            if f.written.contains(v) {
+                self.w.written.insert(id, v.clone());
+            }
             mapping.insert(v.clone(), Rc::new(Type::Var(id)));
         }
-        let open = Rc::new(Type::Fn(FnType { tyvars: vec![], ordered: vec![], ..f.clone() }));
+        let open = Rc::new(Type::Fn(FnType { tyvars: vec![], ordered: vec![], written: vec![], ..f.clone() }));
         crate::algebra::substitute(&open, &mapping)
     }
 }
