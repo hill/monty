@@ -53,13 +53,16 @@ fn finish(result: Result<Option<String>, Stop>) -> i32 {
     }
 }
 
-pub fn file(path: &str, args: &[String]) -> i32 {
+pub fn file(path: &str, args: &[String], seed: Option<u64>) -> i32 {
     let source = match source(path) {
         Ok(source) => source,
         Err(status) => return status,
     };
     let mut engine = Engine::file(Path::new(path));
     engine.set_args(args);
+    if let Some(seed) = seed {
+        engine.seed(seed);
+    }
     finish(engine.start(&source))
 }
 

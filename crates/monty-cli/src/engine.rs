@@ -6,6 +6,7 @@ use monty_check::{signatures, Checked, Checker};
 use monty_syntax::ast::Stmt;
 use monty_vm::Program;
 use std::path::Path;
+use std::time::Duration;
 
 pub use monty_vm::{interrupt, Cases, Test, Value};
 
@@ -124,6 +125,11 @@ impl Engine {
 
     pub fn show(&mut self, value: &Value) -> String {
         self.program.present(value)
+    }
+
+    /// How long each test, or each file as it loads, may take.
+    pub fn limit(&mut self, limit: Option<Duration>) {
+        self.program.limit(limit);
     }
 
     pub fn seed(&mut self, seed: u64) {

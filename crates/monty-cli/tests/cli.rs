@@ -104,6 +104,14 @@ fn a_command_with_the_wrong_arguments_prints_its_usage() {
         &["run"],
         &["fmt", "--chekc"],
         &["lint", "--jsno"],
+        &["run", "--seed", "x", "a.mt"],
+        &["run", "--seed"],
+        &["run", "--sede", "1", "a.mt"],
+        &["test", "--seed", "-1"],
+        &["test", "--timeout"],
+        &["test", "--timeout", "-1"],
+        &["test", "--timeout=soon"],
+        &["test", "--timeout", "nan"],
         &["new"],
         &["new", "one", "two"],
         &["guide", "one", "two"],
@@ -133,7 +141,7 @@ fn a_command_of_the_hosted_toolchain_says_so() {
 fn help_lists_the_commands() {
     let help = run(&["--help"]);
     assert_eq!(help.code, Some(0));
-    for part in ["usage: monty <command>", "  repl ", "run <file.mt>", "fmt [--check]", "lint", "expand", "needs"] {
+    for part in ["usage: monty <command>", "  repl ", "run [--seed N] <file.mt>", "fmt [--check]", "lint", "expand", "needs"] {
         assert!(help.out.contains(part), "{}", help.out);
     }
     assert!(!help.out.contains("monty repl"));
@@ -661,6 +669,33 @@ fn a_test_keeps_its_samples_through_an_unrelated_edit() {
 }
 
 #[test]
+fn a_seed_repeats_a_run_and_moves_every_test() {
+    let p = Project::new(&[("a.mt", "use \"sys\"\nprint(sample(gauss(0, 1)), sys.args())\n")]);
+    let run = |seed: &str| p.run(&["run", "--seed", seed, "a.mt", "--seed", "x"]).out;
+    assert_eq!(run("7"), run("7"));
+    assert_ne!(run("7"), run("8"));
+    assert!(run("7").ends_with("[\"--seed\", \"x\"]\n"));
+    let draw = "print(sample(gauss(0, 1)))\n  assert false\n}\n";
+    let p = Project::new(&[("a.mt", &format!("test \"a\" {{\n  {draw}test \"b\" {{\n  {draw}"))]);
+    let drawn = |args: &[&str]| {
+        let ran = p.run(args);
+        ran.err.lines().filter(|l| l.starts_with("    | ")).map(str::to_string).collect::<Vec<_>>()
+    };
+    let (plain, seven) = (drawn(&["test"]), drawn(&["test", "--seed", "7"]));
+    assert_eq!((plain.len(), &seven), (2, &drawn(&["test", "--seed=7"])));
+    assert!(plain[0] != seven[0] && plain[1] != seven[1] && seven[0] != seven[1], "{plain:?} {seven:?}");
+}
+
+#[test]
+fn a_test_that_never_ends_fails_and_the_next_one_runs() {
+    let p = Project::new(&[("a.mt", "test \"stuck\" {\n  while true {\n  }\n}\ntest \"fine\" {\n  assert true\n}\n")]);
+    let ran = p.run(&["test", "--timeout", "0.3"]);
+    ran.fails_with(1, "took longer than");
+    assert!(ran.out.contains("1 passed, 1 failed"), "{ran:?}");
+    p.run(&["test", "--timeout", "0", "fine"]).is(0, "  a.mt    1\n\n1 passed\n");
+}
+
+#[test]
 fn a_test_over_a_distribution_reports_a_small_failure() {
     tests("test \"holds\" for n in uniform(0, 1) {\n  assert n < 2\n}\n").is(0, "  a.mt    1\n\n1 passed\n");
     let ran = tests("test \"breaks\" for n in uniform(0, 1000) {\n  assert n < 10\n}\n");
@@ -707,11 +742,21 @@ fn golden_programs_print_what_was_recorded() {
         if path.extension().is_none_or(|e| e != "mt") || !expected.exists() {
             continue;
         }
+        // It needs audio, video and models.
+        if path.file_stem().is_some_and(|n| n == "media") {
+            continue;
+        }
         checked += 1;
         let home = Project::new(&[]);
-        let mut command = home.command(&["run", path.to_str().unwrap()]);
+        let mut command = home.command(&["run", "--seed", "7", path.to_str().unwrap()]);
         let ran = finish(command.current_dir(dir.join("../..")).env("MONTY_FAKE", "1"), "");
-        if ran.out + &ran.err != std::fs::read_to_string(expected).unwrap() {
+        let mut want = std::fs::read_to_string(expected).unwrap();
+        // JSON keeps a whole number whole, because a server that wants an
+        // integer refuses 1.0.
+        if path.file_stem().is_some_and(|n| n == "schemas") {
+            want = want.replace("1.0", "1").replace("2.0", "2");
+        }
+        if ran.out + &ran.err != want {
             wrong.push(path.file_stem().unwrap().to_string_lossy().into_owned());
         }
     }

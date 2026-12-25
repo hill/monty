@@ -7,6 +7,7 @@ use crate::project;
 use monty_syntax::ast::{Stmt, StmtKind};
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 const GREEN: &str = "\x1b[32m";
 const RED: &str = "\x1b[31m";
@@ -14,6 +15,28 @@ const CYAN: &str = "\x1b[36m";
 const DIM: &str = "\x1b[2m";
 const BOLD: &str = "\x1b[1m";
 const RESET: &str = "\x1b[0m";
+
+/// How long a test may take when nobody says.
+const PATIENCE: Duration = Duration::from_secs(60);
+
+/// How every test in a run is started.
+#[derive(Clone, Copy)]
+struct Draw {
+    seed: Option<u64>,
+    limit: Option<Duration>,
+}
+
+impl Draw {
+    /// A stable seed for one test. It comes from the name rather than the
+    /// file's text, so a test's samples survive an unrelated edit. A seed from
+    /// the command line moves every test, and leaves them apart.
+    fn of(&self, path: &str, name: &str) -> u64 {
+        let given = self.seed.map(u64::to_le_bytes);
+        // FNV-1a, which is fixed for good where the standard hasher is not.
+        let bytes = path.bytes().chain([0]).chain(name.bytes()).chain(given.into_iter().flatten());
+        bytes.fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+    }
+}
 
 struct Failure {
     name: String,
@@ -78,7 +101,9 @@ impl Subject {
 
 /// An argument that names something on disk is a place to look, and the one
 /// that does not is a filter.
-pub fn run(args: &[String], packages: bool) -> i32 {
+pub fn run(args: &[String], packages: bool, seed: Option<u64>, timeout: Option<Duration>) -> i32 {
+    let limit = Some(timeout.unwrap_or(PATIENCE)).filter(|t| !t.is_zero());
+    let draw = Draw { seed, limit };
     let on_disk = |a: &&String| !packages && Path::new(a).exists();
     let paths: Vec<String> = args.iter().filter(on_disk).cloned().collect();
     let words: Vec<&String> = args.iter().filter(|a| !on_disk(a)).collect();
@@ -103,7 +128,7 @@ pub fn run(args: &[String], packages: bool) -> i32 {
         }
     };
     if !live() {
-        return summarise(files.iter().map(|p| test_file(p, filter, &mut |_| {})).collect());
+        return summarise(files.iter().map(|p| test_file(p, filter, draw, &mut |_| {})).collect());
     }
     let width = files.iter().map(|p| p.shown().chars().count()).max().unwrap_or(0);
     let mut reports = Vec::new();
@@ -115,7 +140,7 @@ pub fn run(args: &[String], packages: bool) -> i32 {
                 print(&format!("  {shown:<width$}  "));
             }
         };
-        let report = test_file(path, filter, &mut |passed| {
+        let report = test_file(path, filter, draw, &mut |passed| {
             start(&mut started);
             print(&if passed { format!("{GREEN}●{RESET}") } else { format!("{RED}✗{RESET}") });
         });
@@ -231,14 +256,14 @@ fn detail(message: &str, output: &str) {
     }
 }
 
-fn test_file(path: &Subject, filter: Option<&str>, settle: &mut dyn FnMut(bool)) -> Report {
+fn test_file(path: &Subject, filter: Option<&str>, draw: Draw, settle: &mut dyn FnMut(bool)) -> Report {
     let mut tally = Tally { passed: 0, failures: Vec::new(), settle };
-    let outcome = tests_of(path, filter, &mut tally);
+    let outcome = tests_of(path, filter, draw, &mut tally);
     let (passed, failures) = (tally.passed, tally.failures);
     Report { shown: path.shown(), outcome: outcome.map(|()| (passed, failures)) }
 }
 
-fn tests_of(path: &Subject, filter: Option<&str>, tally: &mut Tally) -> Result<(), String> {
+fn tests_of(path: &Subject, filter: Option<&str>, draw: Draw, tally: &mut Tally) -> Result<(), String> {
     let source = path.source()?;
     let tree = monty_syntax::parse(&source).map_err(|e| e.to_string())?;
     let doctests: Vec<Doctest> = tree.iter().flat_map(|s| examples(s.doc.as_ref())).collect();
@@ -258,16 +283,17 @@ fn tests_of(path: &Subject, filter: Option<&str>, tally: &mut Tally) -> Result<(
     }
 
     let mut engine = path.engine();
+    engine.limit(draw.limit);
     let tests = engine.captured(|e| e.load_tests(&source)).0?;
     for test in &tests {
         let name = test.name.as_str();
         // One draw of a table may differ from the next, so it is seeded too.
-        engine.seed(seed(&shown, name));
+        engine.seed(draw.of(&shown, name));
         let (cases, output) = engine.captured(|e| e.cases(test));
         match cases {
             Err(message) => tally.note(name, Err(message), output),
             Ok(Cases::One) if wanted(name) => {
-                engine.seed(seed(&shown, name));
+                engine.seed(draw.of(&shown, name));
                 let (result, output) = engine.captured(|e| e.test(test, None));
                 tally.note(name, result, output);
             }
@@ -276,7 +302,7 @@ fn tests_of(path: &Subject, filter: Option<&str>, tally: &mut Tally) -> Result<(
                 for case in cases {
                     let title = format!("{name} {}", engine.show(&case));
                     if wanted(&title) {
-                        engine.seed(seed(&shown, &title));
+                        engine.seed(draw.of(&shown, &title));
                         let (result, output) = engine.captured(|e| e.test(test, Some(&case)));
                         tally.note(&title, result, output);
                     }
@@ -284,7 +310,7 @@ fn tests_of(path: &Subject, filter: Option<&str>, tally: &mut Tally) -> Result<(
             }
             Ok(Cases::Drawn(samples)) => {
                 if wanted(name) {
-                    let at = seed(&shown, name);
+                    let at = draw.of(&shown, name);
                     let (title, result, output) = drawn(&mut engine, test, &samples, at);
                     tally.note(&title, result, output);
                 }
@@ -294,7 +320,7 @@ fn tests_of(path: &Subject, filter: Option<&str>, tally: &mut Tally) -> Result<(
     for doctest in &doctests {
         let title = title(doctest);
         if wanted(&title) {
-            engine.seed(seed(&shown, &title));
+            engine.seed(draw.of(&shown, &title));
             let (value, output) = engine.captured(|e| e.run(&doctest.expression));
             let result = value.map_err(String::from).and_then(|got| {
                 let got = got.unwrap_or_default();
@@ -345,13 +371,4 @@ fn test_name(s: &Stmt) -> Option<&str> {
 
 fn title(d: &Doctest) -> String {
     format!("doc {}", d.expression)
-}
-
-/// A stable seed for one test. It comes from the name rather than the file's
-/// text, so a test's samples survive an unrelated edit.
-fn seed(path: &str, name: &str) -> u64 {
-    // FNV-1a, which is fixed for good where the standard hasher is not.
-    path.bytes().chain([0]).chain(name.bytes()).fold(0xcbf2_9ce4_8422_2325, |h, b| {
-        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-    })
 }

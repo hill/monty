@@ -21,6 +21,7 @@ mod test;
 use out::{complain, say};
 use std::any::Any;
 use std::panic;
+use std::time::Duration;
 
 struct Command {
     name: &'static str,
@@ -32,7 +33,32 @@ struct Command {
     takes: (usize, usize),
     /// Flags it understands, of which `run` hears the ones it was given.
     flags: &'static [&'static str],
-    run: fn(&[String], &[&str]) -> i32,
+    /// Flags that a number follows.
+    options: &'static [&'static str],
+    run: fn(&[String], &Given) -> i32,
+}
+
+/// What came before or among a command's arguments that is not one of them.
+#[derive(Default)]
+struct Given {
+    flags: Vec<&'static str>,
+    seed: Option<u64>,
+    /// Zero is no limit.
+    timeout: Option<Duration>,
+}
+
+impl Given {
+    fn any(&self) -> bool {
+        !self.flags.is_empty()
+    }
+
+    fn set(&mut self, option: &str, value: &str) -> Option<()> {
+        match option {
+            "--seed" => self.seed = Some(value.parse().ok()?),
+            _ => self.timeout = Some(Duration::try_from_secs_f64(value.parse().ok()?).ok()?),
+        }
+        Some(())
+    }
 }
 
 const COMMANDS: &[Command] = &[
@@ -42,7 +68,8 @@ const COMMANDS: &[Command] = &[
         summary: "start a project, which is an app unless told otherwise",
         takes: (1, 1),
         flags: &["--app", "--cli", "--lib"],
-        run: |args, flags| new::run(&args[0], flags),
+        options: &[],
+        run: |args, given| new::run(&args[0], &given.flags),
     },
     Command {
         name: "guide",
@@ -50,6 +77,7 @@ const COMMANDS: &[Command] = &[
         summary: "print a card of examples about a topic, or list the topics",
         takes: (0, 1),
         flags: &[],
+        options: &[],
         run: |args, _| guide::run(args.first().map(String::as_str)),
     },
     Command {
@@ -58,15 +86,17 @@ const COMMANDS: &[Command] = &[
         summary: "start the interactive interpreter",
         takes: (0, 0),
         flags: &[],
+        options: &[],
         run: |_, _| repl::run(),
     },
     Command {
         name: "run",
-        syntax: "<file.mt> [args]",
+        syntax: "[--seed N] <file.mt> [args]",
         summary: "run a monty program",
         takes: (1, usize::MAX),
         flags: &[],
-        run: |args, _| program::file(&args[0], &args[1..]),
+        options: &["--seed"],
+        run: |args, given| program::file(&args[0], &args[1..], given.seed),
     },
     Command {
         name: "fmt",
@@ -74,7 +104,8 @@ const COMMANDS: &[Command] = &[
         summary: "format monty files, or list what would change",
         takes: (0, usize::MAX),
         flags: &["--check"],
-        run: |paths, flags| fmt::run(paths, !flags.is_empty()),
+        options: &[],
+        run: |paths, given| fmt::run(paths, given.any()),
     },
     Command {
         name: "lint",
@@ -82,15 +113,17 @@ const COMMANDS: &[Command] = &[
         summary: "check monty files without running them",
         takes: (0, usize::MAX),
         flags: &["--json"],
-        run: |paths, flags| lint::run(paths, !flags.is_empty()),
+        options: &[],
+        run: |paths, given| lint::run(paths, given.any()),
     },
     Command {
         name: "test",
-        syntax: "[--packages] [paths] [filter]",
+        syntax: "[--packages] [--seed N] [--timeout SECONDS] [paths] [filter]",
         summary: "run the test blocks in monty files, or in the shipped packages",
         takes: (0, usize::MAX),
         flags: &["--packages"],
-        run: |args, flags| test::run(args, !flags.is_empty()),
+        options: &["--seed", "--timeout"],
+        run: |args, given| test::run(args, given.any(), given.seed, given.timeout),
     },
     Command {
         name: "doc",
@@ -98,7 +131,8 @@ const COMMANDS: &[Command] = &[
         summary: "print a file or package's public names and docs",
         takes: (1, 1),
         flags: &["--json"],
-        run: |args, flags| doc::run(&args[0], !flags.is_empty()),
+        options: &[],
+        run: |args, given| doc::run(&args[0], given.any()),
     },
     Command {
         name: "expand",
@@ -106,6 +140,7 @@ const COMMANDS: &[Command] = &[
         summary: "print the code each @derive writes",
         takes: (1, 1),
         flags: &[],
+        options: &[],
         run: |args, _| program::expand(&args[0]),
     },
     Command {
@@ -114,6 +149,7 @@ const COMMANDS: &[Command] = &[
         summary: "print the services each function reaches",
         takes: (1, 1),
         flags: &[],
+        options: &[],
         run: |args, _| program::needs(&args[0]),
     },
     Command {
@@ -122,6 +158,7 @@ const COMMANDS: &[Command] = &[
         summary: "evaluate inline monty and print the trailing value",
         takes: (1, 1),
         flags: &[],
+        options: &[],
         run: |args, _| program::inline(&args[0]),
     },
     Command {
@@ -130,6 +167,7 @@ const COMMANDS: &[Command] = &[
         summary: "run a program from stdin",
         takes: (0, 0),
         flags: &[],
+        options: &[],
         run: |_, _| program::stdin(),
     },
     Command {
@@ -138,6 +176,7 @@ const COMMANDS: &[Command] = &[
         summary: "language server for editors, over stdio",
         takes: (0, 0),
         flags: &[],
+        options: &[],
         run: |_, _| lsp::serve(),
     },
     Command {
@@ -146,6 +185,7 @@ const COMMANDS: &[Command] = &[
         summary: "stateful eval, JSON lines over stdio",
         takes: (0, 0),
         flags: &[],
+        options: &[],
         run: |_, _| session::serve(),
     },
 ];
@@ -156,10 +196,13 @@ const ELSEWHERE: &[&str] = &["mcp", "mentat", "ask", "diff", "notebook", "export
 
 fn help() {
     let title = |c: &Command| format!("{} {}", c.name, c.syntax).trim().to_string();
-    let width = COMMANDS.iter().map(|c| title(c).len()).max().unwrap_or(0);
+    // A long one has the summary under it, so the rest stay close to theirs.
+    let short = |c: &&Command| title(c).len() <= 28;
+    let width = COMMANDS.iter().filter(short).map(|c| title(c).len()).max().unwrap_or(0);
     let mut text = String::from("usage: monty <command> [args]\n\ncommands:\n");
     for c in COMMANDS {
-        text += &format!("  {:<width$}  {}\n", title(c), c.summary);
+        let gap = if short(&c) { String::new() } else { format!("\n  {:<width$}", "") };
+        text += &format!("  {:<width$}{gap}  {}\n", title(c), c.summary);
     }
     say!("{text}\n`monty` on its own starts the REPL and `monty <file.mt>` runs a file.");
 }
@@ -175,18 +218,26 @@ fn dispatch(args: &[String]) -> i32 {
             complain!("error: monty {name} is not part of this build");
             return 2;
         }
-        return program::file(name, rest);
+        return program::file(name, rest, None);
     };
     // Only the flag a command declares reads as one, so `monty -e "-1 + 2"`
     // still evaluates an expression.
-    let mut given = Vec::new();
-    let mut positional = Vec::new();
+    let mut given = Given::default();
+    let mut positional: Vec<String> = Vec::new();
     let mut unknown = false;
-    for arg in rest {
+    let mut rest = rest.iter();
+    while let Some(arg) = rest.next() {
+        // Everything after a program's name belongs to the program.
+        let ours = name != "run" || positional.is_empty();
+        let (word, joined) = arg.split_once('=').map_or((arg.as_str(), None), |(w, v)| (w, Some(v)));
         if let Some(flag) = command.flags.iter().find(|f| *f == arg) {
-            given.push(*flag);
+            given.flags.push(*flag);
+        } else if ours && command.options.contains(&word) {
+            let value = joined.or_else(|| rest.next().map(String::as_str));
+            unknown |= value.and_then(|v| given.set(word, v)).is_none();
         } else {
-            unknown |= !command.flags.is_empty() && arg.starts_with("--");
+            let takes_some = !command.flags.is_empty() || !command.options.is_empty();
+            unknown |= ours && takes_some && arg.starts_with("--");
             positional.push(arg.clone());
         }
     }
