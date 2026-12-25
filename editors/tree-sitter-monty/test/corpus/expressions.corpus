@@ -584,3 +584,25 @@ let d = ~mask
     (identifier)
     (unary
       (identifier))))
+
+================================================================================
+an index and a slice of a field
+================================================================================
+
+t.x[0] + t.x[1:]
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (expr_stmt
+    (binary
+      left: (index
+        object: (attr
+          object: (identifier)
+          name: (identifier))
+        index: (number))
+      right: (slice
+        object: (attr
+          object: (identifier)
+          name: (identifier))
+        start: (number)))))

@@ -70,6 +70,7 @@ module.exports = grammar({
     [$.pattern_record, $.record_type],
     [$._expression, $._sift_base],
     [$.expr_stmt, $.braced_value],
+    [$.attr, $.method_call],
   ],
 
   rules: {
@@ -423,14 +424,16 @@ module.exports = grammar({
     // A name after `.` with a paren behind it is always a method, never a
     // call on the attribute it would otherwise read. The paren has to open
     // on the same line for the same reason a plain call does, so without
-    // the marker this loses every method to `call` over `attr`.
-    method_call: $ => prec(PREC.postfix + 1, seq(
+    // the marker this loses every method to `call` over `attr`. A bracket on
+    // the same line opens an index instead, `t.x[0]`, and only the character
+    // after the marker says which, so both readings stay open until then.
+    method_call: $ => prec.dynamic(1, prec(PREC.postfix, seq(
       field('object', $._expression),
       '.',
       field('method', $._field_name),
       $._no_newline,
       field('arguments', $.argument_list),
-    )),
+    ))),
 
     // A suffix, not a binary operator, so it groups exactly as `.` does
     // and chains left to right without a precedence of its own. Brackets
