@@ -36,7 +36,9 @@ test "the usage names every flag" {
   assert "--loud" in usage
 }
 
-let greet = Greet.parse()
-for _ in range(greet.times) {
-  print("hello ${greet.name}")
+fn main() {
+  let greet = Greet.parse()
+  for _ in range(greet.times) {
+    print("hello ${greet.name}")
+  }
 }

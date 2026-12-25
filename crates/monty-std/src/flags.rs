@@ -40,7 +40,8 @@ impl Flag {
     fn head(&self) -> String {
         let name = kebab(&self.name);
         match (self.positional(), self.kind.base) {
-            (true, _) => format!("<{name}>{}", if self.kind.many { "..." } else { "" }),
+            (true, _) if self.kind.many => format!("[{name}...]"),
+            (true, _) => format!("<{name}>"),
             (false, Base::Bool) if !self.kind.many => format!("--{name}"),
             (false, _) => format!("--{name} <{}>", self.shown),
         }
@@ -137,7 +138,8 @@ impl Command {
             let flag = &self.flags[i];
             let take = if flag.kind.many { words.len().saturating_sub(open.len() - k - 1) } else { 1 };
             let given: Vec<Json> = words.by_ref().take(take).map(|w| flag.kind.read(&w)).collect();
-            if given.is_empty() {
+            // An empty list is a list. A type that wants more says so itself.
+            if given.is_empty() && !flag.kind.many {
                 return Err(self.misuse(&format!("{} is missing", flag.head())));
             }
             found[i] = given;
@@ -254,8 +256,9 @@ pub fn choose(host: &mut dyn Host, args: &[Value]) -> Result<Value> {
         leave(host, &listing);
     }
     let asked = word.replace('-', "_");
-    if choices.iter().any(|(n, _)| *n == asked) {
-        return Ok(Value::str(asked));
+    // Either spelling is the same command, and the caller gets back its own.
+    if let Some((name, _)) = choices.iter().find(|(n, _)| kebab(n) == kebab(word)) {
+        return Ok(Value::str(name.as_str()));
     }
     let e = Error::new(format!("{name}: there is no command '{word}'\n\n{listing}"), 0);
     Err(match nearest(&asked, choices.iter().map(|(n, _)| n.as_str())) {
@@ -308,7 +311,8 @@ mod tests {
     fn a_repeated_position_leaves_enough_for_the_rest() {
         let copy = command(vec![option("from", "str[]", ""), option("to", "str", "")]);
         assert_eq!(parse(&copy, "a b c").unwrap(), json!({"from": ["a", "b"], "to": "c"}));
-        assert!(parse(&copy, "a").unwrap_err().message.contains("<from>... is missing"));
+        assert_eq!(parse(&copy, "a").unwrap(), json!({"from": [], "to": "a"}));
+        assert!(parse(&copy, "").unwrap_err().message.contains("<to> is missing"));
     }
 
     #[test]

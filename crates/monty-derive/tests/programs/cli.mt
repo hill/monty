@@ -48,6 +48,8 @@ test "a line that does not fit is refused" {
   }
 }
 
-provide Fixed {
-  Users.cli()
+fn main() {
+  provide Fixed {
+    Users.cli()
+  }
 }

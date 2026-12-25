@@ -702,3 +702,22 @@ fn golden_programs_print_what_was_recorded() {
     assert!(checked >= 20);
     assert!(wrong.is_empty(), "{} of {checked} differ: {wrong:?}", wrong.len());
 }
+
+#[test]
+fn main_runs_after_the_file_and_never_in_a_test() {
+    let source = "print(\"file\")\nfn main() { print(\"main\") }\ntest \"t\" { assert true }\n";
+    let project = Project::new(&[("a.mt", source)]);
+    let ran = project.run(&["run", "a.mt"]);
+    assert_eq!(ran.out, "file\nmain\n");
+    let tested = tests(source);
+    assert!(!tested.out.contains("main"), "{}", tested.out);
+}
+
+#[test]
+fn lint_checks_what_main_reaches() {
+    let source = "service S { fn a() -> num }\nfn main() {\n  print(S.a())\n}\n";
+    let project = Project::new(&[("a.mt", source)]);
+    let ran = project.run(&["lint"]);
+    assert_eq!(ran.code, Some(1));
+    assert!(ran.err.contains("a.mt:2"), "{}", ran.err);
+}

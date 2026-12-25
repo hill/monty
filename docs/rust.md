@@ -63,6 +63,13 @@ has a type declared by a package, `x.f(a)` means `pkg.f(x, a)`. So
 `db.query(sql)` and `seq.translate()` read as they should with no method syntax
 to learn. A core type's own methods win.
 
+## Programs
+
+A file runs from top to bottom. If it declares `fn main()`, `monty run` calls
+that afterwards, and its value is what the command shows. `monty test` and `use`
+leave `main` alone, so a server or a command-line program can be tested without
+starting it. `monty lint` checks the call as well as the function.
+
 ## Tables and columns
 
 `Table[T]` holds one typed buffer per field of a record type `T`. `Table(rows)`

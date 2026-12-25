@@ -55,7 +55,25 @@ pub fn render(mistakes: &[Finding]) -> String {
 }
 
 pub fn findings(path: &Path, tree: &[Stmt]) -> Vec<Finding> {
-    mistakes(&Checker::new(Some(path.to_path_buf()), loader()).check(tree))
+    let mut checker = Checker::new(Some(path.to_path_buf()), loader());
+    let mut found = mistakes(&checker.check(tree));
+    if let (true, Some(line)) = (found.is_empty(), main_line(tree)) {
+        let call = monty_syntax::parse(MAIN).expect("a call with no arguments parses");
+        found.extend(mistakes(&checker.check(&call)).into_iter().map(|f| Finding { line, col: 0, ..f }));
+    }
+    found
+}
+
+/// How `monty run` starts a program that has a `main`.
+pub const MAIN: &str = "main()";
+
+/// The line of a file's own `main`. A test or an import leaves it alone, which
+/// is what lets a program be tested without running.
+pub fn main_line(tree: &[Stmt]) -> Option<u32> {
+    tree.iter().find_map(|s| match &s.kind {
+        StmtKind::Fn(f) if f.sig.name == "main" => Some(f.sig.pos.line),
+        _ => None,
+    })
 }
 
 /// The services each function reaches, a line for each.

@@ -1066,7 +1066,11 @@ impl Machine {
                 Op::AssertNear { s, i } => {
                     let v = slow!(self.near(r!(s), r!(s + 1), r!(s + 2)));
                     if !slow!(self.truthy(&v)) {
-                        return Err(self.unequal(&p!().texts[i as usize][0], r!(s), r!(s + 1)));
+                        let whole = &p!().texts[i as usize][0];
+                        return Err(match crate::media::difference(r!(s), r!(s + 1), r!(s + 2)) {
+                            Some(detail) => Error::new(format!("{whole}\n{detail}"), 0),
+                            None => self.unequal(whole, r!(s), r!(s + 1)),
+                        });
                     }
                 }
                 Op::AssertNot { s, i } => {
@@ -1611,7 +1615,13 @@ pub(crate) fn bind(proto: &Proto, args: Args, site: Option<&CallSite>) -> Result
 
 impl Host for Machine {
     fn call(&mut self, f: &Value, args: &[Value]) -> Result<Value> {
-        self.call_value(f, args)
+        // Whoever called may show the error, and the mark means nothing there.
+        self.call_value(f, args).map_err(|mut e| {
+            if e.line == LINELESS {
+                e.line = 0;
+            }
+            e
+        })
     }
 
     fn random(&mut self) -> f64 {

@@ -1,7 +1,7 @@
 //! What the commands need of the machine. Nothing else in this crate runs a
 //! program.
 
-use crate::facts::{mistakes, render};
+use crate::facts::{main_line, mistakes, render, MAIN};
 use monty_check::{signatures, Checked, Checker};
 use monty_syntax::ast::Stmt;
 use monty_vm::Program;
@@ -76,7 +76,16 @@ impl Engine {
         Ok(value.map(|v| self.program.present(&v)))
     }
 
-    /// The same for an entry, which reaches a package by naming it.
+    /// Runs a file, and then its `main` if it has one.
+    pub fn start(&mut self, source: &str) -> Result<Option<String>, Stop> {
+        let shown = self.run(source)?;
+        if main_line(&parse(source)?).is_none() {
+            return Ok(shown);
+        }
+        self.run(MAIN)
+    }
+
+    /// The same as `run` for an entry, which reaches a package by naming it.
     pub fn enter(&mut self, source: &str) -> Result<Option<String>, Stop> {
         for name in self.checker.autouse(&parse(source)?) {
             self.run(&format!("use \"{name}\""))?;

@@ -60,7 +60,7 @@ pub fn file(path: &str, args: &[String]) -> i32 {
     };
     let mut engine = Engine::file(Path::new(path));
     engine.set_args(args);
-    finish(engine.run(&source))
+    finish(engine.start(&source))
 }
 
 /// Runs inline code as the REPL would, one process and one answer.
