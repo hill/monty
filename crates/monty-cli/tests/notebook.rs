@@ -402,7 +402,7 @@ fn an_editor_stops_a_cell_and_keeps_the_rest() {
     assert_eq!(editor.hear()["event"], "plan");
     std::thread::sleep(Duration::from_millis(200));
     editor.say(3, "interrupt", json!({}));
-    let mut heard = vec![editor.hear(), editor.hear(), editor.hear()];
+    let mut heard = [editor.hear(), editor.hear(), editor.hear()];
     heard.sort_by_key(|h| h["id"].as_u64());
     assert_eq!(heard[2], json!({"id": 3, "result": {}}));
     let stopped = heard.iter().find(|h| h["event"] == "cell").unwrap();

@@ -203,7 +203,7 @@ impl<'a> Walk<'a> {
     /// Whatever `e` leads to had its contents changed.
     fn altered(&mut self, e: &Expr) {
         if let Some(name) = self.root(e) {
-            self.changed(&name.to_string(), e.pos.line);
+            self.changed(name, e.pos.line);
         }
     }
 
