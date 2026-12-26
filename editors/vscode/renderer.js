@@ -90,6 +90,7 @@ function el(tag, attrs = {}, children = []) {
 
 const precision = (value) => Number(value).toPrecision(4);
 const short = (value) => Number(Number(value).toPrecision(3)).toString();
+const sure = (claim) => claim.confidence != null ? percent(claim.confidence, 0) : claim.score != null ? `score ${claim.score.toFixed(2)}` : "";
 const percent = (value, digits = 1) => `${(value * 100).toFixed(digits)}%`;
 
 function histogram(rows) {
@@ -203,7 +204,7 @@ function imageView(view) {
       context.strokeStyle = colour;
       context.fillStyle = colour;
       context.strokeRect(x1 * sx, y1 * sy, (x2 - x1) * sx, (y2 - y1) * sy);
-      const label = `${region.label || "region"}${region.confidence == null ? "" : ` ${percent(region.confidence, 0)}`}`;
+      const label = `${region.label || "region"} ${sure(region)}`;
       context.fillText(label, x1 * sx + 3, Math.max(12, y1 * sy - 4));
     }
   };
@@ -211,7 +212,7 @@ function imageView(view) {
   if (image.complete && image.naturalWidth) draw();
   new ResizeObserver(draw).observe(image);
   const list = regions.length
-    ? el("ul", {}, regions.map((region) => el("li", {}, [el("b", {}, region.label || "region"), region.confidence == null ? "" : ` ${percent(region.confidence)}`])))
+    ? el("ul", {}, regions.map((region) => el("li", {}, [el("b", {}, region.label || "region"), ` ${sure(region)}`])))
     : null;
   return el("section", { class: "monty monty-image" }, [el("div", { class: "frame" }, [image, canvas]), list]);
 }
@@ -226,7 +227,7 @@ function videoView(view) {
   boundPlayback(video, view);
   const clips = (view.clips || []).map((clip) => el("button", {
     onclick: () => { video.currentTime = clip.start; video.play(); },
-  }, [`${clip.label} ${clip.start.toFixed(1)}s to ${clip.end.toFixed(1)}s `, clip.confidence == null ? null : el("b", {}, percent(clip.confidence, 0))]));
+  }, [`${clip.label} ${clip.start.toFixed(1)}s to ${clip.end.toFixed(1)}s `, el("b", {}, sure(clip))]));
   return el("section", { class: "monty monty-media" }, [video, clips.length ? el("div", { class: "clips" }, clips) : null]);
 }
 

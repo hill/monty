@@ -6,7 +6,7 @@
 use crate::builtins::View;
 use crate::dist::{buffer, weights};
 use crate::machine::Machine;
-use crate::media::{pixels, Colour, Pixels};
+use crate::media::{encoded, media, pictured, Colour, Evidence, Kind, Media};
 use crate::text;
 use crate::value::{Col, DistSamples, Record};
 use crate::Value;
@@ -104,7 +104,9 @@ pub struct Image {
     pub name: String,
     pub width: usize,
     pub height: usize,
-    pub png: Arc<[u8]>,
+    /// `image/png` or `image/jpeg`.
+    pub mime: &'static str,
+    pub bytes: Arc<[u8]>,
     pub regions: Vec<Region>,
 }
 
@@ -113,7 +115,7 @@ pub struct Region {
     /// Left, top, right and bottom in the image's own pixels.
     pub area: [f64; 4],
     pub label: String,
-    pub confidence: Option<f64>,
+    pub evidence: Option<Evidence>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -139,7 +141,7 @@ pub struct Span {
     pub start: f64,
     pub end: f64,
     pub label: String,
-    pub confidence: Option<f64>,
+    pub evidence: Option<Evidence>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -245,7 +247,7 @@ impl Machine {
                 if let Some(c) = o.as_any().downcast_ref::<Colour>() {
                     return Some(Rich::Colour(c.0));
                 }
-                image(v, self.pretty(v)).map(Rich::Image).or_else(|| o.rich())
+                found(std::slice::from_ref(v)).or_else(|| o.rich())
             }
             _ => None,
         }
@@ -284,9 +286,8 @@ impl Machine {
         if colours.len() == items.len() {
             return Some(Rich::Colours(colours));
         }
-        if items.iter().all(|v| v.downcast::<crate::media::Image>().is_ok()) {
-            let images = items.iter().take(ITEMS).filter_map(|v| image(v, self.pretty(v))).collect();
-            return Some(Rich::Gallery(images));
+        if let Some(rich) = found(items) {
+            return Some(rich);
         }
         if depth < DEEP { self.run_of(items, depth) } else { None }
     }
@@ -457,13 +458,54 @@ fn clipped(text: String) -> String {
     format!("{out}... {} more lines", lines - kept)
 }
 
-/// None for what is not an image, and for one that can no longer be read.
-fn image(v: &Value, name: String) -> Option<Image> {
-    let Pixels { width, height, rgba } = pixels(v).ok()??;
-    let mut out = Vec::new();
-    let mut encoder = png::Encoder::new(&mut out, width as u32, height as u32);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    encoder.write_header().ok()?.write_image_data(rgba.as_flattened()).ok()?;
-    Some(Image { name, width, height, png: out.into(), regions: vec![] })
+/// Pictures and recordings. Claims about one file are drawn on it together,
+/// which is how a reader judges a detector.
+fn found(items: &[Value]) -> Option<Rich> {
+    let all: Vec<Media> = items.iter().map(media).collect::<Option<_>>()?;
+    let first = all.first()?;
+    let kind = |k: Kind| all.iter().all(|m| m.kind == k);
+    if kind(Kind::Region) {
+        if let Some(whole) = pictured(items) {
+            let region = |m: &Media| {
+                let area = m.area.or(m.size.map(|[w, h]| [0, 0, w, h]))?;
+                Some(Region { area: area.map(|n| n as f64), label: m.label.clone()?, evidence: m.evidence.clone() })
+            };
+            let regions = all.iter().filter_map(region).collect();
+            return Some(Rich::Image(Image { regions, ..image(&whole, &media(&whole)?)? }));
+        }
+    }
+    if all.iter().all(|m| matches!(m.kind, Kind::Image | Kind::Region)) {
+        let mut images: Vec<Image> = items.iter().zip(&all).take(ITEMS).filter_map(|(v, m)| image(v, m)).collect();
+        return if items.len() == 1 { images.pop().map(Rich::Image) } else { Some(Rich::Gallery(images)) };
+    }
+    let clips = kind(Kind::Clip) && all.iter().all(|m| m.path == first.path);
+    if items.len() > 1 && !clips {
+        return None;
+    }
+    let path = first.path.clone()?;
+    let films = ["mp4", "mov", "m4v", "webm", "mkv", "avi"];
+    let film = path.extension().is_some_and(|e| films.contains(&e.to_string_lossy().to_lowercase().as_str()));
+    let (start, end) = first.span.filter(|_| all.len() == 1).unwrap_or((0.0, None));
+    let clip = |m: &Media| {
+        let (start, end) = m.span?;
+        Some(Span { start, end: end.unwrap_or(start), label: m.label.clone()?, evidence: m.evidence.clone() })
+    };
+    let word = |w: &crate::Word| Span { start: w.start, end: w.end, label: w.word.clone(), evidence: None };
+    Some(Rich::Player(Player {
+        medium: if first.kind == Kind::Audio || !film { Medium::Audio } else { Medium::Video },
+        path,
+        start,
+        end,
+        clips: all.iter().filter_map(clip).collect(),
+        words: first.words.iter().map(word).collect(),
+        via: first.via.clone(),
+    }))
+}
+
+/// None for a picture that can no longer be read.
+fn image(v: &Value, of: &Media) -> Option<Image> {
+    let file = encoded(v).ok()??;
+    let [width, height] = of.size?;
+    let (width, height) = of.area.map_or((width, height), |[x0, y0, x1, y1]| (x1 - x0, y1 - y0));
+    Some(Image { name: of.name.clone(), width, height, mime: file.mime, bytes: file.bytes.into(), regions: vec![] })
 }

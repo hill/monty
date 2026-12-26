@@ -160,6 +160,7 @@ details pre { margin-top:6px; }
 .words span:hover { text-decoration:underline; }
 .words span.active { background:color-mix(in srgb,var(--accent) 22%,transparent); }
 .exported .words span { cursor:auto; text-decoration:none; }
+.provenance { display:flex; flex-wrap:wrap; gap:2px 16px; margin:0; font-size:14px; color:var(--muted); }
 .input { display:grid; grid-template-columns:minmax(0,max-content) minmax(120px,360px) auto; align-items:center; gap:14px; margin:0; font-size:15px; font-variant-numeric:tabular-nums lining-nums; }
 .input input { accent-color:var(--accent); }
 

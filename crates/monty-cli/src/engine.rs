@@ -10,13 +10,15 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
-pub use monty_vm::{interrupt, Cases, Shown, Slider, Test, Value};
+pub use monty_vm::{interrupt, Cases, Event, Shown, Slider, Test, Value};
 
 /// What running one notebook cell gave.
 pub struct Ran {
     pub printed: String,
     pub result: Result<Option<Shown>, Stop>,
     pub sliders: Vec<Slider>,
+    /// The models it asked.
+    pub operations: Vec<Event>,
 }
 
 pub enum Stop {
@@ -126,7 +128,7 @@ impl Engine {
         if result.is_err() {
             self.forget(&names);
         }
-        Ran { printed, result, sliders: self.program.machine().take_sliders() }
+        Ran { printed, result, sliders: self.program.machine().take_sliders(), operations: self.program.take_events() }
     }
 
     /// Runs source against the names a notebook has, and takes back whatever
@@ -142,7 +144,7 @@ impl Engine {
         });
         self.program.go_back(names);
         self.checker.go_back(types);
-        Ran { printed, result, sliders: vec![] }
+        Ran { printed, result, sliders: vec![], operations: self.program.take_events() }
     }
 
     /// The type of each expression in an entry that nobody has run.

@@ -3,7 +3,7 @@
 
 use super::book::{Book, Status};
 use super::bundle::Artifact;
-use super::html::{escape, headings, highlight, markdown, Page};
+use super::html::{escape, headings, highlight, markdown, provenance, Page};
 use super::run::open;
 use super::server::{ICON, STYLE};
 use crate::out::{complain, reason, say};
@@ -47,7 +47,7 @@ fn write(path: &Path, to: Option<&str>) -> Result<PathBuf, String> {
 /// An artifact inside the page itself.
 fn held(artifact: &Artifact) -> String {
     let bytes = match artifact {
-        Artifact::Png(bytes) => bytes.to_vec(),
+        Artifact::Bytes(bytes, _) => bytes.to_vec(),
         Artifact::File(path, _) => std::fs::read(path).unwrap_or_default(),
     };
     format!("data:{};base64,{}", artifact.mime(), BASE64_STANDARD.encode(bytes))
@@ -73,8 +73,9 @@ pub fn render(book: &Book) -> String {
                 );
             }
             CellKind::Code => {
-                let outputs: String =
-                    book.results[i].iter().flat_map(|r| &r.outputs).map(|o| page.output(o)).collect();
+                let result = book.results[i].iter();
+                let mut outputs: String = result.clone().flat_map(|r| &r.outputs).map(|o| page.output(o)).collect();
+                outputs.extend(result.map(|r| provenance(&r.operations)));
                 if cell.text.trim().is_empty() && outputs.is_empty() {
                     continue;
                 }

@@ -1,4 +1,25 @@
-//! Colours, and pictures made of them.
+//! Colours, and pictures made of them. What a model says about a picture or a
+//! recording is in the files beside this one.
+
+mod cache;
+mod fake;
+mod models;
+mod perceive;
+mod schema;
+mod server;
+mod show;
+mod temp;
+mod timed;
+mod worker;
+
+pub use models::{Event, Status};
+pub(crate) use models::OPS;
+pub(crate) use perceive::{is_media, Wanted};
+pub use server::reachable;
+pub(crate) use show::pictured;
+pub use show::{encoded, media, Encoded, Evidence, Kind, Media, Word};
+pub(crate) use timed::{audio, video};
+pub use worker::{abandon, installed, runtime, SCRIPT};
 
 use crate::machine::Machine;
 use crate::methods::whole;
@@ -9,7 +30,8 @@ use crate::{Error, Result, Value};
 use zune_jpeg::zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
 use zune_jpeg::JpegDecoder;
 use std::any::Any;
-use std::cell::RefCell;
+use sha2::{Digest, Sha256};
+use std::cell::{OnceCell, RefCell};
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -137,9 +159,14 @@ pub fn colour(m: &mut Machine, a: &[Value]) -> Result<Value> {
 
 struct Picture {
     name: String,
+    /// The file a program opened. A painted picture has none.
+    path: Option<PathBuf>,
+    /// The file as it was, when it is one that every viewer and model reads.
+    file: Option<Vec<u8>>,
     width: usize,
     height: usize,
     held: Held,
+    digest: OnceCell<Rc<str>>,
 }
 
 enum Held {
@@ -166,7 +193,11 @@ thread_local! {
 
 impl Picture {
     fn new(name: String, width: usize, height: usize, pixels: Vec<Colour>) -> Picture {
-        Picture { name, width, height, held: Held::Here(Rc::new(pixels)) }
+        Picture::held(name, width, height, Held::Here(Rc::new(pixels)))
+    }
+
+    fn held(name: String, width: usize, height: usize, held: Held) -> Picture {
+        Picture { name, path: None, file: None, width, height, held, digest: OnceCell::new() }
     }
 
     fn pixels(&self) -> Result<Rc<Vec<Colour>>> {
@@ -206,20 +237,83 @@ pub fn stills(folder: PathBuf) -> Result<Vec<Value>> {
         let file = std::io::BufReader::new(std::fs::File::open(&path).map_err(broken)?);
         let size = png::Decoder::new(file).read_info().ok().map(|r| (r.info().width, r.info().height));
         let Some((width, height)) = size else { return err(format!("cannot decode {}", path.display())) };
-        let of = Picture { name, width: width as usize, height: height as usize, held: Held::There(path, folder.clone()) };
-        Ok(Value::object(Image { of: Rc::new(of), area: None }))
+        let held = Held::There(path, folder.clone());
+        Ok(Value::object(Image::whole(Picture::held(name, width as usize, height as usize, held))))
     };
     paths.into_iter().map(one).collect()
 }
 
 /// A picture, or a rectangle of one. Taking a rectangle copies nothing.
+#[derive(Clone)]
 pub(crate) struct Image {
     of: Rc<Picture>,
     /// Left, top, right and bottom in the picture.
     area: Option<[usize; 4]>,
+    /// What a detector claimed about this rectangle.
+    seen: Option<Rc<Seen>>,
+}
+
+/// A detector's claim. The score is the probability that it is right only when
+/// the detector says it is calibrated.
+struct Seen {
+    label: Rc<str>,
+    score: f64,
+    calibrated: bool,
+    via: Rc<str>,
+}
+
+impl Seen {
+    fn present(&self) -> String {
+        let kind = if self.calibrated { "bernoulli" } else { "score" };
+        format!("{kind}({:.2}) via {}", self.score, self.via)
+    }
+
+    fn attr(&self, name: &str) -> Option<Value> {
+        match name {
+            "label" => Some(Value::str(&*self.label)),
+            "score" => Some(Value::Num(self.score)),
+            _ => None,
+        }
+    }
 }
 
 impl Image {
+    fn whole(of: Picture) -> Image {
+        Image { of: Rc::new(of), area: None, seen: None }
+    }
+
+    /// What the view holds, however it was stored and wherever it was cut from.
+    fn digest(&self) -> Result<Rc<str>> {
+        let whole = self.size() == (self.of.width, self.of.height);
+        if let (true, Some(d)) = (whole, self.of.digest.get()) {
+            return Ok(d.clone());
+        }
+        let (w, h) = self.size();
+        let mut hash = Sha256::new();
+        hash.update((w as u64).to_be_bytes());
+        hash.update((h as u64).to_be_bytes());
+        hash.update(self.all()?.iter().flat_map(|c| c.0).collect::<Vec<u8>>());
+        let digest: Rc<str> = format!("{:x}", hash.finalize()).into();
+        Ok(if whole { self.of.digest.get_or_init(|| digest).clone() } else { digest })
+    }
+
+    /// The view as a file.
+    fn encoded(&self) -> Result<Encoded> {
+        if let (None, Some(file)) = (self.area, &self.of.file) {
+            let mime = if file.starts_with(&[0xff, 0xd8]) { "image/jpeg" } else { "image/png" };
+            return Ok(Encoded { mime, bytes: file.clone() });
+        }
+        let (w, h) = self.size();
+        let broken = |e: png::EncodingError| Error::new(format!("cannot write a PNG of {}: {e}", self.of.name), 0);
+        let mut bytes = vec![];
+        let mut encoder = png::Encoder::new(&mut bytes, w as u32, h as u32);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_compression(png::Compression::Fast);
+        let mut writer = encoder.write_header().map_err(broken)?;
+        let data: Vec<u8> = self.all()?.iter().flat_map(|c| c.0).collect();
+        writer.write_image_data(&data).and_then(|()| writer.finish()).map_err(broken)?;
+        Ok(Encoded { mime: "image/png", bytes })
+    }
     fn area(&self) -> [usize; 4] {
         self.area.unwrap_or([0, 0, self.of.width, self.of.height])
     }
@@ -248,10 +342,14 @@ impl Image {
 
 impl Object for Image {
     fn type_name(&self) -> &str {
-        "Image"
+        if self.seen.is_some() { "Region" } else { "Image" }
     }
 
     fn present(&self) -> String {
+        if let Some(seen) = &self.seen {
+            let [x0, y0, x1, y1] = self.area();
+            return format!("<{} {x0},{y0} {x1},{y1}> ~ {}", seen.label, seen.present());
+        }
         match self.area {
             Some([x0, y0, x1, y1]) => format!("<image {}[{x0},{y0} {x1},{y1}]>", self.of.name),
             None => format!("<image {}>", self.of.name),
@@ -265,7 +363,7 @@ impl Object for Image {
             "height" => h,
             "x" => self.area()[0],
             "y" => self.area()[1],
-            _ => return None,
+            _ => return self.seen.as_ref()?.attr(name),
         };
         Some(Value::Num(n as f64))
     }
@@ -282,7 +380,7 @@ impl Object for Image {
                 let same = self.all()?.iter().zip(&other.all()?).all(|(a, b)| f64::from(a.distance(b)) <= within);
                 Ok(Value::Bool(same))
             }
-            _ => err(format!("an image's {name} is not available in this build of monty")),
+            _ => err(format!("{} has no method '{name}'", self.present())),
         }
     }
 
@@ -294,6 +392,12 @@ impl Object for Image {
     fn as_any(&self) -> &dyn Any {
         self
     }
+}
+
+/// Where a file is, whatever folder the program moves to later.
+fn settled(path: &str) -> PathBuf {
+    let at = crate::host::expand(path);
+    std::path::absolute(&at).unwrap_or(at)
 }
 
 /// A picture from a file. The first bytes say which kind it is, whatever the
@@ -310,8 +414,15 @@ pub fn image(m: &mut Machine, a: &[Value]) -> Result<Value> {
         [0xff, 0xd8, ..] => jpeg(&bytes, name),
         _ => pixmap(&bytes, name),
     };
+    // A camera's own data may ask for the picture to be turned, and a reader
+    // that obeys would see other coordinates than the program does.
+    let turned = bytes.windows(6).any(|w| w == b"Exif\0\0");
+    let common = matches!(bytes.as_slice(), [0x89, b'P', ..] | [0xff, 0xd8, ..]) && !turned;
     match read {
-        Some(of) => Ok(Value::object(Image { of: Rc::new(of), area: None })),
+        Some(of) => {
+            let path = (!m.provides("Fs")).then(|| settled(path));
+            Ok(Value::object(Image::whole(Picture { path, file: common.then_some(bytes), ..of })))
+        }
         None => Err(Error::new(format!("cannot decode {path}"), 0).hint("an image is a PNG, a JPEG or an 8-bit PPM")),
     }
 }
@@ -390,8 +501,7 @@ pub fn paint(m: &mut Machine, a: &[Value]) -> Result<Value> {
             pixels.push(*c);
         }
     }
-    let of = Picture::new(format!("{width}x{height}"), width, height, pixels);
-    Ok(Value::object(Image { of: Rc::new(of), area: None }))
+    Ok(Value::object(Image::whole(Picture::new(format!("{width}x{height}"), width, height, pixels))))
 }
 
 impl Machine {
@@ -409,7 +519,7 @@ impl Machine {
         if spans == 3 {
             let [x0, y0, ..] = image.area();
             let area = Some([x0 + xs.0, y0 + ys.0, x0 + xs.1, y0 + ys.1]);
-            return Ok(Value::object(Image { of: image.of.clone(), area }));
+            return Ok(Value::object(Image { of: image.of.clone(), area, seen: None }));
         }
         // An axis given as one position drops out of the result.
         let mut line: Vec<Value> = image.part(xs, ys)?.into_iter().map(Value::object).collect();

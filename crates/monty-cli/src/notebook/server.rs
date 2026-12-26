@@ -5,9 +5,9 @@
 //! its host, and come from its own page.
 
 use super::book::{Book, Output};
-use super::bundle::{artifacts, bundle, Artifact};
+use super::bundle::{artifacts, bundle, operation, Artifact};
 use super::document::{word, Change, Edits};
-use super::html::{headings, markdown, Page, TYPES};
+use super::html::{headings, markdown, provenance, Page, TYPES};
 use super::run::{Event, Job, Shared};
 use crate::repl::SOFT_KEYWORDS;
 use base64::prelude::{Engine as _, BASE64_URL_SAFE_NO_PAD};
@@ -212,7 +212,11 @@ impl Server {
         let cell = &book.document.cells[index];
         out["html"] = json!(match cell.kind {
             CellKind::Markdown => markdown(&cell.text),
-            CellKind::Code => self.html(book.results[index].iter().flat_map(|r| &r.outputs)),
+            CellKind::Code => {
+                let result = book.results[index].iter();
+                let asked = result.clone().map(|r| provenance(&r.operations)).collect::<String>();
+                self.html(result.flat_map(|r| &r.outputs)) + &asked
+            }
         });
         out["needs"] = json!(book.analysis.cells[index].needs);
         if let Some(fields) = out.as_object_mut() {
@@ -350,7 +354,7 @@ fn send(to: &mut TcpStream, request: &Request, artifact: Artifact) -> io::Result
         ("content-security-policy".into(), "default-src 'none'; sandbox".into()),
     ];
     match &artifact {
-        Artifact::Png(bytes) => {
+        Artifact::Bytes(bytes, _) => {
             let etag = format!("\"{}\"", artifact.token());
             files::part(to, request, Cursor::new(bytes), bytes.len() as u64, &etag, 200, headers, request.keep_alive)
         }
@@ -389,7 +393,7 @@ pub fn cell(book: &Book, index: usize, urls: &dyn Fn(&Artifact) -> String) -> Va
         "status": book.status(index).word(),
         "error": book.error(index),
         "seconds": result.map(|r| r.seconds),
-        "operations": [],
+        "operations": result.map(|r| r.operations.iter().map(operation).collect::<Vec<_>>()).unwrap_or_default(),
         "outputs": result.map(|r| r.outputs.iter().map(|o| bundle(o, urls)).collect::<Vec<_>>()).unwrap_or_default(),
     })
 }

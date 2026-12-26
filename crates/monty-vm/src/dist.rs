@@ -97,6 +97,9 @@ impl Machine {
             Sampler::LogNormal(mu, sigma) => nums((0..n).map(|_| rng.normal(*mu, *sigma).exp()).collect()),
             Sampler::Uniform(a, b) => nums((0..n).map(|_| a + (b - a) * rng.random()).collect()),
             Sampler::Bernoulli(p) => DistSamples::Bool(Rc::new((0..n).map(|_| rng.random() < *p).collect())),
+            Sampler::Count(chances) => {
+                nums((0..n).map(|_| chances.iter().filter(|p| rng.random() < **p).count() as f64).collect())
+            }
             Sampler::Same(v) => DistSamples::from(vec![v.clone(); n]),
             Sampler::Choice(options) => {
                 DistSamples::from((0..n).map(|_| options[rng.below(options.len())].clone()).collect::<Vec<_>>())
@@ -150,6 +153,18 @@ impl Machine {
             return err("bernoulli wants a probability between 0 and 1");
         }
         Ok(self.later(Sampler::Bernoulli(p), Some(format!("bernoulli({p:.2})"))))
+    }
+
+    /// The probability a calibrated detector claims.
+    pub(crate) fn claimed(&mut self, p: f64, via: Rc<str>) -> Result<Value> {
+        let later = DistSamples::Later(Rc::new(Later { sampler: Sampler::Bernoulli(p), done: OnceCell::new() }));
+        Ok(self.dist(later, vec![], Some(format!("bernoulli({p:.2})")), Some(via)))
+    }
+
+    /// How many of some independent claims are right.
+    pub(crate) fn tallied(&mut self, chances: Vec<f64>, label: String, via: Rc<str>) -> Value {
+        let later = DistSamples::Later(Rc::new(Later { sampler: Sampler::Count(chances), done: OnceCell::new() }));
+        self.dist(later, vec![], Some(label), Some(via))
     }
 
     pub(crate) fn choice(&mut self, options: Vec<Value>) -> Result<Value> {

@@ -2,6 +2,7 @@
 
 use crate::code::CallSite;
 use crate::machine::{put_column, row_values, table, Args, Machine};
+use crate::media::is_media;
 use crate::ops::{eq, order};
 use crate::service::Service;
 use crate::stream::Stream;
@@ -133,6 +134,11 @@ impl Machine {
                     let site = CallSite { positional, names, name, piped: false };
                     return self.reach(s, &sym::name(name), args, Some(&site));
                 } else {
+                    if is_media(&target) {
+                        if let Some(v) = self.media_method(&target, &sym::name(name), &args, &named)? {
+                            return Ok(v);
+                        }
+                    }
                     args.extend(named.into_iter().map(|(_, v)| v));
                     return o.clone().method(self, &sym::name(name), &args);
                 }

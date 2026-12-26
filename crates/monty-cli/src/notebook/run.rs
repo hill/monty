@@ -232,6 +232,7 @@ impl Runner {
                     key += &format!("#{}", self.runs);
                 }
                 let mut book = self.shared.book();
+                let operations = out.operations.clone();
                 let (outputs, error) = settled(source, out);
                 let id = facts.identity.clone().unwrap_or_default();
                 if error.is_none() {
@@ -240,7 +241,7 @@ impl Runner {
                 } else {
                     key = input;
                 }
-                let outcome = Outcome { key, outputs, error, seconds };
+                let outcome = Outcome { key, outputs, error, operations, seconds };
                 // The reader may have moved or edited cells meanwhile.
                 for i in 0..book.analysis.cells.len() {
                     if book.analysis.cells[i].identity.as_ref() == Some(&id) {

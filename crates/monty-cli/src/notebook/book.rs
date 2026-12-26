@@ -8,7 +8,7 @@ use crate::fmt::replace;
 use crate::out::reason;
 use crate::project;
 use monty_syntax::cells::CellKind;
-use monty_vm::Shown;
+use monty_vm::{Event, Shown};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -47,6 +47,8 @@ pub struct Result {
     pub key: String,
     pub outputs: Vec<Output>,
     pub error: Option<String>,
+    /// The models it asked.
+    pub operations: Vec<Event>,
     pub seconds: f64,
 }
 

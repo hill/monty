@@ -2,14 +2,14 @@
 //! exported file show the same markup.
 
 use super::book::Output;
-use super::bundle::{colour, luma, picture, recording, Urls};
+use super::bundle::{colour, luma, picture, recording, sure, Urls};
 use super::document::hex;
 use super::typst;
 use crate::repl::SOFT_KEYWORDS;
 use monty_check::builtins::NAMES;
 use monty_syntax::lexer::KEYWORDS;
 use monty_vm::text::general;
-use monty_vm::{Cell, Dist, Domain, Image, Medium, Player, Rich, Shown, Slider, Summary, Table};
+use monty_vm::{Cell, Dist, Domain, Event, Image, Medium, Player, Rich, Shown, Slider, Status, Summary, Table};
 use sha2::{Digest, Sha256};
 use std::fmt::Write;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -109,15 +109,15 @@ impl Page<'_> {
         );
         for r in &i.regions {
             let [x0, y0, x1, y1] = r.area;
-            let sure = r.confidence.map(|c| format!(" {:.0}%", c * 100.0)).unwrap_or_default();
             let _ = write!(
                 out,
-                "<span class=\"region\" style=\"left:{:.3}%;top:{:.3}%;width:{:.3}%;height:{:.3}%\"><b>{}{sure}</b></span>",
+                "<span class=\"region\" style=\"left:{:.3}%;top:{:.3}%;width:{:.3}%;height:{:.3}%\"><b>{}{}</b></span>",
                 x0 / w * 100.0,
                 y0 / h * 100.0,
                 (x1 - x0) / w * 100.0,
                 (y1 - y0) / h * 100.0,
-                escape(&r.label)
+                escape(&r.label),
+                sure(&r.evidence)
             );
         }
         out + "</figure>"
@@ -138,14 +138,14 @@ impl Page<'_> {
         if !p.clips.is_empty() {
             out += "<div class=\"clips\">";
             for c in &p.clips {
-                let sure = c.confidence.map(|c| format!(" <b>{:.0}%</b>", c * 100.0)).unwrap_or_default();
                 let _ = write!(
                     out,
-                    "<button data-seek=\"{}\">{} {:.1}s to {:.1}s{sure}</button>",
+                    "<button data-seek=\"{}\">{} {:.1}s to {:.1}s{}</button>",
                     c.start,
                     escape(&c.label),
                     c.start,
-                    c.end
+                    c.end,
+                    sure(&c.evidence)
                 );
             }
             out += "</div>";
@@ -189,6 +189,27 @@ fn row(text: &str) -> Option<(String, usize)> {
     let plain = |i: &&str| i.ends_with(',') && !i.contains(['{', '[', '(']);
     let whole = items.join(" ");
     items.iter().all(plain).then(|| (format!("[{}]", whole.trim_end_matches(',')), items.len()))
+}
+
+/// The models a cell asked, for a reader who wants to know what answered.
+pub fn provenance(events: &[Event]) -> String {
+    if events.is_empty() {
+        return String::new();
+    }
+    let mut lines: Vec<(String, usize)> = Vec::new();
+    for e in events {
+        let cached = if e.status == Status::Cached { ", cached" } else { "" };
+        let line = format!("{} by {}{cached}", e.operation, e.model);
+        match lines.iter_mut().find(|(l, _)| *l == line) {
+            Some((_, n)) => *n += 1,
+            None => lines.push((line, 1)),
+        }
+    }
+    let one = |(line, n): &(String, usize)| {
+        let times = if *n > 1 { format!(", {n} times") } else { String::new() };
+        format!("<span>{}{times}</span>", escape(line))
+    };
+    format!("<p class=\"provenance\">{}</p>", lines.iter().map(one).collect::<String>())
 }
 
 fn swatch(c: [u8; 4]) -> String {

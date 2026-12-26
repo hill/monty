@@ -2,7 +2,7 @@
 
 use super::book::Output;
 use super::document::hex;
-use monty_vm::{Cell, Dist, Domain, Image, Medium, Player, Rich, Shown, Slider, Span, Table};
+use monty_vm::{Cell, Dist, Domain, Event, Evidence, Image, Medium, Player, Rich, Shown, Slider, Span, Status, Table};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
@@ -11,22 +11,21 @@ use std::sync::Arc;
 /// Bytes a page fetches by themselves.
 #[derive(Clone)]
 pub enum Artifact {
-    Png(Arc<[u8]>),
+    Bytes(Arc<[u8]>, &'static str),
     File(PathBuf, &'static str),
 }
 
 impl Artifact {
     pub fn mime(&self) -> &'static str {
         match self {
-            Artifact::Png(_) => "image/png",
-            Artifact::File(_, mime) => mime,
+            Artifact::Bytes(_, mime) | Artifact::File(_, mime) => mime,
         }
     }
 
     /// A name that says nothing of where the bytes are.
     pub fn token(&self) -> String {
         let hash = match self {
-            Artifact::Png(bytes) => Sha256::digest(bytes),
+            Artifact::Bytes(bytes, _) => Sha256::digest(bytes),
             Artifact::File(path, mime) => Sha256::digest(format!("{}\0{mime}", path.display())),
         };
         hex(&hash[..12])
@@ -37,7 +36,7 @@ impl Artifact {
 pub type Urls<'a> = &'a dyn Fn(&Artifact) -> String;
 
 pub fn picture(image: &Image) -> Artifact {
-    Artifact::Png(image.png.clone())
+    Artifact::Bytes(image.bytes.clone(), image.mime)
 }
 
 pub fn recording(player: &Player) -> Artifact {
@@ -170,11 +169,38 @@ fn distribution(d: &Dist) -> Value {
     out
 }
 
+/// A probability and a score go under names of their own, so that a frontend
+/// cannot show a ranking as a percentage by mistake.
+fn claim(mut of: Value, evidence: &Option<Evidence>) -> Value {
+    let (confidence, score, via) = match evidence {
+        Some(Evidence::Probability { p, via }) => (Some(p), None, Some(via)),
+        Some(Evidence::Score { score, via }) => (None, Some(score), Some(via)),
+        None => (None, None, None),
+    };
+    (of["confidence"], of["score"], of["via"]) = (json!(confidence), json!(score), json!(via));
+    of
+}
+
+/// How far to believe a claim, in a few characters.
+pub fn sure(evidence: &Option<Evidence>) -> String {
+    match evidence {
+        Some(Evidence::Probability { p, .. }) => format!(" {:.0}%", p * 100.0),
+        Some(Evidence::Score { score, .. }) => format!(" score {score:.2}"),
+        None => String::new(),
+    }
+}
+
+/// Where an answer came from.
+pub fn operation(e: &Event) -> Value {
+    let status = if e.status == Status::Cached { "cached" } else { "computed" };
+    json!({"operation": e.operation, "status": status, "provider": e.model, "input": e.input})
+}
+
 fn image(i: &Image, urls: Urls) -> Value {
-    let region = |r: &monty_vm::Region| json!({"box": r.area, "label": r.label, "confidence": r.confidence});
+    let region = |r: &monty_vm::Region| claim(json!({"box": r.area, "label": r.label}), &r.evidence);
     json!({
         "kind": "image",
-        "artifact": {"url": urls(&picture(i)), "mime": "image/png"},
+        "artifact": {"url": urls(&picture(i)), "mime": i.mime},
         "name": i.name, "width": i.width, "height": i.height,
         "regions": i.regions.iter().map(region).collect::<Vec<_>>(),
     })
@@ -182,7 +208,7 @@ fn image(i: &Image, urls: Urls) -> Value {
 
 fn player(p: &Player, urls: Urls) -> (&'static str, Value) {
     let artifact = recording(p);
-    let span = |s: &Span| json!({"start": s.start, "end": s.end, "label": s.label, "confidence": s.confidence});
+    let span = |s: &Span| claim(json!({"start": s.start, "end": s.end, "label": s.label}), &s.evidence);
     let mut out = json!({
         "artifact": {"url": urls(&artifact), "mime": artifact.mime()},
         "start": p.start, "end": p.end, "via": p.via,

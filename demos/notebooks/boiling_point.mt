@@ -44,7 +44,7 @@ plot.scatter(readings.boils.list(), far, x_label: "boiling point, F", y_label: "
 # Move the threshold to see what each choice leaves out.
 
 # %% threshold
-let threshold = slider(1, 4, value: 3, step: 0.5, label: "Drop readings beyond")
+let threshold = slider(0.4, 4, value: 3, step: 0.1, label: "Drop readings beyond")
 threshold
 # %% kept
 let kept = Column(range(len(far)).filter(fn(i: num) => abs(far[i]) <= threshold))

@@ -132,7 +132,7 @@ fn a_command_with_the_wrong_arguments_prints_its_usage() {
 
 #[test]
 fn a_command_of_the_hosted_toolchain_says_so() {
-    for name in ["mcp", "ask", "setup"] {
+    for name in ["mcp", "ask", "diff"] {
         run(&[name]).fails_with(2, &format!("error: monty {name} is not part of this build"));
     }
 }

@@ -136,10 +136,6 @@ impl Machine {
     }
 }
 
-fn absent(name: &str) -> Result<Value> {
-    err(format!("{name} is not available in this build of monty"))
-}
-
 static BUILTINS: &[Builtin] = &[
     Builtin::new("print", "*", |m, a| {
         let mut out = String::new();
@@ -273,8 +269,8 @@ static BUILTINS: &[Builtin] = &[
     Builtin::new("rgb", "r g b a?", media::rgb),
     Builtin::new("colour", "hex", media::colour),
     Builtin::new("paint", "width height f", media::paint),
-    Builtin::new("audio", "*", |_, _| absent("audio")),
-    Builtin::new("video", "*", |_, _| absent("video")),
+    Builtin::new("audio", "path", media::audio),
+    Builtin::new("video", "path", media::video),
     Builtin::new("gauss", "mu sigma", |m, a| m.gauss(a[0].as_num()?, a[1].as_num()?)),
     Builtin::new("uniform", "a b", |m, a| m.uniform(a[0].as_num()?, a[1].as_num()?)),
     Builtin::new("bernoulli", "p", |m, a| m.bernoulli(a[0].as_num()?)),

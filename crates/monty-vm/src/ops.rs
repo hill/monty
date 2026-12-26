@@ -258,6 +258,9 @@ impl Machine {
                     .hint("if p(d) > 0.9 { } or if (d) @ 0.9 { }"))
             }
             v => {
+                if let Some(e) = self.perceived(v) {
+                    return Err(e);
+                }
                 let shown = self.pretty(v);
                 err(format!("condition must be a bool, found {shown}"))
             }
@@ -277,10 +280,13 @@ impl Machine {
         }
         match op {
             BinOp::At => return self.at_confidence(a, b),
-            BinOp::Like => {
-                return Err(Error::new("~ wants an embedding model, and this build of monty has none", 0));
+            BinOp::Like => return self.likeness(a, b),
+            BinOp::In => {
+                return match self.within_media(a, b)? {
+                    Some(v) => Ok(v),
+                    None => self.contains(a, b).map(Value::Bool),
+                };
             }
-            BinOp::In => return self.contains(a, b).map(Value::Bool),
             BinOp::To => return self.estimate(a, b),
             BinOp::Bar if matches!(a, Value::Dist(_)) || matches!(b, Value::Dist(_) | Value::Bool(_)) => return self.given(a, b),
             BinOp::Bar | BinOp::BitAnd | BinOp::BitXor | BinOp::Shl | BinOp::Shr => return self.bitwise(op, a, b),
@@ -425,6 +431,9 @@ impl Machine {
                 Ok(Value::list(out))
             }
             v => {
+                if let Some(clears) = self.clears(v, level_ok) {
+                    return Ok(Value::Bool(clears));
+                }
                 let shown = self.pretty(v);
                 err(format!("@ wants evidence on its left, found {shown}"))
             }
