@@ -1065,7 +1065,7 @@ impl Machine {
                     let v = match r!(s) {
                         Value::List(l) => match &*l.borrow() {
                             List::Nums(v) => v.get(i).map(|n| Value::Num(*n)),
-                            List::Any(v) => v.get(i).map(|v| copy(v)),
+                            List::Any(v) => v.get(i).map(copy),
                         },
                         Value::Str(t) => t.as_str().as_bytes().get(i).map(|b| self.letters[*b as usize].clone()),
                         Value::Table(t) => {

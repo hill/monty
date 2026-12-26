@@ -60,6 +60,8 @@ pub struct Analysis {
 }
 
 impl Analysis {
+    // A program that does not parse goes back to the caller, who still needs it.
+    #[allow(clippy::result_large_err)]
     pub fn of(world: &World, program: Program) -> Result<Analysis, (Program, Finding)> {
         let tree = match monty_derive::parse(&program.source) {
             Ok(tree) => tree,

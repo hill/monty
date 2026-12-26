@@ -1,5 +1,9 @@
 //! Values, and the machine that runs a checked program.
 
+// `!(x > 0.0)` refuses NaN as well as what is too small, and `x <= 0.0` would
+// let it through.
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
+
 mod builtins;
 mod code;
 mod compile;

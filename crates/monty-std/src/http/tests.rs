@@ -334,7 +334,7 @@ fn a_crowd_of_idle_visitors_shuts_nobody_out() {
     let crowd = server::while_serving(app, move || {
         let knock = |i: usize| {
             let mut s = TcpStream::connect(&at).unwrap();
-            if i % 2 == 0 {
+            if i.is_multiple_of(2) {
                 s.write_all(b"GET /echo HT").unwrap();
             }
             s

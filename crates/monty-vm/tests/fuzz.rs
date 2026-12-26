@@ -1040,10 +1040,7 @@ impl Interp<'_> {
             S::Break => return Err(Stop::Break),
             S::Continue => return Err(Stop::Continue),
             S::Return(e) => return Err(Stop::Return(self.e(e)?)),
-            S::Fails(body) => match self.within(vec![], body) {
-                Err(Stop::Long) => return Err(Stop::Long),
-                _ => {}
-            },
+            S::Fails(body) => if let Err(Stop::Long) = self.within(vec![], body) { return Err(Stop::Long) },
         }
         Ok(())
     }

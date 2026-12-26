@@ -231,8 +231,8 @@ impl Checker {
             }
             given[i] = Some(value);
         }
-        for i in skip..f.required() {
-            if given[i].is_none() {
+        for (i, g) in given.iter().enumerate().take(f.required()).skip(skip) {
+            if g.is_none() {
                 let name = f.meta.names.get(i).filter(|n| !n.is_empty());
                 let name = name.map_or_else(|| (i + 1).to_string(), |n| n.to_string());
                 self.error(node, format!("missing argument '{name}'"));
