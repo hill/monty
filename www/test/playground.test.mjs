@@ -1,23 +1,13 @@
 /** The module the browser runs, through the code that runs it there. */
 import { expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { machine } from "../src/lib/machine.mjs";
+import { start } from "./start.mjs";
 
 const HERE = import.meta.dir;
-const wasm = join(HERE, "../src/wasm/monty.wasm");
-if (!existsSync(wasm)) throw new Error("there is no src/wasm/monty.wasm, so run just site-wasm");
-const module = await WebAssembly.compile(readFileSync(wasm));
-
-function start() {
-  const out = [];
-  const held = machine(module, { print: (text) => out.push(text), seed: 7 });
-  return { enter: held.enter, printed: () => out.splice(0).join("") };
-}
-
 const read = (name) => readFileSync(join(HERE, "../src/examples", name), "utf8");
 
-for (const name of readdirSync(join(HERE, "../src/examples")).filter((n) => n !== "refused.mt")) {
+for (const name of readdirSync(join(HERE, "../src/examples")).filter((n) => n !== "error_branch.mt")) {
   test(`${name} runs`, () => {
     const answer = start().enter(read(name));
     expect(answer.errors).toBeUndefined();
@@ -38,7 +28,7 @@ test("the examples find what they say", () => {
 });
 
 test("a refusal carries its place and its hint", () => {
-  const { errors } = start().enter(read("refused.mt"));
+  const { errors } = start().enter(read("error_branch.mt"));
   expect(errors).toHaveLength(1);
   expect(errors[0].line).toBe(5);
   expect(errors[0].col).toBeGreaterThan(0);
@@ -67,6 +57,10 @@ test("what a browser cannot do is refused by name", () => {
     expect(m.enter(source).errors[0].message).toContain(service);
   }
   expect(m.enter('use "sqlite"\nsqlite.memory()').errors[0].message).toContain("browser");
+  const drawn = 'use "imaging"\nlet g = imaging.blank(20, 20).disc(10, 10, 5, 200)\n';
+  for (const save of ['imaging.save(g, "a.tif")', 'g.picture().save("a.png")']) {
+    expect(m.enter(drawn + save).errors[0].message).toContain("a browser has no disk");
+  }
   expect(m.enter("1 + 1").text).toBe("2");
 });
 
@@ -76,3 +70,10 @@ test("a program that calls itself for ever is told so", () => {
   expect(errors).toHaveLength(1);
   expect(m.enter("1 + 1").text).toBe("2");
 });
+
+for (const name of readdirSync(join(import.meta.dir, "../src/shown"))) {
+  test(`${name} on the front page runs`, () => {
+    const answer = start().enter(readFileSync(join(import.meta.dir, "../src/shown", name), "utf8"));
+    expect(answer.errors).toBeUndefined();
+  });
+}

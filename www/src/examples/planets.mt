@@ -10,8 +10,8 @@ let G = 6.674e-11
 let metres = planets.radius * 1000
 let gravity = planets.mass * 1e24 * G / (metres * metres)
 
-# Which could you stand on without being much heavier than you are now?
-let near_ours = planets[(gravity - 9.8).map(abs) < 7]
+# Where would you weigh about what you weigh now?
+let near_ours = planets[(gravity - 9.8).map(abs) < 2]
 print(near_ours.name.list())
 
 planets.with(gravity: gravity.map(fn(g: num) => round(g, 1)))

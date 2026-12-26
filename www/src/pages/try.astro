@@ -17,7 +17,7 @@ const EXAMPLES = [
   ["genotype", "call a genotype"],
   ["planets", "work in columns"],
   ["instrument", "stand in for an instrument"],
-  ["refused", "a program that is refused"],
+  ["error_branch", "a program that is refused"],
 ].map(([id, label]) => ({ id, label, code: sources[`../examples/${id}.mt`].trimEnd() }));
 
 const { keyword, constant } = grammar.repository;

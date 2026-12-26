@@ -20,7 +20,7 @@ const info = registry.packages.find((p) => p.name === pkg.name);
 const names = pkg.entries.map((e: any) => e.name);
 
 // Grouped so a reader meets the types before the functions that take them.
-const ORDER = ["type", "native type", "fn", "native fn", "let"];
+const ORDER = ["type", "native type", "service", "layer", "fn", "native fn", "let"];
 const groups = ORDER.map((kind) => ({
   kind,
   entries: pkg.entries.filter((e: any) => e.kind === kind),
@@ -48,8 +48,8 @@ const repo = "https://github.com/hill/monty";
         <span>{pkg.files.join(", ")}</span>
         {info?.lines && <span>{info.lines} lines</span>}
         {pkg.uses.length > 0 && <span>uses {pkg.uses.join(", ")}</span>}
-        {pkg.native && <span>has a python half</span>}
-        <a href={`${repo}/tree/${COMMIT}/${pkg.path}`}>source</a>
+        {pkg.native && <span>partly native</span>}
+        <a href={`${repo}/blob/${COMMIT}/${pkg.path}`}>source</a>
       </p>
 
       {groups.map((g) => (
