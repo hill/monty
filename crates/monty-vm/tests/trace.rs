@@ -4,6 +4,7 @@ use monty_vm::Program;
 
 fn run(source: &str) -> String {
     let mut p = Program::new(None, monty_std::PACKAGES);
+    p.machine().seed(4);
     match p.captured(|p| p.run(source)) {
         (Ok(Some(v)), _) => p.present(&v),
         (Ok(None), said) => said,
@@ -66,4 +67,18 @@ let twice = d.map(fn(p) => p.a * 2)
     assert_eq!(run(source), "(0, 0, 4)");
     let wrong = "type P = {a: num, b: num}\nlet d: Dist[P] = {a: gauss(10, 1), b: \"x\"}";
     assert!(run(wrong).starts_with("error (line 2"), "{}", run(wrong));
+}
+
+#[test]
+fn a_seed_gives_the_same_posterior_again() {
+    let source = "use \"infer\"\ntype P = {mu: num, s: num}
+let d: Dist[P] = {mu: gauss(0, 5), s: infer.half_normal(3)}
+let y = [1, 2, 4, 3]
+let f = infer.posterior(d, fn(p: P) => y.map(fn(v) => gauss(p.mu, p.s)), y, chains: 6)
+(f.summary[0].mean, f.summary[1].sd, mean(infer.trusted(f).mu))";
+    let first = run(source);
+    assert!(first.starts_with('('), "{first}");
+    for _ in 0..3 {
+        assert_eq!(run(source), first);
+    }
 }

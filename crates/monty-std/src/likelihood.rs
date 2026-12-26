@@ -1,7 +1,7 @@
 //! How probable a model makes what was seen. The model is a Monty function
 //! that gives a distribution for each observation.
 
-use crate::families::{known, no_density, seen, Kind};
+use crate::families::{given, known, no_density, seen, Kind};
 use crate::kernel::{Fault, Function, Layout, Miss, Paths, Room};
 use crate::stats::{elements, fail};
 use monty_vm::native::Host;
@@ -29,6 +29,10 @@ fn each(kinds: &[Kind], seen: &[f64], params: &[f64], mut found: impl FnMut(usiz
 }
 
 impl Frozen {
+    pub fn empty() -> Frozen {
+        Frozen { paths: Paths::empty(0), kinds: vec![], seen: vec![] }
+    }
+
     /// The log likelihood, and its slope along each parameter.
     pub fn gradient(&self, x: &[f64], grad: &mut [f64], room: &mut Room<f64>) -> std::result::Result<f64, Miss> {
         let mut slopes = [0.0; 8];
@@ -45,6 +49,16 @@ impl Frozen {
             });
             total
         })
+    }
+
+    /// The log density of each observation from the tapes alone.
+    pub fn pointwise(&self, x: &[f64], room: &mut Room<f64>) -> std::result::Result<Vec<f64>, Miss> {
+        let mut out = Vec::with_capacity(self.seen.len());
+        self.paths.gradient(x, room, &mut vec![0.0; x.len()], &mut |path, params, _| {
+            each(&self.kinds[path], &self.seen, params, |_, density, _| out.push(density));
+            0.0
+        })?;
+        Ok(out)
     }
 
     pub fn learnt(&self) -> bool {
@@ -86,6 +100,23 @@ impl Likelihood {
         };
         let f = Function::new(f, layout.size(), Box::new(move |x| vec![into.build(x)]), Box::new(read));
         Ok(Likelihood { f, kinds, frozen: Frozen { paths: Paths::empty(layout.size()), kinds: vec![], seen } })
+    }
+
+    /// For a function that gives the log density of each observation itself.
+    pub fn itself(f: &Value, layout: &Layout, count: usize) -> Likelihood {
+        let kinds: Rc<RefCell<Vec<Kind>>> = Rc::default();
+        let (into, noted) = (layout.clone(), kinds.clone());
+        let read = move |v: &Value| {
+            let logs = elements(v)?;
+            if logs.len() != count {
+                return fail(format!("the model gave {count} log densities, and here it gives {}", logs.len()));
+            }
+            *noted.borrow_mut() = vec![given(); count];
+            Ok(logs)
+        };
+        let f = Function::new(f, layout.size(), Box::new(move |x| vec![into.build(x)]), Box::new(read));
+        let frozen = Frozen { paths: Paths::empty(layout.size()), kinds: vec![], seen: vec![0.0; count] };
+        Likelihood { f, kinds, frozen }
     }
 
     /// Writes down the way the model goes here. False when it has no tape.

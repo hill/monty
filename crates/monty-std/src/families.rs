@@ -356,6 +356,23 @@ static NEGATIVE_BINOMIAL: Known = Known {
     counts: true,
 };
 
+/// A log density that the program worked out for itself, as a family whose one
+/// parameter it is.
+static GIVEN: Known = Known {
+    name: "given",
+    params: &["log density"],
+    checks: &[],
+    draw: |_, _| f64::NAN,
+    density: |_, p| p[0],
+    slopes: |_, _, out| (out[0], out[1]) = (0.0, 1.0),
+    support: |_| (-INF, INF),
+    counts: false,
+};
+
+pub fn given() -> Kind {
+    &GIVEN
+}
+
 /// The functions of `infer` that make these.
 pub const NATIVES: &[(&str, NativeFn)] = &[
     ("log_normal", |h, a| h.law(&LOG_NORMAL, a)),
