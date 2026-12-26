@@ -4,9 +4,8 @@ The Mentat answers questions about a Monty program for the program that is
 writing it. It knows the type a gap needs, what would fit there, who calls a
 function and what an edit would break. It never runs Monty code.
 
-The current protocol is `monty-mentat/2`, which the `monty` binary speaks. The
-Python toolchain in `monty/` still speaks version 1, and
-[Version 2](#version-2) lists what changed.
+The protocol is `monty-mentat/2`, and [Version 2](#version-2) lists how it
+differs from version 1.
 
 ## Start it
 

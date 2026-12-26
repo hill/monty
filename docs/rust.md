@@ -6,9 +6,8 @@ Monty is a statically typed language where a guess is never mistaken for a
 fact. Images, audio, sequences and tables are native values, and anything
 uncertain is a distribution. This document is the contract between the crates.
 
-The Python implementation in `monty/` is the reference. Where this document is
-silent, match its behaviour, including its error messages. `tests/golden` holds
-recorded output, and `monty test` runs the `test` blocks inside `.mt` files.
+`tests/golden` holds recorded output, including error messages, and `monty test`
+runs the `test` blocks inside `.mt` files.
 
 ## Crates
 
@@ -683,12 +682,12 @@ the root it is given, apart from installed packages.
 
 ## Working rules
 
-- Match the reference for existing behaviour. Improve on it only where this
-  document says so.
+- `tests/golden` is the behaviour a user relies on. Change a recording only on
+  purpose, and read its diff.
 - No `unwrap` on anything a program or a file can cause. A user sees a monty
   error with a line, never a panic.
-- Comments say why the code has its shape. They never mention the Python
-  version, a change, or a plan.
+- Comments say why the code has its shape. They never mention a
+  change or a plan.
 - Every algorithm in `stats`, `bio`, `imaging`, `solve`, `fit`, `infer` and `cause`
   is tested against a value from a published table or a reference implementation,
   named in the test.

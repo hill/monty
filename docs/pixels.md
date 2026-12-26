@@ -1,5 +1,8 @@
 # Pixels, the exact layer
 
+> This note was written for the first implementation, in Python. The `monty/*.py`
+> files it names are in git at `f48cbb3`.
+
 > Design note. Implemented.
 
 > `find` says what is in a picture. Nothing in monty says what the picture

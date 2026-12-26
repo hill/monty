@@ -1,5 +1,8 @@
 # Tests
 
+> This note was written for the first implementation, in Python. The `monty/*.py`
+> files it names are in git at `f48cbb3`.
+
 > Design note. Implemented.
 
 > A test belongs beside the code it checks, and a table of cases is a

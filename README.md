@@ -109,14 +109,14 @@ question on the same file is free.
 You need [Rust](https://rustup.rs) and [`just`](https://just.systems).
 
 ```sh
-just rust-install
+just install
 monty repl
 ```
 
 That puts one binary in `~/.cargo/bin`, with the language, the packages, the
 language server and the notebook inside it. `monty new` starts a project and
 `monty guide` prints a card of examples about a topic. If you are working *on*
-monty, `just rust-build` leaves the binary in `target/release`.
+monty, `just build` leaves the binary in `target/release`.
 
 One-liners skip the file.
 
@@ -200,7 +200,8 @@ rather you never discover that in a test. `~` measures similarity and
 honest spelling, `"cat" ~ "kitten" > 0.8`. See
 [`docs/testing.md`](docs/testing.md) and [`docs/near.md`](docs/near.md).
 
-`just rust-test` runs the crates, the tests inside the packages and the demos.
+`just test` runs the crates, the tests inside the packages, the examples and the
+demos.
 
 Open the Git-diffable example notebook or export it to standalone HTML:
 
@@ -456,7 +457,7 @@ marks.chunk(by: fn(m: Mark) => m.grade)   # [[1, 2], [3]], a run per grade
 ```
 
 Every method's signature
-lives in `monty/signatures.py`, which is what the editor reads for hover
+lives in `crates/monty-check/src/signatures.txt`, which is what the editor reads for hover
 and completion, so the two cannot disagree.
 
 That table is closed, and a `.mt` file cannot add to it. A program's

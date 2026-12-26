@@ -35,7 +35,7 @@ file, so it picks arbitrary labels. The fixtures carry the names
 Real labels need a real model.
 
 ```
-uv sync --extra media
+monty setup
 ollama serve
 ollama pull qwen3-vl:4b
 ```

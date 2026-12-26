@@ -7,7 +7,7 @@
 
 `use "web"` gives a program HTTP/1.1, server-sent events, websockets, a
 loopback server and an HTML-to-markdown converter. The package is one monty
-file, `web/web.mt`, with no Python half at all. That is the point of the
+file, `crates/monty-std/packages/web.mt`, with no native half at all. That is the point of the
 note. A language earns trust when its own libraries are written in it, and
 a protocol stack is the harshest test a small language can set itself.
 

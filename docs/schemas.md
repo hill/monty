@@ -1,5 +1,8 @@
 # Schemas, validation and transformation
 
+> This note was written for the first implementation, in Python. The `monty/*.py`
+> files it names are in git at `f48cbb3`.
+
 > Design note. Implemented, with the deviations listed at the end.
 
 > The type is the schema. Data enters typed code through one door, `as`,

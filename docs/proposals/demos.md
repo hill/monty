@@ -1,5 +1,8 @@
 # Demonstrations
 
+> This note was written for the first implementation, in Python. The `monty/*.py`
+> files it names are in git at `f48cbb3`.
+
 > Design note. Demos 1, 2, 5 and 7 rest on features that have shipped
 > (estimates, pattern matching, schemas and the error model) and run
 > today. Demos 3, 4 and 6 rest on the notes still in this folder.

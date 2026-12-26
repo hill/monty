@@ -6,7 +6,7 @@ name = "monty"
 scope = "source.monty"
 injection-regex = "monty"
 file-types = ["mt"]
-roots = ["pyproject.toml", ".git"]
+roots = [".git"]
 comment-tokens = ["#", "##"]
 indent = { tab-width = 2, unit = "  " }
 language-servers = ["monty"]

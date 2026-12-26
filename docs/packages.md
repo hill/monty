@@ -108,7 +108,7 @@ keystroke. So the loader has two halves:
 
 Keeping these apart is what will let a package ship native code without
 the checker ever importing it: a package declares its types in monty and
-supplies implementations in Python, so `check` reads declarations while
+supplies implementations beside it, so `check` reads declarations while
 only `load` imports anything.
 
 ## Rules
@@ -127,6 +127,11 @@ only `load` imports anything.
    cycles work.
 
 ## Native extensions
+
+> This section describes the first implementation, in Python, which is in git at
+> `f48cbb3`. Today only the packages inside the binary have a native half, and it
+> is Rust in `crates/monty-std`. A package of your own reaches a C library through
+> `foreign`, and a sibling `.py` is not read.
 
 A package directory may also contain a sibling `.py`. The `.mt` file
 declares the types; the `.py` supplies the implementations:

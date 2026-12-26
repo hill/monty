@@ -1,5 +1,8 @@
 # Doc comments and modules
 
+> This note was written for the first implementation, in Python. The `monty/*.py`
+> files it names are in git at `f48cbb3`.
+
 > Design note. The doc-comment half is implemented, with the notes at the
 > end. The modules half is superseded by `packages.md`.
 

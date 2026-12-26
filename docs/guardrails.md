@@ -1,5 +1,8 @@
 # Guardrails
 
+> This note was written for the first implementation, in Python. The `monty/*.py`
+> files it names are in git at `f48cbb3`.
+
 > Design note. Partly implemented.
 
 > When a mistake matters, give the fact a syntax the checker understands

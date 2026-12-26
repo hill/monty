@@ -1,5 +1,8 @@
 # Pattern matching
 
+> This note was written for the first implementation, in Python. The `monty/*.py`
+> files it names are in git at `f48cbb3`.
+
 > Design note. Implemented, with the notes at the end.
 
 > A pattern says what shape a value must have and names the parts. The

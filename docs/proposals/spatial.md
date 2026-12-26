@@ -1,5 +1,8 @@
 # Spatial and temporal relations
 
+> This note was written for the first implementation, in Python. The `monty/*.py`
+> files it names are in git at `f48cbb3`.
+
 > Design note. Not implemented.
 
 > A region has extent, so "left of" is a question the language can answer

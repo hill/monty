@@ -1,44 +1,49 @@
 default: test
 
-repl:
-    uv run monty repl
+repl: build
+    target/release/monty repl
 
-run file:
-    uv run monty run {{file}}
+run file: build
+    target/release/monty run {{file}}
 
-test:
-    uv run pytest -q
-    just grammar-test
+build:
+    cargo build --release -p monty-cli
 
-# Run one area of the suite, as in `just test-area schemas`.
-test-area area:
-    uv run pytest -q -m {{area}}
+# Put monty in ~/.cargo/bin.
+install:
+    cargo install --locked --path crates/monty-cli
 
-# Run the test blocks inside the .mt files themselves.
-test-mt:
-    uv run monty test
+# The crates, the packages' own tests, the programs and the demos, side by side.
+# The grammar comes last, since cargo and tree-sitter both want every core.
+test: build
+    #!/usr/bin/env bash
+    set -uo pipefail
+    monty=$PWD/target/release/monty
+    logs=$(mktemp -d)
+    cargo test --workspace -q >"$logs/crates" 2>&1 & crates=$!
+    "$monty" test --packages >"$logs/packages" 2>&1 & packages=$!
+    "$monty" test tests examples >"$logs/programs" 2>&1 & programs=$!
+    (cd demos && "$monty" test && "$monty" lint && "$monty" fmt --check) >"$logs/demos" 2>&1 & demos=$!
+    fail=0
+    wait $crates || { cat "$logs/crates"; fail=1; }
+    wait $packages || { cat "$logs/packages"; fail=1; }
+    wait $programs || { cat "$logs/programs"; fail=1; }
+    wait $demos || { cat "$logs/demos"; fail=1; }
+    tail -qn 1 "$logs/packages"
+    rm -r "$logs"
+    just grammar-test || fail=1
+    exit $fail
 
-# Rewrite the recorded output in tests/golden. Review the diff: every line
-# of it is a change to what a user sees.
-test-golden:
-    MONTY_GOLDEN=regen uv run pytest -q -m "golden or examples"
+# Write the language's words into the editors' grammars.
+editor-words:
+    MONTY_WRITE_EDITORS=1 cargo test -q -p monty-cli --test editors
 
-# sysmon is CPython's cheap tracer, and it is the difference between
-# seconds and ten minutes. It cannot count branches, so `cov-branch`
-# leaves it off rather than fall back to the slow one without saying so.
-cov:
-    COVERAGE_CORE=sysmon uv run pytest -q --cov=monty --cov-report=term-missing
-
-cov-branch:
-    uv run pytest -q --cov=monty --cov-branch --cov-report=term-missing
+lint:
+    cargo clippy --workspace --all-targets -- -D warnings
 
 # Build the Rust library examples/ffi_rust.mt calls.
 rust-demo:
     cd examples/rust && cargo build --release
-
-lint:
-    uv run ruff check monty tests
-    cargo clippy --workspace --all-targets -- -D warnings
 
 # The tree-sitter CLI that `just sync` installs beside the grammar, so the
 # grammar recipes need no network once synced. Before a sync, bunx fetches
@@ -85,57 +90,18 @@ helix: grammar
       -o "$runtime/grammars/monty.so"
     echo "add editors/helix/languages.toml to ~/.config/helix/languages.toml"
 
-# Pull the local model weights the media providers use.
+# The local model that describe, ask and extract use.
 models:
     ollama pull qwen3-vl:4b
-    uv run python -c "import mlx_whisper" 2>/dev/null || echo "run: uv sync --extra media"
-
-build:
-    cd packaging && uv run --group build pyinstaller --distpath ../dist --workpath ../build -y monty.spec
 
 sync:
-    uv sync --extra media --extra lsp --extra mcp
     cd editors/tree-sitter-monty && bun install
-
-# Put monty and monty-lsp on PATH, tracking this checkout. Editable, so the
-# editor's language server follows the source instead of a stale snapshot.
-install:
-    uv tool install --force --editable ".[lsp]"
-
-# ── rust ───────────────────────────────────────────────────────────────────
-
-rust-build:
-    cargo build --release -p monty-cli
-
-rust-install:
-    cargo install --locked --path crates/monty-cli
-
-# The crates, the packages' own tests and the demos, side by side.
-rust-test: rust-build
-    #!/usr/bin/env bash
-    set -uo pipefail
-    monty=$PWD/target/release/monty
-    logs=$(mktemp -d)
-    cargo test --workspace -q >"$logs/crates" 2>&1 & crates=$!
-    "$monty" test --packages >"$logs/packages" 2>&1 & packages=$!
-    (cd demos && "$monty" test && "$monty" lint && "$monty" fmt --check) >"$logs/demos" 2>&1 & demos=$!
-    fail=0
-    wait $crates || { cat "$logs/crates"; fail=1; }
-    wait $packages || { cat "$logs/packages"; fail=1; }
-    wait $demos || { cat "$logs/demos"; fail=1; }
-    tail -qn 1 "$logs/packages"
-    rm -r "$logs"
-    exit $fail
-
-# Write the language's words into the editors' grammars.
-editor-words:
-    MONTY_WRITE_EDITORS=1 cargo test -q -p monty-cli --test editors
 
 # ── website ────────────────────────────────────────────────────────────────
 
 # What the site shows of the language, from the binary itself. Committed, so a
 # changed doc comment shows up as a reviewable diff.
-site-data: rust-build
+site-data: build
     bun scripts/site-data.mjs
 
 # Monty for the browser, which the playground runs. Never committed.

@@ -11,7 +11,7 @@ export const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 export const BINARY = process.env.MONTY ?? join(ROOT, "target/release/monty");
 
 export function monty(args, input = "") {
-  if (!existsSync(BINARY)) throw new Error(`there is no ${BINARY}, so run just rust-build`);
+  if (!existsSync(BINARY)) throw new Error(`there is no ${BINARY}, so run just build`);
   // Run from a folder of its own, because a folder of a package's name in the
   // repository would stand in for the package that ships.
   return execFileSync(BINARY, args, { cwd: tmpdir(), input, encoding: "utf8", maxBuffer: 1 << 26 });

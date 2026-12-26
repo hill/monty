@@ -1,5 +1,8 @@
 # Estimates
 
+> This note was written for the first implementation, in Python. The `monty/*.py`
+> files it names are in git at `f48cbb3`.
+
 > Design note. Implemented.
 
 > An estimate is a distribution the author states, so `Dist[num]` is honest

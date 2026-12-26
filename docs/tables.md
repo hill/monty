@@ -48,7 +48,6 @@ when its first `missing` arrives.
 - One number type, so a `float32` or `uint8` buffer is widened to doubles.
 - One dimension. A 7-joint action is seven columns or a list per row, and
   there is no tensor type.
-- Parquet is read through the `robot` package and its pyarrow extra, and
-  every value passes through Python on the way in.
+- Parquet is read only through the `robot` package.
 
 `tests/tables.mt` states these rules as tests in monty.

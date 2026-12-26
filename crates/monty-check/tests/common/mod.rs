@@ -26,9 +26,6 @@ pub fn loader() -> Rc<Loader> {
         let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
         add(&name, path);
     }
-    for name in ["sys", "math", "web", "chroma"] {
-        add(name, root().join(format!("{name}/{name}.mt")));
-    }
     add("robot", programs().join("robot_package.mt"));
     Loader::new(found.iter().map(|(n, s)| (n.as_str(), s.as_str())))
 }
