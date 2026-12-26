@@ -55,7 +55,10 @@ impl Page<'_> {
 
     fn shown(&self, shown: &Shown) -> String {
         match &shown.rich {
-            None => format!("<pre>{}</pre>", escape(&shown.text)),
+            None => match row(&shown.text) {
+                Some((text, _)) => format!("<pre>{}</pre>", escape(&text)),
+                None => format!("<pre>{}</pre>", escape(&shown.text)),
+            },
             Some(Rich::Dist(d)) => dist(d),
             Some(Rich::Table(t)) => table(t),
             Some(Rich::Chart(svg)) => chart(svg),
@@ -75,7 +78,13 @@ impl Page<'_> {
             Some(Rich::Fields(fields)) => {
                 let one = |(name, s): &(String, Shown)| {
                     let wide = if s.rich.is_some() || s.text.contains('\n') { " class=\"wide\"" } else { "" };
-                    format!("<dt{wide}>{}</dt><dd{wide}>{}</dd>", escape(name), self.shown(s))
+                    let mut body = self.shown(s);
+                    // A model's residuals should not push its other results
+                    // off the page.
+                    if let (None, Some((_, count))) = (&s.rich, row(&s.text)) {
+                        body = format!("<details><summary>{count} values</summary>{body}</details>");
+                    }
+                    format!("<dt{wide}>{}</dt><dd{wide}>{body}</dd>", escape(name))
                 };
                 format!("<dl class=\"fields\">{}</dl>", fields.iter().map(one).collect::<String>())
             }
@@ -173,6 +182,15 @@ impl Page<'_> {
     }
 }
 
+/// A list of plain values printed one to a line, run on instead, and how many
+/// it has.
+fn row(text: &str) -> Option<(String, usize)> {
+    let items: Vec<&str> = text.strip_prefix("[\n")?.strip_suffix("\n]")?.lines().map(str::trim).collect();
+    let plain = |i: &&str| i.ends_with(',') && !i.contains(['{', '[', '(']);
+    let whole = items.join(" ");
+    items.iter().all(plain).then(|| (format!("[{}]", whole.trim_end_matches(',')), items.len()))
+}
+
 fn swatch(c: [u8; 4]) -> String {
     let name = colour(c);
     format!("<span class=\"swatch\" style=\"background:{name}\" title=\"{name}\"></span>")
@@ -218,12 +236,12 @@ fn chart(svg: &str) -> String {
 }
 
 fn dist(d: &Dist) -> String {
-    let mut out = String::from("<section class=\"distribution\"><header>");
-    out += &escape(d.label.as_deref().unwrap_or("Distribution"));
-    if let Some(via) = &d.via {
-        let _ = write!(out, " <small>via {}</small>", escape(via));
+    let mut out = String::from("<section class=\"distribution\">");
+    if d.label.is_some() || d.via.is_some() {
+        let via = d.via.iter().map(|v| format!("<small>via {}</small>", escape(v)));
+        let title: Vec<String> = d.label.iter().map(|l| escape(l)).chain(via).collect();
+        let _ = write!(out, "<header>{}</header>", title.join(" "));
     }
-    out += "</header>";
     let mut views: Vec<(&str, &str, String)> = Vec::new();
     if let Some(s) = &d.summary {
         let g = |v: f64| general(v, 4);
@@ -337,13 +355,20 @@ fn density(bins: &[(f64, f64, f64)]) -> String {
     let wide = WIDE / bins.len() as f64;
     let points: Vec<(f64, f64)> =
         bins.iter().enumerate().map(|(i, b)| ((i as f64 + 0.5) * wide, TALL - b.2 / top * (TALL - 4.0))).collect();
+    let slopes: Vec<f64> = points.windows(2).map(|p| (p[1].1 - p[0].1) / wide).collect();
+    // The harmonic mean of the slopes on each side, or level at a turn, which
+    // is what stops a curve passing the counts it joins (Fritsch and Butland).
+    let tangent = |i: usize| match (i.checked_sub(1).and_then(|j| slopes.get(j)), slopes.get(i)) {
+        (Some(a), Some(b)) if a * b > 0.0 => 2.0 * a * b / (a + b),
+        (None, Some(s)) | (Some(s), None) => *s,
+        _ => 0.0,
+    };
     let mut line = format!("M{:.1} {:.1}", points[0].0, points[0].1);
-    for pair in points.windows(2) {
-        // Each half leaves and arrives level, so the curve never dips below
-        // the counts it joins.
+    let third = wide / 3.0;
+    for (i, pair) in points.windows(2).enumerate() {
         let ((x0, y0), (x1, y1)) = (pair[0], pair[1]);
-        let mid = (x0 + x1) / 2.0;
-        let _ = write!(line, "C{mid:.1} {y0:.1} {mid:.1} {y1:.1} {x1:.1} {y1:.1}");
+        let (a, b) = (y0 + tangent(i) * third, y1 - tangent(i + 1) * third);
+        let _ = write!(line, "C{:.1} {a:.1} {:.1} {b:.1} {x1:.1} {y1:.1}", x0 + third, x1 - third);
     }
     let (from, to) = (points[0].0, points[points.len() - 1].0);
     let body = format!("<path class=\"wash\" d=\"{line}L{to:.1} {TALL}L{from:.1} {TALL}Z\"/><path class=\"line\" d=\"{line}\"/>");
@@ -612,6 +637,13 @@ mod tests {
             assert_eq!(plain(&highlight(source)), source);
         }
         assert!(highlight("let len = 1").starts_with("<span class=\"tk-keyword\">let</span>"));
+    }
+
+    #[test]
+    fn a_long_list_runs_on() {
+        assert_eq!(row("[\n  1,\n  2.5,\n]"), Some(("[1, 2.5]".into(), 2)));
+        assert_eq!(row("[\n  {a: 1},\n]"), None);
+        assert_eq!(row("[1, 2]"), None);
     }
 
     #[test]

@@ -248,6 +248,7 @@ function renderStatus() {
       `<span class="version">monty ${esc(notebook.version)}</span>`;
   }
   const button = $("#run-all");
+  button.disabled = false;
   button.textContent = running ? "Stop" : "Run all";
   button.dataset.act = running ? "stop" : "run-all";
 }

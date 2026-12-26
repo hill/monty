@@ -81,7 +81,7 @@ fn seated(svg: &str) -> String {
         matrix.split([' ', ')']).nth(1)?.parse::<f64>().ok().map(|y| y + 1.0)
     });
     let below = baseline.map_or(0.0, |y| (height - y).max(0.0));
-    let style = format!("<svg style=\"height:{:.3}em;vertical-align:-{:.3}em\"", height / SIZE, below / SIZE);
+    let style = format!("<svg style=\"width:auto;height:{:.3}em;vertical-align:-{:.3}em\"", height / SIZE, below / SIZE);
     svg.replacen("<svg", &style, 1)
 }
 

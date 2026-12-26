@@ -69,6 +69,8 @@ pub fn analyse(document: &Document, path: Option<&Path>, loader: Rc<Loader>) -> 
     let mut known = Known::default();
     let mut owners: HashMap<String, usize> = HashMap::new();
     let mut names: HashMap<String, usize> = HashMap::new();
+    // Cells that cannot run, and those that wait on them.
+    let mut failed: BTreeSet<usize> = BTreeSet::new();
     // Every definition, so a cell can be told that a name comes later.
     let mut later: HashMap<String, usize> = HashMap::new();
     for (index, cell) in document.cells.iter().enumerate().rev() {
@@ -94,7 +96,10 @@ pub fn analyse(document: &Document, path: Option<&Path>, loader: Rc<Loader>) -> 
         let tree = match monty_derive::parse(&cell.source) {
             Ok(tree) => tree,
             Err(e) => {
-                out.cells.push(Facts { error: Some(e.to_string()), ..Facts::default() });
+                let definitions = started(&cell.source);
+                owners.extend(definitions.iter().map(|n| (n.clone(), index)));
+                failed.insert(index);
+                out.cells.push(Facts { error: Some(e.to_string()), definitions, ..Facts::default() });
                 continue;
             }
         };
@@ -114,7 +119,7 @@ pub fn analyse(document: &Document, path: Option<&Path>, loader: Rc<Loader>) -> 
         }
         let needs: BTreeSet<usize> = found.references.iter().filter_map(|n| owners.get(n).copied()).collect();
         // A cell under one that failed has nothing to be checked against.
-        let held = needs.iter().any(|n| out.cells[*n].error.is_some());
+        let held = needs.iter().any(|n| failed.contains(n));
         let mut wrong = mistakes(&checker, &checked);
         for e in &mut wrong {
             let name = e.message.strip_prefix("unknown name '").and_then(|r| r.strip_suffix('\''));
@@ -123,6 +128,9 @@ pub fn analyse(document: &Document, path: Option<&Path>, loader: Rc<Loader>) -> 
             }
         }
         let error = (!held && !wrong.is_empty()).then(|| render(&wrong));
+        if held || error.is_some() {
+            failed.insert(index);
+        }
         known.changers.extend(found.changers);
         owners.extend(found.definitions.iter().map(|n| (n.clone(), index)));
         let mut files = BTreeMap::new();
@@ -149,6 +157,17 @@ pub fn analyse(document: &Document, path: Option<&Path>, loader: Rc<Loader>) -> 
         });
     }
     out
+}
+
+/// The names that source which does not parse looks to be defining. A cell
+/// half typed is no reason to call every name in it unknown.
+fn started(source: &str) -> BTreeSet<String> {
+    let name = |line: &str| {
+        let (word, rest) = line.split_once(' ')?;
+        let name: String = rest.trim_start().chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+        (["let", "fn", "type", "service", "layer"].contains(&word) && !name.is_empty()).then_some(name)
+    };
+    source.lines().filter_map(name).collect()
 }
 
 /// The source of each file a module is made of, its own imports included.
@@ -310,5 +329,7 @@ match rows[0] {
         assert!(found.cells[0].error.as_ref().unwrap().contains("cell 1 below defines it"));
         let failed = of("# %%\nlet x: str = 1\n# %%\nx\n");
         assert!(failed.cells[0].error.is_some() && failed.cells[1].error.is_none());
+        let far = of("# %%\nlet x = (\n# %%\nlet y = x\n# %%\ny\n");
+        assert_eq!(far.cells.iter().map(|c| c.error.is_some()).collect::<Vec<_>>(), [true, false, false]);
     }
 }
