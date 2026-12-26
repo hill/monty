@@ -6,10 +6,12 @@ mod chroma;
 pub mod csv;
 mod flags;
 pub mod http;
+mod kernel;
 pub mod linalg;
 pub mod math;
 pub mod plot;
 pub mod robot;
+pub mod solve;
 pub mod sqlite;
 pub mod stats;
 pub mod sys;
@@ -22,6 +24,7 @@ pub static PACKAGES: &[&Package] = &[
     &math::PACKAGE,
     &stats::PACKAGE,
     &linalg::PACKAGE,
+    &solve::PACKAGE,
     &plot::PACKAGE,
     &http::PACKAGE,
     &sqlite::PACKAGE,
