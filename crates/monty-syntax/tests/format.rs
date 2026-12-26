@@ -106,6 +106,14 @@ fn code_cells_format_and_markdown_does_not() {
 }
 
 #[test]
+fn a_gap_between_cells_is_one_line_or_none() {
+    let src = "# %%\nlet a=1\n\n\n\n# %%\n\n# %%\nlet b=2\n# %%\nb\n\n\n";
+    let want = "# %%\nlet a = 1\n\n# %%\n\n# %%\nlet b = 2\n# %%\nb\n";
+    assert_eq!(format_source(src).unwrap(), want);
+    assert_eq!(format_source(want).unwrap(), want);
+}
+
+#[test]
 fn an_error_in_a_cell_reports_the_file_line() {
     let e = format_source("# %%\nlet a = 1\n\n# %%\nlet b = +\n").unwrap_err();
     assert_eq!(e.line, 5);

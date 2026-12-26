@@ -1412,12 +1412,18 @@ fn format_once(src: &str) -> Result<String> {
         out += &src[copied..cell.start];
         // A cell parses in isolation, so its lines restart at one, and the
         // reader has the whole file open.
-        out += &format_code(&src[cell.start..cell.end]).map_err(|mut e| {
+        let text = &src[cell.start..cell.end];
+        out += &format_code(text).map_err(|mut e| {
             if e.line > 0 {
                 e.line += cell.start_line - 1;
             }
             e
         })?;
+        // One blank line before the next marker, where the author left any.
+        let gap = text.trim_end_matches([' ', '\t', '\r', '\n']);
+        if cell.end < src.len() && !gap.is_empty() && text[gap.len()..].matches('\n').count() > 1 {
+            out.push('\n');
+        }
         copied = cell.end;
     }
     Ok(out + &src[copied..])
