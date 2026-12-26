@@ -589,7 +589,17 @@ impl Checker {
             // A type that holds itself goes by its name whether or not anything
             // has stepped into it.
             let is = |d: &Ty| *d == *t || matches!(&**d, Type::Rec(..)) && algebra::open(d) == *t;
-            self.types.defs.iter().find(|d| d.tyvars.is_empty() && is(&d.ty)).map(|d| d.name.to_string())
+            if let Some(d) = self.types.defs.iter().find(|d| d.tyvars.is_empty() && is(&d.ty)) {
+                return Some(d.name.to_string());
+            }
+            // Nothing sits under a record in brackets but what the parameters
+            // stand for, so naming them ends.
+            let Type::Record(_) = &**t else { return None };
+            self.types.defs.iter().filter(|d| !d.tyvars.is_empty()).find_map(|d| {
+                let found = algebra::instance(&d.ty, &d.tyvars, t)?;
+                let args: Vec<_> = d.tyvars.iter().map(|v| self.pretty(&found[v])).collect();
+                Some(format!("{}[{}]", d.name, args.join(", ")))
+            })
         };
         algebra::pretty(&self.w.subst.fill(ty), &named)
     }

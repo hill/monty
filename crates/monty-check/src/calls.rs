@@ -1,7 +1,7 @@
 //! Calls: of functions, of the methods in the table, and of package functions
 //! written as methods.
 
-use crate::algebra::{boolean, function, list, num, numeric, opaque, open, opt, orderable, record, supertype, text, var, widen};
+use crate::algebra::{boolean, function, instance, list, num, numeric, opaque, open, opt, orderable, record, supertype, text, var, widen};
 use crate::checker::{Checker, JSON_HINT};
 use crate::expr::is_handle;
 use crate::signatures::{by_name, reaches, table, Shape, Sig};
@@ -375,7 +375,7 @@ impl Checker {
         }
         for m in modules {
             let Some((_, b)) = m.values.iter().find(|(n, _)| **n == *name) else { continue };
-            let types: Vec<&Ty> = m.types.iter().map(|(_, _, t)| t).collect();
+            let types: Vec<(&[Name], &Ty)> = m.types.iter().map(|(_, vars, t)| (&vars[..], t)).collect();
             let Some(t) = self.takes(&b.ty, raw, &types) else { continue };
             let shown = format!("{}.{name}", m.key.rsplit([':', '/']).next().unwrap_or(&m.key).trim_end_matches(".mt"));
             self.mention(&shown, &b.needs, None, node.into());
@@ -383,8 +383,10 @@ impl Checker {
             return Some((Callee::Function { module: m.key.clone(), name: name.into() }, t));
         }
         let b = self.scopes[0].get(name).cloned()?;
-        let types: Vec<Ty> = self.types.defs.iter().filter(|d| !d.name.contains('.')).map(|d| d.ty.clone()).collect();
-        let t = self.takes(&b.ty, raw, &types.iter().collect::<Vec<_>>())?;
+        let own = self.types.defs.iter().filter(|d| !d.name.contains('.'));
+        let types: Vec<(Vec<Name>, Ty)> = own.map(|d| (d.tyvars.clone(), d.ty.clone())).collect();
+        let types: Vec<(&[Name], &Ty)> = types.iter().map(|(vars, t)| (&vars[..], t)).collect();
+        let t = self.takes(&b.ty, raw, &types)?;
         self.mention(name, &b.needs, b.def, node.into());
         self.may_run(&b);
         Some((Callee::Function { module: "".into(), name: name.into() }, t))
@@ -392,13 +394,14 @@ impl Checker {
 
     /// The function's type for this call, when its first parameter is one of
     /// `types` and accepts the receiver.
-    fn takes(&mut self, f: &Ty, raw: &Ty, types: &[&Ty]) -> Option<Ty> {
+    fn takes(&mut self, f: &Ty, raw: &Ty, types: &[(&[Name], &Ty)]) -> Option<Ty> {
         let f = self.resolve(f);
         let Type::Fn(declared) = &*f else { return None };
         let first = declared.params.first()?;
         // A generic type's own parameters are named afresh by each function
         // that takes one, so its shape is all there is to go by.
-        if !(types.contains(&first) || declarable(&open(first)) && crate::algebra::contains_param(first)) {
+        let made = |(vars, t): &(&[Name], &Ty)| *t == first || !vars.is_empty() && instance(t, vars, first).is_some();
+        if !(types.iter().any(made) || declarable(&open(first)) && crate::algebra::contains_param(first)) {
             return None;
         }
         let open = self.instantiate(&f);

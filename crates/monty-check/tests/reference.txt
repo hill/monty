@@ -1338,7 +1338,7 @@ type Pair[T] = {first: T, second: T}
 let p: Pair[num] = {first: 1, second: 2}
 p.first + p.second
 %%
-p: {first: num, second: num}
+p: Pair[num]
 %%%%
 type Pair[T] = {first: T, second: T}
 json_text("{\"first\": 3, \"second\": 4}") as Pair[num]
@@ -1351,7 +1351,7 @@ fn swap[T](p: Pair[T]) -> Pair[T] {
 }
 swap({first: "a", second: "b"})
 %%
-swap: fn[T](p: {first: T, second: T}) -> {first: T, second: T}
+swap: fn[T](p: Pair[T]) -> Pair[T]
 %%%%
 fn each[T](xs: T[]) -> Stream[T] {
   for x in xs {
@@ -6858,7 +6858,7 @@ fn at[F: lit](frame: F, x: num[m]) -> P[F] {
 }
 let p: P["tool"] = at("base", x)
 %%
-error (line 7, col 22): let p wants {frame: "tool", x: num[m]}, got {frame: "base", x: num[m]}
+error (line 7, col 22): let p wants P["tool"], got P["base"]
 %%%%
 let x: num[m] = 2
 let y: num[mm] = 5
@@ -6891,8 +6891,8 @@ let p: P["base"] = {frame: "base", x: 1}
 %%
 x: num[m]
 y: num[mm]
-at: fn[F: lit](frame: F, x: num[m]) -> {frame: F, x: num[m]}
-p: {frame: "base", x: num[m]}
+at: fn[F: lit](frame: F, x: num[m]) -> P[F]
+p: P["base"]
 %%%%
 let x: num[m] = 2
 let y: num[mm] = 5
@@ -6904,7 +6904,7 @@ let t: Table[{x: num[m], y: num[m]?}] = Table([{x: 1, y: 2}])
 %%
 x: num[m]
 y: num[mm]
-at: fn[F: lit](frame: F, x: num[m]) -> {frame: F, x: num[m]}
+at: fn[F: lit](frame: F, x: num[m]) -> P[F]
 t: Table[{x: num[m], y: num[m]?}]
 %%%%
 let x: num[m] = 2
@@ -6917,7 +6917,7 @@ let t: Table[{x: num[m]}] = Table({x: [1, 2]})
 %%
 x: num[m]
 y: num[mm]
-at: fn[F: lit](frame: F, x: num[m]) -> {frame: F, x: num[m]}
+at: fn[F: lit](frame: F, x: num[m]) -> P[F]
 t: Table[{x: num[m]}]
 %%%%
 let x: num[m] = 2
@@ -6930,7 +6930,7 @@ type Arm = {reach: num[m] where it > 0.5}
 %%
 x: num[m]
 y: num[mm]
-at: fn[F: lit](frame: F, x: num[m]) -> {frame: F, x: num[m]}
+at: fn[F: lit](frame: F, x: num[m]) -> P[F]
 %%%%
 let x: num[m] = 2
 let y: num[mm] = 5
@@ -6944,7 +6944,7 @@ fn f(limit: num[rad] = 1.5) -> num[rad] {
 %%
 x: num[m]
 y: num[mm]
-at: fn[F: lit](frame: F, x: num[m]) -> {frame: F, x: num[m]}
+at: fn[F: lit](frame: F, x: num[m]) -> P[F]
 f: fn(limit: num[rad] = ...) -> num[rad]
 %%%%
 let x: num[m] = 2
@@ -6957,7 +6957,7 @@ x near x within 0.1
 %%
 x: num[m]
 y: num[mm]
-at: fn[F: lit](frame: F, x: num[m]) -> {frame: F, x: num[m]}
+at: fn[F: lit](frame: F, x: num[m]) -> P[F]
 %%%%
 let x: num[m] = 2
 let y: num[mm] = 5
@@ -6970,7 +6970,7 @@ z ?? 0
 %%
 x: num[m]
 y: num[mm]
-at: fn[F: lit](frame: F, x: num[m]) -> {frame: F, x: num[m]}
+at: fn[F: lit](frame: F, x: num[m]) -> P[F]
 z: num[m]?
 %%%%
 let a: num[m/s] = 1

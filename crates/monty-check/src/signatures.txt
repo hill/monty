@@ -106,6 +106,7 @@ Image.count(query: str) -> Dist[num]                | how many, as a distributio
 Image.describe() -> str                             | a written description, by the local model
 Image.ask(question: str) -> str                     | an answer, or a record type to pull fields out
 Image.pixels() -> Colour[]                          | every pixel of the view, row major
+Image.save(path: str) -> nil                        | writes the view to a PNG file
 Audio.text() -> Transcript                          | the speech as a transcript
 Audio.find(query: str) -> dur[]                     | the times a phrase is said
 Audio.describe() -> str                             | a written description, by the local model
