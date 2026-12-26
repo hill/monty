@@ -176,8 +176,8 @@ pub fn path(
     };
     let width = (high - low + 1).max(0) as usize;
     let cells = (n + 1).saturating_mul(width.min(m + 1));
-    if cells > 1 << 33 {
-        return Err(Error::new(format!("aligning {n} with {m} symbols needs {} GB", cells >> 30), 0)
+    if cells > 1 << if cfg!(target_arch = "wasm32") { 29 } else { 33 } {
+        return Err(Error::new(format!("aligning {n} with {m} symbols needs {} GB", (cells >> 30).max(1)), 0)
             .hint("pass band: 500 to look only near the diagonal"));
     }
     let local = mode == Mode::Local;

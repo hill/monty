@@ -3,26 +3,32 @@ name = "monty-std"
 version.workspace = true
 edition.workspace = true
 
+[features]
+default = ["native"]
+# What a browser cannot do: SQLite, HTTP requests, signals, Parquet and
+# a pool of threads for matrices.
+native = ["monty-vm/native", "faer/rayon", "dep:getrandom", "dep:parquet", "dep:rusqlite", "dep:signal-hook", "dep:ureq"]
+
 [dependencies]
 monty-vm.workspace = true
 serde_json = { version = "1", features = ["preserve_order"] }
 rayon = "1"
 rustc-hash = "2"
 flate2 = "1"
-rusqlite = { version = "0.44", features = ["bundled", "column_decltype", "limits"] }
-ureq = { version = "3.6", default-features = false, features = ["rustls", "gzip"] }
+rusqlite = { version = "0.44", features = ["bundled", "column_decltype", "limits"], optional = true }
+ureq = { version = "3.6", default-features = false, features = ["rustls", "gzip"], optional = true }
 httparse = "1"
 httpdate = "1"
-signal-hook = "0.4"
-getrandom = "0.4"
+signal-hook = { version = "0.4", optional = true }
+getrandom = { version = "0.4", optional = true }
 md-5 = "0.11"
 sha1 = "0.11"
 sha2 = "0.11"
 libm = "0.2"
-parquet = { version = "60.2", default-features = false, features = ["snap", "zstd", "lz4", "flate2-zlib-rs"] }
+parquet = { version = "60.2", default-features = false, features = ["snap", "zstd", "lz4", "flate2-zlib-rs"], optional = true }
 rmpv = "1.3"
 base64 = "0.22"
-faer = { version = "0.24", default-features = false, features = ["std", "rayon", "linalg"] }
+faer = { version = "0.24", default-features = false, features = ["std", "linalg"] }
 
 [dev-dependencies]
 monty-syntax.workspace = true

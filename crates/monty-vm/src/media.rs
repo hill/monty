@@ -10,6 +10,7 @@ mod server;
 mod show;
 mod temp;
 mod timed;
+#[cfg_attr(not(feature = "native"), path = "media/worker_absent.rs")]
 mod worker;
 
 pub use models::{Event, Status};

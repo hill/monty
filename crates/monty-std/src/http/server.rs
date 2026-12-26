@@ -16,7 +16,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
+#[cfg(feature = "native")]
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 const CONNECTIONS: usize = 256;
@@ -252,6 +254,7 @@ impl Server {
 
 /// A flag that ctrl-c raises. While it is already up, the signal does what it
 /// does in any other program and ends it.
+#[cfg(feature = "native")]
 fn interrupts() -> Result<&'static Arc<AtomicBool>> {
     use signal_hook::consts::{SIGINT, SIGTERM};
     static FLAG: OnceLock<std::result::Result<Arc<AtomicBool>, String>> = OnceLock::new();
@@ -267,8 +270,14 @@ fn interrupts() -> Result<&'static Arc<AtomicBool>> {
     flag.as_ref().map_err(|e| Error::new(format!("cannot listen for ctrl-c: {e}"), 0))
 }
 
+#[cfg(not(feature = "native"))]
+fn interrupts() -> Result<&'static Arc<AtomicBool>> {
+    fail("nothing can serve here")
+}
+
 /// Runs `work` away from the interpreter while it goes on answering for its
 /// own servers, so a program may call a service it is itself providing.
+#[cfg(feature = "native")]
 pub fn while_serving<T: Send + 'static>(host: &mut dyn Host, work: impl FnOnce() -> T + Send + 'static) -> Result<T> {
     let live: Vec<Rc<Server>> = LIVE.with(|l| l.borrow().clone());
     let (done, result) = sync_channel(1);

@@ -1,6 +1,9 @@
 //! The packages that ship inside the binary. Each is a monty source file
 //! under `packages/` and a Rust module holding its native half.
 
+// A browser build leaves the callers of some helpers out.
+#![cfg_attr(not(feature = "native"), allow(dead_code))]
+
 pub mod bio;
 mod chroma;
 pub mod csv;
@@ -10,6 +13,7 @@ pub mod linalg;
 pub mod math;
 pub mod plot;
 pub mod robot;
+#[cfg_attr(not(feature = "native"), path = "sqlite_absent.rs")]
 pub mod sqlite;
 pub mod stats;
 pub mod sys;

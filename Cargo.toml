@@ -10,8 +10,8 @@ edition = "2021"
 monty-syntax = { path = "crates/monty-syntax" }
 monty-check = { path = "crates/monty-check" }
 monty-derive = { path = "crates/monty-derive" }
-monty-vm = { path = "crates/monty-vm" }
-monty-std = { path = "crates/monty-std" }
+monty-vm = { path = "crates/monty-vm", default-features = false }
+monty-std = { path = "crates/monty-std", default-features = false }
 
 [profile.dev]
 opt-level = 1
@@ -22,3 +22,12 @@ opt-level = 3
 lto = "thin"
 codegen-units = 4
 panic = "unwind"
+
+# For the browser, where a download costs more than a slower loop.
+[profile.wasm]
+inherits = "release"
+opt-level = 2
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

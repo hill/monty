@@ -385,7 +385,7 @@ static BUILTINS: &[Builtin] = &[
     Builtin::new("MemFs", "files", |m, a| {
         // Shared, so a program can look at the files afterwards.
         let files = if let Value::Map(_) = &a[0] { a[0].clone() } else { make_map(m, a)? };
-        let module = m.inner_module("std:host", host::SOURCE)?;
+        let module = m.inner_module("std:host", crate::memfs::SOURCE)?;
         let layer = module.globals.lookup("MemFs").unwrap_or(Value::Nil);
         Ok(layer.downcast::<Layer>()?.with([files].into_iter().collect()))
     }),
