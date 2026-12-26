@@ -126,6 +126,10 @@ rust-test: rust-build
     rm -r "$logs"
     exit $fail
 
+# Write the language's words into the editors' grammars.
+editor-words:
+    MONTY_WRITE_EDITORS=1 cargo test -q -p monty-cli --test editors
+
 # ── website ────────────────────────────────────────────────────────────────
 
 # Everything the site reads out of the Python source. Committed, so a changed

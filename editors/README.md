@@ -116,14 +116,13 @@ the builtins one by one. Four files therefore carry a copy of monty's
 vocabulary, between `>>> generated` and `<<< generated` markers.
 
 ```
-uv run python scripts/build_editor_words.py
+just editor-words
 ```
 
-That rewrites every marked region from `monty/lexer.py`, `monty/parser.py`,
-`monty/check.py`, `monty/ffi.py` and `monty/signatures.py`.
-`tests/test_editors.py` fails when a file and the script disagree, so a new
-builtin cannot reach the language without reaching the editors.
+That rewrites every marked region from the lexer, the parser, the names of the
+builtins and the table of methods. `crates/monty-cli/tests/editors.rs` holds the
+lists, and fails when a file and the language disagree. A new builtin therefore
+cannot reach the language without reaching the editors.
 
 The words that depend on their position, such as `service` and `needs`, sit
-outside the markers. So do `Table` and `Column`, which the Python does not
-define.
+outside the markers.
