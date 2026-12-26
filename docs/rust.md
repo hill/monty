@@ -1,6 +1,6 @@
 # Monty in Rust
 
-> Status: in progress on the `rust-rewrite` branch.
+> Status: every command runs. Tested on macOS only.
 
 Monty is a statically typed language where a guess is never mistaken for a
 fact. Images, audio, sequences and tables are native values, and anything
