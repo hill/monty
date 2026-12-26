@@ -1,7 +1,8 @@
 # monty
 
-An experimental statically typed language where images, audio and video are
-native types, and every perceptual result is a probability distribution.
+An experimental statically typed language for finding out how something works
+from evidence. Uncertain numbers are distributions, and images, audio and video
+are native types.
 
 Programming languages treat strings as native values with search, slice and
 compare built in. Media gets opaque byte buffers. Linus Lee's essay
@@ -61,17 +62,22 @@ Linus Lee, [Media-native programming languages](https://stream.thesephist.com/up
 ```
 monty> let photo = image("desk.jpg")
 monty> photo.find("coffee mug")
-[<coffee mug 212,80 340,190> ~ bernoulli(0.91) via yolo-world]
+[<coffee mug 212,80 340,190> ~ score(0.91) via yolo-world]
 monty> photo.text()
 "Q3 Roadmap, draft"
 monty> photo ~ "a tidy desk"
 0.31
-monty> let cars = image("street.jpg").count("car")
-monty> if cars > 2 { }
-error: branching on a distribution without a confidence level
+monty> let wait = 5 to 20
+monty> if wait > 4 { }
+error (line 1, col 9): branching on a distribution (Dist[bool]) without a confidence level
   try: if p(d) > 0.9 { } or if (d) @ 0.9 { }
-monty> if (cars > 2) @ 0.9 { print("busy street") }
+monty> if (wait > 4) @ 0.9 { print("bring a book") }
+bring a book
 ```
+
+A detector's score ranks what it found and is not a probability. `count` and
+`"mug" in photo` need one, so they are refused until a layer for `Model`
+calibrates the detector. [The guide](docs/guide/media.md) shows how.
 
 Underneath the model there is an exact layer, because an image that can only
 be asked questions is not first class. Extent, pixels and colours are facts,
@@ -98,9 +104,9 @@ error (line 1): assert shot near image("golden.png") within 2
 
 Everything runs locally. Detection is YOLO-World, OCR is Apple's Vision
 framework, similarity is MobileCLIP, transcription is mlx-whisper, and the
-describe, ask and extract operations go through any OpenAI-compatible server
-(llama.cpp, LM Studio or Ollama), found automatically or set with
-`MONTY_VLM_URL` and `MONTY_VLM`.
+describe, ask and extract operations go through any OpenAI-compatible server.
+Ollama and llama.cpp are found on their usual ports, and `MONTY_VLM_URL` and
+`MONTY_VLM` name any other, such as LM Studio.
 Results are cached on disk, keyed on model and content hash, so repeating a
 question on the same file is free.
 
@@ -238,7 +244,7 @@ A program can bring its own model with `provide`, and a test can stand one in.
 ## The language
 
 Values are numbers, strings, bools, lists, records, durations (`3.5s`),
-`missing`, media and distributions. `let`, `fn`, `if`, `for` behave as you
+`missing`, maps, sets, tables, media and distributions. `let`, `fn`, `if`, `for` behave as you
 would expect, and `if` is an expression as well as a statement, so
 `let fee = if heavy { 20 } else { 5 }` needs no temporary. `#` starts a
 comment.
@@ -261,7 +267,8 @@ fn cars(p: Image, cutoff: num) -> Region[] {
 ```
 
 The type grammar is `num`, `str`, `bool`, `dur`, the six media types,
-`Json`, `T[]`, `(A, B)`, `Map[K, V]`, `Set[T]`, `Dist[T]`, `{field: T}`,
+`Json`, `T[]`, `(A, B)`, `Map[K, V]`, `Set[T]`, `Table[T]`, `Stream[T]`,
+`Dist[T]`, `num[m/s]`, `{field: T}`,
 `fn(T) -> R` and `T?` for a value
 that may be `missing`. An optional narrows through `if x == missing { }
 else { }` and takes a default with `x ?? 0`. The payoff is that the
@@ -344,8 +351,8 @@ let paid = receipt.total + (receipt.tax ?? 0)
 `json(path)`, `json_text(text)` and `read(path)` read files. The first two
 return `Json`, a value with no fields and no methods. `raw as Receipt`
 validates and either returns a `Receipt` or stops the cell listing every
-issue with its path. `raw as? Receipt` returns `missing` instead, and
-Binding the issues is what stops a conversion from raising:
+issue with its path. `raw as? Receipt` returns `missing` instead. Binding the
+issues stops a conversion from raising, so
 `let receipt, issues = raw as Receipt` gives a `Receipt?` and the issue
 list instead of ending the cell. The same binding over a list type
 partitions a mixed export in one line,
@@ -460,8 +467,9 @@ Every method's signature
 lives in `crates/monty-check/src/signatures.txt`, which is what the editor reads for hover
 and completion, so the two cannot disagree.
 
-That table is closed, and a `.mt` file cannot add to it. A program's
-own helpers chain with `|>` instead, so `input |> parse_machine()` is
+That table is closed, and a `.mt` file cannot add to it. A type that a package
+declares does take the package's functions as methods, so `bio.dna("ATG")` has
+`translate()`. A program's own helpers chain with `|>` instead, so `input |> parse_machine()` is
 `parse_machine(input)`.
 
 Parameters may take
@@ -504,6 +512,35 @@ let seen = Set()
 xs.filter(fn(n: num) => seen.add(n))            # unique, in one pass
 ```
 
+### Services and derives
+
+A service names something outside the program, and a layer answers it. A test
+provides a different layer, and the code under test stays the same.
+
+```
+service Thermometer {
+  fn celsius() -> num
+}
+
+layer Fixed(degrees: num): Thermometer {
+  fn celsius() -> num => degrees
+}
+
+fn freezing() -> bool => Thermometer.celsius() <= 0
+
+test "ice below zero" {
+  provide Fixed(-4) { assert freezing() }
+}
+```
+
+Reaching a service that nothing provides is refused before the program runs.
+
+`@derive` writes Monty from a declaration, and `monty expand file.mt` prints what
+it wrote. `Csv` reads and writes rows, `Row` keeps records in SQLite, `Gen` makes
+up test data, and `Http` and `Cli` put a service on the web or the command line.
+The guide covers [services](docs/guide/services.md) and
+[derives](docs/guide/derives.md).
+
 ### The packages that ship
 
 These are inside the binary, so `use "stats"` works with nothing installed. They
@@ -520,6 +557,7 @@ are ordinary monty packages, and `monty doc stats` prints what one offers.
 | `cause` | What a graph of causes lets the data say, and the effect it allows |
 | `linalg` | Matrices, and what they factor into |
 | `math` | Powers, roots, logs and trigonometry |
+| `date` | Calendar dates, checked as they are read, and the days between them |
 | `plot` | Charts, as SVG or as text in a terminal |
 | `csv`, `sqlite` | Rows from a file or a database, checked against a type |
 | `http` | A server and a client, with routes that a type can derive |
@@ -557,14 +595,11 @@ exported except names starting with `_`, and a module is checked and run
 once. Checking never executes a module, so `monty lint` and the language
 server stay side-effect free.
 
-A spec starting with `./` is a path, and anything else is a package, looked
-for in `$MONTY_PATH`, then any `monty_packages` directory beside the file
-or above it, then `~/.monty/monty_packages`. A package is only a
-directory, so installing one is putting it where monty looks:
-
-```sh
-git clone https://github.com/hill/monty-sqlite ~/.monty/monty_packages/sqlite
-```
+Monty looks beside the file, then in `$MONTY_PATH`, then in any
+`monty_packages` directory above the file, then in `~/.monty/monty_packages`,
+and last among the packages in the binary. A package is only a directory, so
+installing one is putting it in one of those places. A spec starting with `./`
+is always a path.
 
 A package may also bind a C library, by declaring it:
 
@@ -584,9 +619,9 @@ given a defined value, and it is raised again at the call site.
 The C types are spelling for the marshalling. The monty-facing signature
 is ordinary monty. Only `run` and `test` load a library, so linting a
 project still runs nothing.
-[monty-sqlite](https://github.com/hill/monty-sqlite) is the worked
-example, a driver that binds libsqlite3 directly and whose rows arrive as
-`Json` to convert at the call site:
+[monty-sqlite](https://github.com/hill/monty-sqlite) is a driver written this
+way. The `sqlite` in the binary needs no install, and its rows arrive as `Json`
+to convert at the call site:
 
 ```
 use "sqlite"
@@ -759,13 +794,12 @@ EvaDB the result cache, and Wolfram Language the discipline of one signature
 family and a `missing` value instead of exceptions. The LOTUS and Palimpzest
 line of work shows where this goes next, a lazy evaluator that batches and
 cascades model calls. That is future work, along with static evidence
-annotations and real conditioning.
-Design notes with sources for the next ideas, estimates, spatial relations,
-cell identity, the error model, pattern matching, schemas, doc comments and
-guardrails, live in [`docs/`](docs/). [`docs/mentat.md`](docs/mentat.md) documents
+annotations.
+Design notes with their sources live in [`docs/`](docs/), and the ones for
+features nobody has built are in [`docs/proposals`](docs/proposals/). [`docs/mentat.md`](docs/mentat.md) documents
 the implemented static service for programs which write programs.
-[`docs/proposals/demos.md`](docs/proposals/demos.md) writes the programs those
-notes would allow, so you can read the composition before any of it exists.
+[`docs/proposals/demos.md`](docs/proposals/demos.md) writes programs that
+combine these features. Some of them run today.
 
 monty is an experiment, not a tool you should depend on. The fun is in what it
 feels like when `"car" in photo` is a sentence the computer can evaluate.
