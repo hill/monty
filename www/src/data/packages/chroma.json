@@ -1,6 +1,6 @@
 {
   "name": "chroma",
-  "path": "chroma",
+  "path": "crates/monty-std/packages/chroma.mt",
   "summary": "Colour spaces, as arithmetic on a Colour.",
   "description": "A Colour is four encoded sRGB channels, which is how a display takes a colour and how a person writes one down. Every other space here is a different set of numbers for the same light: linear for arithmetic on light, XYZ and xy for what the eye measures, OKLab and OKLCH for what a person sees, CIELAB and HSL for comparison. Each is a record, so it destructures and prints like any other. Nothing here calls a model, and nothing here is native: every space is reached by undoing the transfer function, so all of the maths runs on linear light and comes back through the one door that knows the display's gamut. A conversion that leaves the gamut stops the program, and `clip` and `fit` are the two ways to ask for the nearest colour it can show.",
   "example": "use \"chroma\"\nchroma.oklch(colour(\"#9b51e0\"))\nchroma.mix(colour(\"#fff\"), colour(\"#00f\"), 0.5, \"oklab\")",
@@ -11,7 +11,7 @@
     {
       "name": "Linear",
       "kind": "type",
-      "signature": "type Linear = {b: num, g: num, r: num}",
+      "signature": "type Linear = {r: num, g: num, b: num}",
       "doc": "Linear light, the encoded channels with the transfer function undone.\n0 to 1 for a colour the display can show, and anything at all for one\nit cannot.",
       "doctests": [],
       "file": "chroma.mt",
@@ -47,7 +47,7 @@
     {
       "name": "Oklab",
       "kind": "type",
-      "signature": "type Oklab = {a: num, b: num, l: num}",
+      "signature": "type Oklab = {l: num, a: num, b: num}",
       "doc": "OKLab. l is perceived lightness from 0 to 1, a runs green to red and b\nblue to yellow, both about -0.4 to 0.4 for the sRGB gamut.",
       "doctests": [],
       "file": "chroma.mt",
@@ -56,7 +56,7 @@
     {
       "name": "Oklch",
       "kind": "type",
-      "signature": "type Oklch = {c: num, h: num, l: num}",
+      "signature": "type Oklch = {l: num, c: num, h: num}",
       "doc": "OKLab in polar form: lightness, chroma and a hue in degrees.",
       "doctests": [],
       "file": "chroma.mt",
@@ -65,7 +65,7 @@
     {
       "name": "Lab",
       "kind": "type",
-      "signature": "type Lab = {a: num, b: num, l: num}",
+      "signature": "type Lab = {l: num, a: num, b: num}",
       "doc": "CIELAB, the 1976 space. l runs 0 to 100.",
       "doctests": [],
       "file": "chroma.mt",
@@ -74,7 +74,7 @@
     {
       "name": "Hsl",
       "kind": "type",
-      "signature": "type Hsl = {h: num, l: num, s: num}",
+      "signature": "type Hsl = {h: num, s: num, l: num}",
       "doc": "HSL, a hue in degrees with saturation and lightness from 0 to 1. Not\nperceptual, and here so the difference can be seen.",
       "doctests": [],
       "file": "chroma.mt",
@@ -92,7 +92,7 @@
     {
       "name": "Span",
       "kind": "type",
-      "signature": "type Span = {high: num, low: num}",
+      "signature": "type Span = {low: num, high: num}",
       "doc": "The stretch of one horizontal line of the chromaticity diagram, from\nthe lowest x to the highest, that some condition holds on.",
       "doctests": [],
       "file": "chroma.mt",

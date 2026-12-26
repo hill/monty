@@ -1,0 +1,916 @@
+{
+  "name": "stats",
+  "path": "crates/monty-std/packages/stats.mt",
+  "summary": "Statistics: summaries, distributions, tests, models, survival, resampling and clusters.",
+  "description": "A test never answers with a bare p-value. It gives the statistic, the effect with its interval, and the p-value beside them. A p-value is an ordinary number. A belief about a proportion, a rate or a mean is a distribution, from the posterior functions. Data that a method has no answer for stops the program: a sample with no spread, a number that is not finite, a predictor that repeats another.",
+  "example": "use \"stats\"\nlet result = stats.t_test_two(treated, control)\nprint(result.p, result.effect.value, result.effect.low, result.effect.high)\nlet model = stats.ols(\"yield\", plots, using: [\"dose\", \"strain\"])\nfor t in model.terms { print(t.name, t.estimate, t.p) }",
+  "files": [
+    "stats.mt"
+  ],
+  "entries": [
+    {
+      "name": "Estimate",
+      "kind": "type",
+      "signature": "type Estimate = {what: str, value: num, low: num, high: num, level: num}",
+      "doc": "A quantity with its interval. [what] names it, as in \"mean difference\",\n\"odds ratio\" or \"Cramer's V\", and [level] is the confidence of the interval.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 23
+    },
+    {
+      "name": "Test",
+      "kind": "type",
+      "signature": "type Test = {name: str, statistic: num, df: num?, p: num, effect: Estimate, standard: num?}",
+      "doc": "The result of a test. [standard] is the effect without units, which is\nCohen's d after a t-test and the rank-biserial correlation after a rank\ntest. It is missing where the effect has no units to begin with.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 34
+    },
+    {
+      "name": "Comparison",
+      "kind": "type",
+      "signature": "type Comparison = {a: str, b: str, p: num, effect: Estimate}",
+      "doc": "One pair of groups after [anova], with the p-value and the interval\nwidened for every pair being compared at once.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 45
+    },
+    {
+      "name": "Anova",
+      "kind": "type",
+      "signature": "type Anova = {statistic: num, df_between: num, df_within: num, p: num, effect: Estimate, omega_squared: num, pairs: Comparison[]}",
+      "doc": "A one-way analysis of variance. The effect is eta squared, the share of\nthe variance between groups, and [omega_squared] corrects its upward bias.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 54
+    },
+    {
+      "name": "Term",
+      "kind": "type",
+      "signature": "type Term = {name: str, estimate: num, se: num, statistic: num, p: num, low: num, high: num}",
+      "doc": "One coefficient of a model, on the scale the model is linear in. That is\nthe log odds for [logistic], the log rate for [poisson] and\n[negative_binomial], and the log hazard for [cox].",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 67
+    },
+    {
+      "name": "Ratio",
+      "kind": "type",
+      "signature": "type Ratio = {name: str, ratio: num, low: num, high: num, p: num}",
+      "doc": "A coefficient as a ratio, from [ratios].",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 78
+    },
+    {
+      "name": "Predictor",
+      "kind": "type",
+      "signature": "type Predictor = {name: str, levels: str[]}",
+      "doc": "A predictor a model was fitted to. [levels] is empty for numbers. For\nstrings its first entry is the level the others are compared with.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 88
+    },
+    {
+      "name": "Prediction",
+      "kind": "type",
+      "signature": "type Prediction = {value: num[], low: num[], high: num[]}",
+      "doc": "What a model expects of new rows, from [predict], with one entry for each.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 94
+    },
+    {
+      "name": "LinearModel",
+      "kind": "type",
+      "signature": "type LinearModel = {terms: Term[], n: num, df: num, sigma: num, r_squared: num, adjusted_r_squared: num, f: num?, p: num?, log_likelihood: num, aic: num, fitted: num[], residuals: num[], predictors: Predictor[], covariance: num[][]}",
+      "doc": "A linear model. [f] and [p] judge all of the predictors together and are\nmissing when there are none.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 102
+    },
+    {
+      "name": "Model",
+      "kind": "type",
+      "signature": "type Model = {family: str, terms: Term[], n: num, df: num, deviance: num, null_deviance: num, log_likelihood: num, aic: num, dispersion: num?, fitted: num[], predictors: Predictor[], covariance: num[][]}",
+      "doc": "A generalised linear model. [dispersion] is there for a negative binomial,\nwhose variance is `mean + dispersion * mean * mean`, and is 0 when the\ncounts spread no more than Poisson counts do.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 122
+    },
+    {
+      "name": "CoxModel",
+      "kind": "type",
+      "signature": "type CoxModel = {terms: Term[], n: num, events: num, log_likelihood: num, statistic: num, p: num, concordance: num, predictors: Predictor[], covariance: num[][], centre: num[]}",
+      "doc": "A proportional hazards model. [statistic] and [p] are its likelihood ratio\ntest, and [concordance] is the share of comparable pairs whose order of\nevents it gets right.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 140
+    },
+    {
+      "name": "Survival",
+      "kind": "type",
+      "signature": "type Survival = {time: num[], at_risk: num[], events: num[], censored: num[], survival: num[], low: num[], high: num[], median: num?}",
+      "doc": "A survival curve, with one entry for each distinct time. [median] is\nmissing when more than half are alive at the end.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 155
+    },
+    {
+      "name": "Clusters",
+      "kind": "type",
+      "signature": "type Clusters = {labels: num[], centres: num[][], inertia: num, iterations: num}",
+      "doc": "Rows sorted into groups. [labels] holds one number for each row, and\n[inertia] is the summed squared distance from each row to its centre.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 168
+    },
+    {
+      "name": "Merge",
+      "kind": "type",
+      "signature": "type Merge = {a: num, b: num, height: num, size: num}",
+      "doc": "Two clusters becoming one. A cluster below the number of rows is that row,\nand the merge at place i makes the cluster numbered rows + i.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 177
+    },
+    {
+      "name": "Tree",
+      "kind": "type",
+      "signature": "type Tree = {merges: Merge[], order: num[]}",
+      "doc": "A tree of merges. [order] is the rows in the order a dendrogram draws them.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 185
+    },
+    {
+      "name": "Components",
+      "kind": "type",
+      "signature": "type Components = {scores: num[][], loadings: num[][], variance: num[], explained: num[], centre: num[], scale: num[], columns: str[]}",
+      "doc": "Principal components, strongest first. [scores] has a row for each row of\nthe data and [loadings] a row for each of its columns, which [columns]\nnames when the data had names.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 193
+    },
+    {
+      "name": "Summary",
+      "kind": "type",
+      "signature": "type Summary = {n: num, mean: num, sd: num, min: num, q1: num, median: num, q3: num, max: num}",
+      "doc": "A sample at a glance, from [describe].",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 204
+    },
+    {
+      "name": "mean",
+      "kind": "native fn",
+      "signature": "fn mean[X: nums](xs: X) -> num",
+      "doc": "The average.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 221
+    },
+    {
+      "name": "median",
+      "kind": "native fn",
+      "signature": "fn median[X: nums](xs: X) -> num",
+      "doc": "The middle value, or the average of the middle two.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 224
+    },
+    {
+      "name": "variance",
+      "kind": "native fn",
+      "signature": "fn variance[X: nums](xs: X) -> num",
+      "doc": "The variance of a sample, over n - 1.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 227
+    },
+    {
+      "name": "sd",
+      "kind": "native fn",
+      "signature": "fn sd[X: nums](xs: X) -> num",
+      "doc": "The standard deviation of a sample, over n - 1.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 230
+    },
+    {
+      "name": "quantile",
+      "kind": "native fn",
+      "signature": "fn quantile[X: nums](xs: X, q: num) -> num",
+      "doc": "The value a share q of the way through the sorted sample, by the rule R\nand numpy use, which joins neighbours with a straight line.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 234
+    },
+    {
+      "name": "quantiles",
+      "kind": "native fn",
+      "signature": "fn quantiles[X: nums](xs: X, qs: num[]) -> num[]",
+      "doc": "Several quantiles for the price of one sort.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 237
+    },
+    {
+      "name": "skew",
+      "kind": "native fn",
+      "signature": "fn skew[X: nums](xs: X) -> num",
+      "doc": "How far the sample leans to the right. A symmetric one gives 0.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 240
+    },
+    {
+      "name": "kurtosis",
+      "kind": "native fn",
+      "signature": "fn kurtosis[X: nums](xs: X) -> num",
+      "doc": "The weight of the tails, less the 3 of a normal.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 243
+    },
+    {
+      "name": "mad",
+      "kind": "native fn",
+      "signature": "fn mad[X: nums](xs: X, scale: num = 1.4826022185056018) -> num",
+      "doc": "The median distance from the median. The default scale makes it estimate\nthe standard deviation of a normal sample. A scale of 1 leaves it raw.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 247
+    },
+    {
+      "name": "ranks",
+      "kind": "native fn",
+      "signature": "fn ranks[X: nums](xs: X) -> X",
+      "doc": "Each value's place from 1 up, with ties sharing their average place.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 250
+    },
+    {
+      "name": "sem",
+      "kind": "native fn",
+      "signature": "fn sem[X: nums](xs: X) -> num",
+      "doc": "The standard error of the mean.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 253
+    },
+    {
+      "name": "iqr",
+      "kind": "fn",
+      "signature": "fn iqr[X: nums](xs: X) -> num",
+      "doc": "The interquartile range.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 256
+    },
+    {
+      "name": "zscores",
+      "kind": "native fn",
+      "signature": "fn zscores[X: nums](xs: X) -> X",
+      "doc": "How many standard deviations each value sits from the mean.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 262
+    },
+    {
+      "name": "describe",
+      "kind": "native fn",
+      "signature": "fn describe[X: nums](xs: X) -> Summary",
+      "doc": "The size, centre, spread and quartiles of a sample.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 265
+    },
+    {
+      "name": "cor",
+      "kind": "native fn",
+      "signature": "fn cor[X: nums, Y: nums](xs: X, ys: Y, method: str = \"pearson\") -> num",
+      "doc": "The correlation of two lists, by \"pearson\", \"spearman\" or \"kendall\".",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 268
+    },
+    {
+      "name": "normal_pdf",
+      "kind": "native fn",
+      "signature": "fn normal_pdf(x: num, mean: num = 0, sd: num = 1) -> num",
+      "doc": "The density at x of a normal distribution.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 279
+    },
+    {
+      "name": "normal_cdf",
+      "kind": "native fn",
+      "signature": "fn normal_cdf(x: num, mean: num = 0, sd: num = 1, upper: bool = false) -> num",
+      "doc": "The chance of a value up to x, or above it with `upper: true`.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 282
+    },
+    {
+      "name": "normal_quantile",
+      "kind": "native fn",
+      "signature": "fn normal_quantile(q: num, mean: num = 0, sd: num = 1) -> num",
+      "doc": "The value with a chance q of being at or below it.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 285
+    },
+    {
+      "name": "t_pdf",
+      "kind": "native fn",
+      "signature": "fn t_pdf(x: num, df: num) -> num",
+      "doc": "The density at x of Student's t with `df` degrees of freedom.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 288
+    },
+    {
+      "name": "t_cdf",
+      "kind": "native fn",
+      "signature": "fn t_cdf(x: num, df: num, upper: bool = false) -> num",
+      "doc": "The chance of a value up to x, or above it with `upper: true`.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 291
+    },
+    {
+      "name": "t_quantile",
+      "kind": "native fn",
+      "signature": "fn t_quantile(q: num, df: num) -> num",
+      "doc": "The value with a chance q of being at or below it.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 294
+    },
+    {
+      "name": "chi_squared_pdf",
+      "kind": "native fn",
+      "signature": "fn chi_squared_pdf(x: num, df: num) -> num",
+      "doc": "The density at x of chi-squared with `df` degrees of freedom.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 297
+    },
+    {
+      "name": "chi_squared_cdf",
+      "kind": "native fn",
+      "signature": "fn chi_squared_cdf(x: num, df: num, upper: bool = false) -> num",
+      "doc": "The chance of a value up to x, or above it with `upper: true`.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 300
+    },
+    {
+      "name": "chi_squared_quantile",
+      "kind": "native fn",
+      "signature": "fn chi_squared_quantile(q: num, df: num) -> num",
+      "doc": "The value with a chance q of being at or below it.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 303
+    },
+    {
+      "name": "f_pdf",
+      "kind": "native fn",
+      "signature": "fn f_pdf(x: num, df1: num, df2: num) -> num",
+      "doc": "The density at x of F with `df1` and `df2` degrees of freedom.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 306
+    },
+    {
+      "name": "f_cdf",
+      "kind": "native fn",
+      "signature": "fn f_cdf(x: num, df1: num, df2: num, upper: bool = false) -> num",
+      "doc": "The chance of a value up to x, or above it with `upper: true`.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 309
+    },
+    {
+      "name": "f_quantile",
+      "kind": "native fn",
+      "signature": "fn f_quantile(q: num, df1: num, df2: num) -> num",
+      "doc": "The value with a chance q of being at or below it.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 312
+    },
+    {
+      "name": "beta_pdf",
+      "kind": "native fn",
+      "signature": "fn beta_pdf(x: num, a: num, b: num) -> num",
+      "doc": "The density at x of the beta distribution.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 315
+    },
+    {
+      "name": "beta_cdf",
+      "kind": "native fn",
+      "signature": "fn beta_cdf(x: num, a: num, b: num, upper: bool = false) -> num",
+      "doc": "The chance of a value up to x, or above it with `upper: true`.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 318
+    },
+    {
+      "name": "beta_quantile",
+      "kind": "native fn",
+      "signature": "fn beta_quantile(q: num, a: num, b: num) -> num",
+      "doc": "The value with a chance q of being at or below it.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 321
+    },
+    {
+      "name": "gamma_pdf",
+      "kind": "native fn",
+      "signature": "fn gamma_pdf(x: num, shape: num, rate: num = 1) -> num",
+      "doc": "The density at x of the gamma distribution, whose mean is `shape / rate`.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 324
+    },
+    {
+      "name": "gamma_cdf",
+      "kind": "native fn",
+      "signature": "fn gamma_cdf(x: num, shape: num, rate: num = 1, upper: bool = false) -> num",
+      "doc": "The chance of a value up to x, or above it with `upper: true`.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 327
+    },
+    {
+      "name": "gamma_quantile",
+      "kind": "native fn",
+      "signature": "fn gamma_quantile(q: num, shape: num, rate: num = 1) -> num",
+      "doc": "The value with a chance q of being at or below it.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 330
+    },
+    {
+      "name": "binomial_pmf",
+      "kind": "native fn",
+      "signature": "fn binomial_pmf(k: num, n: num, chance: num) -> num",
+      "doc": "The probability at k of the successes in `n` trials.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 333
+    },
+    {
+      "name": "binomial_cdf",
+      "kind": "native fn",
+      "signature": "fn binomial_cdf(k: num, n: num, chance: num, upper: bool = false) -> num",
+      "doc": "The chance of a value up to k, or above it with `upper: true`.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 336
+    },
+    {
+      "name": "binomial_quantile",
+      "kind": "native fn",
+      "signature": "fn binomial_quantile(q: num, n: num, chance: num) -> num",
+      "doc": "The smallest count with a chance q of being at or below it.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 339
+    },
+    {
+      "name": "poisson_pmf",
+      "kind": "native fn",
+      "signature": "fn poisson_pmf(k: num, mean: num) -> num",
+      "doc": "The probability at k of a Poisson count.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 342
+    },
+    {
+      "name": "poisson_cdf",
+      "kind": "native fn",
+      "signature": "fn poisson_cdf(k: num, mean: num, upper: bool = false) -> num",
+      "doc": "The chance of a value up to k, or above it with `upper: true`.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 345
+    },
+    {
+      "name": "poisson_quantile",
+      "kind": "native fn",
+      "signature": "fn poisson_quantile(q: num, mean: num) -> num",
+      "doc": "The smallest count with a chance q of being at or below it.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 348
+    },
+    {
+      "name": "negative_binomial_pmf",
+      "kind": "native fn",
+      "signature": "fn negative_binomial_pmf(k: num, size: num, chance: num) -> num",
+      "doc": "The probability at k of the failures before `size` successes. For a count with a given mean,\n`chance` is `size / (size + mean)`.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 352
+    },
+    {
+      "name": "negative_binomial_cdf",
+      "kind": "native fn",
+      "signature": "fn negative_binomial_cdf(k: num, size: num, chance: num, upper: bool = false) -> num",
+      "doc": "The chance of a value up to k, or above it with `upper: true`.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 355
+    },
+    {
+      "name": "negative_binomial_quantile",
+      "kind": "native fn",
+      "signature": "fn negative_binomial_quantile(q: num, size: num, chance: num) -> num",
+      "doc": "The smallest count with a chance q of being at or below it.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 358
+    },
+    {
+      "name": "hypergeometric_pmf",
+      "kind": "native fn",
+      "signature": "fn hypergeometric_pmf(k: num, population: num, successes: num, draws: num) -> num",
+      "doc": "The probability at k of the successes among `draws` taken from `population` without\nreplacement.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 362
+    },
+    {
+      "name": "hypergeometric_cdf",
+      "kind": "native fn",
+      "signature": "fn hypergeometric_cdf(k: num, population: num, successes: num, draws: num, upper: bool = false) -> num",
+      "doc": "The chance of a value up to k, or above it with `upper: true`.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 365
+    },
+    {
+      "name": "hypergeometric_quantile",
+      "kind": "native fn",
+      "signature": "fn hypergeometric_quantile(q: num, population: num, successes: num, draws: num) -> num",
+      "doc": "The smallest count with a chance q of being at or below it.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 368
+    },
+    {
+      "name": "t_test",
+      "kind": "native fn",
+      "signature": "fn t_test[X: nums](xs: X, mu: num = 0, level: num = 0.95) -> Test",
+      "doc": "Whether the mean of a sample is [mu].",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 375
+    },
+    {
+      "name": "t_test_two",
+      "kind": "native fn",
+      "signature": "fn t_test_two[A: nums, B: nums](a: A, b: B, pooled: bool = false, level: num = 0.95) -> Test",
+      "doc": "Whether two groups have the same mean, by Welch's test. The effect is the\nmean of the first less the mean of the second. `pooled: true` asserts that\nthe groups share one variance, which gives Student's test.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 380
+    },
+    {
+      "name": "t_test_paired",
+      "kind": "native fn",
+      "signature": "fn t_test_paired[A: nums, B: nums](a: A, b: B, level: num = 0.95) -> Test",
+      "doc": "Whether the mean difference within pairs is 0.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 383
+    },
+    {
+      "name": "mann_whitney",
+      "kind": "native fn",
+      "signature": "fn mann_whitney[A: nums, B: nums](a: A, b: B, level: num = 0.95) -> Test",
+      "doc": "Whether one group tends to hold larger values than another. The effect is\nthe median difference between a member of each. The p-value is exact below\n50 in each group with no ties, and a normal approximation otherwise.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 388
+    },
+    {
+      "name": "wilcoxon",
+      "kind": "native fn",
+      "signature": "fn wilcoxon[X: nums](xs: X, mu: num = 0, level: num = 0.95) -> Test",
+      "doc": "Whether a sample is centred on [mu], by the signed ranks. Values equal to\n[mu] are left out.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 392
+    },
+    {
+      "name": "wilcoxon_paired",
+      "kind": "native fn",
+      "signature": "fn wilcoxon_paired[A: nums, B: nums](a: A, b: B, level: num = 0.95) -> Test",
+      "doc": "Whether the differences within pairs are centred on 0.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 395
+    },
+    {
+      "name": "chi_squared_test",
+      "kind": "native fn",
+      "signature": "fn chi_squared_test(counts: num[][], yates: bool = false, level: num = 0.95) -> Test",
+      "doc": "Whether the rows and columns of a table of counts are independent.\n`yates: true` corrects a table of 2 by 2 towards the exact test.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 399
+    },
+    {
+      "name": "goodness_of_fit",
+      "kind": "native fn",
+      "signature": "fn goodness_of_fit(observed: num[], expected: num[], level: num = 0.95) -> Test",
+      "doc": "Whether counts follow expected proportions, which need not sum to 1.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 402
+    },
+    {
+      "name": "fisher_exact",
+      "kind": "native fn",
+      "signature": "fn fisher_exact(counts: num[][], level: num = 0.95) -> Test",
+      "doc": "Whether the rows and columns of a table of 2 by 2 are independent, exactly.\nThe odds ratio is the conditional estimate, as R gives it, and not the\nratio of the cross products. With a zero in the table it is 0 or infinite.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 407
+    },
+    {
+      "name": "proportion_test",
+      "kind": "native fn",
+      "signature": "fn proportion_test(successes: num, trials: num, expected: num = 0.5, level: num = 0.95) -> Test",
+      "doc": "Whether a proportion is [expected], exactly. See [posterior_proportion] for\nwhat the data says the proportion is.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 411
+    },
+    {
+      "name": "shapiro_wilk",
+      "kind": "native fn",
+      "signature": "fn shapiro_wilk[X: nums](xs: X, level: num = 0.95) -> Test",
+      "doc": "Whether a sample of 3 to 5000 came from a normal distribution. W has no\naccepted interval, so the effect is the skewness.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 415
+    },
+    {
+      "name": "ks_test",
+      "kind": "native fn",
+      "signature": "fn ks_test[X: nums](xs: X, cdf: fn(num) -> num, level: num = 0.95) -> Test",
+      "doc": "Whether a sample came from the distribution with this cdf. A cdf whose\nparameters were fitted to the same sample gives a p-value that is too\nlarge.\n\n    stats.ks_test(xs, fn(x: num) => stats.normal_cdf(x, 5, 2))",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 422
+    },
+    {
+      "name": "ks_test_two",
+      "kind": "native fn",
+      "signature": "fn ks_test_two[A: nums, B: nums](a: A, b: B, level: num = 0.95) -> Test",
+      "doc": "Whether two samples came from one distribution.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 425
+    },
+    {
+      "name": "anova",
+      "kind": "native fn",
+      "signature": "fn anova[G](groups: G, level: num = 0.95) -> Anova",
+      "doc": "Whether several groups have one mean, then Tukey's comparison of every\npair. The groups come by name.\n\n    stats.anova({control: a, low: b, high: c})",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 431
+    },
+    {
+      "name": "kruskal_wallis",
+      "kind": "native fn",
+      "signature": "fn kruskal_wallis[G](groups: G, level: num = 0.95) -> Test",
+      "doc": "Whether several groups, given by name, sit at one place, by ranks.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 434
+    },
+    {
+      "name": "cor_test",
+      "kind": "native fn",
+      "signature": "fn cor_test[X: nums, Y: nums](xs: X, ys: Y, method: str = \"pearson\", level: num = 0.95) -> Test",
+      "doc": "Whether two lists are correlated, by \"pearson\", \"spearman\" or \"kendall\".",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 437
+    },
+    {
+      "name": "bonferroni",
+      "kind": "native fn",
+      "signature": "fn bonferroni[P: nums](ps: P) -> P",
+      "doc": "P-values adjusted so that the chance of any false positive stays at the\nlevel they are compared with. [holm] promises the same and rejects more.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 443
+    },
+    {
+      "name": "holm",
+      "kind": "native fn",
+      "signature": "fn holm[P: nums](ps: P) -> P",
+      "doc": "P-values adjusted as in [bonferroni], by Holm's step-down rule.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 446
+    },
+    {
+      "name": "benjamini_hochberg",
+      "kind": "native fn",
+      "signature": "fn benjamini_hochberg[P: nums](ps: P) -> P",
+      "doc": "P-values adjusted so that comparing them with 0.05 leaves an expected 5%\nof the discoveries false.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 450
+    },
+    {
+      "name": "ols",
+      "kind": "native fn",
+      "signature": "fn ols[Y, X](outcome: Y, predictors: X, using: str[] = [], intercept: bool = true, level: num = 0.95) -> LinearModel",
+      "doc": "A linear model by least squares.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 465
+    },
+    {
+      "name": "logistic",
+      "kind": "native fn",
+      "signature": "fn logistic[Y, X](outcome: Y, predictors: X, using: str[] = [], level: num = 0.95) -> Model",
+      "doc": "The log odds of an outcome that is true or false. A predictor that\nseparates the outcomes completely has no finite coefficient and stops the\nprogram.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 470
+    },
+    {
+      "name": "poisson",
+      "kind": "native fn",
+      "signature": "fn poisson[Y, X](outcome: Y, predictors: X, using: str[] = [], exposure: num[] = [], level: num = 0.95) -> Model",
+      "doc": "The log rate of a count. [exposure] is how long or how much each count was\ntaken over, such as hours watched or reads sequenced.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 474
+    },
+    {
+      "name": "negative_binomial",
+      "kind": "native fn",
+      "signature": "fn negative_binomial[Y, X](outcome: Y, predictors: X, using: str[] = [], exposure: num[] = [], level: num = 0.95) -> Model",
+      "doc": "The log rate of a count that varies more than a Poisson count does, with\nthe dispersion estimated from the data.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 478
+    },
+    {
+      "name": "predict",
+      "kind": "native fn",
+      "signature": "fn predict[M, X](model: M, data: X, exposure: num[] = [], single: bool = false, level: num = 0.95) -> Prediction",
+      "doc": "What a fitted model expects at new values of its predictors, which come by\nname as they did for the fit. That is the mean for [ols], a chance for\n[logistic], a count for [poisson] and [negative_binomial], and for [cox]\nthe hazard relative to an average subject. The interval is for that mean.\n`single: true` widens it to hold one new outcome, for [ols] alone.\n\n    stats.predict(model, {dose: [10, 20], strain: [\"wt\", \"ko\"]})",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 487
+    },
+    {
+      "name": "ratios",
+      "kind": "fn",
+      "signature": "fn ratios(terms: Term[]) -> Ratio[]",
+      "doc": "The coefficients of a model on a log scale as ratios, which are odds\nratios for [logistic], rate ratios for the counts and hazard ratios for\n[cox].",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 492
+    },
+    {
+      "name": "term",
+      "kind": "fn",
+      "signature": "fn term(terms: Term[], name: str) -> Term",
+      "doc": "The term of a model with this name.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 497
+    },
+    {
+      "name": "kaplan_meier",
+      "kind": "native fn",
+      "signature": "fn kaplan_meier[T, E](time: T, event: E, level: num = 0.95) -> Survival",
+      "doc": "The share still free of the event over time.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 516
+    },
+    {
+      "name": "log_rank",
+      "kind": "native fn",
+      "signature": "fn log_rank[T, E, G](time: T, event: E, treated: G, level: num = 0.95) -> Test",
+      "doc": "Whether two groups survive alike. The effect is the hazard ratio of the\ntreated to the rest.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 520
+    },
+    {
+      "name": "cox",
+      "kind": "native fn",
+      "signature": "fn cox[T, E, X](time: T, event: E, predictors: X, using: str[] = [], level: num = 0.95) -> CoxModel",
+      "doc": "How predictors scale the hazard, with Efron's handling of tied times. The\ntime and the event may be names of columns, as an outcome may for [ols].",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 524
+    },
+    {
+      "name": "bootstrap",
+      "kind": "native fn",
+      "signature": "fn bootstrap[X: nums](xs: X, statistic: fn(num[]) -> num, rounds: num = 2000, level: num = 0.95) -> Estimate",
+      "doc": "An interval for any statistic of one sample, by the bias-corrected and\naccelerated bootstrap.\n\n    stats.bootstrap(xs, fn(v: num[]) => stats.median(v))",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 532
+    },
+    {
+      "name": "permutation_test",
+      "kind": "native fn",
+      "signature": "fn permutation_test[A: nums, B: nums](a: A, b: B, statistic: fn(num[], num[]) -> num, rounds: num = 2000, level: num = 0.95) -> Test",
+      "doc": "Whether a statistic of two groups is larger than shuffling their members\nexplains. The interval is the bootstrap's.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 536
+    },
+    {
+      "name": "posterior_proportion",
+      "kind": "native fn",
+      "signature": "fn posterior_proportion(successes: num, trials: num, prior_successes: num = 1, prior_failures: num = 1) -> Dist[num]",
+      "doc": "What is known about a proportion after some trials. The prior is a beta\ndistribution, and its default of 1 and 1 holds every proportion equally\nlikely.\n\n    let better = stats.posterior_proportion(18, 20) > stats.posterior_proportion(11, 20)\n    if better @ 0.95 { print(\"ship it\") }",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 546
+    },
+    {
+      "name": "posterior_rate",
+      "kind": "native fn",
+      "signature": "fn posterior_rate(events: num, exposure: num = 1) -> Dist[num]",
+      "doc": "What is known about a rate after counting events over an exposure, under\nJeffreys's prior.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 550
+    },
+    {
+      "name": "posterior_mean",
+      "kind": "native fn",
+      "signature": "fn posterior_mean[X: nums](xs: X) -> Dist[num]",
+      "doc": "What is known about the mean of a normal population after a sample, under\nthe reference prior. Its central 95% is the interval [t_test] gives.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 554
+    },
+    {
+      "name": "kmeans",
+      "kind": "native fn",
+      "signature": "fn kmeans[R](rows: R, k: num, starts: num = 10, using: str[] = []) -> Clusters",
+      "doc": "Sort rows into k groups around their means, from the best of several\nrandom starts. Groups are numbered by first appearance.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 563
+    },
+    {
+      "name": "hierarchical",
+      "kind": "native fn",
+      "signature": "fn hierarchical[R](rows: R, linkage: str = \"average\", using: str[] = []) -> Tree",
+      "doc": "Join the nearest clusters until one is left. The linkage is \"average\",\n\"single\", \"complete\" or \"ward\".",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 567
+    },
+    {
+      "name": "cut",
+      "kind": "native fn",
+      "signature": "fn cut(tree: Tree, k: num) -> num[]",
+      "doc": "The group of each row when the tree is cut into k.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 570
+    },
+    {
+      "name": "pca",
+      "kind": "native fn",
+      "signature": "fn pca[R](rows: R, components: num? = missing, scaled: bool = false, using: str[] = []) -> Components",
+      "doc": "The directions the rows vary along most. `scaled: true` gives every column\nunit variance first, which columns in different units need.",
+      "doctests": [],
+      "file": "stats.mt",
+      "line": 574
+    }
+  ],
+  "uses": [
+    "math"
+  ],
+  "native": true
+}

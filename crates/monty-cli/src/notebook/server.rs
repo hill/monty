@@ -398,7 +398,7 @@ pub fn cell(book: &Book, index: usize, urls: &dyn Fn(&Artifact) -> String) -> Va
     })
 }
 
-pub const STYLE: &str = include_str!("page.css");
+pub const STYLE: &str = concat!(include_str!("values.css"), include_str!("page.css"));
 /// A bell curve in the accent, the one shape every uncertain value shares.
 pub const ICON: &str = concat!(
     "data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E",
