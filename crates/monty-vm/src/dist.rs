@@ -1,10 +1,11 @@
 //! Distributions: paired samples, and the evidence that weights them.
 
-use crate::machine::Machine;
+use crate::machine::{index, Machine};
 use crate::native::Host;
 use crate::ops::Side;
 use crate::text::{general, shortest, sum};
-use crate::value::{Col, Dist, DistSamples, Later, Sampler};
+use crate::trace::spoil;
+use crate::value::{joined, Col, Dist, DistSamples, Family, Later, Sampler, Shape};
 use crate::{Error, Result, Value};
 use monty_syntax::ast::BinOp;
 use std::cell::OnceCell;
@@ -107,6 +108,21 @@ impl Machine {
         if let Some(done) = later.done.get() {
             return done.clone();
         }
+        if self.tracing.is_some() {
+            spoil();
+        }
+        if let Sampler::Joint(shape, parts) = &later.sampler {
+            let n = self.samples;
+            let parts: Vec<Vec<Value>> = parts
+                .iter()
+                .map(|v| match v {
+                    Value::Dist(d) => self.drawn(d).to_values(),
+                    v => vec![v.clone(); n],
+                })
+                .collect();
+            let all = (0..n).map(|i| joined(shape.as_ref(), &parts, i)).collect();
+            return later.done.get_or_init(|| DistSamples::Any(Rc::new(all))).clone();
+        }
         let samples = self.draw_from(&later.sampler, self.samples);
         later.done.get_or_init(|| samples).clone()
     }
@@ -123,6 +139,8 @@ impl Machine {
                 nums((0..n).map(|_| chances.iter().filter(|p| rng.random() < **p).count() as f64).collect())
             }
             Sampler::Same(v) => DistSamples::from(vec![v.clone(); n]),
+            Sampler::Family(f, p) => nums((0..n).map(|_| f.draw(p, &mut || rng.random())).collect()),
+            Sampler::Joint(..) => unreachable!("its parts were drawn above"),
             Sampler::Choice(options) => {
                 DistSamples::from((0..n).map(|_| options[rng.below(options.len())].clone()).collect::<Vec<_>>())
             }
@@ -174,6 +192,71 @@ impl Machine {
             return err("bernoulli wants a probability between 0 and 1");
         }
         Ok(self.later(Sampler::Bernoulli(p), Some(format!("bernoulli({p:.2})"))))
+    }
+
+    pub(crate) fn family(&mut self, family: &'static dyn Family, params: &[Value]) -> Result<Value> {
+        if params.iter().any(|p| matches!(p, Value::Sym(_))) {
+            return self.trace_law(Sampler::Family(family, vec![]), params, family.checks());
+        }
+        let p = params.iter().map(Value::as_num).collect::<Result<Vec<f64>>>()?;
+        let named = || family.params().iter().zip(&p);
+        for (name, x) in named() {
+            if !x.is_finite() {
+                return err(format!("{} wants a finite {name}, got {}", family.name(), general(*x, 6)));
+            }
+        }
+        for (i, op, bound) in family.checks() {
+            if !crate::trace::holds(*op, p[*i], *bound) {
+                let (name, got) = (family.params()[*i], general(p[*i], 6));
+                return err(format!("{} wants {name} {} {}, got {got}", family.name(), op.source(), general(*bound, 6)));
+            }
+        }
+        let shown: Vec<String> = p.iter().map(|x| general(*x, 6)).collect();
+        let label = format!("{}({})", family.name(), shown.join(", "));
+        Ok(self.later(Sampler::Family(family, p), Some(label)))
+    }
+
+    /// One distribution over records, or over lists, out of their parts. A
+    /// part that is known stays the value it is.
+    pub(crate) fn joint(&mut self, v: &Value) -> Value {
+        let (shape, parts) = match v {
+            Value::Record(r) => (Some(r.shape.clone()), r.values.borrow().clone()),
+            Value::List(l) => (None, l.borrow().to_values()),
+            v => return v.clone(),
+        };
+        let parts: Vec<Value> = parts.iter().map(|p| self.joint(p)).collect();
+        let (factors, via) = joint(&parts.iter().collect::<Vec<_>>());
+        let sampler = Sampler::Joint(shape, parts);
+        self.dist(DistSamples::Later(Rc::new(Later { sampler, done: OnceCell::new() })), factors, None, via)
+    }
+
+    /// A part of a joint distribution, which is the distribution it was made
+    /// from while nothing has conditioned the whole.
+    fn dist_part(&mut self, d: &Dist, find: impl Fn(Option<&Rc<Shape>>, usize) -> Option<usize>) -> Option<Value> {
+        let DistSamples::Later(later) = &d.samples else { return None };
+        let Sampler::Joint(shape, parts) = &later.sampler else { return None };
+        match &parts[find(shape.as_ref(), parts.len())?] {
+            Value::Dist(p) if p.factors.len() != d.factors.len() => None,
+            Value::Dist(p) => Some(Value::Dist(p.clone())),
+            v => self.certain(v).map(Value::Dist),
+        }
+    }
+
+    pub(crate) fn dist_field(&mut self, v: &Value, d: &Dist, name: &str) -> Result<Value> {
+        if let Some(part) = self.dist_part(d, |shape, _| shape?.index(name)) {
+            return Ok(part);
+        }
+        self.lift_with(v, None, &mut |m, x, _| m.field(x, name))
+    }
+
+    pub(crate) fn dist_item(&mut self, v: &Value, d: &Dist, key: &Value) -> Result<Value> {
+        if let Value::Num(_) = key {
+            let find = |shape: Option<&Rc<Shape>>, n| if shape.is_none() { index(n, key).ok() } else { None };
+            if let Some(part) = self.dist_part(d, find) {
+                return Ok(part);
+            }
+        }
+        self.lift_with(v, None, &mut |m, x, _| m.item(x, key))
     }
 
     /// The probability a calibrated detector claims.
@@ -237,7 +320,7 @@ impl Machine {
         &mut self,
         a: &Value,
         b: Option<&Value>,
-        f: &mut dyn FnMut(&Value, &Value) -> Result<Value>,
+        f: &mut dyn FnMut(&mut Machine, &Value, &Value) -> Result<Value>,
     ) -> Result<Value> {
         let x = self.side(a);
         let y = b.map_or(Side::One(Value::Nil), |b| self.side(b));
@@ -246,7 +329,7 @@ impl Machine {
             Some(b) => joint(&[a, b]),
             None => joint(&[a]),
         };
-        let samples = over_live(&factors, n, &mut |i| f(&x.at(i), &y.at(i)))?;
+        let samples = over_live(&factors, n, &mut |i| f(self, &x.at(i), &y.at(i)))?;
         Ok(self.dist(samples.into(), factors, None, via))
     }
 
@@ -322,10 +405,13 @@ impl Machine {
     }
 
     pub(crate) fn sample(&mut self, d: &Dist) -> Result<Value> {
+        if self.tracing.is_some() {
+            spoil();
+        }
         // One number paired with nothing needs one draw, where a simulation
         // that asks a fresh distribution at every step would make thousands.
         if let (DistSamples::Later(later), true) = (&d.samples, d.factors.is_empty()) {
-            if later.done.get().is_none() {
+            if later.done.get().is_none() && !matches!(later.sampler, Sampler::Joint(..)) {
                 return Ok(buffer(self.draw_from(&later.sampler, 1)).at(0));
             }
         }
@@ -417,11 +503,49 @@ impl Machine {
                 format!("dist(mean {}, sd {})", general(m, 3), general(s, 3))
             }
             other => {
+                if let Some(parts) = self.dist_parts(d) {
+                    let text: Vec<String> = parts
+                        .iter()
+                        .take(8)
+                        .map(|(name, part)| match name {
+                            Some(name) => format!("{name}: {}", self.dist_text(part)),
+                            None => self.dist_text(part),
+                        })
+                        .collect();
+                    let more = if parts.len() > 8 { ", ..." } else { "" };
+                    let (open, close) = if parts[0].0.is_some() { ("{", "}") } else { ("[", "]") };
+                    return format!("dist of {open}{}{more}{close}", text.join(", "));
+                }
                 let names = self.categories(&buffer(other));
                 let more = if names.len() > 4 { ", ..." } else { "" };
                 format!("dist over {{{}{more}}}", names[..names.len().min(4)].join(", "))
             }
         }
+    }
+
+    /// A distribution over records or lists of one length as one distribution
+    /// for each part, with the names of a record.
+    pub(crate) fn dist_parts(&mut self, d: &Dist) -> Option<Vec<(Option<String>, Dist)>> {
+        let DistSamples::Any(all) = self.drawn(d) else { return None };
+        let names: Vec<Option<String>> = match all.first()? {
+            Value::Record(r) => r.shape.names.iter().map(|n| Some(n.to_string())).collect(),
+            Value::List(_) => vec![None; all[0].to_values().ok()?.len()],
+            _ => return None,
+        };
+        let row = |v: &Value| match v {
+            Value::Record(r) => Some(r.values.borrow().clone()),
+            Value::List(_) => v.to_values().ok(),
+            _ => None,
+        };
+        let rows = all.iter().map(|v| row(v).filter(|r| r.len() == names.len())).collect::<Option<Vec<_>>>()?;
+        if names.is_empty() {
+            return None;
+        }
+        let part = |(i, name): (usize, Option<String>)| {
+            let samples: DistSamples = rows.iter().map(|r| r[i].clone()).collect::<Vec<_>>().into();
+            (name, Dist { id: d.id, samples, factors: d.factors.clone(), label: None, via: None })
+        };
+        Some(names.into_iter().enumerate().map(part).collect())
     }
 
     fn prob_of(&mut self, d: &Dist) -> f64 {

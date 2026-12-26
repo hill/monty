@@ -566,6 +566,14 @@ impl Checker {
                 let t = self.resolve(&alone(r, f));
                 self.instantiate(&t)
             }
+            // What is known of a record is known of each of its fields.
+            Type::Dist(x) if matches!(&*self.resolve(x), Type::Record(r) if r.get(name).is_some()) => {
+                let Type::Record(r) = &*self.resolve(x) else { return var() };
+                let Some(f) = r.get(name) else { return var() };
+                let t = dist(widen(&self.resolve(&f.ty)));
+                self.field_occurs(node, name, &t);
+                t
+            }
             Type::Module(m) => {
                 let Some(t) = self.module_value(node, m, name) else {
                     let shown = self.pretty(&ot);
@@ -700,6 +708,11 @@ impl Checker {
             Type::List(x) => {
                 self.wants(index, &num(), "list index");
                 x.clone()
+            }
+            Type::Dist(x) if matches!(*self.resolve(x), Type::List(_)) => {
+                self.wants(index, &num(), "list index");
+                let Type::List(x) = &*self.resolve(x) else { return var() };
+                dist(x.clone())
             }
             Type::Table(x) | Type::Col(x) => {
                 let it = self.known(index);

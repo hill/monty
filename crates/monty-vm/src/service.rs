@@ -4,6 +4,7 @@ use crate::code::{CallSite, Closure, Globals, LayerCode, Proto, ServiceCode};
 use crate::host;
 use crate::machine::{bind, Args, Machine};
 use crate::module::{Module, Namespace};
+use crate::trace::untraceable;
 use crate::value::Object;
 use crate::{Error, Result, Value};
 use std::any::Any;
@@ -211,6 +212,9 @@ impl Machine {
     }
 
     pub(crate) fn provide(&mut self, v: &Value) -> Result<()> {
+        if self.tracing.is_some() {
+            return untraceable();
+        }
         let Ok(layer) = v.downcast::<Layer>() else {
             let shown = self.pretty(v);
             return Err(Error::new(format!("provide wants a layer, got {shown}"), 0));
@@ -263,6 +267,9 @@ impl Machine {
     /// runs under the providers that one was put inside, so a layer that calls
     /// its own service reaches the one it wraps.
     pub(crate) fn reach(&mut self, s: &Service, op: &str, args: Args, site: Option<&CallSite>) -> Result<Value> {
+        if self.tracing.is_some() {
+            return untraceable();
+        }
         // A service speaks for its layers, so its names and defaults are the
         // ones a caller goes by.
         let (args, site) = match s.ops.iter().find(|(o, _)| **o == *op) {

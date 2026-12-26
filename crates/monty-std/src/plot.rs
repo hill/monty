@@ -240,6 +240,19 @@ impl Object for Plot {
     }
 }
 
+/// Points in order about a line at zero, as an SVG.
+pub fn scatter_about_zero(title: &str, x: &str, y: &str, points: Vec<(f64, f64)>) -> String {
+    let chart = Chart {
+        title: title.into(),
+        x: Axis::of(x.into(), points.iter().map(|p| p.0)),
+        y: Axis::of(y.into(), points.iter().map(|p| p.1).chain([0.0])),
+        layers: vec![Layer { tone: Tone::Series(0), mark: Mark::Points(points) }],
+        rules: vec![Rule { at: 0.0, across: true, label: String::new() }],
+        ..Chart::default()
+    };
+    svg::render(&chart)
+}
+
 fn value(c: Chart) -> Value {
     Value::object(Plot(c))
 }

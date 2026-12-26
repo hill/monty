@@ -346,6 +346,11 @@ impl Globals {
         }
     }
 
+    pub fn all(&self) -> Vec<Value> {
+        // Safety: as in `declare`.
+        unsafe { (*self.values.get()).clone() }
+    }
+
     pub fn lookup(&self, name: &str) -> Option<Value> {
         match self.get(self.slot(name)?) {
             Value::Unset => None,

@@ -18,16 +18,23 @@
 #![cfg_attr(test, allow(clippy::cloned_ref_to_slice_refs))]
 
 pub mod bio;
+mod cause;
 mod chroma;
 pub mod csv;
 mod date;
+mod families;
+pub mod fit;
 mod flags;
 pub mod http;
 pub mod imaging;
+pub mod infer;
+mod kernel;
+mod likelihood;
 pub mod linalg;
 pub mod math;
 pub mod plot;
 pub mod robot;
+pub mod solve;
 #[cfg_attr(not(feature = "native"), path = "sqlite_absent.rs")]
 pub mod sqlite;
 pub mod stats;
@@ -41,6 +48,10 @@ pub static PACKAGES: &[&Package] = &[
     &math::PACKAGE,
     &stats::PACKAGE,
     &linalg::PACKAGE,
+    &solve::PACKAGE,
+    &cause::PACKAGE,
+    &fit::PACKAGE,
+    &infer::PACKAGE,
     &plot::PACKAGE,
     &http::PACKAGE,
     &sqlite::PACKAGE,

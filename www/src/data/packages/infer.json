@@ -1,0 +1,223 @@
+{
+  "name": "infer",
+  "path": "crates/monty-std/packages/infer.mt",
+  "summary": "Learns what the parameters of a mechanism may be, as distributions.",
+  "description": "A model is an ordinary function. It takes the parameters and gives a distribution for each thing that was seen. The priors are a record of distributions, one for each parameter or a list of them, and a known number stays as it is. The answer is a `Dist` of the same record, so `c.a - c.b`, `p(c.k > 0.1)` and `@` work on it, and what the parameters have to do with each other is kept. Chains that disagree have not found the answer. `found.params` is then missing, and `found.trouble` says why.",
+  "example": "use \"infer\"\ntype Coin = {bias: num}\nlet priors: Dist[Coin] = {bias: infer.beta(1, 1)}\nlet found = infer.posterior(priors, fn(c: Coin) => tosses.map(fn(t) => bernoulli(c.bias)), tosses)\nlet c = infer.trusted(found)\n(c.bias > 0.5) @ 0.8",
+  "files": [
+    "infer.mt"
+  ],
+  "entries": [
+    {
+      "name": "Chains",
+      "kind": "native type",
+      "signature": "native type Chains",
+      "doc": "What a posterior was made from.",
+      "doctests": [],
+      "file": "infer.mt",
+      "line": 24
+    },
+    {
+      "name": "Row",
+      "kind": "type",
+      "signature": "type Row = {name: str, mean: num?, sd: num?, low: num?, high: num?, rhat: num, bulk: num, tail: num}",
+      "doc": "One parameter. [low] and [high] hold the middle 95%. [rhat] is near 1 when\nthe chains agree, and [bulk] and [tail] say how many independent draws the\nmiddle and the ends are worth. The first four are missing when the chains\ndid not mix.",
+      "doctests": [],
+      "file": "infer.mt",
+      "line": 30
+    },
+    {
+      "name": "Posterior",
+      "kind": "type",
+      "signature": "type Posterior[P] = {params: Dist[P]?, mixed: bool, trouble: str[], summary: Row[], divergences: num, draws: num, unchecked: Dist[P], _made: Chains}",
+      "doc": "What was learnt. [params] is missing unless the chains [mixed]. [trouble]\nmay hold a caution even when they did. [unchecked] is the draws whatever\ntheir state, for finding out what went wrong.",
+      "doctests": [],
+      "file": "infer.mt",
+      "line": 44
+    },
+    {
+      "name": "posterior",
+      "kind": "fn",
+      "signature": "fn posterior[P, Y](priors: Dist[P], model: fn(P) -> Dist[Y][], seen: Y[], chains: num = 4, draws: num = 1000, warmup: num = 1000, target: num = 0.8) -> Posterior[P]",
+      "doc": "Learns the parameters from what was seen, with the no-U-turn sampler. Slopes\ncome from the model itself, so none are written by hand.\n\n[target] nearer to 1 takes smaller steps, which is the first thing to try when\ndraws diverge. The same seed gives the same answer.",
+      "doctests": [],
+      "file": "infer.mt",
+      "line": 62
+    },
+    {
+      "name": "posterior_from",
+      "kind": "fn",
+      "signature": "fn posterior_from[P](priors: Dist[P], logs: fn(P) -> num[], chains: num = 4, draws: num = 1000, warmup: num = 1000, target: num = 0.8) -> Posterior[P]",
+      "doc": "As [posterior], for a likelihood that no named distribution gives. [logs]\ngives the log density of each observation, the data being inside it.",
+      "doctests": [],
+      "file": "infer.mt",
+      "line": 70
+    },
+    {
+      "name": "trusted",
+      "kind": "fn",
+      "signature": "fn trusted[P](found: Posterior[P]) -> Dist[P]",
+      "doc": "The parameters, or a stop with the reason there are none to trust.",
+      "doctests": [],
+      "file": "infer.mt",
+      "line": 75
+    },
+    {
+      "name": "predictive",
+      "kind": "native fn",
+      "signature": "fn predictive[P, Y](params: Dist[P], model: fn(P) -> Dist[Y][]) -> Dist[Y[]]",
+      "doc": "What the model would make of these parameters, as whole data sets. With the\npriors it shows what they claim before anything is seen. With a posterior it\nshows data that should look like the real ones. `d[3]` is the fourth thing\nseen.",
+      "doctests": [],
+      "file": "infer.mt",
+      "line": 87
+    },
+    {
+      "name": "Check",
+      "kind": "type",
+      "signature": "type Check = {seen: num, replicated: Dist[num], p: num}",
+      "doc": "One feature of the data beside what the model makes of it. [p] is how often\nthe model's data have at least as much of it, so near 0 or 1 the model\nmisses that feature.",
+      "doctests": [],
+      "file": "infer.mt",
+      "line": 92
+    },
+    {
+      "name": "check",
+      "kind": "fn",
+      "signature": "fn check[P, Y](params: Dist[P], model: fn(P) -> Dist[Y][], seen: Y[], feature: fn(Y[]) -> num) -> Check",
+      "doc": "Compares a feature of the data, such as its largest value, with the same\nfeature of data the model makes.",
+      "doctests": [],
+      "file": "infer.mt",
+      "line": 100
+    },
+    {
+      "name": "Loo",
+      "kind": "type",
+      "signature": "type Loo = {elpd: num, se: num, effective: num, each: Column[num], k: Column[num], trouble: str[]}",
+      "doc": "How well a model predicts an observation it has not seen, summed over all of\nthem, by leaving each out with Pareto smoothed importance sampling. [elpd] is\nthe expected log density, higher being better, [se] its standard error, and\n[effective] about how many parameters the data had to spend. A [k] above 0.7\nmarks an observation that this cannot leave out.",
+      "doctests": [],
+      "file": "infer.mt",
+      "line": 111
+    },
+    {
+      "name": "loo",
+      "kind": "native fn",
+      "signature": "fn loo[P](found: Posterior[P]) -> Loo",
+      "doc": null,
+      "doctests": [],
+      "file": "infer.mt",
+      "line": 120
+    },
+    {
+      "name": "Rival",
+      "kind": "type",
+      "signature": "type Rival = {name: str, elpd: num, behind: num, se: num, settled: bool, trouble: str[]}",
+      "doc": "One model among rivals. [behind] is how much worse it predicts than the\nbest, and [se] the standard error of that difference. A difference of less\nthan about 4, or under twice its error, settles nothing.",
+      "doctests": [],
+      "file": "infer.mt",
+      "line": 125
+    },
+    {
+      "name": "compare",
+      "kind": "fn",
+      "signature": "fn compare(models: Map[str, Loo]) -> Rival[]",
+      "doc": "Ranks models of the same data by how well they predict, best first. Give\nthe [loo] of each by name. The error of a difference comes from the\nobservations in pairs, so it is smaller than the errors of the two would\nsuggest.",
+      "doctests": [],
+      "file": "infer.mt",
+      "line": 138
+    },
+    {
+      "name": "log_normal",
+      "kind": "native fn",
+      "signature": "fn log_normal(mu: num, sigma: num) -> Dist[num]",
+      "doc": "The logarithm is normal with this mean and spread. `low to high` is the same\nfamily from its 90% range.",
+      "doctests": [],
+      "file": "infer.mt",
+      "line": 164
+    },
+    {
+      "name": "half_normal",
+      "kind": "native fn",
+      "signature": "fn half_normal[U](sigma: num[U]) -> Dist[num[U]]",
+      "doc": "A normal about 0 with only its upper half, for a spread that is probably\nsmall.",
+      "doctests": [],
+      "file": "infer.mt",
+      "line": 168
+    },
+    {
+      "name": "half_cauchy",
+      "kind": "native fn",
+      "signature": "fn half_cauchy[U](scale: num[U]) -> Dist[num[U]]",
+      "doc": "As [half_normal] with a long tail, for a spread that might be large.",
+      "doctests": [],
+      "file": "infer.mt",
+      "line": 171
+    },
+    {
+      "name": "exponential",
+      "kind": "native fn",
+      "signature": "fn exponential[U](mean: num[U]) -> Dist[num[U]]",
+      "doc": "The wait for something that happens at a steady rate.",
+      "doctests": [],
+      "file": "infer.mt",
+      "line": 174
+    },
+    {
+      "name": "gamma",
+      "kind": "native fn",
+      "signature": "fn gamma[U](shape: num, scale: num[U]) -> Dist[num[U]]",
+      "doc": "The mean is `shape * scale`.",
+      "doctests": [],
+      "file": "infer.mt",
+      "line": 177
+    },
+    {
+      "name": "beta",
+      "kind": "native fn",
+      "signature": "fn beta(a: num, b: num) -> Dist[num]",
+      "doc": "A share between 0 and 1, as after `a - 1` hits and `b - 1` misses.",
+      "doctests": [],
+      "file": "infer.mt",
+      "line": 180
+    },
+    {
+      "name": "student_t",
+      "kind": "native fn",
+      "signature": "fn student_t[U](df: num, mu: num[U], sigma: num[U]) -> Dist[num[U]]",
+      "doc": "A normal with heavier tails, which an outlier pulls on less.",
+      "doctests": [],
+      "file": "infer.mt",
+      "line": 183
+    },
+    {
+      "name": "poisson",
+      "kind": "native fn",
+      "signature": "fn poisson(mean: num) -> Dist[num]",
+      "doc": "How many events, when they come independently.",
+      "doctests": [],
+      "file": "infer.mt",
+      "line": 186
+    },
+    {
+      "name": "binomial",
+      "kind": "native fn",
+      "signature": "fn binomial(n: num, p: num) -> Dist[num]",
+      "doc": "How many hits in n tries.",
+      "doctests": [],
+      "file": "infer.mt",
+      "line": 189
+    },
+    {
+      "name": "negative_binomial",
+      "kind": "native fn",
+      "signature": "fn negative_binomial(mean: num, shape: num) -> Dist[num]",
+      "doc": "A count more spread out than [poisson]. The variance is\n`mean + mean * mean / shape`.",
+      "doctests": [],
+      "file": "infer.mt",
+      "line": 193
+    }
+  ],
+  "uses": [
+    "math"
+  ],
+  "native": true
+}

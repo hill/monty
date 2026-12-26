@@ -853,8 +853,18 @@ impl Checker {
         }
         let message = format!("{what} wants {}, got {}", self.pretty(&want), self.pretty(src));
         let hint = self.absent_hint(src, &want).or_else(|| self.leaning_hint(node, &want)).or_else(|| self.annotate_hint(node, src, &want))
-            .or_else(|| self.claim_hint(node, src, &want));
+            .or_else(|| self.claim_hint(node, src, &want))
+            .or_else(|| self.column_hint(node, src, &want));
         self.report(at, message, hint);
+    }
+
+    /// A list can be changed in place and a column cannot, so one never stands
+    /// in for the other.
+    fn column_hint(&mut self, node: &Expr, src: &Ty, want: &Ty) -> Option<String> {
+        let (src, want) = (self.w.subst.head(src), self.w.subst.head(want));
+        let (Type::Col(have), Type::List(need)) = (&*src, &*want) else { return None };
+        let simple = matches!(node.kind, ExprKind::Name(_) | ExprKind::Attr(..) | ExprKind::Call(..) | ExprKind::Index(..));
+        (simple && self.w.subst.assignable(have, need)).then(|| format!("{}.list()", print::expr(node)))
     }
 
     /// The fields a record would need to be the type wanted. A field that may
@@ -1015,6 +1025,24 @@ impl Checker {
                 }
                 fits
             }
+            // A guess at each field is a guess at the record.
+            (ExprKind::Record(items), Type::Dist(want_row)) if matches!(*have, Type::Record(_)) => {
+                let (Type::Record(made), Type::Record(row)) = (&*have, &*self.resolve(want_row)) else { return false };
+                let fits = made.fields.iter().all(|g| row.get(&g.name).is_some())
+                    && row.fields.iter().all(|f| {
+                        let written = items.iter().rev().find_map(|i| match i {
+                            RecordItem::Field(n, v) if **n == *f.name => Some(v),
+                            _ => None,
+                        });
+                        let (Some(v), Some(g)) = (written, made.get(&f.name)) else { return false };
+                        self.guesses(v, &g.ty, &f.ty)
+                    });
+                if fits {
+                    self.w.out.built.insert(node.id, Built::Joint);
+                    self.w.out.types.insert(node.id, want.clone());
+                }
+                fits
+            }
             (ExprKind::Record(items), Type::Map(key, value)) if matches!(*have, Type::Record(_)) => {
                 let Type::Record(made) = &*have else { return false };
                 let key = self.resolve(key);
@@ -1082,6 +1110,25 @@ impl Checker {
         true
     }
 
+    /// Whether a value is a guess at a `want`. A list of guesses is a guess at
+    /// a list.
+    fn guesses(&mut self, node: &Expr, have: &Ty, want: &Ty) -> bool {
+        let want = widen(&self.resolve(want));
+        if self.fits(node, have, &Rc::new(Type::Dist(want.clone()))) {
+            return true;
+        }
+        match (&*self.resolve(have), &*want) {
+            (Type::List(x), Type::List(y)) => match &node.kind {
+                ExprKind::List(items) => items.iter().all(|i| {
+                    let have = self.type_at(i);
+                    self.guesses(i, &have, y)
+                }),
+                _ => self.w.subst.assignable(x, &Rc::new(Type::Dist(y.clone()))),
+            },
+            _ => false,
+        }
+    }
+
     /// Zero of anything is zero, so it needs no unit. Any other number needs
     /// its unit in sight.
     fn takes_unit(&self, node: &Expr, have: &Ty, want: &Ty) -> bool {
@@ -1090,10 +1137,33 @@ impl Checker {
             let unit = matches!(*self.resolve(want), Type::Quantity(_));
             return unit && **have == Type::Num && self.w.beside && written_out(a) && written_out(b);
         }
+        if let (Type::Dist(have), Type::Dist(want)) = (&**have, &**want) {
+            let unit = matches!(*self.resolve(want), Type::Quantity(_));
+            if unit && **have == Type::Num && self.w.beside && self.made_of_numbers(node) {
+                return true;
+            }
+        }
         let want = if let Type::Dist(x) = &**want { self.resolve(x) } else { want.clone() };
         matches!(*want, Type::Quantity(_))
             && **have == Type::Num
             && (literal_value(node) == Some(Const::Num(0.0)) || self.w.beside && written_out(node))
+    }
+
+    /// A distribution named with numbers written out, as in `gauss(3, 1)` or
+    /// `infer.half_normal(2)`, which reads as those numbers do.
+    fn made_of_numbers(&self, node: &Expr) -> bool {
+        let args = match &node.kind {
+            ExprKind::Call(_, args) => match self.w.out.calls.get(&node.id) {
+                Some(Callee::Builtin("gauss" | "uniform")) => args,
+                _ => return false,
+            },
+            ExprKind::Method(obj, _, args) => match &*self.type_at(obj) {
+                Type::Module(m) if &*m.name == "std:infer" => args,
+                _ => return false,
+            },
+            _ => return false,
+        };
+        args.positional.iter().chain(args.named.iter().map(|(_, v)| v)).all(written_out)
     }
 
     fn fits_table(&mut self, node: &Expr, have: &Ty, row: &Ty) -> bool {

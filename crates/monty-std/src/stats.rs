@@ -134,7 +134,7 @@ fn chosen(all: Vec<(String, Value)>, using: &Value, what: &str) -> Result<Vec<(S
     wanted.iter().map(|w| find(&all, w.as_str()?, what)).collect()
 }
 
-fn find(all: &[(String, Value)], name: &str, what: &str) -> Result<(String, Value)> {
+pub fn find(all: &[(String, Value)], name: &str, what: &str) -> Result<(String, Value)> {
     all.iter().find(|(n, _)| n == name).cloned().ok_or_else(|| {
         let names: Vec<&str> = all.iter().map(|(n, _)| n.as_str()).collect();
         Error::new(format!("{what} has no column '{name}'"), 0).hint(format!("it has {}", names.join(", ")))
@@ -189,14 +189,14 @@ pub fn grid_of(v: &Value, using: &Value, what: &str) -> Result<Grid> {
     }
 }
 
-fn level(v: &Value) -> Result<f64> {
+pub fn level(v: &Value) -> Result<f64> {
     let l = v.as_num()?;
     if l > 0.0 && l < 1.0 { Ok(l) } else { fail(format!("a confidence level lies between 0 and 1, not {l}")) }
 }
 
 /// Lists by name, out of a record, a table or a map. A plain list of lists is
 /// named by position.
-fn named(v: &Value, what: &str) -> Result<Vec<(String, Value)>> {
+pub fn named(v: &Value, what: &str) -> Result<Vec<(String, Value)>> {
     match v {
         Value::Record(r) => {
             Ok(r.shape.names.iter().map(|n| n.to_string()).zip(r.values.borrow().iter().cloned()).collect())
@@ -228,7 +228,7 @@ pub fn groups(v: &Value, what: &str) -> Result<(Vec<String>, Vec<Vec<f64>>)> {
     Ok((names, lists))
 }
 
-type Named = Vec<(String, Vec<f64>)>;
+pub type Named = Vec<(String, Vec<f64>)>;
 
 /// The numeric columns a named predictor stands for. A bool is 0 or 1. A
 /// category becomes one column for each level after the first in sorted
@@ -236,7 +236,7 @@ type Named = Vec<(String, Vec<f64>)>;
 ///
 /// `known` holds the levels of a model that is already fitted, which new data
 /// has to keep to.
-fn predictor(name: &str, v: &Value, known: Option<&[String]>) -> Result<(Vec<String>, Named)> {
+pub fn predictor(name: &str, v: &Value, known: Option<&[String]>) -> Result<(Vec<String>, Named)> {
     let bad = |why: String| fail(format!("predictor '{name}' {why}"));
     let Ok(items) = elements(v) else {
         return bad("is not a list".into());

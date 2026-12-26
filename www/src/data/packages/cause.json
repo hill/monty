@@ -1,0 +1,142 @@
+{
+  "name": "cause",
+  "path": "crates/monty-std/packages/cause.mt",
+  "summary": "Asks what the data can say about causes, given a picture of what causes what.",
+  "description": "The picture is an assumption. Data can speak against it, which [check] looks for, and can never prove it, since several pictures imply the same data. In the text `a -> b` says that a is a cause of b. Arrows chain, `<-` points the other way, and `a <-> b` says that something unseen causes both. A comma or a new line starts another chain.",
+  "example": "use \"cause\"\nlet g = cause.graph(\"size -> treatment, size -> cured, treatment -> cured\")\ncause.adjustments(g, \"treatment\", \"cured\")                 # [[\"size\"]]\nlet found = cause.effect(g, patients, \"treatment\", \"cured\")\nfound.estimate ± found.se\ncause.e_value(found.ratio ?? 1)",
+  "files": [
+    "cause.mt"
+  ],
+  "entries": [
+    {
+      "name": "Graph",
+      "kind": "type",
+      "signature": "type Graph = {nodes: str[], arrows: {from: str, to: str}[], hidden: str[]}",
+      "doc": "What causes what. [hidden] names what nobody measured.",
+      "doctests": [],
+      "file": "cause.mt",
+      "line": 20
+    },
+    {
+      "name": "graph",
+      "kind": "native fn",
+      "signature": "fn graph(text: str, hidden: str[] = []) -> Graph",
+      "doc": "Reads a graph from text.",
+      "doctests": [],
+      "file": "cause.mt",
+      "line": 27
+    },
+    {
+      "name": "adjustments",
+      "kind": "native fn",
+      "signature": "fn adjustments(g: Graph, cause: str, effect: str) -> str[][]",
+      "doc": "The smallest sets of measured things that remove every path from the cause to\nthe effect except the causal ones, smallest first and each in the order of the graph. An empty set in the list\nmeans that nothing needs adjusting for, and an empty list that no set of\nmeasured things is enough.",
+      "doctests": [],
+      "file": "cause.mt",
+      "line": 33
+    },
+    {
+      "name": "enough",
+      "kind": "native fn",
+      "signature": "fn enough(g: Graph, cause: str, effect: str, given: str[]) -> bool",
+      "doc": "Whether adjusting for exactly these gives the effect.",
+      "doctests": [],
+      "file": "cause.mt",
+      "line": 36
+    },
+    {
+      "name": "frontdoor",
+      "kind": "native fn",
+      "signature": "fn frontdoor(g: Graph, cause: str, effect: str) -> str[]?",
+      "doc": "What carries the effect and lets it be measured although something unseen\ncauses both ends, or missing when nothing does.",
+      "doctests": [],
+      "file": "cause.mt",
+      "line": 40
+    },
+    {
+      "name": "separated",
+      "kind": "native fn",
+      "signature": "fn separated(g: Graph, a: str, b: str, given: str[] = []) -> bool",
+      "doc": "Whether the graph leaves [a] and [b] independent once [given] is known.",
+      "doctests": [],
+      "file": "cause.mt",
+      "line": 43
+    },
+    {
+      "name": "Independence",
+      "kind": "type",
+      "signature": "type Independence = {a: str, b: str, given: str[]}",
+      "doc": "Two things that the graph says have nothing to do with each other once\n[given] is known.",
+      "doctests": [],
+      "file": "cause.mt",
+      "line": 47
+    },
+    {
+      "name": "independences",
+      "kind": "native fn",
+      "signature": "fn independences(g: Graph) -> Independence[]",
+      "doc": "Every pair the graph leaves independent, each with the smallest sets that\nmake it so. Only what was measured takes part.",
+      "doctests": [],
+      "file": "cause.mt",
+      "line": 55
+    },
+    {
+      "name": "Checked",
+      "kind": "type",
+      "signature": "type Checked = {a: str, b: str, given: str[], cor: num, p: num, adjusted: num, against: bool}",
+      "doc": "One independence beside the data. [cor] is the correlation that is left once\n[given] is taken out. [adjusted] is the p value after Holm's correction for\nall of the tests together, and the data speak [against] the graph when it is\nunder 0.05.",
+      "doctests": [],
+      "file": "cause.mt",
+      "line": 61
+    },
+    {
+      "name": "check",
+      "kind": "native fn",
+      "signature": "fn check[D](g: Graph, data: D) -> Checked[]",
+      "doc": "Tests every independence that the graph implies. Only straight-line\ndependence shows, so passing is weak support and failing is strong evidence.",
+      "doctests": [],
+      "file": "cause.mt",
+      "line": 73
+    },
+    {
+      "name": "Effect",
+      "kind": "type",
+      "signature": "type Effect = {estimate: num, se: num, low: num, high: num, p: num, ratio: num?, ratio_low: num?, ratio_high: num?, method: str, adjusted: str[], n: num, overlap: num?, trouble: str[]}",
+      "doc": "How much the cause changes the effect.\n\n[estimate] is the mean change when the cause goes from no to yes for\neverybody, or by 1 for a cause that is a number. For an effect that is yes or\nno it is a difference of chances, and [ratio] compares those chances.\n[overlap] is the smallest chance that anybody had of the group they were not\nin. [trouble] says what makes the answer doubtful.",
+      "doctests": [],
+      "file": "cause.mt",
+      "line": 82
+    },
+    {
+      "name": "effect",
+      "kind": "fn",
+      "signature": "fn effect[D](g: Graph, data: D, cause: str, effect: str, method: str in [\"adjustment\", \"weighting\", \"robust\", \"frontdoor\", \"best\"] = \"best\", given: str[]? = missing, level: num = 0.95) -> Effect",
+      "doc": "Estimates an effect, or stops when the graph says that the data cannot give\nit.\n\n\"adjustment\" models the outcome, \"weighting\" models who got the cause, and\n\"robust\" uses both and is right when either is. \"frontdoor\" goes through what\ncarries the effect. Left out, it is \"robust\" for a cause of yes or no,\n\"adjustment\" for a number, and \"frontdoor\" when nothing else will do.\n\n[given] adjusts for a set of your own, which has to be [enough]. The models\nare linear in what they adjust for, or logistic for a yes or no.",
+      "doctests": [],
+      "file": "cause.mt",
+      "line": 110
+    },
+    {
+      "name": "EValue",
+      "kind": "type",
+      "signature": "type EValue = {estimate: num, limit: num?}",
+      "doc": "How strong something unmeasured would have to be to explain a risk ratio\naway. It would need to be tied to both the cause and the effect by a risk\nratio of at least [estimate], beyond everything adjusted for. [limit] is the\nsame for the end of the interval nearer to 1, and is 1 when the interval\nalready holds 1.",
+      "doctests": [],
+      "file": "cause.mt",
+      "line": 119
+    },
+    {
+      "name": "e_value",
+      "kind": "fn",
+      "signature": "fn e_value(ratio: num, low: num? = missing, high: num? = missing) -> EValue",
+      "doc": "The E-value of a risk ratio, after VanderWeele and Ding.",
+      "doctests": [],
+      "file": "cause.mt",
+      "line": 133
+    }
+  ],
+  "uses": [
+    "math"
+  ],
+  "native": true
+}

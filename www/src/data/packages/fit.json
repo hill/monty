@@ -1,0 +1,142 @@
+{
+  "name": "fit",
+  "path": "crates/monty-std/packages/fit.mt",
+  "summary": "Fits a mechanism to data, and says when the data cannot settle it.",
+  "description": "The model is an ordinary function whose first argument is a record of named parameters. A state from `solve` can be part of it. A fit that did not converge has no parameters to give, and neither has one where the data leave some parameter free. `found.params` is then missing and `found.trouble` says why. [trusted] gives the parameters or stops the program with that reason.",
+  "example": "use \"fit\"\ntype Decay = {half_life: num, start: num}\nlet found = fit.curve(fn(p: Decay, t: num) => p.start * math.pow(0.5, t / p.half_life),\n                      times, counts, {half_life: 3, start: 100})\nlet p = fit.trusted(found)\nprint(p.half_life)",
+  "files": [
+    "fit.mt"
+  ],
+  "entries": [
+    {
+      "name": "Fitting",
+      "kind": "native type",
+      "signature": "native type Fitting",
+      "doc": "What a fit was made from.",
+      "doctests": [],
+      "file": "fit.mt",
+      "line": 21
+    },
+    {
+      "name": "Estimate",
+      "kind": "type",
+      "signature": "type Estimate = {name: str, value: num?, low: num?, high: num?, level: num}",
+      "doc": "One parameter with the interval the data allow it. [value] is missing when\nthe data do not pin it down, and so is an end that goes on for ever. An end\nthat is one of the bounds given to the fit is that bound.",
+      "doctests": [],
+      "file": "fit.mt",
+      "line": 26
+    },
+    {
+      "name": "Fit",
+      "kind": "type",
+      "signature": "type Fit[P] = {params: P?, estimates: Estimate[], converged: bool, trouble: str[], reached: P, residuals: Column[num], autocorrelation: num?, spread: num?, log_likelihood: num, count: num, fitted: num, cost: num, _made: Fitting}",
+      "doc": "A fit. [params] is missing unless the fit converged and every parameter is\npinned down, and [trouble] says what went wrong. [reached] is where the\nsearch stopped, which is an estimate only when [params] is there.\n\n[spread] is the standard deviation of the residuals, or how many times the\nstated errors they are when those were given. [autocorrelation] is how alike\neach residual is to the one before. Far from 0, in rows that follow each other,\nit says that the model misses something and the intervals are too narrow. A\nlikelihood fit has none of these. [fitted] counts what was\nestimated, the spread included.",
+      "doctests": [],
+      "file": "fit.mt",
+      "line": 44
+    },
+    {
+      "name": "curve",
+      "kind": "fn",
+      "signature": "fn curve[P, X, Y, L, H](model: fn(P, X) -> num[Y], x: X[], y: num[Y][], start: P, sd: num[Y][]? = missing, low: L? = missing, high: H? = missing, level: num = 0.95, tries: num = 5, most: num = 1000) -> Fit[P]",
+      "doc": "Fits a curve by least squares. The model gives y for one x.\n\n[low] and [high] bound the parameters, as records that may leave some out or\nas one number for all. [sd] is the known error of each y, without which the\nerrors are taken as equal and estimated from the residuals. The search starts\nfrom [tries] places, the first being [start], and keeps the best end, since a\nmodel may have more than one valley.\n\nThe intervals come from profile likelihoods, so they need not be symmetric.",
+      "doctests": [],
+      "file": "fit.mt",
+      "line": 73
+    },
+    {
+      "name": "series",
+      "kind": "fn",
+      "signature": "fn series[P, Y, L, H](model: fn(P) -> num[Y][], y: num[Y][], start: P, sd: num[Y][]? = missing, low: L? = missing, high: H? = missing, level: num = 0.95, tries: num = 5, most: num = 1000) -> Fit[P]",
+      "doc": "As [curve], for a model that gives every y at once. A differential equation\nis solved once for all its times this way.",
+      "doctests": [],
+      "file": "fit.mt",
+      "line": 82
+    },
+    {
+      "name": "likelihood",
+      "kind": "fn",
+      "signature": "fn likelihood[P, Y, L, H](model: fn(P) -> Dist[Y][], seen: Y[], start: P, low: L? = missing, high: H? = missing, level: num = 0.95, tries: num = 5, most: num = 1000) -> Fit[P]",
+      "doc": "Fits by maximum likelihood. The model gives a distribution for each thing\nseen, such as `gauss(m, s)` or `infer.poisson(m)`, and one of its parameters\nmay be the size of the noise.",
+      "doctests": [],
+      "file": "fit.mt",
+      "line": 89
+    },
+    {
+      "name": "trusted",
+      "kind": "fn",
+      "signature": "fn trusted[P](f: Fit[P]) -> P",
+      "doc": "The parameters, or a stop with the reason there are none to trust.",
+      "doctests": [],
+      "file": "fit.mt",
+      "line": 94
+    },
+    {
+      "name": "estimate",
+      "kind": "fn",
+      "signature": "fn estimate[P](f: Fit[P], name: str) -> Estimate",
+      "doc": "The estimate of one parameter by name.",
+      "doctests": [],
+      "file": "fit.mt",
+      "line": 103
+    },
+    {
+      "name": "Profile",
+      "kind": "type",
+      "signature": "type Profile = {name: str, at: num[], rise: num[]}",
+      "doc": "How much worse the fit gets as one parameter is moved and the others make\nup for it as well as they can. A [rise] of 1 is where the interval ends. A\ncurve that never gets there belongs to a parameter the data do not pin down.",
+      "doctests": [],
+      "file": "fit.mt",
+      "line": 116
+    },
+    {
+      "name": "profile",
+      "kind": "fn",
+      "signature": "fn profile[P](f: Fit[P], name: str, points: num = 41) -> Profile",
+      "doc": "The profile of one parameter, to plot or to read.",
+      "doctests": [],
+      "file": "fit.mt",
+      "line": 125
+    },
+    {
+      "name": "aicc",
+      "kind": "fn",
+      "signature": "fn aicc[P](f: Fit[P]) -> num",
+      "doc": "Akaike's criterion, corrected for a small sample. Lower is better, and only\nfits to the same data compare.",
+      "doctests": [],
+      "file": "fit.mt",
+      "line": 129
+    },
+    {
+      "name": "Rival",
+      "kind": "type",
+      "signature": "type Rival = {name: str, aicc: num, behind: num, weight: num}",
+      "doc": "One mechanism among rivals. [behind] is how far its AICc is above the best,\nand [weight] the share of the evidence it holds if one of them is right.",
+      "doctests": [],
+      "file": "fit.mt",
+      "line": 139
+    },
+    {
+      "name": "compare",
+      "kind": "fn",
+      "signature": "fn compare(scores: Map[str, num]) -> Rival[]",
+      "doc": "Weighs fits to the same data against each other, best first. Give the\n[aicc] of each by name, as `{michaelis: fit.aicc(a), hill: fit.aicc(b)}`. A\nweight says nothing about whether any of them is right, so look at the\nresiduals too.",
+      "doctests": [],
+      "file": "fit.mt",
+      "line": 150
+    },
+    {
+      "name": "earns_its_place",
+      "kind": "fn",
+      "signature": "fn earns_its_place[P, Q](large: Fit[P], small: Fit[Q]) -> num",
+      "doc": "The p-value for a larger model over a smaller one that it contains. Small\nmeans that the extra parameters earn their place. Least squares with an\nunknown spread takes an F test, and anything else a likelihood ratio.",
+      "doctests": [],
+      "file": "fit.mt",
+      "line": 171
+    }
+  ],
+  "uses": [
+    "math"
+  ],
+  "native": true
+}

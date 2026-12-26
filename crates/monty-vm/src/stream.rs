@@ -5,6 +5,7 @@ use crate::machine::{check_interrupt, Machine};
 use crate::methods::{truth, whole};
 use crate::native::Host;
 use crate::service::Context;
+use crate::trace::untraceable;
 use crate::value::{Object, Shape};
 use crate::{sym, Error, Result, Value};
 use std::any::Any;
@@ -73,6 +74,9 @@ pub fn pause(seconds: f64) -> Result<()> {
 
 impl Machine {
     pub(crate) fn pull(&mut self, s: &Stream) -> Result<Option<Value>> {
+        if self.tracing.is_some() {
+            return untraceable();
+        }
         let state = s.state.replace(State::Running);
         // An error leaves the stream finished.
         let (next, got) = match state {

@@ -6695,6 +6695,7 @@ let t: Table[B] = Table([{x: 1, tag: "a"}])
 let xs: num[] = t.x
 %%
 error (line 3, col 19): let xs wants num[], got Column[num]
+  try: t.x.list()
 %%%%
 type B = {x: num, tag: str}
 let t: Table[B] = Table([{x: 1, tag: "a"}])

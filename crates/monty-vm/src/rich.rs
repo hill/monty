@@ -217,6 +217,17 @@ impl Machine {
 
     fn rich(&mut self, v: &Value, depth: usize) -> Option<Rich> {
         match v {
+            Value::Dist(d) if depth < DEEP => match self.dist_parts(d) {
+                Some(parts) => {
+                    let named = parts.into_iter().take(ITEMS).enumerate();
+                    let shown = named.map(|(i, (name, part))| {
+                        let name = name.unwrap_or_else(|| i.to_string());
+                        (name, self.shown_at(&Value::Dist(Rc::new(part)), depth + 1))
+                    });
+                    Some(Rich::Fields(shown.collect()))
+                }
+                None => self.rich_dist(d, None).map(Rich::Dist),
+            },
             Value::Dist(d) => self.rich_dist(d, None).map(Rich::Dist),
             Value::Table(t) => {
                 let t = t.borrow();
@@ -264,8 +275,13 @@ impl Machine {
         if values.is_empty() || depth > 0 && !self.wide(&Value::Record(r.clone())) {
             return None;
         }
+        let kept = |v: &Value| if let Value::Object(o) = v { o.rich_holder(r) } else { None };
+        if let Some(rich) = values.iter().find_map(kept) {
+            return Some(rich);
+        }
+        // What starts with an underscore is the package's own business.
         let names = r.shape.names.iter().map(|n| n.to_string());
-        Some(Rich::Fields(names.zip(&values).map(|(n, v)| (n, self.shown_at(v, depth + 1))).collect()))
+        Some(Rich::Fields(names.zip(&values).filter(|(n, _)| !n.starts_with('_')).map(|(n, v)| (n, self.shown_at(v, depth + 1))).collect()))
     }
 
     fn list(&mut self, items: &[Value], depth: usize) -> Option<Rich> {

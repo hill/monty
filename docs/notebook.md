@@ -98,6 +98,7 @@ Every value has the text that `print` would give. Some have more.
 | `Table`, `Column`, a list of alike records | A table with numbers lined up, up to 200 rows and a count of the rest |
 | A chart from `plot` | The chart, in the page's light or dark colours |
 | A fitted model or test from `stats` | Its fields as a table, with its terms as a table inside |
+| A fit from `fit`, a posterior from `infer` | What went wrong first, then a table of the parameters |
 | `Image`, a list of them | The picture, or a gallery |
 | Regions of one picture | The whole picture with a box, label and evidence for each |
 | Audio, video | A player |

@@ -392,6 +392,7 @@ fn a_column_takes_one_plain_value_and_a_filter_does_not_take_a_column() {
     for (call, hint) in [
         ("t.filter(t.x > 1)", "t[t.x > 1] keeps the rows where a column says so"),
         ("t[\"x\"]", "t.x"),
+        ("let xs: num[] = t.x", "t.x.list()"),
         ("t.sort(\"x\")", "t.sort(by: fn(r) => r.x, desc: true)"),
         ("[1] * 2", "Column(xs) * ... works on every element, and .list() turns it back"),
         ("1 < 2 < 3", "a < b and b < c"),

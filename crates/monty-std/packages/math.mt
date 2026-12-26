@@ -48,6 +48,24 @@ native fn atan[X: numeric](x: X) -> X
 ## Two arguments rather than a ratio, so the quadrant is known.
 native fn atan2[X: numeric](y: X, x: X) -> X
 
+## The hyperbolic sine.
+native fn sinh[X: numeric](x: X) -> X
+
+## The hyperbolic cosine.
+native fn cosh[X: numeric](x: X) -> X
+
+## The hyperbolic tangent, between -1 and 1.
+native fn tanh[X: numeric](x: X) -> X
+
+## The x whose [sinh] is this.
+native fn asinh[X: numeric](x: X) -> X
+
+## The x of 0 or more whose [cosh] is this, for a value of 1 or more.
+native fn acosh[X: numeric](x: X) -> X
+
+## The x whose [tanh] is this, for a value between -1 and 1.
+native fn atanh[X: numeric](x: X) -> X
+
 ## The gamma function, which is `factorial(x - 1)` at a whole x. Zero and the
 ## negative whole numbers stop the program.
 native fn gamma[X: numeric](x: X) -> X
@@ -86,6 +104,9 @@ let tau = 6.283185307179586
 
 ## The base of the natural logarithm.
 let e = 2.718281828459045
+
+## More than any number, for a range with no end or a least value so far.
+let inf = 1e999
 
 ## The cube root, defined for a negative x as well, since a real cube has
 ## a real root.
@@ -126,6 +147,29 @@ test "the trigonometry closes the circle" {
   assert atan2(1, 1) near pi / 4
   assert degrees(radians(90)) near 90
   assert hypot(3, 4) near 5
+}
+
+test "the hyperbolic functions match their tables" {
+  # Python's math module.
+  assert sinh(1.5) near 2.1292794550948173 within 1e-14
+  assert cosh(1.5) near 2.352409615243247 within 1e-14
+  assert tanh(0.5) near 0.46211715726000974 within 1e-15
+  assert asinh(-2) near -1.4436354751788103 within 1e-14
+  assert acosh(3) near 1.762747174039086 within 1e-14
+  assert atanh(0.5) near 0.5493061443340549 within 1e-15
+  assert asinh(1e-9) near 1e-9 within 1e-24
+  assert fails {
+    acosh(0.5)
+  }
+  assert fails {
+    atanh(1)
+  }
+}
+
+test "inf is beyond every number" {
+  assert inf > 1e308
+  assert -inf < -1e308
+  assert inf == inf + 1
 }
 
 test "a log undoes an exp" {

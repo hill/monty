@@ -35,6 +35,19 @@ test("a refusal carries its place and its hint", () => {
   expect(errors[0].hint).toContain("@ 0.9");
 });
 
+test("a posterior needs no threads", () => {
+  const m = start();
+  const { errors, text } = m.enter(`use "infer"
+type P = {mu: num}
+let y = [1, 2, 4, 3]
+let priors: Dist[P] = {mu: gauss(0, 10)}
+let found = infer.posterior(priors, fn(p: P) => y.map(fn(v) => gauss(p.mu, 1)), y)
+let c = infer.trusted(found)
+abs(mean(c.mu) - 10 / 4.01) < 0.05 and abs(sd(c.mu) - 0.499) < 0.05`);
+  expect(errors).toBeUndefined();
+  expect(text).toBe("true");
+});
+
 test("names last between entries, and an error leaves them", () => {
   const m = start();
   m.enter("let a = 2");

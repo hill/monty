@@ -1684,9 +1684,13 @@ impl<'a> Compiler<'a> {
             ExprKind::Record(items) => match self.checked.built.get(&e.id) {
                 None => self.record(items, &[], d, line)?,
                 Some(Built::Filled(fields)) => self.record(items, fields, d, line)?,
-                Some(Built::Map) => {
+                Some(made @ (Built::Map | Built::Joint)) => {
                     let s = self.window(d, 2)?;
-                    let k = self.constant(builtins::value("Map").expect("Map is a builtin"));
+                    let maker = match made {
+                        Built::Joint => Value::Builtin(&builtins::JOINT),
+                        _ => builtins::value("Map").expect("Map is a builtin"),
+                    };
+                    let k = self.constant(maker);
                     self.emit(Op::Const { d: s, k });
                     self.record(items, &[], s + 1, line)?;
                     self.emit(Op::Call { s, n: 1 });

@@ -39,6 +39,7 @@ impl Machine {
     fn spell(&mut self, v: &Value, out: &mut String) {
         match v {
             Value::Nil | Value::Unset => out.push_str("()"),
+            Value::Sym(_) => crate::trace::spoil(),
             Value::Missing => out.push_str("missing"),
             Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
             Value::Num(n) => out.push_str(&text::number(*n)),

@@ -881,7 +881,7 @@ fn examples(card: &str) -> String {
 #[test]
 fn every_example_in_the_guide_works() {
     let topics = run(&["guide"]).out;
-    let want = "types tables units uncertainty services derives testing stats bio imaging http sqlite";
+    let want = "types tables units uncertainty services derives testing stats solve fit infer cause bio imaging http sqlite";
     assert_eq!(topics.split_whitespace().collect::<Vec<_>>().join(" "), want);
     for topic in topics.lines() {
         let card = run(&["guide", topic]);
