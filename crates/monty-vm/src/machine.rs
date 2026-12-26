@@ -1467,6 +1467,14 @@ impl Machine {
             if let Some(part) = self.stretch(v, start, stop)? {
                 return Ok(part);
             }
+            if let Value::Object(o) = v {
+                if let Some(len) = o.places() {
+                    let (a, b) = self.cut(start, stop, len)?;
+                    if let Some(part) = o.part(a, b) {
+                        return Ok(part);
+                    }
+                }
+            }
             let shown = self.pretty(v);
             return err(format!("cannot slice {shown}"));
         }

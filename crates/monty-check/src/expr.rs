@@ -711,13 +711,16 @@ impl Checker {
                 if &**n == "Audio" { ot } else { opaque("Video") }
             }
             _ => {
-                let shown = self.pretty(&ot);
-                let message = format!("cannot slice {shown}");
-                if self.package_method(node, &ot, "slice").is_none() {
-                    return self.error(node, message);
+                // A native type whose package can slice it takes the notation.
+                let method = self.package_method(node, &ot, "slice");
+                if let (Type::Opaque(_), Some(_)) = (&*ot, method) {
+                    for b in bounds.into_iter().flatten() {
+                        self.wants(b, &num(), "slice bound");
+                    }
+                    return ot;
                 }
-                let of = if let ExprKind::Name(n) = &obj.kind { n } else { "x" };
-                self.error_try(node, message, format!("{of}.slice(start, end)"))
+                let shown = self.pretty(&ot);
+                self.error(node, format!("cannot slice {shown}"))
             }
         }
     }
