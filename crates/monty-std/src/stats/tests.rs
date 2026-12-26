@@ -345,7 +345,7 @@ fn least_squares_matches_statsmodels() {
         &[("x1", &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]), ("x2", &[1.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0])],
         true,
     );
-    let m = ols(&y, &x, 0.95).unwrap();
+    let m = ols(&y, &x, 0, 0.95).unwrap();
     all_near(&estimates(&m.terms), &[-0.025, 2.0, 0.1], 1e-10);
     all_near(&errors(&m.terms), &[0.16666917668792602, 0.02904089347757566, 0.13308209261013984], 1e-10);
     near(m.terms[1].p, 1.2224276537928965e-08, 1e-9);
@@ -353,6 +353,22 @@ fn least_squares_matches_statsmodels() {
     all_near(&[m.r_squared, m.adjusted, m.f.unwrap().0, m.f.unwrap().1, m.log_likelihood, m.sigma],
         &[0.9989570606990673, 0.9985398849786943, 2394.571428571444, 3.512752754956653e-08, 3.9381351213164795, 0.18708286933869647], 1e-9);
     near(m.aic, 0.12372975736704106, 1e-8);
+}
+
+/// statsmodels' `get_robustcov_results('HAC', maxlags=2, use_correction=True,
+/// use_t=True)`, on the data above.
+#[test]
+fn related_errors_match_statsmodels() {
+    let y = [2.1, 3.9, 6.2, 7.8, 10.1, 12.2, 13.8, 16.1];
+    let x = design(
+        &[("x1", &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]), ("x2", &[1.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0])],
+        true,
+    );
+    let m = ols(&y, &x, 2, 0.95).unwrap();
+    all_near(&estimates(&m.terms), &[-0.025, 2.0, 0.1], 1e-10);
+    all_near(&errors(&m.terms), &[0.12017709932031191, 0.015366366642335845, 0.14499271267078492], 1e-10);
+    all_near(&[m.f.unwrap().0, m.f.unwrap().1, m.autocorrelation], &[14104.197918197859, 4.1810619802907075e-10, -0.6178571428571483], 1e-9);
+    assert!(ols(&y, &x, 8, 0.95).is_err_and(|e| e.message.contains("8 lags")));
 }
 
 /// NIST StRD, the Longley data, whose predictors are nearly collinear.
@@ -373,7 +389,7 @@ fn least_squares_holds_the_longley_digits() {
         ("year", &[1947.0, 1948.0, 1949.0, 1950.0, 1951.0, 1952.0, 1953.0, 1954.0, 1955.0, 1956.0, 1957.0, 1958.0, 1959.0,
             1960.0, 1961.0, 1962.0]),
     ], true);
-    let m = ols(&y, &x, 0.95).unwrap();
+    let m = ols(&y, &x, 0, 0.95).unwrap();
     all_near(&estimates(&m.terms),
         &[-3482258.63459582, 15.0618722713733, -0.358191792925910e-1, -2.02022980381683, -1.03322686717359,
           -0.511041056535807e-1, 1829.15146461355], 1e-7);
@@ -428,8 +444,8 @@ fn models_without_an_answer_are_refused() {
     let message = |r: Result<()>| r.unwrap_err().message;
     let y = [1.0, 3.0, 2.0, 5.0, 4.0, 6.0];
     let both = design(&[("a", &line), ("b", &twice)], true);
-    assert!(message(ols(&y, &both, 0.95).map(|_| ())).contains("'b'"));
-    assert!(message(ols(&twice, &design(&[("a", &line)], true), 0.95).map(|_| ())).contains("exactly"));
+    assert!(message(ols(&y, &both, 0, 0.95).map(|_| ())).contains("'b'"));
+    assert!(message(ols(&twice, &design(&[("a", &line)], true), 0, 0.95).map(|_| ())).contains("exactly"));
     let split = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
     let m = glm(&split, &design(&[("a", &line)], true), &[0.0; 6], Family::Binomial, 0.95);
     assert!(message(m.map(|_| ())).contains("separate"));
@@ -605,12 +621,12 @@ fn a_model_labels_its_predictors() {
         vec![Value::nums(vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]), words(&["wt", "ko", "wt", "ko", "wt", "ko"])],
     );
     let y = Value::nums(vec![1.0, 2.5, 3.1, 4.4, 4.9, 6.2]);
-    let m = call("ols", &[y.clone(), x, Value::list(vec![]), Value::Bool(true), Value::Num(0.95)]).unwrap();
+    let m = call("ols", &[y.clone(), x, Value::list(vec![]), Value::Bool(true), Value::Num(0.0), Value::Num(0.95)]).unwrap();
     let names: Vec<String> =
         field(&m, "terms").to_values().unwrap().iter().map(|t| field(t, "name").as_str().unwrap().to_string()).collect();
     assert_eq!(names, ["intercept", "dose", "strain[wt]"]);
     let short = record(&["dose"], vec![Value::nums(vec![1.0])]);
-    let error = call("ols", &[y, short, Value::list(vec![]), Value::Bool(true), Value::Num(0.95)]).err().unwrap();
+    let error = call("ols", &[y, short, Value::list(vec![]), Value::Bool(true), Value::Num(0.0), Value::Num(0.95)]).err().unwrap();
     assert!(error.message.contains("'dose'"));
 }
 
@@ -628,7 +644,7 @@ fn predictions_match_statsmodels() {
         call("predict", &[m.clone(), x, exposure, Value::Bool(single), level()])
     };
     let x = record(&["dose", "strain"], vec![nums(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]), words(&["wt", "ko", "wt", "ko", "wt", "ko"])]);
-    let m = call("ols", &[nums(&[1.0, 2.5, 3.1, 4.4, 4.9, 6.2]), x, none(), Value::Bool(true), level()]).unwrap();
+    let m = call("ols", &[nums(&[1.0, 2.5, 3.1, 4.4, 4.9, 6.2]), x, none(), Value::Bool(true), Value::Num(0.0), level()]).unwrap();
     let new = |strains: &[&str]| record(&["strain", "dose"], vec![words(strains), nums(&[7.0, 2.5])]);
     let mean = predict(&m, new(&["wt", "ko"]), none(), false).unwrap();
     all_near(&all_of(&mean, 0), &[6.800000000000005, 6.453539129699975, 7.146460870300035], 1e-10);

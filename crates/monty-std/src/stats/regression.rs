@@ -97,6 +97,8 @@ pub struct Linear {
     pub sigma: f64,
     pub r_squared: f64,
     pub adjusted: f64,
+    /// Between each residual and the one before it.
+    pub autocorrelation: f64,
     pub f: Option<(f64, f64)>,
     pub log_likelihood: f64,
     pub aic: f64,
@@ -104,7 +106,47 @@ pub struct Linear {
     pub residuals: Vec<f64>,
 }
 
-pub fn ols(y: &[f64], design: &Design, level: f64) -> Result<Linear> {
+/// How alike a series is to itself `lag` steps later.
+pub fn autocorrelation(xs: &[f64], lag: usize) -> f64 {
+    let m = mean(xs);
+    let all: f64 = xs.iter().map(|x| (x - m).powi(2)).sum();
+    xs.iter().zip(&xs[lag..]).map(|(a, b)| (a - m) * (b - m)).sum::<f64>() / all
+}
+
+/// Newey and West's covariance. Neighbours up to `lags` rows apart may share
+/// their errors, and count for less the further apart they are.
+fn newey_west(design: &Design, residuals: &[f64], unscaled: &[Vec<f64>], lags: usize) -> Vec<Vec<f64>> {
+    let (n, p) = (residuals.len(), design.names.len());
+    let scores = Mat::from_fn(n, p, |i, j| design.x[(i, j)] * residuals[i]);
+    let mut middle = scores.transpose() * &scores;
+    for lag in 1..=lags {
+        let weight = 1.0 - lag as f64 / (lags as f64 + 1.0);
+        let apart = scores.subrows(lag, n - lag).transpose() * scores.subrows(0, n - lag);
+        for i in 0..p {
+            for j in 0..p {
+                middle[(i, j)] += weight * (apart[(i, j)] + apart[(j, i)]);
+            }
+        }
+    }
+    let bread = Mat::from_fn(p, p, |i, j| unscaled[i][j]);
+    let small = n as f64 / (n - p) as f64;
+    let out = &bread * middle * &bread;
+    (0..p).map(|i| (0..p).map(|j| small * out[(i, j)]).collect()).collect()
+}
+
+/// The F that tests whether every slope is 0, for errors that are not the
+/// usual ones.
+fn wald(beta: &[f64], covariance: &[Vec<f64>], skip: usize) -> Result<f64> {
+    let slopes = &beta[skip..];
+    let part: Vec<Vec<f64>> = covariance[skip..].iter().map(|r| r[skip..].to_vec()).collect();
+    match solve_definite(&part, slopes) {
+        Some((x, _)) => Ok(x.iter().zip(slopes).map(|(a, b)| a * b).sum::<f64>() / slopes.len() as f64),
+        None => fail("these lags leave too little to judge the errors by, so use fewer"),
+    }
+}
+
+/// `lags` above 0 lets the errors of rows that far apart be related.
+pub fn ols(y: &[f64], design: &Design, lags: usize, level: f64) -> Result<Linear> {
     let (n, p) = (y.len() as f64, design.names.len() as f64);
     let df = n - p;
     if df < 1.0 {
@@ -124,14 +166,25 @@ pub fn ols(y: &[f64], design: &Design, level: f64) -> Result<Linear> {
     if rss <= total * 1e-28 {
         return fail("the predictors fit the outcome exactly, which leaves no spread to judge them by");
     }
+    if lags >= y.len() {
+        return fail(format!("{lags} lags need more than {lags} rows, and there are {n}"));
+    }
     let noise = rss / df;
-    let covariance: Vec<Vec<f64>> = unscaled.iter().map(|r| r.iter().map(|v| v * noise).collect()).collect();
+    let covariance: Vec<Vec<f64>> = if lags > 0 {
+        newey_west(design, &residuals, &unscaled, lags)
+    } else {
+        unscaled.iter().map(|r| r.iter().map(|v| v * noise).collect()).collect()
+    };
     let used = if design.has_intercept() { p - 1.0 } else { p };
     let r_squared = 1.0 - rss / total;
-    let f = (used > 0.0).then(|| {
-        let f = (total - rss) / used / noise;
-        (f, dist::f(f, used, df).1)
-    });
+    let f = if used == 0.0 {
+        None
+    } else if lags > 0 {
+        Some(wald(&beta, &covariance, usize::from(design.has_intercept()))?)
+    } else {
+        Some((total - rss) / used / noise)
+    };
+    let f = f.map(|f| (f, dist::f(f, used, df).1));
     let log_likelihood = -n / 2.0 * ((2.0 * std::f64::consts::PI * rss / n).ln() + 1.0);
     Ok(Linear {
         terms: terms(&design.names, &beta, &covariance, Some(df), level),
@@ -141,6 +194,7 @@ pub fn ols(y: &[f64], design: &Design, level: f64) -> Result<Linear> {
         sigma: noise.sqrt(),
         r_squared,
         adjusted: 1.0 - (1.0 - r_squared) * (n - p + used) / df,
+        autocorrelation: autocorrelation(&residuals, 1),
         f,
         log_likelihood,
         // The error variance is a parameter too.

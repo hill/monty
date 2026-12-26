@@ -27,13 +27,30 @@ A model takes the outcome and a record or table of columns. A column of text bec
 ```monty
 test "a line through some points" {
   let doses = Table([{dose: 1, y: 2.1}, {dose: 2, y: 3.9}, {dose: 3, y: 6.2}, {dose: 4, y: 7.8}])
-  let model = stats.ols(doses.y.list(), {dose: doses.dose.list()})
+  let model = stats.ols("y", doses)
   let slope = stats.term(model.terms, "dose")
   assert slope.estimate near 1.94
   assert slope.low < 2 and 2 < slope.high
   assert model.r_squared > 0.99
 }
 ```
+
+Rows that follow each other in time resemble each other, and the usual errors are then too small. `model.autocorrelation` far from 0 says so, and `lags` allows for it.
+
+```monty
+use "math"
+
+test "a series needs lags" {
+  let day = Column(range(200))
+  let y = day * 0.01 + math.sin(day / 9)
+  let naive = stats.ols(y, {day: day})
+  let careful = stats.ols(y, {day: day}, lags: 20)
+  assert naive.autocorrelation > 0.9
+  assert stats.term(careful.terms, "day").se > stats.term(naive.terms, "day").se
+}
+```
+
+An interval from `predict` trusts the shape of the model. Hold back the last rows and count how many it catches before believing it further out.
 
 Many tests at once need a correction.
 
