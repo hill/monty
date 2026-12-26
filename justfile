@@ -15,7 +15,7 @@ install:
 
 # The crates, the packages' own tests, the programs and the demos, side by side.
 # The grammar comes last, since cargo and tree-sitter both want every core.
-test: build
+test: build rust-demo
     #!/usr/bin/env bash
     set -uo pipefail
     monty=$PWD/target/release/monty
