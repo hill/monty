@@ -623,6 +623,11 @@ impl Machine {
                 set!($d, v)
             }};
         }
+        macro_rules! short_jump {
+            ($to:expr) => {
+                pc = if $to == FAR { p!().far[&(pc as u32 - 1)] as usize } else { $to as usize }
+            };
+        }
         macro_rules! jump_unless {
             ($op:expr, $a:expr, $b:expr, $to:expr, |$x:ident, $y:ident| $e:expr) => {{
                 let holds = match ($a, $b) {
@@ -630,7 +635,7 @@ impl Machine {
                     (a, b) => slow!(self.test($op, a, b)),
                 };
                 if !holds {
-                    pc = $to as usize;
+                    short_jump!($to);
                 }
             }};
         }
@@ -1037,10 +1042,25 @@ impl Machine {
                     if let Some(v) = slow!(self.iterable(r!(s))) {
                         set!(s, v);
                     }
-                    set!(s + 1, Value::Num(0.0))
+                    // The body may push to what it walks. The loop covers what
+                    // was there when it began, as a method does.
+                    let end = match r!(s) {
+                        Value::List(l) => l.borrow().len() as f64,
+                        Value::Table(t) => t.borrow().len() as f64,
+                        _ => f64::INFINITY,
+                    };
+                    set!(s + 1, Value::Num(0.0));
+                    set!(s + 2, Value::Num(end))
                 }
                 Op::Next { s, d, to } => {
-                    let Value::Num(n) = *r!(s + 1) else { unreachable!("Iter left a position here") };
+                    let (Value::Num(n), Value::Num(end)) = (r!(s + 1), r!(s + 2)) else {
+                        unreachable!("Iter left a position and an end here")
+                    };
+                    let (n, end) = (*n, *end);
+                    if n >= end {
+                        short_jump!(to);
+                        continue;
+                    }
                     let i = n as usize;
                     let v = match r!(s) {
                         Value::List(l) => match &*l.borrow() {
@@ -1060,7 +1080,7 @@ impl Machine {
                             set!(s + 1, Value::Num(n + 1.0));
                             set!(d, v)
                         }
-                        None => pc = to as usize,
+                        None => short_jump!(to),
                     }
                 }
                 Op::RangeIter { s, n } => {
@@ -1079,7 +1099,7 @@ impl Machine {
                         set!(s, Value::Num(at + step));
                         set!(d, Value::Num(at))
                     } else {
-                        pc = to as usize;
+                        short_jump!(to);
                     }
                 }
 

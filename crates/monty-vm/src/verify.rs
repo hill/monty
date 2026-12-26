@@ -5,7 +5,7 @@
 //! read. A debug build looks at every operand once instead, as each function
 //! is finished.
 
-use crate::code::{Capture, Op, Proto};
+use crate::code::{Capture, Op, Proto, FAR};
 use Use::*;
 
 /// What one operand has to lie within.
@@ -163,6 +163,7 @@ pub fn verify(p: &Proto) {
             let fits = match u {
                 Regs(r, n) => usize::from(r) + n <= regs,
                 Const(k) => (k as usize) < p.consts.len(),
+                To(to) if to == u32::from(FAR) => p.far.get(&(at as u32)).is_some_and(|to| (*to as usize) < p.code.len()),
                 To(to) => (to as usize) < p.code.len(),
                 Side(i, len) => usize::from(i) < len,
             };

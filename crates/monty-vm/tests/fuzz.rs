@@ -1008,13 +1008,12 @@ impl Interp<'_> {
             }
             S::Each(n, xs, body) => {
                 let xs = self.e(xs)?.list();
-                let mut i = 0;
-                loop {
+                let end = xs.borrow().len();
+                for i in 0..end {
                     let Some(x) = xs.borrow().get(i).copied() else { break };
                     if !self.round(vec![(n, V::Num(x))], body)? {
                         break;
                     }
-                    i += 1;
                 }
             }
             S::Gen(_, n, m, body) => {

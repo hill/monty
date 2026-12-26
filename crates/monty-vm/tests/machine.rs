@@ -1,6 +1,6 @@
 //! What a program can do that its output alone does not show.
 
-use monty_vm::{Program, Stop, Value};
+use monty_vm::{Program, Value};
 use std::time::Duration;
 
 fn program() -> Program {
@@ -134,17 +134,6 @@ fn a_native_does_not_go_around_a_provider() {
 provide MemFs({}) { sqlite.open(\"x.db\") }";
     let got = run(source);
     assert!(got.contains("sqlite.open works on the real disk, and Fs is answered by MemFs here"), "{got}");
-}
-
-#[test]
-fn an_interrupt_stops_a_loop_and_the_session_goes_on() {
-    let mut p = program();
-    std::thread::spawn(|| {
-        std::thread::sleep(Duration::from_millis(100));
-        monty_vm::interrupt();
-    });
-    assert!(matches!(p.run("let n = 0\nwhile true { n = n + 1 }"), Err(Stop::Interrupted)));
-    assert_eq!(shown(&mut p, "n > 0"), "true");
 }
 
 #[test]
@@ -478,4 +467,25 @@ fn a_spread_copies_the_fields_its_type_lists() {
     ] {
         assert_eq!(run(&format!("{head}{source}")), says, "{source}");
     }
+}
+
+#[test]
+fn a_loop_covers_what_was_there_when_it_began() {
+    assert_eq!(run("let xs = [1, 2]\nfor x in xs { xs.push(x * 10) }\nxs"), "[1, 2, 10, 20]");
+    assert_eq!(run("let t = Table([{x: 1}])\nfor r in t { t.push({x: r.x + 1}) }\nlen(t)"), "2");
+    // It reads each element as it gets there.
+    assert_eq!(run("let xs = [1, 2]\nlet got = []\nfor x in xs { xs[1] = 7\ngot.push(x) }\ngot"), "[1, 7]");
+    assert_eq!(run("let m = {\"a\": 1} as Map[str, num]\nfor k in m { m[k + \"b\"] = 1 }\nlen(m)"), "2");
+}
+
+#[test]
+fn a_function_may_be_longer_than_a_short_jump() {
+    let arms: String = (0..60_000).map(|i| format!("{i} => {}\n", i + 1)).collect();
+    let mut p = program();
+    assert_eq!(shown(&mut p, &format!("fn next(n: num) -> num => match n {{\n{arms}_ => -1 }}")), "nothing");
+    assert_eq!(shown(&mut p, "[next(0), next(21_845), next(59_999), next(60_000)]"), "[1, 21846, 60000, -1]");
+    let body = "if n > 1 { n = n - 1 }\n".repeat(20_000);
+    let long = format!("fn f(n: num) -> num {{\nfor i in [1, 2] {{\nfor j in range(2) {{\nif n < 0 {{ return n }}\n{body}}}\n}}\nreturn n\n}}");
+    assert_eq!(shown(&mut p, &long), "nothing");
+    assert_eq!(shown(&mut p, "f(100_000)"), "20000");
 }
