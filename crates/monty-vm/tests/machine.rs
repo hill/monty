@@ -591,3 +591,11 @@ fn a_sort_by_a_truth_value_puts_false_first_and_keeps_the_rest_in_order() {
     assert_eq!(run("[5, 1, 4, 2].sort(by: fn(x) => (x > 3, x))"), "[1, 2, 4, 5]");
     assert_eq!(run("Table({x: [3, 1, 2]}).sort(by: fn(r) => r.x > 2).x.list()"), "[1, 2, 3]");
 }
+
+#[test]
+fn a_table_written_with_a_gap_keeps_it() {
+    let t = "let t = Table([{x: 1, k: \"a\"}, {x: missing, k: \"b\"}, {x: 5, k: \"c\"}])\n";
+    assert_eq!(run(&format!("{t}t.x.list()")), "[1, missing, 5]");
+    assert_eq!(run(&format!("{t}t[t.x != missing].x.mean()")), "3");
+    assert_eq!(run(&format!("{t}t.map(fn(r) => r.x ?? 0).list()")), "[1, 0, 5]");
+}

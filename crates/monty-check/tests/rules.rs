@@ -360,7 +360,7 @@ fn a_near_miss_shows_the_call_that_works() {
     ] {
         assert_eq!(only(&source), (message.into(), hint.into()), "{source}");
     }
-    for source in ["\"\"\"a\"\"\"", "let s = 'a'"] {
+    for source in ["let s = `a`", "let s = 'a'"] {
         assert!(monty_derive::parse(source).expect_err(source).hint.is_some(), "{source}");
     }
 }
@@ -407,4 +407,16 @@ fn a_sort_key_can_be_a_truth_value_and_a_comparison_cannot() {
     passes("let xs: num[] = [3, 1].sort(by: fn(x) => x > 2)\nlet ys: num[] = [3, 1].sort(by: fn(x) => (x > 2, x), desc: true)");
     assert_eq!(errors("[1].min_by(fn(x) => x > 2)"), ["min_by's key returns bool, which has no order"]);
     assert_eq!(errors("true < false").len(), 1);
+}
+
+#[test]
+fn a_gap_in_one_row_is_a_gap_the_column_may_have() {
+    passes("let t: Table[{x: num?, k: str}] = Table([{x: 1, k: \"a\"}, {x: missing, k: \"b\"}])");
+    passes("let t = Table([{x: missing, k: \"a\"}, {x: 2, k: \"b\"}, {x: 3, k: \"c\"}])\nlet a: Table[{x: num?, k: str}] = t");
+    passes("let rows: {x: num?}[] = [{x: 1}, {x: missing}]\nrows[0].x = missing");
+    passes("let t: Table[{x: num[m]?}] = Table([{x: 1}, {x: missing}])");
+    assert_eq!(errors("let t = Table([{x: 1}, {x: missing}])\nt.x.mean()").len(), 1);
+    assert_eq!(errors("Table([{x: 1}, {x: missing}, {x: \"a\"}])"), ["list elements must share a type, got {x: str?} in a list[{x: num?}]"]);
+    // The list could otherwise put a gap in r, which has none.
+    assert_eq!(errors("let r = {x: 1}\nlet rows = [r, {x: missing}]").len(), 1);
 }

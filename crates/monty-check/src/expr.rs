@@ -356,6 +356,7 @@ impl Checker {
                 self.given_away(item).unwrap_or(t)
             })
             .collect();
+        let types = if matches!(*self.resolve(&wanted), Type::Var(_)) { self.with_gaps(items, types) } else { types };
         // Items short of what is wanted may still be literals that fit it,
         // which whoever wants the list judges one by one.
         let fits = types.iter().all(|t| self.w.subst.assignable(t, &wanted));
@@ -370,6 +371,39 @@ impl Checker {
             }
         }
         list(elem)
+    }
+
+    /// Rows written side by side, where one has `missing` in a field another
+    /// has a value for. That field may be missing in every row. Only a row
+    /// written here will do, because one with a name of its own could be given
+    /// a gap through the list.
+    fn with_gaps(&self, items: &[Expr], types: Vec<Ty>) -> Vec<Ty> {
+        let mut rows = Vec::new();
+        for (item, t) in items.iter().zip(&types) {
+            match (&item.kind, &*self.resolve(t)) {
+                (ExprKind::Record(_), Type::Record(r)) => rows.push(r.clone()),
+                _ => return types,
+            }
+        }
+        if rows.is_empty() {
+            return types;
+        }
+        let absent = |t: &Ty| match &**t {
+            Type::Missing => true,
+            Type::Opt(x) => matches!(**x, Type::Var(_)),
+            _ => false,
+        };
+        let some = |name: &str, gap: bool| rows.iter().any(|r| r.get(name).is_some_and(|f| absent(&self.resolve(&f.ty)) == gap));
+        let split: Vec<Name> =
+            rows[..1].iter().flat_map(|r| &r.fields).map(|f| f.name.clone()).filter(|n| some(n, true) && some(n, false)).collect();
+        for f in rows.iter_mut().flat_map(|r| &mut r.fields).filter(|f| split.contains(&f.name)) {
+            f.ty = match &*self.resolve(&f.ty) {
+                Type::Missing => opt(var()),
+                Type::Opt(_) => f.ty.clone(),
+                _ => opt(f.ty.clone()),
+            };
+        }
+        rows.into_iter().map(|r| Rc::new(Type::Record(r))).collect()
     }
 
     /// The type of a list whose items fit what is wanted only as literals. A

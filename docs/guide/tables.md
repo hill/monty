@@ -24,6 +24,20 @@ print(log.x)
 Column[1, 4, 9]
 ```
 
+A field that is `missing` in one row may be missing in any, so the column below
+is a `num?`. A mask that rules the gaps out gives plain numbers.
+
+```monty
+let soil = Table([{site: "a", ph: 6}, {site: "b", ph: missing}, {site: "c", ph: 7}])
+print(soil.ph)
+print(soil[soil.ph != missing].ph.mean())
+```
+
+```text
+Column[6, missing, 7]
+6.5
+```
+
 A record of columns builds the same table, and so does pushing rows onto an
 empty one.
 
