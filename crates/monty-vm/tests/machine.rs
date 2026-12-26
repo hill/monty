@@ -536,3 +536,15 @@ fn a_sheet_read_as_text_is_told_about_csv() {
     let said = run("type R = {a: num}\nprovide MemFs({\"x.csv\": \"a\\n1\\n\"}) { read(\"x.csv\") as Table[R] }");
     assert!(said.contains("use \"csv\", then csv.typed(\"x.csv\""), "{said}");
 }
+
+#[test]
+fn a_draw_from_a_fresh_distribution_follows_its_law() {
+    let many = |d: &str| format!("seed(4)\nlet xs = range(20000).map(fn(_) => sample({d}))\n");
+    assert_eq!(run(&(many("gauss(3, 2)") + "xs.mean() near 3 within 0.06 and xs.sd() near 2 within 0.05")), "true");
+    // A uniform's standard deviation is its width over the root of 12.
+    assert_eq!(run(&(many("uniform(0, 1)") + "xs.mean() near 0.5 within 0.01 and xs.sd() near 0.2887 within 0.005")), "true");
+    assert_eq!(run(&(many("choice([1, 2, 3])") + "xs.tally().all(fn(t) => t.count near 6667 within 250)")), "true");
+    assert_eq!(run(&(many("bernoulli(0.3)") + "xs.count(fn(x) => x) near 6000 within 250")), "true");
+    // One that evidence weights is still asked as a whole.
+    assert_eq!(run("seed(4)\nlet d = gauss(0, 1)\nlet up = d | d > 1\nrange(200).all(fn(_) => sample(up) > 1)"), "true");
+}

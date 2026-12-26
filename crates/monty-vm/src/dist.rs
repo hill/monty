@@ -107,9 +107,14 @@ impl Machine {
         if let Some(done) = later.done.get() {
             return done.clone();
         }
-        let (n, rng) = (self.samples, &mut self.rng);
+        let samples = self.draw_from(&later.sampler, self.samples);
+        later.done.get_or_init(|| samples).clone()
+    }
+
+    fn draw_from(&mut self, sampler: &Sampler, n: usize) -> DistSamples {
+        let rng = &mut self.rng;
         let nums = |v: Vec<f64>| DistSamples::Num(Rc::new(v));
-        let samples = match &later.sampler {
+        match sampler {
             Sampler::Gauss(mu, sigma) => nums((0..n).map(|_| rng.gauss(*mu, *sigma)).collect()),
             Sampler::LogNormal(mu, sigma) => nums((0..n).map(|_| rng.normal(*mu, *sigma).exp()).collect()),
             Sampler::Uniform(a, b) => nums((0..n).map(|_| a + (b - a) * rng.random()).collect()),
@@ -121,8 +126,7 @@ impl Machine {
             Sampler::Choice(options) => {
                 DistSamples::from((0..n).map(|_| options[rng.below(options.len())].clone()).collect::<Vec<_>>())
             }
-        };
-        later.done.get_or_init(|| samples).clone()
+        }
     }
 
     pub(crate) fn gauss(&mut self, mu: f64, sigma: f64) -> Result<Value> {
@@ -318,6 +322,13 @@ impl Machine {
     }
 
     pub(crate) fn sample(&mut self, d: &Dist) -> Result<Value> {
+        // One number paired with nothing needs one draw, where a simulation
+        // that asks a fresh distribution at every step would make thousands.
+        if let (DistSamples::Later(later), true) = (&d.samples, d.factors.is_empty()) {
+            if later.done.get().is_none() {
+                return Ok(buffer(self.draw_from(&later.sampler, 1)).at(0));
+            }
+        }
         let s = buffer(self.drawn(d));
         let at = match weights(d) {
             None => self.rng.below(s.len()),
