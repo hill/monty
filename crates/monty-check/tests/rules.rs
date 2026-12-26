@@ -185,3 +185,74 @@ fn a_hint_about_a_type_that_holds_itself_ends() {
     let said = errors(&format!("{tree}let t = {{v: \"a\", kids: []}}\nf(t)"));
     assert_eq!(said.len(), 1, "{said:?}");
 }
+
+#[test]
+fn a_habit_from_another_language_is_answered_in_this_one() {
+    for (source, message, hint) in [
+        ("let x = 1.25\nx.round(1)", "num has no method 'round'", "round(x, 2)"),
+        ("let xs = [1]\nxs.append(2)", "num[] has no method 'append'", "xs.push(x)"),
+        ("let xs = [1]\nxs.revers()", "num[] has no method 'revers'", "xs.reverse(...)"),
+        ("let total = 1\ntotl", "unknown name 'totl'", "total"),
+        ("sqrt(2)", "unknown name 'sqrt'", "use \"math\", then math.sqrt(...)"),
+        ("sum([1])", "unknown name 'sum'", "xs.sum()"),
+        ("let x = None", "unknown name 'None'", "missing"),
+        ("let r = [{a: 1}].first()\nr.a", "{a: num}? has no field 'a'", "r?.a, or test r != missing first"),
+        ("let r = [[1]].first()\nr.sum()", "num[]? has no method 'sum'", "r?.sum(...), or test r != missing first"),
+        ("for i in 10 { }", "cannot loop over num", "for i in range(n)"),
+        ("mean([1, 2].take(1).map(fn(x) => [x].first()))", "mean wants num[], Column[num] or Dist[num], got num?[]",
+            "mean(xs.compact()), which leaves out what is missing"),
+        ("let xs: num?[] = [1]\nxs.mean()", "mean wants num[], got num?[]", "xs.compact().mean(), which leaves out what is missing"),
+    ] {
+        assert_eq!(only(source), (message.into(), hint.into()), "{source}");
+    }
+    assert_eq!(errors("sys.cwd()"), ["unknown name 'sys'"]);
+}
+
+#[test]
+fn a_caret_beside_a_number_is_not_taken_for_a_power() {
+    for source in ["2 ^ 3", "let x = 2\nx ^ 2", "let x = 2\n10 ^ x"] {
+        let (message, hint) = only(source);
+        assert_eq!(message, "^ is exclusive or, and a power is **");
+        assert!(hint.contains(" ** "), "{hint}");
+    }
+    passes("let a = 5\nlet b = 3\na ^ b");
+}
+
+#[test]
+fn an_operator_or_keyword_of_another_language_is_named() {
+    for (source, message, hint) in [
+        ("let s = 0\ns += 1", "there is no '+='", "s = s + ..."),
+        ("let s = 0\ns++", "there is no '++'", "s = s + 1"),
+        ("true && false", "there is no '&&'", "a and b"),
+        ("true || false", "there is no '||'", "a or b"),
+        ("7 // 2", "there is no '//'", "floor(a / b)"),
+        ("true ? 1 : 2", "there is no '? :'", "if ready { a } else { b }"),
+        ("let x = 5 if true else 3", "expected '{', found 'else'", "if ready { a } else { b }"),
+        ("def f(x): return x", "there is no 'def'", "fn double(x: num) -> num => x * 2"),
+        ("import math", "there is no 'import'", "use \"stats\""),
+        ("if true { 1 } elif false { 2 }", "there is no 'elif'", "else if"),
+        ("for k, v in m { }", "expected 'in' in for loop", "for (k, v) in pairs, where xs.zip(ys) or map.items() gives the pairs"),
+        ("!true", "unexpected character '!'", "not ready"),
+    ] {
+        let e = monty_derive::parse(source).expect_err(source);
+        assert_eq!((e.message.as_str(), e.hint.as_deref()), (message, Some(hint)), "{source}");
+    }
+}
+
+#[test]
+fn a_grouping_can_be_by_a_truth_value_and_not_by_a_record() {
+    passes("let g: Map[bool, num[]] = [1, 2].group_by(fn(x) => x > 1)");
+    passes("let t = Table([{ok: true}])\nfor (ok, rows) in t.group_by(fn(r) => r.ok).items() { print(ok, len(rows)) }");
+    assert_eq!(errors("[1].group_by(fn(x) => {x: x})"), ["group_by's key returns {x: num}, which has no order"]);
+    let (message, _) = only("gauss(0, 1).map(fn(x) => gauss(x, 1))");
+    assert_eq!(message, "map wants one value for each sample, and this function gives a distribution");
+}
+
+#[test]
+fn an_average_or_a_total_keeps_its_unit() {
+    let xs = "let xs = [1 as num[m], 2 as num[m]]\n";
+    for call in ["xs.sum()", "xs.mean()", "xs.sd()", "xs.median()", "mean(xs)", "sd(xs)", "mean(Column(xs))"] {
+        passes(&format!("{xs}let a: num[m] = {call}"));
+        assert_eq!(errors(&format!("{xs}let a: num[s] = {call}")).len(), 1, "{call}");
+    }
+}

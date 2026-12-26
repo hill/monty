@@ -1,30 +1,8 @@
 //! Summaries of a list of numbers. Callers have already checked that every
 //! number is finite and that there are enough of them.
 
-pub fn mean(xs: &[f64]) -> f64 {
-    let n = xs.len() as f64;
-    let rough = xs.iter().sum::<f64>() / n;
-    if !rough.is_finite() {
-        return xs.iter().map(|x| x / n).sum();
-    }
-    // The residuals sum to the rounding error of the first pass.
-    rough + xs.iter().map(|x| x - rough).sum::<f64>() / n
-}
-
-/// The mean of (x - centre)^power.
-fn moment(xs: &[f64], centre: f64, power: i32) -> f64 {
-    xs.iter().map(|x| (x - centre).powi(power)).sum::<f64>() / xs.len() as f64
-}
-
-/// Divides by n - 1.
-pub fn variance(xs: &[f64]) -> f64 {
-    let n = xs.len() as f64;
-    moment(xs, mean(xs), 2) * n / (n - 1.0)
-}
-
-pub fn sd(xs: &[f64]) -> f64 {
-    variance(xs).sqrt()
-}
+use monty_vm::average::moment;
+pub use monty_vm::average::{mean, median, quantile_sorted, sd, sorted, variance};
 
 pub fn skew(xs: &[f64]) -> f64 {
     let m = mean(xs);
@@ -35,24 +13,6 @@ pub fn skew(xs: &[f64]) -> f64 {
 pub fn kurtosis(xs: &[f64]) -> f64 {
     let m = mean(xs);
     moment(xs, m, 4) / moment(xs, m, 2).powi(2) - 3.0
-}
-
-pub fn sorted(xs: &[f64]) -> Vec<f64> {
-    let mut v = xs.to_vec();
-    v.sort_unstable_by(f64::total_cmp);
-    v
-}
-
-/// Hyndman and Fan's type 7, the default of R and numpy.
-pub fn quantile_sorted(v: &[f64], q: f64) -> f64 {
-    let at = q * (v.len() - 1) as f64;
-    let below = at.floor() as usize;
-    let above = (below + 1).min(v.len() - 1);
-    v[below] + (at - below as f64) * (v[above] - v[below])
-}
-
-pub fn median(xs: &[f64]) -> f64 {
-    quantile_sorted(&sorted(xs), 0.5)
 }
 
 pub fn mad(xs: &[f64]) -> f64 {

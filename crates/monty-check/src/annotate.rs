@@ -1,6 +1,6 @@
 //! Types as written, turned into types as meant.
 
-use crate::algebra::{self, function, merge_records, opaque, orderable, quantity, substitute, var, widen};
+use crate::algebra::{self, function, groupable, merge_records, opaque, quantity, substitute, var, widen};
 use crate::checker::{span_of, Binding, Checker, Scope};
 use crate::effects::Span;
 use crate::pred::{literal_misfit, Const};
@@ -190,7 +190,7 @@ impl Checker {
     /// Monty hashes exactly the types it can order, so one rule serves both.
     pub(crate) fn keyable(&mut self, at: Span, t: &Ty, what: &str) {
         let t = self.resolve(t);
-        if !orderable(&t) {
+        if !groupable(&t) {
             let shown = self.pretty(&t);
             self.error(at, format!("a {what} must have an order, and {shown} has none"));
         }

@@ -7,7 +7,7 @@ type Order = {
 }
 let orders: Order[] = [{id: "a", total: 1}]
 
-print([1, 2].shuffle())
+print([1, 2].scramble())
 print(orders.sort())
 print([1, 2].flatten())
 print(["a"].sum())
@@ -32,7 +32,7 @@ print([1, 2].max_by())
 print(orders.max_by(fn(o: Order) => o))
 print(Set().add(orders[0]))
 print(Map()[orders[0]])
-print([1].sort().first().shuffle())
+print([1].sort().first().scramble())
 
 fn best[T](xs: T[]) -> T? {
   return xs.sort().first()

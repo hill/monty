@@ -152,7 +152,7 @@ error (line 3, col 4): condition must be a bool, got num
 %%%%
 mean(bernoulli(0.5))
 %%
-error (line 1, col 5): mean wants a numeric distribution, got Dist[bool]
+error (line 1, col 5): mean wants num[], Column[num] or Dist[num], got Dist[bool]
 %%%%
 boxplot(bernoulli(0.5))
 %%
@@ -763,6 +763,7 @@ let total = 3
 print([1, 2].total())
 %%
 error (line 2, col 14): num[] has no method 'total'
+  try: x.sum()
 %%%%
 print([1, 2].nope())
 %%
@@ -863,6 +864,7 @@ error (line 1, col 7): unknown name 'unknown_name'
 sys.cwd()
 %%
 error (line 1, col 1): unknown name 'sys'
+  try: use "sys" at the top of the file
 %%%%
 #!/usr/bin/env monty
 print(2 + 2)

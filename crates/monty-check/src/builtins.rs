@@ -309,8 +309,22 @@ impl Checker {
                 if let Some(x) = one.and_then(payload).filter(|x| numeric(x)) {
                     return x.clone();
                 }
+                let held = one.and_then(|t| if let Type::List(x) | Type::Col(x) = &**t { Some(self.resolve(x)) } else { None });
+                if let Some(x) = held.as_ref().map(widen).filter(|x| numeric(x) || is_var(x)) {
+                    return if is_var(&x) { num() } else { x };
+                }
                 let shown = types.first().map_or_else(|| "nothing".into(), |t| self.pretty(t));
-                self.error(node, format!("{name} wants a numeric distribution, got {shown}"))
+                let message = format!("{name} wants num[], Column[num] or Dist[num], got {shown}");
+                match (one.map(|t| &**t), held.as_deref()) {
+                    (Some(Type::List(_)), Some(Type::Opt(_))) => {
+                        self.error_try(node, message, format!("{name}(xs.compact()), which leaves out what is missing"))
+                    }
+                    (_, Some(Type::Opt(_))) => {
+                        let hint = format!("{name}(xs.list().compact()), which leaves out what is missing");
+                        self.error_try(node, message, hint)
+                    }
+                    _ => self.error(node, message),
+                }
             }
             "p" | "prob" => match one {
                 Some(t) if **t == Type::Bool || payload(t).is_some_and(|x| **x == Type::Bool) => num(),

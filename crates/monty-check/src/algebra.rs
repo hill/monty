@@ -316,6 +316,16 @@ pub fn orderable(t: &Ty) -> bool {
     }
 }
 
+/// Whether values can be told apart by a map, a set or a grouping. A truth
+/// value has no order and is still one of two things.
+pub fn groupable(t: &Ty) -> bool {
+    match &**t {
+        Type::Bool => true,
+        Type::Tuple(parts) => parts.iter().all(groupable),
+        _ => orderable(t),
+    }
+}
+
 /// `&` over two record types. A shared field must agree, or refine one base,
 /// in which case both constraints apply.
 pub fn merge_records(left: &Ty, right: &Ty, pretty: &dyn Fn(&Ty) -> String) -> Result<Ty, String> {

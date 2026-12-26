@@ -1,10 +1,11 @@
 //! Calls: of functions, of the methods in the table, and of package functions
 //! written as methods.
 
-use crate::algebra::{boolean, function, list, num, numeric, opaque, open, opt, orderable, record, supertype, text, var, widen};
+use crate::algebra::{boolean, function, groupable, list, num, numeric, opaque, open, opt, orderable, record, supertype, text, var, widen};
 use crate::checker::{Checker, JSON_HINT};
 use crate::expr::is_handle;
 use crate::signatures::{by_name, reaches, table, Shape, Sig};
+use crate::spelling;
 use crate::types::*;
 use crate::Callee;
 use monty_syntax::ast::*;
@@ -60,6 +61,7 @@ fn to_type(shape: &Shape, b: &mut Bound) -> Ty {
             let params = ps.iter().map(|p| to_type(p, b)).collect();
             function(params, to_type(r, b))
         }
+        Shape::Tuple(ts) => Rc::new(Type::Tuple(ts.iter().map(|t| to_type(t, b)).collect())),
         Shape::Record(fields) => record(fields.iter().map(|(n, t)| ((*n).into(), to_type(t, b))).collect()),
         Shape::App(name, args) => {
             let first = to_type(&args[0], b);
@@ -96,6 +98,11 @@ fn bind_receiver(shape: &Shape, t: &Ty, b: &mut Bound) -> bool {
         (Shape::Name(n), _) => *t == named(n),
         _ => false,
     }
+}
+
+/// What to write for a part of a value that may not be there.
+pub(crate) fn absent(of: &str, name: &str, call: &str) -> String {
+    format!("{of}?.{name}{call}, or test {of} != missing first")
 }
 
 /// A worked call, for the methods whose shape a signature alone does not make
@@ -359,7 +366,23 @@ impl Checker {
         if *ot == Type::Json {
             return self.error_try(node, message, JSON_HINT);
         }
-        self.error(node, message)
+        let of = if let ExprKind::Name(n) = &obj.kind { n } else { "x" };
+        if let Type::Opt(inner) = &*ot {
+            if self.core_method(&self.resolve(inner), name).is_some() {
+                return self.error_try(node, message, absent(of, name, "(...)"));
+            }
+        }
+        let key = if *ot == Type::Num { Some("num") } else { receiver_key(&ot) };
+        let hint = key.and_then(|key| {
+            spelling::method(key, name, of).or_else(|| {
+                let have = table().all().iter().filter(|s| s.key == key).map(|s| s.name);
+                spelling::slip(name, have).map(|close| format!("{of}.{close}(...)"))
+            })
+        });
+        match hint {
+            Some(hint) => self.error_try(node, message, hint),
+            None => self.error(node, message),
+        }
     }
 
     // ── package functions as methods ───────────────────────────────────
@@ -431,7 +454,11 @@ impl Checker {
         if !bind_receiver(&sig.shape, ot, &mut binding) {
             self.drop_args(args);
             let shown = self.pretty(ot);
-            return self.error(node, format!("{name} wants {}, got {shown}", sig.recv));
+            let message = format!("{name} wants {}, got {shown}", sig.recv);
+            if matches!(&**ot, Type::List(x) if matches!(*self.resolve(x), Type::Opt(_))) {
+                return self.error_try(node, message, format!("xs.compact().{name}(), which leaves out what is missing"));
+            }
+            return self.error(node, message);
         }
         let hint = worked(sig.key, name);
         let positional: Vec<_> = sig.params.iter().filter(|p| !p.named_only).collect();
@@ -478,15 +505,22 @@ impl Checker {
                 }
             }
         }
+        if (sig.key, name) == ("Dist[T]", "map") {
+            let made = bound(&mut binding, "U");
+            if matches!(*self.resolve(&made), Type::Dist(_)) {
+                let message = "map wants one value for each sample, and this function gives a distribution";
+                return self.error_try(node, message, "d + gauss(0, 1) adds noise of its own to every sample");
+            }
+        }
         if let Some(refused) = self.side_condition(node, ot, sig, &mut binding, &|n| find(n).is_some()) {
             return refused;
         }
         // A total, an average and a spread are in the unit of the values.
-        if let (Type::Col(x), "sum" | "mean" | "sd") = (&**ot, name) {
+        if let (Type::Col(x) | Type::List(x), "sum" | "mean" | "sd") | (Type::List(x), "median") = (&**ot, name) {
             return x.clone();
         }
         match (&**ot, name) {
-            (Type::Dist(x), "quantile" | "median") => return x.clone(),
+            (Type::Dist(x), "quantile" | "median" | "mean" | "sd") => return x.clone(),
             (Type::Dist(x), "interval") => return record(vec![("low".into(), x.clone()), ("high".into(), x.clone())]),
             _ => {}
         }
@@ -518,7 +552,13 @@ impl Checker {
                 return Some(self.error_try(node, format!("cannot sort {all}, {one} has no order"), hint));
             }
             ("T[]" | "Table[T]", "sort") => "sort's by returns".to_string(),
-            ("Table[T]", "group_by") => "group_by's key returns".into(),
+            ("Table[T]" | "T[]", "group_by") => {
+                let key = self.resolve(&bound(binding, "K"));
+                if groupable(&key) {
+                    return None;
+                }
+                "group_by's key returns".into()
+            }
             ("T[]", "min_by" | "max_by") => format!("{name}'s key returns"),
             ("T[]" | "Column[T]", "min" | "max") => {
                 if orderable(&elem) {

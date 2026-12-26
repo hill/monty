@@ -489,3 +489,44 @@ fn a_function_may_be_longer_than_a_short_jump() {
     assert_eq!(shown(&mut p, &long), "nothing");
     assert_eq!(shown(&mut p, "f(100_000)"), "20000");
 }
+
+#[test]
+fn an_average_is_the_same_wherever_it_is_asked_for() {
+    let same = "use \"stats\"\nlet xs = [0.1, 0.7, 1000000000, 3.3]\nlet c = Column(xs)\n\
+        [mean(xs), xs.mean(), mean(c), c.mean()].all(fn(m) => m == stats.mean(xs)) and \
+        [sd(xs), xs.sd(), sd(c), c.sd()].all(fn(s) => s == stats.sd(xs)) and xs.median() == stats.median(xs)";
+    assert_eq!(run(same), "true");
+    // The squares of 1 to 4 about 2.5 come to 5, over n - 1.
+    assert_eq!(run("sd([1, 2, 3, 4]) ** 2 near 5 / 3"), "true");
+    assert_eq!(run("mean([])"), "error (line 1): mean wants at least 1 value, got 0");
+    assert_eq!(run("sd([1])"), "error (line 1): sd wants at least 2 values, got 1");
+    assert_eq!(run("[4, 1, 3, 2].median()"), "2.5");
+}
+
+#[test]
+fn a_function_over_a_distribution_stays_paired_with_it() {
+    let d = "use \"math\"\nlet d = 1 to 3\n";
+    assert_eq!(run(&format!("{d}sd(d.map(math.log) - d.map(math.log))")), "0");
+    assert_eq!(run(&format!("{d}let twice = d.map(fn(x) => x * 2) - d * 2\n[mean(twice), sd(twice)]")), "[0, 0]");
+    assert_eq!(run("seed(1)\nlet share = p((0 to 1).map(fn(x) => x > 2))\nshare < 0.01"), "true");
+    assert_eq!(run("let x: Dist[num] = 3\nmean(x.map(fn(v) => v + 1))"), "4");
+}
+
+#[test]
+fn a_function_never_sees_a_sample_the_evidence_ruled_out() {
+    let logs = "use \"math\"\nlet d = gauss(0, 1)\nlet above = d | d > 0\n";
+    assert_eq!(run(&format!("{logs}let l = above.map(math.log)\nmean(l) < 0 and sd(l) < 2")), "true");
+    assert!(run(&format!("{logs}d.map(math.log)")).contains("is undefined"));
+    assert!(run(&format!("{logs}(d | d > 100).map(math.log)")).contains("zero weight"));
+}
+
+#[test]
+fn lists_pair_number_and_group_their_elements() {
+    assert_eq!(run("[1, 2].zip([\"a\", \"b\"]).map(fn(p) => p[1])"), "[\"a\", \"b\"]");
+    assert_eq!(run("[1, 2].zip([1])"), "error (line 1): zip wants two lists of one length, got 2 and 1");
+    assert_eq!(run("let out: num[] = []\nfor {at, value} in [5, 6].enumerate() { out.push(at * value) }\nout"), "[0, 6]");
+    assert_eq!(run("let g = [1, 2, 3].group_by(fn(x) => x % 2)\n[g[1], g[0]]"), "[[1, 3], [2]]");
+    assert_eq!(run("let m: Map[str, num] = {a: 1}\nm[\"b\"] = 2\nm.items().map(fn(p) => p[0])"), "[\"a\", \"b\"]");
+    let mixed = "seed(3)\nlet a = range(50).shuffle()\nseed(3)\nlet b = range(50).shuffle()\n";
+    assert_eq!(run(&format!("{mixed}a == b and a != range(50) and a.sort() == range(50)")), "true");
+}

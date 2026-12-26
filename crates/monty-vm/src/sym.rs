@@ -25,10 +25,10 @@ names! {
     MAX_BY = "max_by", MEAN = "mean", MEDIAN = "median", MIN = "min", MIN_BY = "min_by", NAMES_ = "names", PAD_END = "pad_end",
     PAD_START = "pad_start", PAIRS = "pairs", PUSH = "push", QUANTILE = "quantile", REDUCE = "reduce", REMOVE = "remove",
     REPEAT = "repeat", REPLACE = "replace", REVERSE = "reverse", ROWS = "rows", SD = "sd", SEARCH = "search",
-    SORT = "sort", SPLIT = "split", STARTS_WITH = "starts_with", STREAM = "stream", STRIDE = "stride", SUM = "sum",
+    SHUFFLE = "shuffle", SORT = "sort", SPLIT = "split", STARTS_WITH = "starts_with", STREAM = "stream", STRIDE = "stride", SUM = "sum",
     SUM_BY = "sum_by", TAKE = "take", TAKE_WHILE = "take_while", TALLY = "tally", TEXT = "text",
     TITLE = "title", TRIM = "trim", TRIM_END = "trim_end", TRIM_START = "trim_start", UNIQUE = "unique",
-    UPPER = "upper", VALUES = "values", WINDOWS = "windows", WITH = "with", WORDS = "words",
+    UPPER = "upper", VALUES = "values", WINDOWS = "windows", WITH = "with", WORDS = "words", ZIP = "zip",
 }
 
 struct Table {

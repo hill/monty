@@ -60,4 +60,16 @@ test "a value minus itself" {
 }
 ```
 
+`map` puts a function over every sample, and the answer stays paired.
+
+```monty
+use "math"
+
+test "a logarithm of an estimate" {
+  let size = 10 to 1000
+  assert mean(size.map(math.log10)) near 2 within 0.05
+  assert sd(size.map(math.sqrt) ** 2 - size) near 0 within 0.001
+}
+```
+
 A test seeds its own draws. A program that has to repeat calls `seed`.

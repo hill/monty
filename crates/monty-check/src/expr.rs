@@ -5,11 +5,13 @@ use crate::algebra::{
     any_inner, boolean, contains_param, dist, dur, list, multiply, num, numeric, opaque, open as open_type, opt, orderable, raise, short,
     text, var, widen,
 };
+use crate::calls::absent;
 use crate::checker::{literal_value, span_of, Checker, Head, Scope, JSON_HINT};
 use crate::effects::Span;
 use crate::pred::Const;
 use crate::print;
 use crate::services::builtin_need;
+use crate::spelling;
 use crate::types::*;
 use crate::writes::Ran;
 use crate::{Callee, OccKind};
@@ -268,7 +270,15 @@ impl Checker {
             if let Some(line) = self.further_down(name, node.pos.line) {
                 return self.error_try(node, message, format!("{name} is declared further down, on line {line}"));
             }
-            return self.error(node, message);
+            let near = || {
+                let known = self.scopes.iter().flat_map(|s| s.keys().map(|k| &**k));
+                spelling::slip(name, known.chain(crate::builtins::NAMES.iter().copied())).map(String::from)
+            };
+            let package = || self.loader.ships(name).then(|| format!("use \"{name}\" at the top of the file"));
+            return match package().or_else(|| spelling::name(name)).or_else(near) {
+                Some(hint) => self.error_try(node, message, hint),
+                None => self.error(node, message),
+            };
         };
         if b.line > 0 && self.scopes.iter().any(|s| s.contains_key(name)) {
             self.occurs(node.into(), name, &b.ty, Span { line: b.line, col: b.col, end: b.end }, OccKind::Value);
@@ -532,7 +542,14 @@ impl Checker {
 
     fn no_field(&mut self, node: &Expr, ot: &Ty, name: &str) -> Ty {
         let shown = self.pretty(ot);
-        self.error(node, format!("{shown} has no field '{name}'"))
+        let message = format!("{shown} has no field '{name}'");
+        if let Type::Opt(inner) = &**ot {
+            if matches!(&*crate::algebra::open(&self.resolve(inner)), Type::Record(r) if r.get(name).is_some()) {
+                let of = if let ExprKind::Attr(obj, _) = &node.kind { print::expr(obj) } else { "x".into() };
+                return self.error_try(node, message, absent(&of, name, ""));
+            }
+        }
+        self.error(node, message)
     }
 
     pub(crate) fn no_op(&mut self, node: &Expr, s: &ServiceType, name: &str) -> Ty {
@@ -926,6 +943,14 @@ impl Checker {
         }
         if op == Coalesce {
             return self.coalesce(node, lt, rt);
+        }
+        if let (BitXor, ExprKind::Binary(_, a, b)) = (op, &node.kind) {
+            // Read as a power by most of those who write it, and the answer
+            // would be a wrong number and no complaint.
+            if matches!(a.kind, ExprKind::Num(_)) || matches!(b.kind, ExprKind::Num(_)) {
+                let hint = format!("{} ** {} for a power, or name both numbers for exclusive or", print::expr(a), print::expr(b));
+                return self.error_try(node, "^ is exclusive or, and a power is **", hint);
+            }
         }
         let (lt, rt) = (&widen(lt), &widen(rt));
         if matches!(**lt, Type::Col(_)) || matches!(**rt, Type::Col(_)) {

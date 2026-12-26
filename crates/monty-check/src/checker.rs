@@ -1463,7 +1463,12 @@ impl Checker {
             Type::Var(_) => var(),
             _ => {
                 let shown = self.pretty(&t);
-                self.error(at, format!("cannot loop over {shown}"))
+                let message = format!("cannot loop over {shown}");
+                match &*t {
+                    Type::Record(_) => self.error_try(at, message, "let m: Map[str, num] = {a: 1}, then for (k, v) in m.items()"),
+                    Type::Num => self.error_try(at, message, "for i in range(n)"),
+                    _ => self.error(at, message),
+                }
             }
         }
     }

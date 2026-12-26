@@ -12,7 +12,7 @@ use crate::lint::{Finding, Severity};
 use crate::lsp::analysis::{self, Analysis};
 use crate::lsp::text::Program;
 use crate::mcp::follow_owner;
-use crate::nearest::nearest;
+use monty_check::nearest::nearest;
 use crate::out::{complain, reason, say, BROKEN_PIPE};
 use crate::project;
 use definitions::{diff, reaching, source_hash, Definition, Definitions, Diff, File, Library, Owner, Ref};

@@ -18,6 +18,7 @@ pub enum Shape {
     Opt(Box<Shape>),
     App(&'static str, Vec<Shape>),
     Fn(Vec<Shape>, Box<Shape>),
+    Tuple(Vec<Shape>),
     Record(Vec<(&'static str, Shape)>),
 }
 
@@ -82,6 +83,7 @@ pub fn reaches(key: &str, name: &str) -> &'static [&'static str] {
         ("Image" | "Audio", _) | ("Video", "text") => &["Model"],
         ("Video", _) => &["Model", "Proc"],
         ("Socket", _) => &["Net"],
+        ("T[]", "shuffle") => &["Random"],
         _ => &[],
     }
 }
@@ -169,6 +171,9 @@ fn shape(text: &'static str) -> Shape {
     if let Some(inner) = text.strip_suffix("[]") {
         return Shape::List(Box::new(shape(inner)));
     }
+    if let Some(inner) = text.strip_prefix('(').and_then(|t| t.strip_suffix(')')) {
+        return Shape::Tuple(split_top(inner).into_iter().map(shape).collect());
+    }
     if let Some(inner) = text.strip_prefix('{').and_then(|t| t.strip_suffix('}')) {
         let field = |p: &'static str| {
             let (name, ty) = p.split_once(':').expect("a field has a type");
@@ -190,6 +195,7 @@ impl std::fmt::Display for Shape {
             Shape::List(t) => write!(f, "{t}[]"),
             Shape::Opt(t) => write!(f, "{t}?"),
             Shape::App(n, ts) => write!(f, "{n}[{}]", all(ts)),
+            Shape::Tuple(ts) => write!(f, "({})", all(ts)),
             Shape::Fn(ps, r) => write!(f, "fn({}) -> {r}", all(ps)),
             Shape::Record(fields) => {
                 let shown: Vec<_> = fields.iter().map(|(n, t)| format!("{n}: {t}")).collect();

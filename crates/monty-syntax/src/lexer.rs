@@ -198,7 +198,8 @@ impl Scanner {
                 return Ok(());
             }
         }
-        Err(Error::new(format!("unexpected character {:?}", self.at(self.i)), self.line))
+        let e = Error::new(format!("unexpected character {:?}", self.at(self.i)), self.line);
+        Err(if self.at(self.i) == '!' { e.hint("not ready") } else { e })
     }
 
     fn escape(&self, j: usize) -> Result<(char, usize)> {

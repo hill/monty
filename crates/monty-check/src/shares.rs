@@ -1065,6 +1065,8 @@ impl Shares<'_> {
                 self.does(&given, Does::Now(KEEP.into()), a.into(), None);
             } else if name == "reduce" {
                 back = given;
+            } else if name == "zip" {
+                back.extend(given);
             }
         }
         match name {

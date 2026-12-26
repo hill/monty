@@ -1,5 +1,6 @@
 //! The functions every program has.
 
+use crate::average;
 use crate::code::CallSite;
 use crate::foreign::{Pointer, Slot};
 use crate::host::{self, stdin, tail, watch};
@@ -134,6 +135,23 @@ impl Machine {
             }
         }
     }
+}
+
+/// The numbers of a list or a column, or None for anything else.
+pub(crate) fn data(v: &Value, name: &str, least: usize) -> Result<Option<Vec<f64>>> {
+    let xs = match v {
+        Value::List(l) => l.borrow().to_values().iter().map(Value::as_num).collect::<Result<Vec<f64>>>()?,
+        Value::Col(c) => match &**c {
+            Col::Num(v) => v.to_vec(),
+            c => c.iter().map(|x| x.as_num()).collect::<Result<_>>()?,
+        },
+        _ => return Ok(None),
+    };
+    if xs.len() < least {
+        let s = if least == 1 { "" } else { "s" };
+        return err(format!("{name} wants at least {least} value{s}, got {}", xs.len()));
+    }
+    Ok(Some(xs))
 }
 
 static BUILTINS: &[Builtin] = &[
@@ -280,10 +298,16 @@ static BUILTINS: &[Builtin] = &[
         m.sample(&d)
     }),
     Builtin::new("mean", "d", |m, a| {
+        if let Some(xs) = data(&a[0], "mean", 1)? {
+            return Ok(Value::Num(average::mean(&xs)));
+        }
         let d = m.a_dist(&a[0], "mean")?;
         m.mean(&d).map(Value::Num)
     }),
     Builtin::new("sd", "d", |m, a| {
+        if let Some(xs) = data(&a[0], "sd", 2)? {
+            return Ok(Value::Num(average::sd(&xs)));
+        }
         let d = m.a_dist(&a[0], "sd")?;
         m.sd(&d).map(Value::Num)
     }),

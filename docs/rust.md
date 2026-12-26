@@ -123,6 +123,9 @@ still join under `+`.
 - Two columns of different lengths stop the program. So does a constructor,
   `with` or assignment that would leave a table's columns uneven.
 - `mean` of an empty column is an error, and `min` of one is `missing`.
+- `mean`, `sd` and `sum` refuse a column or a list that may hold a gap. Nothing
+  skips one by itself. `xs.compact()` is the list without them, and says in the
+  program that they were left out.
 - Column methods are `list`, `map`, `sum`, `mean`, `sd` (over n - 1), `min` and
   `max`, with `any`, `all` and `count` on a `Column[bool]`.
 - Table methods are `rows`, `push`, `map` (which gives a Column), `filter`,
@@ -414,7 +417,16 @@ test "the top has no boss" {
 3. A value that is not a number sorts after every number, and first with
    `desc`. `min`, `max`, `min_by` and `max_by` give it back wherever it stands,
    so a bad value is not lost.
-4. `a to b`, `uniform` and `gauss` refuse an end, a centre or a spread that is
+4. `xs.zip(ys)` and `m.items()` give pairs, for `for (x, y) in ...`. `zip`
+   refuses two lists of different lengths. `xs.enumerate()` gives `{at, value}`
+   as a stream's does.
+5. `mean` and `sd` take a list, a column or a distribution. For data `sd`
+   divides by n - 1, and both give the number `stats` gives, to the last bit.
+6. `d.map(f)` calls `f` on every sample of a distribution, and the answer stays
+   paired with `d`. A sample the evidence ruled out is never handed to `f`, so
+   `(d | d > 0).map(math.log)` works.
+7. A map key, a set element or a group's key has an order or is a `bool`.
+8. `a to b`, `uniform` and `gauss` refuse an end, a centre or a spread that is
    not finite, on the line that makes the distribution.
 
 ## Derives
@@ -464,6 +476,9 @@ has no spread, and `gauss(1, 0)` is the number 1.
 
 A number is an `f64`. Whole numbers are exact to 2^53, which covers any genomic
 position. Literals may carry an exponent, `1e-6`, or separators, `3_200_000_000`.
+
+`^` is exclusive or. Beside a number written out it is a check error, because
+most who write `x ^ 2` mean `x ** 2`. Two names still take it.
 
 ### Units
 
