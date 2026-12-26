@@ -73,13 +73,16 @@ pub fn by_name(name: &str) -> impl Iterator<Item = &'static Sig> + '_ {
     table().all().iter().filter(move |s| s.name == name)
 }
 
-/// The host service a method reaches, for one that leaves the program.
-pub fn reaches(key: &str, name: &str) -> Option<&'static str> {
+/// The host services a method reaches, for one that leaves the program. A
+/// video comes apart in a process of its own.
+pub fn reaches(key: &str, name: &str) -> &'static [&'static str] {
     match (key, name) {
-        ("Image", "pixels") | ("Transcript", _) | ("Video", "frames") => None,
-        ("Image" | "Audio" | "Video", _) => Some("Model"),
-        ("Socket", _) => Some("Net"),
-        _ => None,
+        ("Image", "pixels") | ("Transcript", _) => &[],
+        ("Audio" | "Video", "duration") | ("Video", "frames") => &["Proc"],
+        ("Image" | "Audio", _) | ("Video", "text") => &["Model"],
+        ("Video", _) => &["Model", "Proc"],
+        ("Socket", _) => &["Net"],
+        _ => &[],
     }
 }
 

@@ -313,6 +313,14 @@ impl Machine {
         self.call_site(&f, args.into_iter(), n, site)
     }
 
+    /// The name of the layer that answers an operation, or None when the host
+    /// does.
+    pub(crate) fn answers(&self, service: &str, op: &str) -> Option<Rc<str>> {
+        let given = each(&self.context).map(|p| &p.given);
+        let mut own = given.filter(|g| *g.service == *service && operation(&g.ops, op).is_some());
+        own.next().map(|g| g.layer.clone())
+    }
+
     /// Whether a layer answers a service, rather than its host or its default.
     pub(crate) fn provides(&self, service: &str) -> bool {
         each(&self.context).any(|p| *p.given.service == *service)

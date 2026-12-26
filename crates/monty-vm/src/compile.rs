@@ -9,6 +9,7 @@
 use crate::builtins;
 use crate::code::*;
 use crate::code::Param;
+use crate::media::Wanted;
 use crate::module::Module;
 use crate::native::NativeFn;
 use crate::types::{show, TypeEnv};
@@ -177,6 +178,8 @@ pub struct Compiler<'a> {
     declared: HashSet<String>,
     /// The file's own names, while compiling what a derive wrote.
     outer: Option<(Rc<Globals>, HashSet<String>)>,
+    /// The `ask` whose answer the `as` around it judges.
+    judged: Option<NodeId>,
     /// The line every instruction carries there, since the text it came from
     /// is nowhere a reader can look.
     pinned: Option<u32>,
@@ -210,6 +213,7 @@ pub fn compile<'a>(
         line: 0,
         declared: globals.own_names().iter().map(|n| n.to_string()).collect(),
         outer: None,
+        judged: None,
         pinned: None,
         chain: Vec::new(),
         floor: 0,
@@ -238,6 +242,7 @@ pub fn predicate(expr: &Expr, names: &[Rc<str>], globals: &Rc<Globals>, linker: 
         line: 0,
         declared: HashSet::new(),
         outer: None,
+        judged: None,
         pinned: None,
         chain: Vec::new(),
         floor: 0,
@@ -757,6 +762,7 @@ impl<'a> Compiler<'a> {
                 };
                 // The names are not in scope while the value is read.
                 let pair = self.alloc(2)?;
+                self.judged = self.asks_for(value, expr);
                 self.to(expr, pair)?;
                 let i = self.cast_site(value, ty, expr, false)?;
                 self.emit(Op::CastPair { d: pair, s: pair, i });
@@ -1767,6 +1773,9 @@ impl<'a> Compiler<'a> {
                 self.emit(Op::Pick { d, s, spans });
             }
             ExprKind::As { expr, ty, optional } => {
+                if *optional {
+                    self.judged = self.asks_for(e, expr);
+                }
                 let s = self.operand(expr, Some(d))?;
                 self.line = line;
                 let i = self.cast_site(e, ty, expr, *optional)?;
@@ -1923,6 +1932,15 @@ impl<'a> Compiler<'a> {
         Ok(())
     }
 
+    /// The `ask` for a type directly under an `as` to the same type. Its
+    /// answer has to arrive as it was given, or the issues would stop the
+    /// program before anybody could bind them.
+    fn asks_for(&self, cast: &Expr, inner: &Expr) -> Option<NodeId> {
+        let ExprKind::Method(_, name, _) = &inner.kind else { return None };
+        let targets = &self.checked.targets;
+        (name == "ask" && targets.get(&inner.id)? == targets.get(&cast.id)?).then_some(inner.id)
+    }
+
     fn cast_site(&mut self, e: &Expr, ty: &TypeExpr, expr: &Expr, optional: bool) -> Result<u16> {
         let ty: (Ty, String) = match self.checked.targets.get(&e.id) {
             Some(t) => (t.clone(), show(ty)),
@@ -2043,10 +2061,10 @@ impl<'a> Compiler<'a> {
         self.to(obj, s)?;
         if name == "ask" && self.checked.targets.contains_key(&e.id) {
             // The argument names a type, which is not a value.
-            for i in 0..args.positional.len() {
-                let k = self.constant(Value::Nil);
-                self.emit(Op::Const { d: s + 1 + i as u16, k });
-            }
+            let ty = self.checked.targets[&e.id].clone();
+            let loose = matches!(args.positional.first(), Some(Expr { kind: ExprKind::Record(_), .. }));
+            let k = self.constant(Value::object(Wanted { ty, loose, raw: self.judged == Some(e.id) }));
+            self.emit(Op::Const { d: s + 1, k });
         } else {
             self.arguments(&args.positional, s + 1)?;
         }

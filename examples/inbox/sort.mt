@@ -1,6 +1,6 @@
 # Watch a folder, ask each photo what it is, move it into a folder named
 # for the answer.
-# Wants: uv sync --extra media, ollama serve, ollama pull qwen3-vl:4b
+# Wants: ollama serve, ollama pull qwen3-vl:4b
 #        or MONTY_FAKE=1 for a run with no model at all
 # Run: just run examples/inbox/sort.mt
 use "sys"

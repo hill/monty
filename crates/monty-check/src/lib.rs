@@ -55,6 +55,10 @@ pub struct Checked {
     pub diags: Vec<Diag>,
     pub holes: Vec<HoleFact>,
     pub occs: Vec<Occ>,
+    /// Every name at the top level, its type and the services it reaches,
+    /// sorted by name. They are here for a program with mistakes too, whose
+    /// names the checker itself forgets.
+    pub names: Vec<(Name, Ty, Vec<Name>)>,
 }
 
 /// What a record literal makes where the type it is wanted at says more.

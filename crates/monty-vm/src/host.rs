@@ -3,6 +3,7 @@
 
 use crate::builtins::Builtin;
 use crate::machine::check_interrupt;
+use crate::media;
 use crate::native::{Host, NativeFn};
 use crate::ops::seconds;
 use crate::stream::{pause, Stream};
@@ -99,9 +100,6 @@ static OPS: &[(&str, Builtin)] = &[
     })),
     ("Net", Builtin::new("connect", "host port timeout? tls?", |_, a| connect(a))),
     ("Net", Builtin::new("serve", "port", |_, a| serve(&a[0]))),
-    ("Model", Builtin::new("ask", "question about", |_, _| {
-        Err(Error::new("this build of monty has no model to ask", 0).hint("provide a layer for Model"))
-    })),
     ("Clock", Builtin::new("now", "", |_, _| {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
         Ok(Value::Num(now.as_secs_f64()))
@@ -127,21 +125,24 @@ static OPS: &[(&str, Builtin)] = &[
 ];
 
 pub fn op(service: &str, name: &str) -> Option<&'static Builtin> {
+    if service == "Model" {
+        return media::OPS.iter().find(|b| b.name == name);
+    }
     OPS.iter().find(|(s, b)| *s == service && b.name == name).map(|(_, b)| b)
 }
 
 pub fn is_service(name: &str) -> bool {
-    OPS.iter().any(|(s, _)| *s == name)
+    name == "Model" || OPS.iter().any(|(s, _)| *s == name)
 }
 
 // ---- files -----------------------------------------------------------
 
 /// An operating system's reason, without the number it adds.
-fn reason(e: &std::io::Error) -> String {
+pub(crate) fn reason(e: &std::io::Error) -> String {
     e.to_string().split(" (os error").next().unwrap_or_default().to_lowercase()
 }
 
-fn expand(path: &str) -> PathBuf {
+pub(crate) fn expand(path: &str) -> PathBuf {
     match (path.strip_prefix('~'), std::env::var_os("HOME")) {
         (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => {
             PathBuf::from(home).join(rest.trim_start_matches('/'))
@@ -442,7 +443,7 @@ fn secure(host: &str, mut tcp: TcpStream, wait: f64) -> std::io::Result<Link> {
 
 /// Waits until a descriptor has something to read, looking up now and then
 /// for an interrupt. False once the time is over.
-fn ready(fd: RawFd, patience: Option<f64>) -> Result<bool> {
+pub(crate) fn ready(fd: RawFd, patience: Option<f64>) -> Result<bool> {
     let end = patience.map(|s| Instant::now() + Duration::from_secs_f64(s.clamp(0.0, 1e9)));
     loop {
         check_interrupt()?;
@@ -561,6 +562,31 @@ impl Wire {
             self.fill_by(until)?;
         }
         Ok(self.waiting.drain(..n).collect())
+    }
+
+    /// Takes a line, without its ending.
+    pub(crate) fn line_by(&mut self, until: Instant) -> std::result::Result<Vec<u8>, Cut> {
+        let mut looked = 0;
+        loop {
+            if let Some(at) = self.waiting[looked..].iter().position(|b| *b == b'\n') {
+                let mut line: Vec<u8> = self.waiting.drain(..=looked + at).collect();
+                line.truncate(line.trim_ascii_end().len());
+                return Ok(line);
+            }
+            looked = self.waiting.len();
+            self.fill_by(until)?;
+        }
+    }
+
+    /// Takes everything up to the far end's close.
+    pub(crate) fn rest_by(&mut self, until: Instant) -> std::result::Result<Vec<u8>, Cut> {
+        loop {
+            match self.fill_by(until) {
+                Ok(()) => {}
+                Err(Cut::Closed) => return Ok(std::mem::take(&mut self.waiting)),
+                Err(e) => return Err(e),
+            }
+        }
     }
 
     /// Up to the first `n` bytes that have already arrived, left where they

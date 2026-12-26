@@ -249,4 +249,4 @@ Comparing two images walks rows as bytes and only looks at the pixels of a
 row that differs, so a golden test that passes is fast and one that fails
 pays for what it found.
 
-Decoding needs Pillow, in this process or in the `monty setup` worker.
+Decoding a PNG, a JPEG or an 8-bit PPM needs nothing installed.
