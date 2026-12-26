@@ -1,9 +1,10 @@
 //! The boundary a package written in Rust sits behind.
 
-use crate::trace::{Block, Func1, Func2, Traced};
-use crate::value::{Dist, DistSamples, Family};
+use crate::trace::{Block, Func1, Func2, Rule, Traced};
+use crate::value::{Col, Dist, DistSamples, Family};
 use crate::{Error, Result, Value};
 use monty_syntax::ast::BinOp;
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// What a native function may ask of the machine that called it.
@@ -43,6 +44,12 @@ pub trait Host {
             drawn => drawn.clone(),
         }
     }
+    /// A function of one number, or of two, over whatever holds them, which is
+    /// a number, a column, a distribution, or a number being recorded. `rule`
+    /// is what a recording writes down for it.
+    fn each(&mut self, args: &[Value], _rule: Rule, f: &mut dyn FnMut(f64, f64) -> Result<f64>) -> Result<Value> {
+        columns_or_numbers(args, &mut |x, y| f(x.as_num()?, y.as_num()?).map(Value::Num))
+    }
     /// Runs a function once and writes down what it did to its numbers, with
     /// `at` for their values. `args` makes the function's arguments out of the
     /// values that stand for them. None when it did something a tape cannot
@@ -77,6 +84,23 @@ pub trait Host {
     fn law(&mut self, _family: &'static dyn Family, _params: &[Value]) -> Result<Value> {
         Err(Error::new("this host makes no distributions", 0))
     }
+}
+
+/// [`Host::each`] where nothing is a distribution.
+pub fn columns_or_numbers(args: &[Value], f: &mut dyn FnMut(&Value, &Value) -> Result<Value>) -> Result<Value> {
+    let zero = Value::Num(0.0);
+    let second = args.get(1).unwrap_or(&zero);
+    let length = |v: &Value| if let Value::Col(c) = v { Some(c.len()) } else { None };
+    let n = match (length(&args[0]), length(second)) {
+        (None, None) => return f(&args[0], second),
+        (Some(n), Some(m)) if n != m => {
+            return Err(Error::new(format!("the columns differ in length, {n} and {m}"), 0));
+        }
+        (n, m) => n.or(m).unwrap_or(0),
+    };
+    let at = |v: &Value, i: usize| if let Value::Col(c) = v { c.at(i) } else { v.clone() };
+    let out = (0..n).map(|i| f(&at(&args[0], i), &at(second, i))).collect::<Result<Vec<_>>>()?;
+    Ok(Value::Col(Rc::new(Col::from(out))))
 }
 
 /// Arguments arrive in declaration order with defaults filled in, already

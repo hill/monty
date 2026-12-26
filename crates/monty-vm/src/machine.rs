@@ -5,13 +5,13 @@ use crate::code::*;
 use crate::convert::Predicates;
 use crate::foreign::Function;
 use crate::module::{Module, Namespace};
-use crate::native::{Host, Package};
+use crate::native::{columns_or_numbers, Host, Package};
 use crate::ops::{eq, rem};
 use crate::rng::Rng;
 use crate::service::{join, Context, Layer, Operation, Service};
 use crate::stream::Stream;
 use crate::text::duration;
-use crate::trace::{spoil, untraceable, Block, Func1, Func2, Traced, Tracing};
+use crate::trace::{spoil, untraceable, Block, Func1, Func2, Rule, Traced, Tracing};
 use crate::value::{Col, Dist, DistSamples, Family, List, Record, Shape, Table};
 use crate::{sym, Error, Result, Value};
 use monty_check::Loader;
@@ -1828,6 +1828,25 @@ impl Host for Machine {
 
     fn draw(&mut self, d: &Dist) -> DistSamples {
         self.drawn(d)
+    }
+
+    fn each(&mut self, args: &[Value], rule: Rule, f: &mut dyn FnMut(f64, f64) -> Result<f64>) -> Result<Value> {
+        let mut one = |m: &mut Machine, x: &Value, y: &Value| {
+            if !matches!((x, y), (Value::Num(_), Value::Num(_))) && m.tracing.is_some() {
+                return match rule {
+                    Rule::One(r) => m.trace_one(r, x),
+                    Rule::Two(r) => m.trace_two(r, x, y),
+                };
+            }
+            f(x.as_num()?, y.as_num()?).map(Value::Num)
+        };
+        if args.iter().any(|a| matches!(a, Value::Dist(_))) {
+            let two = args.len() > 1;
+            return self.lift_with(&args[0], args.get(1), &mut |m, x, y| {
+                if two { one(m, x, y) } else { one(m, x, &Value::Num(0.0)) }
+            });
+        }
+        columns_or_numbers(args, &mut |x, y| one(self, x, y))
     }
 
     fn trace(&mut self, f: &Value, at: &[f64], args: &mut dyn FnMut(&[Value]) -> Vec<Value>) -> Option<Traced> {

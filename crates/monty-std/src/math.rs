@@ -3,7 +3,7 @@
 pub mod special;
 
 use monty_vm::native::{Host, NativeFn, Package};
-use monty_vm::trace::{Func1, Func2, POW};
+use monty_vm::trace::{Func1, Func2, Rule, POW};
 use monty_vm::{Error, Result, Value};
 
 pub static PACKAGE: Package = Package {
@@ -35,25 +35,17 @@ pub static PACKAGE: Package = Package {
     ],
 };
 
-/// A function that is being recorded takes its slope from the table below,
-/// and what has no answer there has no tape either.
-fn unary(host: &mut dyn Host, args: &[Value], traced: &'static Func1, f: impl Fn(f64) -> Result<f64>) -> Result<Value> {
-    match &args[0] {
-        x @ Value::Sym(_) => host.apply1(traced, x),
-        x => f(x.as_num()?).map(Value::Num),
-    }
+fn unary(host: &mut dyn Host, args: &[Value], rule: &'static Func1, f: impl Fn(f64) -> Result<f64>) -> Result<Value> {
+    host.each(&args[..1], Rule::One(rule), &mut |x, _| f(x))
 }
 
 fn binary(
     host: &mut dyn Host,
     args: &[Value],
-    traced: &'static Func2,
+    rule: &'static Func2,
     f: impl Fn(f64, f64) -> Result<f64>,
 ) -> Result<Value> {
-    match (&args[0], &args[1]) {
-        (x, y) if matches!(x, Value::Sym(_)) || matches!(y, Value::Sym(_)) => host.apply2(traced, x, y),
-        (x, y) => f(x.as_num()?, y.as_num()?).map(Value::Num),
-    }
+    host.each(&args[..2], Rule::Two(rule), &mut |x, y| f(x, y))
 }
 
 const fn of(name: &'static str, value: fn(f64) -> f64, slope: fn(f64, f64) -> f64) -> Func1 {

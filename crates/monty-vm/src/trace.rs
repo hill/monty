@@ -17,7 +17,7 @@ use crate::ops::rem;
 use crate::text;
 use crate::value::{Object, Sampler};
 use crate::{Error, Result, Value};
-use monty_syntax::ast::BinOp;
+pub use monty_syntax::ast::BinOp;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::any::Any;
 use std::cell::Cell;
@@ -45,6 +45,13 @@ pub struct Func2 {
     pub name: &'static str,
     pub value: fn(f64, f64) -> f64,
     pub slopes: fn(f64, f64, f64) -> (f64, f64),
+}
+
+/// What a recording writes down for a function of numbers.
+#[derive(Clone, Copy)]
+pub enum Rule {
+    One(&'static Func1),
+    Two(&'static Func2),
 }
 
 /// The tape cannot answer for these numbers.
