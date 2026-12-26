@@ -122,6 +122,94 @@ fn only_a_number_stands_for_a_distribution_of_numbers() {
 }
 
 #[test]
+fn a_mask_rules_out_what_is_missing() {
+    let t = "type R = {a: num?, b: num?}\nlet t: Table[R] = Table([{a: 1, b: missing}, {a: missing, b: 2}])\nlet u = t\n";
+    for sound in [
+        "t[t.a != missing].a.mean()",
+        "t[missing != t.a and t.b != missing].b.mean()",
+        "t[t.a != missing][0].a + 1",
+        "t.filter(fn(r) => r.a != missing).a.mean()",
+        "t.a[t.a != missing].mean()",
+        "t.a.list().filter(fn(x) => x != missing).sum()",
+        "let w: Table[R] = t[t.a != missing]",
+        "fn f(t: Table[R]) => len(t)\nf(t[t.a != missing])",
+        "let xs: num?[] = t.a.list().filter(fn(x) => x != missing)",
+    ] {
+        passes(&format!("{t}{sound}"));
+    }
+    for unsound in [
+        "t[t.a != missing].b.mean()",
+        "t[u.a != missing].a.mean()",
+        "t[t.a != missing or t.b != missing].a.mean()",
+        "t[t.a == missing].a.mean()",
+        "t[not (t.a != missing)].a.mean()",
+    ] {
+        assert_eq!(errors(&format!("{t}{unsound}")), ["mean wants Column[num], got Column[num?]"], "{unsound}");
+    }
+    let shared = "let rows: {a: num?}[] = [{a: 1}]\nlet kept = rows.filter(fn(r) => r.a != missing)\nkept[0].a + 1";
+    assert_eq!(errors(shared), ["cannot + num? and num"]);
+    let (_, hint) = only(&format!("{t}fn f(t: Table[R]) => len(t)\nlet w = t[t.a != missing]\nf(w)"));
+    assert_eq!(hint, "let w: Table[R] = ...");
+}
+
+#[test]
+fn a_gap_in_a_list_makes_its_values_optional() {
+    passes("let a: num?[] = [1, missing]\nlet b: num?[] = [missing, 1]\nlet c: Column[num?] = Column([1, missing])");
+    assert_eq!(errors("let a: num[] = [1, missing]"), ["let a wants num[], got num?[]"]);
+}
+
+#[test]
+fn a_zero_among_the_rows_settles_no_unit() {
+    let t = "type Step = {t: num[s], x: num[m]}\n";
+    for sound in [
+        "let a: Step[] = [{t: 0, x: 0}, {t: 2, x: 6}]",
+        "let a: Step[] = [{t: 2, x: 6}, {t: 0, x: 0}]",
+        "let a: Table[Step] = Table([{t: 0, x: 0}, {t: 2, x: 6}])",
+    ] {
+        passes(&format!("{t}{sound}"));
+    }
+    for unsound in [
+        "let a: Step[] = [{t: 0, x: 0}, {t: \"b\", x: 6}]",
+        "let n = 2\nlet a: Step[] = [{t: 0, x: 0}, {t: n, x: 6}]",
+        "fn f(a: Step[]) => len(a)\nf([{t: 0, x: 0}, {t: 2, x: 6}])",
+        "fn f(a: Table[Step]) => len(a)\nf(Table([{t: 0, x: 0}, {t: 2, x: 6}]))",
+    ] {
+        assert!(!errors(&format!("{t}{unsound}")).is_empty(), "{unsound}");
+    }
+}
+
+#[test]
+fn a_numeric_parameter_takes_a_number_or_what_holds_them() {
+    let f = "native fn f[X: numeric](x: X) -> X\nnative fn g[X: numeric](x: X, y: X) -> X\n";
+    let run = |body: &str| {
+        let loader = Loader::new([("lib", f)]);
+        let (out, _) = check_with(loader, None, &format!("use \"lib\"\n{body}"));
+        out.diags.iter().map(|d| d.message.clone()).collect::<Vec<_>>()
+    };
+    for sound in [
+        "let a: num = lib.f(1)",
+        "let a: Dist[num] = lib.f(1 to 2)",
+        "let a: Column[num] = lib.f(Column([1]))",
+        "let a: Column[num] = lib.g(2, Column([1]))",
+        "let a: Dist[num] = lib.g(1 to 2, 3)",
+        "let a: num[] = [1].map(lib.f)",
+        "fn h(x: num where it > 0) -> num => lib.f(x)",
+    ] {
+        assert_eq!(run(sound), Vec::<String>::new(), "{sound}");
+    }
+    for (bad, said) in [
+        ("lib.f(\"a\")", "argument wants num, got str"),
+        ("lib.f([1])", "argument wants num, got num[]"),
+        ("lib.f(3 as num[m])", "argument wants num, got num[m]"),
+        ("lib.f(Column([1, missing]))", "argument wants num, got Column[num?]"),
+        ("lib.g(Column([1]), 1 to 2)", "argument wants Column[num], got Dist[num]"),
+        ("[\"a\"].map(lib.f)", "map wants fn(str) -> ?, got fn(x: num) -> num"),
+    ] {
+        assert_eq!(run(bad), [said], "{bad}");
+    }
+}
+
+#[test]
 fn a_function_of_numbers_says_so() {
     let mean = "fn mean[X: nums](xs: X) -> num => 1\n";
     passes(&format!("{mean}mean([1, 2])\nmean(Column([1]))\nmean([])\nfn f[Y: nums](y: Y) -> num => mean(y)"));

@@ -230,7 +230,7 @@
       "match": "\\bneeds\\b(?=\\s*\\{)"
     },
     "bound": {
-      "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*:\\s*(ord|lit|nums)\\b(?=\\s*[,\\]])",
+      "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*:\\s*(ord|lit|nums|numeric)\\b(?=\\s*[,\\]])",
       "captures": {
         "1": {
           "name": "entity.name.type.parameter.monty"

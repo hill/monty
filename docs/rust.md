@@ -132,6 +132,12 @@ still join under `+`.
 - Table methods are `rows`, `push`, `map` (which gives a Column), `filter`,
   `with(name: column)`, `sort(by:, desc:)`, `group_by`, `take`, `drop`, `chunk`
   and `windows`.
+- A mask or a filter that asks for what is there takes the `?` off its type.
+  After `t[t.mass != missing]` the masses are a `Column[num]`, and `and` joins
+  several such tests. `t.filter(fn(r) => r.mass != missing)` does the same.
+  A slot that wants the wider type still gets it. A list drops the `?` from
+  bare values alone, because it shares its records.
+- `[1, missing]` is a `num?[]`.
 - `t[picks]` and `c[picks]`, with a `Column[num]`, pick rows by position.
 - `raw as Table[Row]` takes a JSON array of rows, or an object of columns of
   equal length.
@@ -409,7 +415,12 @@ test "the top has no boss" {
 7. Local functions declared side by side can call each other, if each one called
    above its declaration has its return type written.
 8. A type parameter may be bounded. `ord` is a type with an order, `lit` one
-   written-out string, and `nums` a `num[]` or a `Column[num]`.
+   written-out string, and `nums` a `num[]` or a `Column[num]`. `numeric` is a
+   number, or a distribution or a column of them, and a parameter bounded by it
+   may be the return type too. `math.log(t.mass)` is therefore a column. A lone
+   number beside a column pairs with every value. The native half goes through
+   `Host::each`. Passed on as a value, as in `xs.map(math.log)`, such a function
+   takes a number.
 9. A module that does not check is one error in the file that uses it.
 10. A proof ends when something may undo it. Writing `r.v` ends what is known of
     the field `v` of every record, because `r` may be another name for the same

@@ -18,12 +18,12 @@ let readings: Table[Reading] = Table({boils: [194.5, 194.3, 197.9, 198.4, 199.4,
 
 ## Pressure is exponential in temperature, so its logarithm is a line.
 fn fit(t: Table[Reading]) -> stats.LinearModel {
-  return stats.ols(t.pressure.map(math.log), t, using: ["boils"])
+  return stats.ols(math.log(t.pressure), t, using: ["boils"])
 }
 
 ## How far each reading sits from the line, in standard deviations.
-fn standardised(model: stats.LinearModel) -> num[] {
-  return model.residuals.map(fn(r: num) => r / model.sigma)
+fn standardised(model: stats.LinearModel) -> Column[num] {
+  return model.residuals / model.sigma
 }
 
 fn suspects(model: stats.LinearModel) -> num[] {
@@ -32,7 +32,7 @@ fn suspects(model: stats.LinearModel) -> num[] {
 }
 
 fn chart(model: stats.LinearModel) -> plot.Plot {
-  let points = plot.scatter(readings.boils.list(), standardised(model), title: "Forbes's kettle", x_label: "boiling point, F", y_label: "residual, standard deviations")
+  let points = plot.scatter(readings.boils, standardised(model), title: "Forbes's kettle", x_label: "boiling point, F", y_label: "residual, standard deviations")
   return points.rule(y: 0).rule(y: 3, label: "suspect")
 }
 
@@ -46,7 +46,7 @@ fn main() {
   let model = fit(readings[kept])
   print("scatter about the line: ${all.sigma} with every reading, ${model.sigma} without it")
   let camp = stats.predict(model, {boils: [190]}, single: true)
-  let inches = [camp.low, camp.value, camp.high].map(fn(x: num[]) => round(math.exp(x[0]), 2))
+  let inches = [camp.low, camp.value, camp.high].map(fn(x) => round(math.exp(x[0]), 2))
   print("water boiling at 190 F means ${inches[1]} inHg, from ${inches[0]} to ${inches[2]}")
   for path in sys.args() {
     chart(all).save(path)

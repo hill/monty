@@ -20,6 +20,7 @@
 pub mod bio;
 mod chroma;
 pub mod csv;
+mod date;
 mod flags;
 pub mod http;
 pub mod imaging;
@@ -44,6 +45,7 @@ pub static PACKAGES: &[&Package] = &[
     &http::PACKAGE,
     &sqlite::PACKAGE,
     &csv::PACKAGE,
+    &date::PACKAGE,
     &bio::PACKAGE,
     &sys::PACKAGE,
     &web::PACKAGE,
