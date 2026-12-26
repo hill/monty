@@ -57,12 +57,13 @@ pub enum Value {
 pub struct Str {
     text: Box<str>,
     ascii: bool,
+    offsets: OnceCell<Box<[usize]>>,
 }
 
 impl Str {
     pub fn new(text: impl Into<Box<str>>) -> Self {
         let text = text.into();
-        Str { ascii: text.is_ascii(), text }
+        Str { ascii: text.is_ascii(), text, offsets: OnceCell::new() }
     }
 
     pub fn as_str(&self) -> &str {
@@ -75,7 +76,11 @@ impl Str {
 
     /// Length in characters.
     pub fn len(&self) -> usize {
-        if self.ascii { self.text.len() } else { self.text.chars().count() }
+        if self.ascii {
+            self.text.len()
+        } else {
+            self.offsets.get().map_or_else(|| self.text.chars().count(), |v| v.len() - 1)
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -90,8 +95,11 @@ impl Str {
         if self.ascii {
             return &self.text[a..b];
         }
-        let at = |n| self.text.char_indices().nth(n).map_or(self.text.len(), |(i, _)| i);
-        &self.text[at(a)..at(b)]
+        // Only indexed text needs a table. The last offset closes the final character.
+        let offsets = self.offsets.get_or_init(|| {
+            self.text.char_indices().map(|(i, _)| i).chain([self.text.len()]).collect()
+        });
+        &self.text[offsets[a]..offsets[b]]
     }
 }
 
@@ -410,12 +418,20 @@ pub struct Table {
 /// Paired samples. Two distributions made from one share its samples by
 /// index, which is what keeps `d - d` exactly zero.
 pub struct Dist {
+    pub cache: DistCache,
     pub samples: DistSamples,
     /// Each observation that weights the samples, once, by identity.
     pub factors: Vec<(usize, Rc<Vec<f64>>)>,
     pub id: usize,
     pub label: Option<Rc<str>>,
     pub via: Option<Rc<str>>,
+}
+
+/// Each distribution has its own weights, even when two share their draws.
+#[derive(Default)]
+pub struct DistCache {
+    pub(crate) cumulative: OnceCell<Vec<f64>>,
+    pub(crate) quantiles: OnceCell<crate::Result<Vec<(f64, f64)>>>,
 }
 
 #[derive(Clone)]

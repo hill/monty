@@ -1445,7 +1445,7 @@ impl Machine {
                 if s.is_ascii() {
                     return Ok(self.letters[s.as_str().as_bytes()[i] as usize].clone());
                 }
-                Ok(Value::str(s.slice(i, i + 1)))
+                Ok(self.letter(s.slice(i, i + 1).chars().next().expect("one character")))
             }
             Value::Map(m) => {
                 let k = self.key(key)?;

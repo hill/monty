@@ -133,6 +133,9 @@ impl Checker {
             }
         }
         self.w.out.types.insert(node.id, t.clone());
+        if matches!(*t, Type::Dist(_)) {
+            self.distribution_source(node);
+        }
         self.read_after(node, &t);
         // A literal that leaves out a default, or stands for a map, is the
         // type it is wanted at from here on.
@@ -861,6 +864,9 @@ impl Checker {
                 self.w.out.types.insert(target.id, slot.clone());
                 let site = Span { line: b.line, col: b.col, end: b.end };
                 self.occurs(target.into(), name, &slot, site, OccKind::Value);
+                if matches!(*b.ty, Type::Dist(_)) {
+                    self.w.evidence.assigned.insert((b.line, b.col));
+                }
                 self.assigned(name, vt);
                 self.wrote_name(name, vt);
                 // Whatever the name now holds may reach what the new value does.

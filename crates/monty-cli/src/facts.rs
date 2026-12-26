@@ -114,6 +114,14 @@ pub fn check(checker: &mut Checker, tree: &[Stmt]) -> (Checked, Vec<Finding>) {
         let main = checker.check(&call);
         found.extend(mistakes(checker, &main).into_iter().map(|f| Finding { line, col: 0, ..f }));
     }
+    found.extend(checked.disconnected.iter().map(|p| Finding {
+        line: p.line,
+        col: p.col,
+        end: p.col + 1,
+        severity: Severity::Warning,
+        message: "the evidence shares no draws with the prior".into(),
+        hint: Some("give the distribution a name and use it in both the prior and the evidence".into()),
+    }));
     (checked, found)
 }
 

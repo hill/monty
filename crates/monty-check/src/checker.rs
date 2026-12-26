@@ -149,6 +149,7 @@ pub(crate) struct TyScope {
 /// What one walk over a program builds, thrown away before the next.
 pub(crate) struct Walk {
     pub out: Checked,
+    pub evidence: crate::evidence::Evidence,
     pub subst: Subst,
     /// Variables standing for a parameter written `T: ord`, and its name.
     pub ordered: FxHashMap<u32, Name>,
@@ -226,6 +227,7 @@ impl Walk {
             written: FxHashMap::default(),
             nums: FxHashMap::default(),
             numeric: FxHashSet::default(),
+            evidence: Default::default(),
             before: FxHashMap::default(),
             rows: None,
             tyvars: vec![],
@@ -497,6 +499,7 @@ impl Checker {
         self.report_effects();
         if self.w.out.diags.is_empty() {
             self.check_shares(stmts);
+            self.w.out.disconnected = self.w.evidence.disconnected();
         }
         if self.w.out.diags.len() > before {
             self.w.out.diags.sort_by_key(|d| d.line);
@@ -1421,6 +1424,9 @@ impl Checker {
             },
         };
         self.bind(name, &bound, s.pos.line, s.pos.col);
+        if matches!(*bound, Type::Dist(_)) {
+            self.w.evidence.bindings.insert((s.pos.line, s.pos.col), value.id);
+        }
         let scope = self.scopes.last_mut().expect("the top level never closes");
         if let Some(b) = scope.get_mut(name) {
             (b.needs, b.def, b.writes, b.inferred) = (needs, def, writes, ty.is_none());

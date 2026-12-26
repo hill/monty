@@ -700,6 +700,7 @@ fn quantile_of(host: &mut dyn Host, a: &[Value], read: Reader) -> Result<Value> 
 fn posterior(samples: Vec<f64>, label: String) -> Value {
     let samples = Rc::new(samples);
     Value::Dist(Rc::new(Dist {
+        cache: Default::default(),
         // The buffer lives as long as the distribution, so its address is
         // an identity no other living one shares.
         id: Rc::as_ptr(&samples) as usize,

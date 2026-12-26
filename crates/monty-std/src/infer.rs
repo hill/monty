@@ -458,6 +458,7 @@ impl Object for Made {
 fn samples(all: Vec<Value>) -> Value {
     let all = Rc::new(all);
     Value::Dist(Rc::new(Dist {
+        cache: Default::default(),
         // The buffer lives as long as the distribution, so its address is an
         // identity no other living one shares.
         id: Rc::as_ptr(&all) as usize,

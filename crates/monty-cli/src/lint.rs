@@ -14,6 +14,7 @@ use std::rc::Rc;
 #[derive(Clone, Copy, PartialEq)]
 pub enum Severity {
     Error,
+    Warning,
     /// A gap left on purpose while the code is being written.
     Hole,
 }
@@ -52,20 +53,27 @@ pub fn run(paths: &[String], as_json: bool) -> i32 {
     if as_json {
         let list: Vec<_> = findings
             .iter()
-            .map(|(path, f)| json!({"path": path, "line": f.line, "col": f.col, "message": f.message, "hint": f.hint}))
+            .map(|(path, f)| {
+                let mut row = json!({"path": path, "line": f.line, "col": f.col, "message": f.message, "hint": f.hint});
+                if f.severity == Severity::Warning {
+                    row["severity"] = json!("warning");
+                }
+                row
+            })
             .collect();
         say!("{}", serde_json::Value::from(list));
     } else {
         for (path, f) in &findings {
             let line = if f.line > 0 { format!(":{}", f.line) } else { String::new() };
             let col = if f.line > 0 && f.col > 0 { format!(":{}", f.col) } else { String::new() };
-            complain!("{path}{line}{col}: error: {}", f.message);
+            let level = if f.severity == Severity::Warning { "warning" } else { "error" };
+            complain!("{path}{line}{col}: {level}: {}", f.message);
             if let Some(hint) = &f.hint {
                 complain!("  try: {hint}");
             }
         }
     }
-    i32::from(!findings.is_empty())
+    i32::from(findings.iter().any(|(_, f)| f.severity != Severity::Warning))
 }
 
 fn lint(path: &Path) -> Vec<Finding> {

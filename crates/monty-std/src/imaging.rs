@@ -239,6 +239,7 @@ pub static PACKAGE: Package = Package {
             // The counts keep the threshold's samples, order and weights, so
             // the two still vary together.
             Ok(Value::Dist(Rc::new(Dist {
+                cache: Default::default(),
                 samples: DistSamples::Num(Rc::new(counts)),
                 factors: limit.factors.clone(),
                 id: limit.id,

@@ -296,6 +296,7 @@ pub fn weighted(host: &mut dyn Host, options: &[Value], chances: &[f64], label: 
     }
     let samples = Rc::new(samples);
     Value::Dist(Rc::new(Dist {
+        cache: Default::default(),
         // The buffer lives as long as the distribution, so no other living
         // one has its address.
         id: Rc::as_ptr(&samples) as usize,

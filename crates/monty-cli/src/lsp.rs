@@ -302,7 +302,7 @@ impl Server {
         }
         match Analysis::of(&self.world(), program) {
             Ok(mut fresh) => {
-                if let Some(old) = self.good.get(&uri).filter(|_| !fresh.findings.is_empty()) {
+                if let Some(old) = self.good.get(&uri).filter(|_| fresh.findings.iter().any(|f| f.severity != Severity::Warning)) {
                     for (name, needs) in &old.needs {
                         fresh.needs.entry(name.clone()).or_insert_with(|| needs.clone());
                     }
@@ -424,7 +424,7 @@ fn diagnostic(program: &Program, f: &Finding) -> (String, Value) {
     let (uri, range) = program.range(start, end);
     let hint = f.hint.as_ref().map(|h| format!(" (try: {h})")).unwrap_or_default();
     // A hole is meant to be there while the code is being written.
-    let severity = if f.severity == Severity::Hole { 3 } else { 1 };
+    let severity = match f.severity { Severity::Error => 1, Severity::Warning => 2, Severity::Hole => 3 };
     let diagnostic = json!({"range": range, "severity": severity, "source": "monty", "message": format!("{}{hint}", f.message)});
     (uri.to_string(), diagnostic)
 }

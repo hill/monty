@@ -913,3 +913,31 @@ fn what_the_guide_says_is_refused_is_refused() {
 fn a_topic_with_no_card_lists_the_ones_there_are() {
     run(&["guide", "monads"]).fails_with(2, "there is no card about 'monads'\n  try: types, tables,");
 }
+
+#[test]
+fn disconnected_evidence_warns_without_failing_lint() {
+    let source = "let x = gauss(100, 15)
+let y = gauss(100, 15)
+let alias = x
+let evidence = y > 110
+given(x, evidence)
+given(gauss(100, 15), gauss(100, 15) > 110)
+let d = gauss(10, 2) | observe(gauss(10, 2), 12, sd: 1)
+given(alias, x > 110)
+given(x, x + y > 110)
+let connected = x | observe(x, 12, sd: 1)
+let bits = 1 | 2
+fn uncertain(a: Dist[num]) -> Dist[num] => given(a, evidence)
+let other = gauss(1, 2)
+other = x
+given(x, other > 110)
+";
+    let p = Project::new(&[("evidence.mt", source)]);
+    let ran = p.run(&["lint"]);
+    assert_eq!(ran.code, Some(0), "{}", ran.err);
+    assert_eq!(ran.err.matches("warning: the evidence shares no draws").count(), 3, "{}", ran.err);
+    let ran = p.run(&["lint", "--json"]);
+    let found: Vec<Value> = serde_json::from_str(&ran.out).unwrap();
+    assert!(found.iter().all(|f| f["severity"] == "warning"));
+    assert_eq!(found.iter().map(|f| f["line"].as_u64().unwrap()).collect::<Vec<_>>(), [5, 6, 7]);
+}

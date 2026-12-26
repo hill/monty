@@ -108,7 +108,8 @@ native fn bernoulli(chance: num) -> Dist[bool]
 ## evidence held. The result is the posterior. Use [ess] to see how many
 ## samples survived, because a narrow condition leaves few.
 ##
-##     given(gauss(100, 15), gauss(100, 15) > 110)
+##     let x = gauss(100, 15)
+##     given(x, x > 110)
 native fn given(prior: Dist[num], evidence: Dist[bool]) -> Dist[num]
 
 ## The probability that evidence holds, as a number between zero and one.
@@ -143,7 +144,8 @@ native fn seed(value: num) -> nil
 ## Soft evidence that [d] was measured as [value] with Gaussian noise, for
 ## conditioning on a continuous reading. Takes the noise as `sd:`.
 ##
-##     let d = gauss(10, 2) | observe(gauss(10, 2), 12, sd: 1)
+##     let x = gauss(10, 2)
+##     let d = x | observe(x, 12, sd: 1)
 native fn observe(d: Dist[num], value: num, sd: num = 1) -> Dist[bool]
 
 # ---- views --------------------------------------------------------------

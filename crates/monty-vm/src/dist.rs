@@ -95,7 +95,7 @@ impl Machine {
 
     fn dist(&mut self, samples: DistSamples, factors: Factors, label: Option<String>, via: Option<Rc<str>>) -> Value {
         let id = self.dist_id();
-        Value::Dist(Rc::new(Dist { samples, factors, id, label: label.map(Into::into), via }))
+        Value::Dist(Rc::new(Dist { cache: Default::default(), samples, factors, id, label: label.map(Into::into), via }))
     }
 
     fn later(&mut self, sampler: Sampler, label: Option<String>) -> Value {
@@ -373,16 +373,19 @@ impl Machine {
     /// The values below which each share of the weight lies, each sample
     /// counted from the middle of its own weight.
     pub(crate) fn quantiles(&mut self, d: &Dist, ps: &[f64]) -> Result<Vec<f64>> {
-        let (s, w) = self.weighted(d, "quantile")?;
-        let whole = total(&w)?;
-        let mut pairs: Vec<(f64, f64)> = s.iter().copied().zip(w).filter(|(_, w)| *w > 0.0).collect();
-        pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut run = 0.0;
-        for (_, w) in &mut pairs {
-            let own = *w;
-            *w = (run + own / 2.0) / whole;
-            run += own;
-        }
+        let pairs = d.cache.quantiles.get_or_init(|| {
+            let (s, w) = self.weighted(d, "quantile")?;
+            let whole = total(&w)?;
+            let mut pairs: Vec<(f64, f64)> = s.iter().copied().zip(w).filter(|(_, w)| *w > 0.0).collect();
+            pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut run = 0.0;
+            for (_, w) in &mut pairs {
+                let own = *w;
+                *w = (run + own / 2.0) / whole;
+                run += own;
+            }
+            Ok(pairs)
+        }).as_ref().map_err(Clone::clone)?;
         let one = |p: &f64| {
             if !(0.0..=1.0).contains(p) {
                 return err("quantile wants a share between 0 and 1");
@@ -416,17 +419,24 @@ impl Machine {
             }
         }
         let s = buffer(self.drawn(d));
-        let at = match weights(d) {
-            None => self.rng.below(s.len()),
-            Some(w) => {
+        let at = if d.factors.is_empty() {
+            self.rng.below(s.len())
+        } else {
+            let sums = d.cache.cumulative.get_or_init(|| {
+                let mut sums = weights(d).expect("at least one factor");
                 let mut run = 0.0;
-                let sums: Vec<f64> = w.iter().map(|x| { run += x; run }).collect();
-                if run <= 0.0 {
-                    return err("the evidence has zero weight in the sample set");
+                for w in &mut sums {
+                    run += *w;
+                    *w = run;
                 }
-                let mark = self.rng.random() * run;
-                sums.partition_point(|x| *x <= mark).min(sums.len() - 1)
+                sums
+            });
+            let total = sums.last().copied().unwrap_or_default();
+            if total <= 0.0 {
+                return err("the evidence has zero weight in the sample set");
             }
+            let mark = self.rng.random() * total;
+            sums.partition_point(|x| *x <= mark).min(sums.len() - 1)
         };
         Ok(s.at(at))
     }
@@ -543,7 +553,7 @@ impl Machine {
         }
         let part = |(i, name): (usize, Option<String>)| {
             let samples: DistSamples = rows.iter().map(|r| r[i].clone()).collect::<Vec<_>>().into();
-            (name, Dist { id: d.id, samples, factors: d.factors.clone(), label: None, via: None })
+            (name, Dist { cache: Default::default(), id: d.id, samples, factors: d.factors.clone(), label: None, via: None })
         };
         Some(names.into_iter().enumerate().map(part).collect())
     }

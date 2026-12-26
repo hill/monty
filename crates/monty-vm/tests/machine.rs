@@ -616,3 +616,22 @@ fn json_given_the_text_itself_says_which_call_reads_text() {
         assert!(e.contains("json_text(..)") && e.len() < 250, "{e}");
     }
 }
+
+#[test]
+fn unicode_offsets_count_characters_and_include_the_end() {
+    assert_eq!(run(r#"let s = "aµ水🦀z"
+s[-1] == "z" and s[0] == "a" and s[2] == "水" and s[1:4] == "µ水🦀" and s[3:] == "🦀z" and len(s) == 5"#), "true");
+}
+
+#[test]
+fn distributions_with_shared_draws_keep_separate_weights() {
+    assert_eq!(run("seed(4)
+let x = uniform(-1, 1)
+let lo = given(x, x < 0)
+let hi = given(x, x > 0)
+let middle = x.median()
+let low = lo.quantile(1)
+let high = hi.quantile(0)
+let ok = range(100).all(fn(_) => sample(lo) < 0 and sample(hi) > 0)
+ok and low < 0 and high > 0 and lo.interval().high < 0 and hi.median() > 0 and x.median() == middle"), "true");
+}

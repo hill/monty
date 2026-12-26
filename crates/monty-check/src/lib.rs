@@ -8,6 +8,7 @@ pub mod builtins;
 mod calls;
 pub mod checker;
 mod effects;
+mod evidence;
 mod exhaustive;
 mod expr;
 pub mod loader;
@@ -58,6 +59,8 @@ pub struct Checked {
     /// sorted by name.
     pub reached: Vec<Name>,
     pub diags: Vec<Diag>,
+    /// Conditions whose evidence shares no draws with the prior.
+    pub disconnected: Vec<Pos>,
     pub holes: Vec<HoleFact>,
     pub occs: Vec<Occ>,
     /// Every name at the top level, its type and the services it reaches,

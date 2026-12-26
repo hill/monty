@@ -648,3 +648,16 @@ fn a_rename_that_would_break_something_is_refused() {
     refused("let §a = 1\nlet =\n", "b", "line 2 has to parse first");
     refused(&shop("fn find", "find(id: num) -> User? =>"), "get", "would break the program");
 }
+
+#[test]
+fn disconnected_evidence_is_a_warning() {
+    let mut e = Editor::new(&[]);
+    let uri = e.uri("main.mt");
+    e.open("main.mt", "let x = gauss(0, 1)\ngiven(x, gauss(0, 1) > 0)\n");
+    let found = e.diagnostics(&uri);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0]["severity"], 2);
+    assert_eq!(found[0]["range"]["start"]["line"], 1);
+    e.open("main.mt", "let x = gauss(0, 1)\ngiven(x, x > 0)\n");
+    assert!(e.diagnostics(&uri).is_empty());
+}
