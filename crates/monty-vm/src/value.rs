@@ -486,6 +486,12 @@ pub trait Object: Any {
         None
     }
 
+    /// How a record that keeps this object among its fields is best shown, for
+    /// a result whose parts mean little apart.
+    fn rich_holder(&self, _holder: &Record) -> Option<crate::Rich> {
+        None
+    }
+
     fn attr(&self, _name: &str) -> Option<Value> {
         None
     }

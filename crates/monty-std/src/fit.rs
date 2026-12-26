@@ -6,14 +6,16 @@
 
 use crate::kernel::{Fault, Function, Layout, Room};
 use crate::likelihood::Likelihood;
+use crate::plot::scatter_about_zero;
 use crate::solve::find::{self, Goal};
 use crate::solve::{bounds, within};
 use crate::stats::dist::{chi_squared, f as f_tails, t_quantile};
 use crate::stats::hypothesis::critical;
 use crate::stats::{elements, fail, record};
 use monty_vm::native::{Host, NativeFn, Package};
-use monty_vm::value::{Col, Object};
-use monty_vm::{Error, Result, Value};
+use monty_vm::text::general;
+use monty_vm::value::{Col, Object, Record};
+use monty_vm::{Cell, Error, Result, Rich, Shown, Table, Value};
 use std::any::Any;
 use std::rc::Rc;
 
@@ -457,6 +459,45 @@ struct Made {
 impl Object for Made {
     fn type_name(&self) -> &str {
         "Fitting"
+    }
+
+    /// What went wrong comes first, then the parameters, then the residuals.
+    fn rich_holder(&self, fit: &Record) -> Option<Rich> {
+        let mut parts = Vec::new();
+        let said: Vec<String> =
+            fit.get("trouble")?.to_values().ok()?.iter().filter_map(|t| t.as_str().ok().map(String::from)).collect();
+        if !said.is_empty() {
+            parts.push(("trouble".to_string(), Shown { text: said.join("\n"), rich: None }));
+        }
+        let mut rows = Vec::new();
+        for e in fit.get("estimates")?.to_values().ok()? {
+            let Value::Record(e) = e else { return None };
+            let num = |name: &str| match e.get(name) {
+                Some(Value::Num(x)) => Cell::Text(general(x, 5)),
+                _ => Cell::Missing,
+            };
+            rows.push(vec![Cell::Text(e.get("name")?.as_str().ok()?.into()), num("value"), num("low"), num("high")]);
+        }
+        let columns = ["parameter", "value", "low", "high"].iter().enumerate().map(|(i, n)| (n.to_string(), i > 0));
+        let text = rows
+            .iter()
+            .map(|r| {
+                let cell = |c: &Cell| if let Cell::Text(t) = c { t.clone() } else { "missing".into() };
+                format!("{}: {} ({} to {})", cell(&r[0]), cell(&r[1]), cell(&r[2]), cell(&r[3]))
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let total = rows.len();
+        let table = Table { columns: columns.collect(), rows, total };
+        parts.push(("parameters".into(), Shown { text, rich: Some(Rich::Table(table)) }));
+        let left = fit.get("residuals")?.to_nums().ok()?;
+        if left.len() > 1 {
+            let points = left.iter().enumerate().map(|(i, r)| (i as f64, *r)).collect();
+            let chart = scatter_about_zero("", "observation", "residual", points);
+            let text = format!("{} residuals", left.len());
+            parts.push(("residuals".into(), Shown { text, rich: Some(Rich::Chart(chart)) }));
+        }
+        Some(Rich::Fields(parts))
     }
 
     fn as_any(&self) -> &dyn Any {

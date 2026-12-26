@@ -264,8 +264,13 @@ impl Machine {
         if values.is_empty() || depth > 0 && !self.wide(&Value::Record(r.clone())) {
             return None;
         }
+        let kept = |v: &Value| if let Value::Object(o) = v { o.rich_holder(r) } else { None };
+        if let Some(rich) = values.iter().find_map(kept) {
+            return Some(rich);
+        }
+        // What starts with an underscore is the package's own business.
         let names = r.shape.names.iter().map(|n| n.to_string());
-        Some(Rich::Fields(names.zip(&values).map(|(n, v)| (n, self.shown_at(v, depth + 1))).collect()))
+        Some(Rich::Fields(names.zip(&values).filter(|(n, _)| !n.starts_with('_')).map(|(n, v)| (n, self.shown_at(v, depth + 1))).collect()))
     }
 
     fn list(&mut self, items: &[Value], depth: usize) -> Option<Rich> {
