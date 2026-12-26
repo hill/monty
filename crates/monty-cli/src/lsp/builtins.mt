@@ -1,3 +1,5 @@
+# ---- core ---------------------------------------------------------------
+
 ## Write values to standard output, separated by spaces, with a trailing
 ## newline. Every value prints in its canonical presentation, the same one the
 ## repl uses, so a distribution prints as a distribution.
@@ -36,6 +38,8 @@ native fn str(value: any) -> str
 ## it with [is_null] style checks or validate through [as] instead.
 native fn num(text: str) -> num
 
+# ---- collections --------------------------------------------------------
+
 ## An empty, mutable map. A key must have an order, so records cannot key a
 ## map. `m[k]` fails on an absent key and `m.get(k)` hands back [missing], so
 ## a program says which absence it can live with.
@@ -62,6 +66,8 @@ native fn Table[T](rows: T[]) -> Table[T]
 ##     Column([1, 2, 3]) * 2
 native fn Column[T](values: T[]) -> Column[T]
 
+# ---- numbers ------------------------------------------------------------
+
 ## Distance from zero. Lifts over a distribution, so `abs` of a `Dist[num]`
 ## is a `Dist[num]`.
 native fn abs(x: num) -> num
@@ -79,6 +85,8 @@ native fn min(a: num, b: num) -> num
 
 ## The largest of two or more numbers. A list has its own [max].
 native fn max(a: num, b: num) -> num
+
+# ---- distributions ------------------------------------------------------
 
 ## A distribution over the elements of a list, each equally likely.
 ##
@@ -138,6 +146,8 @@ native fn seed(value: num) -> nil
 ##     let d = gauss(10, 2) | observe(gauss(10, 2), 12, sd: 1)
 native fn observe(d: Dist[num], value: num, sd: num = 1) -> Dist[bool]
 
+# ---- views --------------------------------------------------------------
+
 ## A histogram of a distribution. A `View` renders in the repl and in a
 ## notebook, and carries no further operations.
 ##
@@ -155,6 +165,8 @@ native fn density(d: Dist[num]) -> View
 ##
 ##     slider(0, 1, value: 0.5, step: 0.05, label: "Cutoff")
 native fn slider(low: num, high: num, value: num = 0, step: num = 1, label: str = "") -> num
+
+# ---- media --------------------------------------------------------------
 
 ## An image on disk. The path resolves against the working directory, because
 ## data is an input to a program. Nothing loads until an operation needs it.
@@ -193,6 +205,8 @@ native fn colour(hex: str) -> Colour
 ##     paint(256, 32, fn(x: num, y: num) => rgb(x, 0, 255 - x))
 native fn paint(width: num, height: num, pixel: fn(num, num) -> Colour) -> Image
 
+# ---- files and input ----------------------------------------------------
+
 ## Every path matching a glob, sorted.
 ##
 ##     files("receipts/*.jpg")
@@ -219,6 +233,8 @@ native fn tail(path: str) -> Stream[str]
 ## rerun when a file is edited.
 native fn watch(path: str) -> Stream[str]
 
+# ---- json ---------------------------------------------------------------
+
 ## Read a JSON file. The result is [Json], which has no fields and no methods
 ## until it passes through [as], the one door into typed code.
 ##
@@ -236,6 +252,8 @@ native fn json_of(value: any) -> Json
 ## For a driver assembling a row whose columns are known only at run time.
 native fn json_object(names: str[], values: Json[]) -> Json
 
+# ---- network ------------------------------------------------------------
+
 ## Open a TCP connection, wrapped in TLS against the platform trust store when
 ## asked. Takes named arguments for `timeout` and `tls`. A refused
 ## connection, a timeout or a TLS failure stops the program.
@@ -245,6 +263,8 @@ native fn connect(host: str, port: num, timeout: dur = 30s, tls: bool = false) -
 
 ## Listen on a port and yield each connection as it arrives. Loopback only.
 native fn serve(port: num) -> Stream[Socket]
+
+# ---- foreign memory -----------------------------------------------------
 
 ## A one-word box that a foreign function can write into, for a C API that
 ## returns a value through an out parameter.
@@ -265,6 +285,8 @@ native fn null() -> ptr
 ## Whether a pointer is null. C reports failure by handing back nothing, so
 ## this is the check after a foreign call that allocates.
 native fn is_null(p: ptr) -> bool
+
+# ---- characters ---------------------------------------------------------
 
 ## The code point of the first character of a string, so monty can do its own
 ## byte arithmetic.

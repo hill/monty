@@ -1,0 +1,530 @@
+{
+  "name": "http",
+  "path": "crates/monty-std/packages/http.mt",
+  "summary": "HTTP, from the socket to the page.",
+  "description": "An app is a function from a request to a response, so it nests in another app, runs in a test with no socket, and is what `@derive(Http)` writes.",
+  "example": "use \"http\"\nlet app = http.app([\n  http.route(\"GET /\", fn(r: http.Request) => http.text(\"hello\")),\n  http.route(\"GET /users/{id}\", fn(r: http.Request) => http.json(find(r.param(\"id\") ?? \"\"))),\n  http.files(\"/static\", \"public\"),\n])\nhttp.serve(8080, app)\nhttp.fetch(\"https://api.example/users/1\") as User",
+  "files": [
+    "http.mt"
+  ],
+  "entries": [
+    {
+      "name": "Pair",
+      "kind": "type",
+      "signature": "type Pair = {name: str, value: str}",
+      "doc": "A name and a value, which is all a header or a query is.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 18
+    },
+    {
+      "name": "Request",
+      "kind": "type",
+      "signature": "type Request = {body: str, headers: Pair[], method: str, params: Pair[], path: str, query: Pair[]}",
+      "doc": "One request. Header names are in lower case, and [params] are the parts of\nthe path the route named.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 25
+    },
+    {
+      "name": "Source",
+      "kind": "native type",
+      "signature": "native type Source",
+      "doc": "A body that is not text, which is a file or a stream of events.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 35
+    },
+    {
+      "name": "Response",
+      "kind": "type",
+      "signature": "type Response = {body: str, headers: Pair[], source: Source?, status: num}",
+      "doc": "One response, whether a server gives it or a client gets it.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 38
+    },
+    {
+      "name": "header",
+      "kind": "native fn",
+      "signature": "fn header[M](message: M, name: str) -> str?",
+      "doc": "A header of a request or a response, whatever its case.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 48
+    },
+    {
+      "name": "param",
+      "kind": "native fn",
+      "signature": "fn param(request: Request, name: str) -> str?",
+      "doc": "A part of the path that the route named, as in `/users/{id}`.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 51
+    },
+    {
+      "name": "query",
+      "kind": "native fn",
+      "signature": "fn query(request: Request, name: str) -> str?",
+      "doc": "A value from the query string.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 54
+    },
+    {
+      "name": "cookie",
+      "kind": "native fn",
+      "signature": "fn cookie(request: Request, name: str) -> str?",
+      "doc": "A cookie the visitor sent back.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 57
+    },
+    {
+      "name": "form",
+      "kind": "native fn",
+      "signature": "fn form(request: Request, name: str) -> str?",
+      "doc": "A field of a submitted form.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 60
+    },
+    {
+      "name": "cross_site",
+      "kind": "native fn",
+      "signature": "fn cross_site(request: Request) -> bool",
+      "doc": "Whether another site made the visitor's browser send this. A GET never\ncounts, so a GET should change nothing. An app that knows its visitors by\nwhere they are, or by a cookie, refuses these. `@derive(Http)` already does.\n\n    if http.cross_site(r) { return http.error(403, \"that came from another site\") }",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 67
+    },
+    {
+      "name": "input",
+      "kind": "native fn",
+      "signature": "fn input[K](request: Request, kinds: K) -> Json",
+      "doc": "The named values of a request, gathered from its path, its query and its\nform, each read as str, num, bool, dur or json. A kind of `body` is the\nJSON body. Nothing is checked until `as`, which then lists every issue.\n\n    let found, issues = http.input(r, {id: \"num\", draft: \"body\"}) as Edit",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 74
+    },
+    {
+      "name": "text",
+      "kind": "fn",
+      "signature": "fn text(body: str, status: num = 200) -> Response",
+      "doc": "Plain text.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 83
+    },
+    {
+      "name": "json",
+      "kind": "fn",
+      "signature": "fn json[T](value: T, status: num = 200) -> Response",
+      "doc": "Any value as JSON.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 88
+    },
+    {
+      "name": "found",
+      "kind": "fn",
+      "signature": "fn found[T](value: T?, status: num = 200) -> Response",
+      "doc": "A value as JSON, or a 404 when it is missing.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 93
+    },
+    {
+      "name": "empty",
+      "kind": "fn",
+      "signature": "fn empty() -> Response",
+      "doc": "Done, with nothing to say about it.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 101
+    },
+    {
+      "name": "error",
+      "kind": "fn",
+      "signature": "fn error(status: num, message: str) -> Response",
+      "doc": "An error a visitor can act on.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 106
+    },
+    {
+      "name": "invalid",
+      "kind": "fn",
+      "signature": "fn invalid(issues: {message: str, path: str}[]) -> Response",
+      "doc": "A 400 that lists what did not fit, from the issues of an `as`.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 111
+    },
+    {
+      "name": "redirect",
+      "kind": "fn",
+      "signature": "fn redirect(to: str, away: bool = false) -> Response",
+      "doc": "Send the visitor to another page. The browser makes a new GET, which is\nwhat should follow a form. A page of this site starts with one `/`. Anything\nelse stops the program unless [away] is true, so that an address a visitor\nchose cannot send others somewhere they do not expect.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 119
+    },
+    {
+      "name": "with_header",
+      "kind": "native fn",
+      "signature": "fn with_header(response: Response, name: str, value: str) -> Response",
+      "doc": "The response with a header set, replacing any it had of that name.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 133
+    },
+    {
+      "name": "with_cookie",
+      "kind": "native fn",
+      "signature": "fn with_cookie(response: Response, name: str, value: str, age: dur? = missing, secure: bool = true) -> Response",
+      "doc": "The response with a cookie that no script can read and no other site can\nsend. It lasts until the browser closes unless [age] says longer. Turn\n[secure] off only to try something without TLS.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 138
+    },
+    {
+      "name": "feed",
+      "kind": "fn",
+      "signature": "fn feed[T](items: Stream[T]) -> Response",
+      "doc": "The items of a stream as server-sent events, each one JSON. The program\nhas one thread, so a stream that waits holds up every other visitor. Use\na [room] to send events when something happens.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 145
+    },
+    {
+      "name": "Room",
+      "kind": "native type",
+      "signature": "native type Room",
+      "doc": "A place where visitors listen for what the program has to say.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 157
+    },
+    {
+      "name": "room",
+      "kind": "native fn",
+      "signature": "fn room() -> Room",
+      "doc": "An empty room.\n\n    let chat = http.room()\n    http.route(\"GET /chat\", fn(r: http.Request) => chat.subscribe())\n    chat.publish({from: \"Ada\", text: \"hello\"})",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 164
+    },
+    {
+      "name": "publish",
+      "kind": "native fn",
+      "signature": "fn publish[T](room: Room, value: T) -> num",
+      "doc": "Send a value to everyone listening, and return how many that was.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 167
+    },
+    {
+      "name": "subscribe",
+      "kind": "fn",
+      "signature": "fn subscribe[T](room: Room, first: T? = missing) -> Response",
+      "doc": "The response that joins a visitor to a room. They hear [first] straight\naway, so a screen that connects late still starts from the present.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 173
+    },
+    {
+      "name": "Route",
+      "kind": "type",
+      "signature": "type Route = {answer: fn(Request) -> Response, pattern: str}",
+      "doc": "A pattern and what answers it.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 180
+    },
+    {
+      "name": "route",
+      "kind": "fn",
+      "signature": "fn route(pattern: str, answer: fn(Request) -> Response) -> Route",
+      "doc": "A method and a path. `{id}` fills one segment and `{path...}` takes the\nrest. The most exact route wins, whatever order they come in.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 187
+    },
+    {
+      "name": "mount",
+      "kind": "fn",
+      "signature": "fn mount(prefix: str, answer: fn(Request) -> Response) -> Route",
+      "doc": "Every request below [prefix] handed to another app, which sees the path\nwithout it.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 193
+    },
+    {
+      "name": "files",
+      "kind": "fn",
+      "signature": "fn files(prefix: str, root: str) -> Route",
+      "doc": "The files in a directory. Nothing outside [root] is ever served, and\nneither is a name that starts with a dot.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 202
+    },
+    {
+      "name": "dispatch",
+      "kind": "fn",
+      "signature": "fn dispatch(request: Request, routes: Route[]) -> Response",
+      "doc": "Answers one request with the route that fits it.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 212
+    },
+    {
+      "name": "app",
+      "kind": "fn",
+      "signature": "fn app(routes: Route[]) -> fn(Request) -> Response",
+      "doc": "Routes as one app.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 225
+    },
+    {
+      "name": "request",
+      "kind": "fn",
+      "signature": "fn request(method: str, path: str, body: Json = json_of(missing)) -> Request",
+      "doc": "A request made up for a test, as a client that sends JSON would make it.\n\n    app(http.request(\"GET\", \"/users/1\")).status",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 234
+    },
+    {
+      "name": "Server",
+      "kind": "native type",
+      "signature": "native type Server",
+      "doc": "A server that is running beside the program.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 244
+    },
+    {
+      "name": "serve",
+      "kind": "native fn",
+      "signature": "fn serve(port: num, answer: fn(Request) -> Response, host: str = \"127.0.0.1\", max_body: num = 10000000, names: str[] = []) -> nil needs { Net }",
+      "doc": "Serve an app until ctrl-c, which lets the requests in hand finish. Only\nthis machine can reach it unless [host] says otherwise, and `0.0.0.0` opens\nit to the network. A body over [max_body] bytes is refused.\n\nA server only this machine can reach answers only to requests for localhost,\nso that a page elsewhere cannot borrow the visitor's browser to read it.\nBehind a proxy on the same machine, put the public name in [names].",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 253
+    },
+    {
+      "name": "start",
+      "kind": "native fn",
+      "signature": "fn start(port: num, answer: fn(Request) -> Response, host: str = \"127.0.0.1\", max_body: num = 10000000, names: str[] = []) -> Server needs { Net }",
+      "doc": "Start a server and carry on. It answers whenever the program is waiting on\na call of its own, or in [run]. Port 0 picks a free one.\n\n    let server = http.start(0, app)\n    http.get(\"${server.url()}/users/1\")",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 260
+    },
+    {
+      "name": "run",
+      "kind": "native fn",
+      "signature": "fn run(server: Server) -> nil needs { Net }",
+      "doc": "Give the program over to a server until ctrl-c or [stop].",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 263
+    },
+    {
+      "name": "stop",
+      "kind": "native fn",
+      "signature": "fn stop(server: Server) -> nil",
+      "doc": "Let the requests in hand finish, then close.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 266
+    },
+    {
+      "name": "url",
+      "kind": "native fn",
+      "signature": "fn url(server: Server) -> str",
+      "doc": "The address of a server.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 269
+    },
+    {
+      "name": "Html",
+      "kind": "native type",
+      "signature": "native type Html",
+      "doc": "Markup. A `str` turns into it only by being escaped.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 274
+    },
+    {
+      "name": "el",
+      "kind": "native fn",
+      "signature": "fn el[A, C](tag: str, attributes: A, children: C) -> Html",
+      "doc": "An element. The attributes are a record, where `true` writes a bare\nattribute and `missing` or `false` leaves it out. The children are text,\na number, an element, or a list of either kind.\n\n    http.el(\"ul\", {class: \"names\"}, users.map(fn(u: User) => http.el(\"li\", {}, u.name)))",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 281
+    },
+    {
+      "name": "escape",
+      "kind": "native fn",
+      "signature": "fn escape(text: str) -> Html",
+      "doc": "Text as markup, for a list that mixes it with elements.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 284
+    },
+    {
+      "name": "raw",
+      "kind": "native fn",
+      "signature": "fn raw(markup: str) -> Html",
+      "doc": "Markup written by hand. Nothing in it is escaped, so nothing in it may\ncome from a visitor.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 288
+    },
+    {
+      "name": "markup",
+      "kind": "native fn",
+      "signature": "fn markup(node: Html) -> str",
+      "doc": "The markup as text.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 291
+    },
+    {
+      "name": "html",
+      "kind": "fn",
+      "signature": "fn html(node: Html, status: num = 200) -> Response",
+      "doc": "A piece of markup as a response.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 296
+    },
+    {
+      "name": "page",
+      "kind": "fn",
+      "signature": "fn page(title: str, body: Html[], head: Html[] = [], status: num = 200) -> Response",
+      "doc": "A whole page as a response. What goes in [head] is for styles and scripts.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 301
+    },
+    {
+      "name": "send",
+      "kind": "fn",
+      "signature": "fn send(method: str, url: str, body: str = \"\", headers: Pair[] = [], timeout: dur = 30s) -> Response",
+      "doc": "One exchange with everything spelt out. A status that is not a success is\ndata, not a failure, so look at [ok].",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 311
+    },
+    {
+      "name": "get",
+      "kind": "fn",
+      "signature": "fn get(url: str, headers: Pair[] = [], timeout: dur = 30s) -> Response",
+      "doc": "GET an address.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 316
+    },
+    {
+      "name": "post",
+      "kind": "fn",
+      "signature": "fn post[T](url: str, value: T, headers: Pair[] = [], timeout: dur = 30s) -> Response",
+      "doc": "POST a value as JSON.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 321
+    },
+    {
+      "name": "ok",
+      "kind": "fn",
+      "signature": "fn ok(response: Response) -> bool",
+      "doc": "Whether a response is a success.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 327
+    },
+    {
+      "name": "call",
+      "kind": "native fn",
+      "signature": "fn call(method: str, url: str, body: Json = json_of(missing), headers: Pair[] = [], timeout: dur = 30s) -> Json needs { Net }",
+      "doc": "Call a JSON service and give back what it answers. Anything but a success\nstops the program with what the service said about it.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 333
+    },
+    {
+      "name": "fetch",
+      "kind": "fn",
+      "signature": "fn fetch(url: str, headers: Pair[] = [], timeout: dur = 30s) -> Json",
+      "doc": "GET an address that answers with JSON.\n\n    http.fetch(\"https://api.example/users/1\") as User",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 338
+    },
+    {
+      "name": "lines",
+      "kind": "fn",
+      "signature": "fn lines(url: str, headers: Pair[] = [], timeout: dur = 30s, idle: dur? = missing) -> Stream[str]",
+      "doc": "The lines of a body as they arrive. The body is never held whole, and may\nnever end. A silence longer than [idle] stops the program.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 352
+    },
+    {
+      "name": "events",
+      "kind": "fn",
+      "signature": "fn events(url: str, headers: Pair[] = [], idle: dur? = 60s) -> Stream[str]",
+      "doc": "The data of each server-sent event at an address, as it arrives. Going\n[idle] without one stops the program, even while the server says it is still\nthere. `idle: missing` waits for good.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 367
+    },
+    {
+      "name": "download",
+      "kind": "native fn",
+      "signature": "fn download(url: str, path: str, headers: Pair[] = [], timeout: dur = 30s) -> num needs { Fs, Net }",
+      "doc": "Save what is at an address to a file, returning its size in bytes.",
+      "doctests": [],
+      "file": "http.mt",
+      "line": 379
+    },
+    {
+      "name": "encode",
+      "kind": "native fn",
+      "signature": "fn encode[T](value: T) -> str",
+      "doc": "A value made safe for one segment of an address.\n\n  encode(\"a b/é\")  #=> \"a%20b%2F%C3%A9\"",
+      "doctests": [
+        {
+          "expression": "encode(\"a b/é\")",
+          "expected": "\"a%20b%2F%C3%A9\"",
+          "line": 383
+        }
+      ],
+      "file": "http.mt",
+      "line": 384
+    },
+    {
+      "name": "search",
+      "kind": "native fn",
+      "signature": "fn search[T](values: T) -> str",
+      "doc": "The query string for a record, with missing fields left out.\n\n  search({q: \"tea & cake\", page: 2})  #=> \"?q=tea%20%26%20cake&page=2\"",
+      "doctests": [
+        {
+          "expression": "search({q: \"tea & cake\", page: 2})",
+          "expected": "\"?q=tea%20%26%20cake&page=2\"",
+          "line": 388
+        }
+      ],
+      "file": "http.mt",
+      "line": 389
+    }
+  ],
+  "uses": [],
+  "native": true
+}

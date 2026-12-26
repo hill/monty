@@ -18,6 +18,9 @@ use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::rc::Rc;
 
+/// The bytes a string may be asked to grow to.
+const LONGEST: usize = 1 << if cfg!(target_arch = "wasm32") { 28 } else { 32 };
+
 fn err<T>(message: impl Into<String>) -> Result<T> {
     Err(Error::new(message, 0))
 }
@@ -196,7 +199,7 @@ impl Machine {
             },
             (sym::REPEAT, [n]) => {
                 let n = whole(self, n, "repeat wants a whole number of copies")?;
-                if t.len().saturating_mul(n) > 1 << 32 {
+                if t.len().saturating_mul(n) > LONGEST {
                     return err(format!("{n} copies of that string do not fit in memory"));
                 }
                 Value::str(t.repeat(n))
@@ -213,7 +216,7 @@ impl Machine {
                     }
                 };
                 let short = width.saturating_sub(s.len());
-                if short.saturating_mul(fill.len()) > 1 << 32 {
+                if short.saturating_mul(fill.len()) > LONGEST {
                     return err(format!("a string {width} wide does not fit in memory"));
                 }
                 let pad = fill.repeat(short);

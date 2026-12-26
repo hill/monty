@@ -3,10 +3,10 @@
 use super::plane::{holds, Plane, MOST_PIXELS};
 use crate::stats::fail;
 use crate::sys::{make_parent, path_of};
+use monty_vm::disk::File;
 use monty_vm::native::Host;
 use monty_vm::{Error, Result, Value};
 use std::fmt::Display;
-use std::fs::File;
 use std::io::{BufReader, BufWriter, Cursor, Read, Seek, SeekFrom, Write};
 use tiff::decoder::{Decoder, DecodingResult, Limits};
 use tiff::encoder::{colortype, Compression, Rational, TiffEncoder};
@@ -300,6 +300,9 @@ fn form(pages: &[&Plane]) -> Form {
 }
 
 pub fn save(path: &str, pages: &[&Plane], pixel: Option<f64>) -> Result<()> {
+    if cfg!(not(feature = "native")) {
+        return fail(format!("could not write {path}: a browser has no disk to save an image on"));
+    }
     let lower = path.to_lowercase();
     let tiff = lower.ends_with(".tif") || lower.ends_with(".tiff");
     if !tiff && !lower.ends_with(".png") {

@@ -1,0 +1,842 @@
+{
+  "name": "imaging",
+  "path": "crates/monty-std/packages/imaging.mt",
+  "summary": "What is in a scientific image, measured: filters, thresholds, objects, lanes and the overlap of two channels. No model is involved.",
+  "description": "An image starts with no scale, and then every length is a plain number of pixels. [scaled] says how big a pixel is, and from there on lengths go in and come out in that unit. Positions are measured from the centre of the top left pixel, with x to the right and y down.",
+  "example": "use \"imaging\"\nlet cells = imaging.open(\"cells.tif\").scaled(0.325 as num[um])\nlet objects = cells.gaussian(0.5 as num[um]).above(cells.otsu()).split()\nprint(objects.measure(cells))",
+  "files": [
+    "imaging.mt"
+  ],
+  "entries": [
+    {
+      "name": "Plane",
+      "kind": "native type",
+      "signature": "native type Plane",
+      "doc": "The numbers of an image, one for each pixel.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 15
+    },
+    {
+      "name": "Bits",
+      "kind": "native type",
+      "signature": "native type Bits",
+      "doc": "True or false for each pixel.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 18
+    },
+    {
+      "name": "Marks",
+      "kind": "native type",
+      "signature": "native type Marks",
+      "doc": "The number of the object each pixel belongs to.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 21
+    },
+    {
+      "name": "Grey",
+      "kind": "type",
+      "signature": "type Grey[U] = {width: num, height: num, pixel: num[U], plane: Plane}",
+      "doc": "An image of numbers. [pixel] is the distance from one pixel to the next, so\nan image in micrometres is a `Grey[num[um]]` and one with no scale is a\n`Grey[num]`.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 26
+    },
+    {
+      "name": "Mask",
+      "kind": "type",
+      "signature": "type Mask[U] = {width: num, height: num, pixel: num[U], bits: Bits}",
+      "doc": "Which pixels are in.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 34
+    },
+    {
+      "name": "Labels",
+      "kind": "type",
+      "signature": "type Labels[U] = {width: num, height: num, count: num, pixel: num[U], marks: Marks}",
+      "doc": "Objects numbered from 1, in the order a reader meets them.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 42
+    },
+    {
+      "name": "About",
+      "kind": "type",
+      "signature": "type About = {width: num, height: num, pages: num, channels: num, bits: num}",
+      "doc": "What a file holds.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 51
+    },
+    {
+      "name": "Shape",
+      "kind": "type",
+      "signature": "type Shape[U] = {label: num, area: num[U^2], x: num[U], y: num[U], left: num, top: num, right: num, bottom: num, perimeter: num[U], circularity: num, major: num[U], minor: num[U], eccentricity: num, orientation: num[deg], touches_edge: bool}",
+      "doc": "The shape of one object. [left], [top], [right] and [bottom] are whole\npixels, ready to cut the object out with `img[o.left:o.right,\no.top:o.bottom]`. [major] and [minor] are the axes of the ellipse that is\nspread the same way. [orientation] is the angle from the x axis to the major\naxis, anticlockwise.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 64
+    },
+    {
+      "name": "Object",
+      "kind": "type",
+      "signature": "type Object[U] = Shape[U] & {mean: num, total: num, max: num}",
+      "doc": "The shape of one object and the values inside it. The total adds up its\npixels.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 84
+    },
+    {
+      "name": "Reading",
+      "kind": "type",
+      "signature": "type Reading[U] = {at: num[U], value: num}",
+      "doc": "A value some way along a line.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 87
+    },
+    {
+      "name": "Spot",
+      "kind": "type",
+      "signature": "type Spot[U] = {x: num[U], y: num[U], value: num}",
+      "doc": "A point of an image and the value there.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 93
+    },
+    {
+      "name": "Peak",
+      "kind": "type",
+      "signature": "type Peak = {at: num, value: num, prominence: num, width: num, left: num, right: num}",
+      "doc": "A peak in a list of numbers. Everything but the value and the prominence is\na position in the list or a number of steps along it, and [width] is taken\nat half the prominence.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 102
+    },
+    {
+      "name": "Band",
+      "kind": "type",
+      "signature": "type Band[U] = {at: num[U], height: num, width: num[U], amount: num[U], left: num[U], right: num[U]}",
+      "doc": "A band of a gel. [height] and [amount] are above a straight line between\nits ends, and [amount] is the area under the band.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 113
+    },
+    {
+      "name": "Step",
+      "kind": "type",
+      "signature": "type Step[U] = {threshold: num, count: num, area: num[U^2]}",
+      "doc": "One threshold and what lies above it.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 123
+    },
+    {
+      "name": "open",
+      "kind": "fn",
+      "signature": "fn open(path: str, page: num = 0, channel: num? = missing) -> Grey[num]",
+      "doc": "A greyscale PNG or TIFF of 8, 16, 32 or 64 bits, with every value as it was\nstored. [page] counts from 0 through a stack. A file with several channels\nwants the number of one of them, also from 0. In a TIFF that calls white 0\nthe whole numbers are turned over, so a larger value is always lighter.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 229
+    },
+    {
+      "name": "stack",
+      "kind": "fn",
+      "signature": "fn stack(path: str, channel: num? = missing) -> Grey[num][]",
+      "doc": "Every page of a TIFF, all in memory at once.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 232
+    },
+    {
+      "name": "about",
+      "kind": "fn",
+      "signature": "fn about(path: str) -> About needs { Fs }",
+      "doc": "The size of a file's pages without reading their pixels.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 235
+    },
+    {
+      "name": "pixel_size",
+      "kind": "native fn",
+      "signature": "fn pixel_size(path: str) -> num[um]? needs { Fs }",
+      "doc": "The size of a pixel, where a TIFF says. It comes from OME-XML, from ImageJ's\nown note, or from a resolution in inches or centimetres. Some software\nwrites 72 dots to the inch because it has to write something, which comes\nout as 352.8.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 241
+    },
+    {
+      "name": "save",
+      "kind": "fn",
+      "signature": "fn save[U](g: Grey[U], path: str, micrometres: num[um]? = missing)",
+      "doc": "Write an image as TIFF or PNG in the narrowest form that keeps every value.\nA TIFF also holds the size of a pixel, given as `micrometres: g.pixel`.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 245
+    },
+    {
+      "name": "save_stack",
+      "kind": "fn",
+      "signature": "fn save_stack[U](pages: Grey[U][], path: str, micrometres: num[um]? = missing)",
+      "doc": "Write images as the pages of one TIFF.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 250
+    },
+    {
+      "name": "channel",
+      "kind": "fn",
+      "signature": "fn channel(img: Image, name: str in [\"red\", \"green\", \"blue\", \"alpha\"]) -> Grey[num]",
+      "doc": "One channel of an image, from 0 to 255.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 255
+    },
+    {
+      "name": "luma",
+      "kind": "fn",
+      "signature": "fn luma(img: Image) -> Grey[num]",
+      "doc": "How light each pixel of an image is, as `Colour.luma` has it.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 258
+    },
+    {
+      "name": "from_rows",
+      "kind": "fn",
+      "signature": "fn from_rows(rows: num[][]) -> Grey[num]",
+      "doc": "An image from its rows.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 263
+    },
+    {
+      "name": "blank",
+      "kind": "fn",
+      "signature": "fn blank(width: num, height: num, value: num = 0) -> Grey[num]",
+      "doc": "An image of one value throughout.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 266
+    },
+    {
+      "name": "draw",
+      "kind": "fn",
+      "signature": "fn draw(width: num, height: num, f: fn(num, num) -> num) -> Grey[num]",
+      "doc": "An image worked out from the column and row of each pixel, to test an\nanalysis on something whose answer is known.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 270
+    },
+    {
+      "name": "ellipse",
+      "kind": "fn",
+      "signature": "fn ellipse[U](g: Grey[U], x: num[U], y: num[U], across: num[U], down: num[U], value: num, turn: num[deg] = 0) -> Grey[U]",
+      "doc": "The image with an ellipse painted on it. [turn] is anticlockwise.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 273
+    },
+    {
+      "name": "disc",
+      "kind": "fn",
+      "signature": "fn disc[U](g: Grey[U], x: num[U], y: num[U], radius: num[U], value: num) -> Grey[U]",
+      "doc": "The image with a disc painted on it.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 279
+    },
+    {
+      "name": "noise",
+      "kind": "fn",
+      "signature": "fn noise[U](g: Grey[U], sd: num) -> Grey[U]",
+      "doc": "The image with noise from a normal distribution, as a camera's reading has.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 282
+    },
+    {
+      "name": "shot_noise",
+      "kind": "fn",
+      "signature": "fn shot_noise[U](g: Grey[U]) -> Grey[U]",
+      "doc": "Counts of photons when each value is the mean number that arrive.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 285
+    },
+    {
+      "name": "scaled",
+      "kind": "fn",
+      "signature": "fn scaled[U](g: Grey[num], pixel: num[U]) -> Grey[U]",
+      "doc": "Say how big a pixel is. The unit comes with it, and lengths are then\nmeasured in that unit.\n\n    let cells = imaging.open(\"cells.tif\").scaled(0.325 as num[um])",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 293
+    },
+    {
+      "name": "at",
+      "kind": "fn",
+      "signature": "fn at[U](g: Grey[U], x: num, y: num) -> num",
+      "doc": "The value of the pixel at a column and row.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 301
+    },
+    {
+      "name": "values",
+      "kind": "fn",
+      "signature": "fn values[U](g: Grey[U]) -> num[]",
+      "doc": "Every value, row by row from the top.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 304
+    },
+    {
+      "name": "summary",
+      "kind": "fn",
+      "signature": "fn summary[U](g: Grey[U]) -> {min: num, max: num, mean: num, sd: num, total: num}",
+      "doc": "The least and greatest value, the mean, the standard deviation and the sum.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 307
+    },
+    {
+      "name": "crop",
+      "kind": "fn",
+      "signature": "fn crop[U](g: Grey[U], x: num, y: num, width: num, height: num) -> Grey[U]",
+      "doc": "Part of an image, in whole pixels.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 310
+    },
+    {
+      "name": "add",
+      "kind": "fn",
+      "signature": "fn add[U](a: Grey[U], b: Grey[U]) -> Grey[U]",
+      "doc": "The sum of two images, pixel by pixel.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 318
+    },
+    {
+      "name": "subtract",
+      "kind": "fn",
+      "signature": "fn subtract[U](a: Grey[U], b: Grey[U]) -> Grey[U]",
+      "doc": "The first image less the second. Values may go below 0.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 321
+    },
+    {
+      "name": "multiply",
+      "kind": "fn",
+      "signature": "fn multiply[U](a: Grey[U], b: Grey[U]) -> Grey[U]",
+      "doc": "The product of two images, pixel by pixel.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 324
+    },
+    {
+      "name": "divide",
+      "kind": "fn",
+      "signature": "fn divide[U](a: Grey[U], b: Grey[U]) -> Grey[U]",
+      "doc": "The first image over the second, as for a flat field.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 327
+    },
+    {
+      "name": "linear",
+      "kind": "fn",
+      "signature": "fn linear[U](g: Grey[U], times: num, plus: num = 0) -> Grey[U]",
+      "doc": "Every value times a number, plus another. `g.linear(-1, 255)` turns an\n8-bit image over.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 331
+    },
+    {
+      "name": "clamped",
+      "kind": "fn",
+      "signature": "fn clamped[U](g: Grey[U], low: num, high: num) -> Grey[U]",
+      "doc": "Values outside the limits moved to the nearer one.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 334
+    },
+    {
+      "name": "project",
+      "kind": "fn",
+      "signature": "fn project[U](pages: Grey[U][], by: \"max\" or \"mean\" = \"max\") -> Grey[U]",
+      "doc": "The greatest value of each pixel through a stack, or the mean.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 337
+    },
+    {
+      "name": "gaussian",
+      "kind": "fn",
+      "signature": "fn gaussian[U](g: Grey[U], sigma: num[U]) -> Grey[U]",
+      "doc": "The image blurred by a Gaussian of standard deviation [sigma], cut off at 4\nof them. Every filter mirrors the image past its edges.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 352
+    },
+    {
+      "name": "median",
+      "kind": "fn",
+      "signature": "fn median[U](g: Grey[U], radius: num[U]) -> Grey[U]",
+      "doc": "The median of the square that reaches [radius] each way. It takes out specks\nand keeps edges.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 356
+    },
+    {
+      "name": "local_mean",
+      "kind": "fn",
+      "signature": "fn local_mean[U](g: Grey[U], radius: num[U]) -> Grey[U]",
+      "doc": "The mean of the square that reaches [radius] each way.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 359
+    },
+    {
+      "name": "gradient",
+      "kind": "fn",
+      "signature": "fn gradient[U](g: Grey[U], sigma: num[U] = 0) -> Grey[U]",
+      "doc": "How steep the image is, in value per pixel. Without [sigma] it is Sobel's\noperator, scaled so that a ramp climbing 1 a pixel gives 1. With it, the\nslope is that of the blurred image.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 364
+    },
+    {
+      "name": "laplacian",
+      "kind": "fn",
+      "signature": "fn laplacian[U](g: Grey[U], sigma: num[U]) -> Grey[U]",
+      "doc": "The Laplacian of the blurred image, per pixel squared. A bright spot of\nradius r gives its lowest value where [sigma] is r / sqrt(2).",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 368
+    },
+    {
+      "name": "background",
+      "kind": "fn",
+      "signature": "fn background[U](g: Grey[U], radius: num[U], by: \"opening\" or \"median\" = \"opening\") -> Grey[U]",
+      "doc": "The light behind the objects, to [subtract]. [radius] has to be larger than\nthat of any object. \"opening\" keeps only what a disc of that radius fits\nunder, so noise pulls it low, and a little blur first helps. \"median\" is not\nmoved by noise, and wants the background to fill more than half of every\nwindow.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 375
+    },
+    {
+      "name": "otsu",
+      "kind": "fn",
+      "signature": "fn otsu[U](g: Grey[U]) -> num",
+      "doc": "The threshold that leaves the least variance on each side of it. A value of\nthe image, and [above] it is the brighter class. Otsu 1979.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 384
+    },
+    {
+      "name": "li",
+      "kind": "fn",
+      "signature": "fn li[U](g: Grey[U]) -> num",
+      "doc": "The threshold of least cross entropy, which finds faint objects that Otsu's\nmisses when they cover little of the image. Li and Tam 1998.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 388
+    },
+    {
+      "name": "above",
+      "kind": "fn",
+      "signature": "fn above[U](g: Grey[U], limit: num) -> Mask[U]",
+      "doc": "The pixels above a value.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 391
+    },
+    {
+      "name": "below",
+      "kind": "fn",
+      "signature": "fn below[U](g: Grey[U], limit: num) -> Mask[U]",
+      "doc": "The pixels below a value.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 394
+    },
+    {
+      "name": "above_local",
+      "kind": "fn",
+      "signature": "fn above_local[U](g: Grey[U], radius: num[U], offset: num = 0, k: num = 0) -> Mask[U]",
+      "doc": "The pixels above the mean of the square around them, plus [k] standard\ndeviations of that square, plus [offset]. For light that is uneven across\nthe image.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 399
+    },
+    {
+      "name": "is_set",
+      "kind": "fn",
+      "signature": "fn is_set[U](m: Mask[U], x: num, y: num) -> bool",
+      "doc": "Whether the pixel at a column and row is in.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 404
+    },
+    {
+      "name": "covered",
+      "kind": "fn",
+      "signature": "fn covered[U](m: Mask[U]) -> num[U^2]",
+      "doc": "The area that is in.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 407
+    },
+    {
+      "name": "share",
+      "kind": "fn",
+      "signature": "fn share[U](m: Mask[U]) -> num",
+      "doc": "The share of the image that is in, from 0 to 1.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 410
+    },
+    {
+      "name": "both",
+      "kind": "fn",
+      "signature": "fn both[U](a: Mask[U], b: Mask[U]) -> Mask[U]",
+      "doc": "Pixels in both masks.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 418
+    },
+    {
+      "name": "either",
+      "kind": "fn",
+      "signature": "fn either[U](a: Mask[U], b: Mask[U]) -> Mask[U]",
+      "doc": "Pixels in either mask.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 421
+    },
+    {
+      "name": "without",
+      "kind": "fn",
+      "signature": "fn without[U](a: Mask[U], b: Mask[U]) -> Mask[U]",
+      "doc": "Pixels in the first mask and not in the second.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 424
+    },
+    {
+      "name": "inverse",
+      "kind": "fn",
+      "signature": "fn inverse[U](m: Mask[U]) -> Mask[U]",
+      "doc": "The pixels that are out.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 427
+    },
+    {
+      "name": "erode",
+      "kind": "fn",
+      "signature": "fn erode[U](m: Mask[U], radius: num[U], shape: \"disc\" or \"square\" or \"diamond\" = \"disc\") -> Mask[U]",
+      "doc": "Take off every pixel within [radius] of one that is out. A disc reaches a\npixel whose centre is that far away. Nothing outside the image counts, here\nand in the three below.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 434
+    },
+    {
+      "name": "dilate",
+      "kind": "fn",
+      "signature": "fn dilate[U](m: Mask[U], radius: num[U], shape: \"disc\" or \"square\" or \"diamond\" = \"disc\") -> Mask[U]",
+      "doc": "Add every pixel within [radius] of one that is in.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 437
+    },
+    {
+      "name": "opening",
+      "kind": "fn",
+      "signature": "fn opening[U](m: Mask[U], radius: num[U], shape: \"disc\" or \"square\" or \"diamond\" = \"disc\") -> Mask[U]",
+      "doc": "Erode and then dilate, which removes specks and thin bridges.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 440
+    },
+    {
+      "name": "closing",
+      "kind": "fn",
+      "signature": "fn closing[U](m: Mask[U], radius: num[U], shape: \"disc\" or \"square\" or \"diamond\" = \"disc\") -> Mask[U]",
+      "doc": "Dilate and then erode, which closes narrow gaps.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 443
+    },
+    {
+      "name": "erode_with",
+      "kind": "fn",
+      "signature": "fn erode_with[U](m: Mask[U], element: num[][]) -> Mask[U]",
+      "doc": "Erode with an element of your own, as rows of 0 and 1 around a middle pixel.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 446
+    },
+    {
+      "name": "dilate_with",
+      "kind": "fn",
+      "signature": "fn dilate_with[U](m: Mask[U], element: num[][]) -> Mask[U]",
+      "doc": "Dilate with an element of your own.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 449
+    },
+    {
+      "name": "fill_holes",
+      "kind": "fn",
+      "signature": "fn fill_holes[U](m: Mask[U], most: num[U^2]? = missing) -> Mask[U]",
+      "doc": "Fill what is shut in by the mask, or only the holes of at most an area.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 452
+    },
+    {
+      "name": "distance",
+      "kind": "fn",
+      "signature": "fn distance[U](m: Mask[U]) -> Grey[U]",
+      "doc": "How far each pixel is from the nearest one that is out, centre to centre,\nin the unit of the image.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 459
+    },
+    {
+      "name": "label",
+      "kind": "fn",
+      "signature": "fn label[U](m: Mask[U], diagonal: bool = true) -> Labels[U]",
+      "doc": "Number the separate objects. Pixels that meet at a corner are joined unless\n[diagonal] is false.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 465
+    },
+    {
+      "name": "split",
+      "kind": "fn",
+      "signature": "fn split[U](m: Mask[U], depth: num[U]? = missing) -> Labels[U]",
+      "doc": "Number the objects, and cut apart those that touch. An object is cut at a\nneck when each side is wider than it, by more than [depth] on the half\nwidth. The default is three quarters of a pixel. Raise it when rough\noutlines are cut into too many pieces.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 471
+    },
+    {
+      "name": "maxima",
+      "kind": "fn",
+      "signature": "fn maxima[U](g: Grey[U], apart: num[U], above: num) -> Table[Spot[U]]",
+      "doc": "Local peaks above a value, none within [apart] of a higher one.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 474
+    },
+    {
+      "name": "seeds",
+      "kind": "fn",
+      "signature": "fn seeds[U](g: Grey[U], spots: Table[Spot[U]]) -> Labels[U]",
+      "doc": "A seed for [watershed] at each spot, numbered in the order given.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 484
+    },
+    {
+      "name": "watershed",
+      "kind": "fn",
+      "signature": "fn watershed[U](surface: Grey[U], from: Labels[U], within: Mask[U]? = missing) -> Labels[U]",
+      "doc": "Flood a surface from its seeds, lowest first, until the floods meet. With\n[within] they stay inside a mask. For bright objects flood the image turned\nover, `g.linear(-1)`.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 492
+    },
+    {
+      "name": "mask",
+      "kind": "fn",
+      "signature": "fn mask[U](l: Labels[U]) -> Mask[U]",
+      "doc": "The pixels that belong to any object.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 495
+    },
+    {
+      "name": "label_at",
+      "kind": "fn",
+      "signature": "fn label_at[U](l: Labels[U], x: num, y: num) -> num",
+      "doc": "The number of the object at a column and row, or 0.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 498
+    },
+    {
+      "name": "keep",
+      "kind": "fn",
+      "signature": "fn keep[U, N: nums](l: Labels[U], labels: N) -> Labels[U]",
+      "doc": "Only the objects whose numbers are listed, which keep their numbers. With\n[measure], `objects.keep(table.label)` draws what a filter let through.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 502
+    },
+    {
+      "name": "without_edge",
+      "kind": "fn",
+      "signature": "fn without_edge[U](l: Labels[U]) -> Labels[U]",
+      "doc": "Without the objects cut off by the edge of the image.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 508
+    },
+    {
+      "name": "without_small",
+      "kind": "fn",
+      "signature": "fn without_small[U](l: Labels[U], least: num[U^2]) -> Labels[U]",
+      "doc": "Without the objects under an area.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 511
+    },
+    {
+      "name": "shapes",
+      "kind": "fn",
+      "signature": "fn shapes[U](l: Labels[U]) -> Table[Shape[U]]",
+      "doc": "The shape of every object. The perimeter is Crofton's, from lines in four\ndirections, which is right on average over every direction and gives a\nsquare 5% less than its four sides. The circularity is 4 pi area over the\nperimeter squared, 1 for a disc. A few pixels can come out above 1.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 517
+    },
+    {
+      "name": "measure",
+      "kind": "fn",
+      "signature": "fn measure[U](l: Labels[U], g: Grey[U]) -> Table[Object[U]]",
+      "doc": "The shape of every object and the values of an image inside it. Pass the\nimage the values should come from, which is often not the filtered one the\nobjects were found in.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 542
+    },
+    {
+      "name": "picture",
+      "kind": "fn",
+      "signature": "fn picture[U](g: Grey[U], low: num? = missing, high: num? = missing, clip: num = 0.0035) -> Image",
+      "doc": "An image to look at, with [low] drawn black and [high] white. Left out, they\nclip a share of the pixels, half at each end. The values to measure stay\nwhere they were.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 554
+    },
+    {
+      "name": "mask_picture",
+      "kind": "fn",
+      "signature": "fn mask_picture[U](m: Mask[U]) -> Image",
+      "doc": "A mask to look at, white where it is in.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 557
+    },
+    {
+      "name": "composite",
+      "kind": "fn",
+      "signature": "fn composite[U](red: Grey[U]? = missing, green: Grey[U]? = missing, blue: Grey[U]? = missing, clip: num = 0.0035) -> Image",
+      "doc": "Channels to look at together, each stretched by itself.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 560
+    },
+    {
+      "name": "overlay",
+      "kind": "fn",
+      "signature": "fn overlay[U](l: Labels[U], on: Image, numbers: bool = true) -> Image",
+      "doc": "The outline and number of every object, drawn on an image to check by eye.\n\n    objects.overlay(cells.picture()).save(\"check.png\")",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 573
+    },
+    {
+      "name": "profile",
+      "kind": "fn",
+      "signature": "fn profile[U](g: Grey[U], x0: num[U], y0: num[U], x1: num[U], y1: num[U], width: num[U] = 0) -> Table[Reading[U]]",
+      "doc": "Values along a line, about a pixel apart. A line with a width gives the\nmean across it.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 579
+    },
+    {
+      "name": "down",
+      "kind": "fn",
+      "signature": "fn down[U](g: Grey[U], from: num[U]? = missing, to: num[U]? = missing) -> Table[Reading[U]]",
+      "doc": "The mean of each row between two columns, from the top down, which is the\nprofile of a gel's lane.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 596
+    },
+    {
+      "name": "across",
+      "kind": "fn",
+      "signature": "fn across[U](g: Grey[U], from: num[U]? = missing, to: num[U]? = missing) -> Table[Reading[U]]",
+      "doc": "The mean of each column between two rows, from left to right, which shows\nwhere the lanes are.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 600
+    },
+    {
+      "name": "peaks",
+      "kind": "fn",
+      "signature": "fn peaks[N: nums](values: N, prominence: num = 0, above: num? = missing, apart: num = 1) -> Table[Peak]",
+      "doc": "The peaks in a list or column of numbers. The prominence is how far a peak\nstands above the higher of the two lowest points between it and anything\ntaller. [apart] is the least number of steps between two peaks.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 605
+    },
+    {
+      "name": "bands",
+      "kind": "fn",
+      "signature": "fn bands[U](p: Table[Reading[U]], prominence: num, apart: num[U] = 0) -> Table[Band[U]]",
+      "doc": "The bands of a profile, brighter than what is around them. A band runs to\nthe lowest point between it and its neighbour, or one and a half widths, and\nthe background is a straight line between its ends. For dark bands on a\nlight gel, turn the image over with [linear] first.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 621
+    },
+    {
+      "name": "pearson",
+      "kind": "fn",
+      "signature": "fn pearson[U](a: Grey[U], b: Grey[U], within: Mask[U]? = missing) -> num",
+      "doc": "The correlation between two channels, pixel by pixel. Background that both\nshare raises it, so give the mask of what matters.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 642
+    },
+    {
+      "name": "manders",
+      "kind": "fn",
+      "signature": "fn manders[U](a: Grey[U], b: Grey[U], above_a: num = 0, above_b: num = 0, within: Mask[U]? = missing) -> {first: num, second: num}",
+      "doc": "The share of each channel's intensity that lies where the other is above its\nlimit, first a's and then b's. The limits matter, so take the\nbackground off and choose them on purpose. Manders 1993.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 647
+    },
+    {
+      "name": "sweep",
+      "kind": "fn",
+      "signature": "fn sweep[U, N: nums](g: Grey[U], thresholds: N, least: num[U^2] = 0) -> Table[Step[U]]",
+      "doc": "How many objects of at least an area lie above each threshold, and how much\nthey and everything else above it cover. A count to trust stays level over a\nwide range. Objects that touch count once, since nothing here splits them.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 656
+    },
+    {
+      "name": "count_above",
+      "kind": "fn",
+      "signature": "fn count_above[U](g: Grey[U], threshold: Dist[num], least: num[U^2] = 0) -> Dist[num]",
+      "doc": "The count that goes with a threshold you are not sure of. Say how sure as a\ndistribution, such as `g.otsu() * (0.8 to 1.25)`. What comes back is a\ndistribution too, and it carries only the doubt in the threshold.",
+      "doctests": [],
+      "file": "imaging.mt",
+      "line": 669
+    }
+  ],
+  "uses": [],
+  "native": true
+}

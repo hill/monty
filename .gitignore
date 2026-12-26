@@ -46,8 +46,7 @@ weights/
 examples/rust/target/
 
 # Website build inputs, staged rather than committed
-www/public/pyodide/
-www/public/monty-runtime.tar.gz
+www/src/wasm/
 www/.cache/
 
 # Rust build output

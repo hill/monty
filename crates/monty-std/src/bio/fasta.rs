@@ -2,7 +2,7 @@
 
 use super::io::{cannot, fault, parse_count, utf8, Random, Sink, Source};
 use super::seq::{Nuc, Quality, DNA_CODE, DNA_LETTERS};
-use monty_vm::{Error, Result};
+use monty_vm::{disk, Error, Result};
 use std::collections::{HashMap, HashSet};
 
 const BAD: u8 = 0xff;
@@ -167,7 +167,7 @@ impl Genome {
     pub fn open(path: &str) -> Result<Genome> {
         let file = Random::open(path)?;
         let index = format!("{path}.fai");
-        let changed = |p: &str| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+        let changed = |p: &str| disk::metadata(p).and_then(|m| m.modified()).ok();
         // An index older than its genome describes some other genome.
         let fresh = matches!((changed(&index), changed(path)), (Some(i), Some(g)) if i >= g);
         let contigs = if fresh { read_index(&index)? } else { build_index(path)? };
@@ -223,7 +223,7 @@ impl Genome {
             .iter()
             .map(|c| format!("{}\t{}\t{}\t{}\t{}\n", c.name, c.length, c.offset, c.bases, c.width))
             .collect();
-        std::fs::write(&path, text).map_err(|e| cannot("write", &path, &e))?;
+        disk::write(&path, text).map_err(|e| cannot("write", &path, &e))?;
         Ok(path)
     }
 }

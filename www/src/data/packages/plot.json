@@ -1,0 +1,149 @@
+{
+  "name": "plot",
+  "path": "crates/monty-std/packages/plot.mt",
+  "summary": "Charts, as an SVG file or as text in a terminal.",
+  "description": "A chart is a value. [over] lays one on another and [rule] draws a reference line, and both give back a new chart. The colours suit a light page and a dark one, from one file.",
+  "example": "use \"plot\"\nlet chart = plot.scatter(mass, height, title: \"Mass against height\")\nchart.save(\"mass.svg\")\nprint(chart.text())",
+  "files": [
+    "plot.mt"
+  ],
+  "entries": [
+    {
+      "name": "Plot",
+      "kind": "native type",
+      "signature": "native type Plot",
+      "doc": "A chart, which displays as its text.",
+      "doctests": [],
+      "file": "plot.mt",
+      "line": 13
+    },
+    {
+      "name": "scatter",
+      "kind": "native fn",
+      "signature": "fn scatter(x: num[], y: num[], by: str[] = [], title: str = \"\", x_label: str = \"\", y_label: str = \"\") -> Plot",
+      "doc": "A point for each pair. [by] names the group of each point and gives every\ngroup a colour, up to 8 of them.",
+      "doctests": [],
+      "file": "plot.mt",
+      "line": 17
+    },
+    {
+      "name": "line",
+      "kind": "native fn",
+      "signature": "fn line(x: num[], y: num[], by: str[] = [], title: str = \"\", x_label: str = \"\", y_label: str = \"\", steps: bool = false) -> Plot",
+      "doc": "A line through the points in order of x. `steps: true` holds each value\nuntil the next, which a survival curve wants.",
+      "doctests": [],
+      "file": "plot.mt",
+      "line": 21
+    },
+    {
+      "name": "band",
+      "kind": "native fn",
+      "signature": "fn band(x: num[], low: num[], high: num[], title: str = \"\", x_label: str = \"\", y_label: str = \"\") -> Plot",
+      "doc": "A shaded band between two edges, to lay under a line.",
+      "doctests": [],
+      "file": "plot.mt",
+      "line": 24
+    },
+    {
+      "name": "histogram",
+      "kind": "native fn",
+      "signature": "fn histogram(xs: num[], bins: num? = missing, title: str = \"\", x_label: str = \"\", y_label: str = \"count\") -> Plot",
+      "doc": "How a sample is spread. The bins are Freedman and Diaconis's unless their\nnumber is given.",
+      "doctests": [],
+      "file": "plot.mt",
+      "line": 28
+    },
+    {
+      "name": "bar",
+      "kind": "native fn",
+      "signature": "fn bar(labels: str[], values: num[], low: num[] = [], high: num[] = [], title: str = \"\", x_label: str = \"\", y_label: str = \"\") -> Plot",
+      "doc": "A bar for each label, with an interval on each when [low] and [high] are\ngiven.",
+      "doctests": [],
+      "file": "plot.mt",
+      "line": 32
+    },
+    {
+      "name": "box",
+      "kind": "native fn",
+      "signature": "fn box[G](groups: G, title: str = \"\", x_label: str = \"\", y_label: str = \"\") -> Plot",
+      "doc": "The median, the middle half and Tukey's whiskers of each group, with the\ngroups given by name.\n\n    plot.box({control: a, treated: b})",
+      "doctests": [],
+      "file": "plot.mt",
+      "line": 38
+    },
+    {
+      "name": "heatmap",
+      "kind": "native fn",
+      "signature": "fn heatmap[R](rows: R, row_names: str[] = [], column_names: str[] = [], title: str = \"\", using: str[] = []) -> Plot",
+      "doc": "A coloured cell for each entry. Values on both sides of 0 take two hues\nthat meet at 0. The rows are a list of lists, a `linalg.Matrix` or a table,\nwhose own names label the columns. [using] picks columns of a table.",
+      "doctests": [],
+      "file": "plot.mt",
+      "line": 43
+    },
+    {
+      "name": "volcano",
+      "kind": "native fn",
+      "signature": "fn volcano(effects: num[], ps: num[], names: str[] = [], alpha: num = 0.05, cutoff: num = 1, title: str = \"\", x_label: str = \"log2 fold change\", y_label: str = \"-log10 p\") -> Plot",
+      "doc": "Effects against the strength of their evidence. A point counts as up or\ndown when its p-value is at most [alpha] and its effect is at least\n[cutoff]. The strongest of the named ones are labelled.",
+      "doctests": [],
+      "file": "plot.mt",
+      "line": 48
+    },
+    {
+      "name": "manhattan",
+      "kind": "native fn",
+      "signature": "fn manhattan(chromosomes: str[], positions: num[], ps: num[], names: str[] = [], threshold: num = 0.00000005, title: str = \"\") -> Plot",
+      "doc": "The evidence along a genome. The line is at [threshold], and the default is\nthe usual one for a genome-wide scan.",
+      "doctests": [],
+      "file": "plot.mt",
+      "line": 52
+    },
+    {
+      "name": "over",
+      "kind": "native fn",
+      "signature": "fn over(under: Plot, top: Plot) -> Plot",
+      "doc": "One chart laid on another, sharing the axes of both. The first is\nunderneath.",
+      "doctests": [],
+      "file": "plot.mt",
+      "line": 56
+    },
+    {
+      "name": "rule",
+      "kind": "native fn",
+      "signature": "fn rule(chart: Plot, x: num? = missing, y: num? = missing, label: str = \"\") -> Plot",
+      "doc": "A dashed reference line up from x, across at y, or both.",
+      "doctests": [],
+      "file": "plot.mt",
+      "line": 59
+    },
+    {
+      "name": "svg",
+      "kind": "native fn",
+      "signature": "fn svg(chart: Plot) -> str",
+      "doc": "The chart as the text of an SVG file.",
+      "doctests": [],
+      "file": "plot.mt",
+      "line": 62
+    },
+    {
+      "name": "text",
+      "kind": "native fn",
+      "signature": "fn text(chart: Plot) -> str",
+      "doc": "The chart in characters.",
+      "doctests": [],
+      "file": "plot.mt",
+      "line": 65
+    },
+    {
+      "name": "save",
+      "kind": "fn",
+      "signature": "fn save(chart: Plot, path: str)",
+      "doc": "Write the chart to an SVG file.",
+      "doctests": [],
+      "file": "plot.mt",
+      "line": 68
+    }
+  ],
+  "uses": [],
+  "native": true
+}

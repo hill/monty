@@ -5,12 +5,13 @@
 
 pub(crate) mod analysis;
 mod features;
+pub(crate) mod hints;
 pub(crate) mod members;
 mod rename;
 pub(crate) mod text;
 mod uri;
 mod wire;
-mod words;
+pub(crate) mod words;
 
 use crate::lint::{Finding, Severity};
 use analysis::{Analysis, Open, World};

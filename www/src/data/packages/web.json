@@ -1,6 +1,6 @@
 {
   "name": "web",
-  "path": "web",
+  "path": "crates/monty-std/packages/web.mt",
   "summary": "The web, written in monty.",
   "description": "HTTP/1.1, server-sent events, websockets, a loopback server and an HTML-to-markdown converter, all in the language. The runtime supplies only what bottoms out in a syscall or a C library everywhere: TCP and TLS through connect(), byte-honest reads on a socket, and entropy through sys.random. Every line of protocol, encoding and parsing code is monty, so the package reads as an example of the language rather than a binding.",
   "example": "use \"web\"\nweb.get(\"https://example.org\").status\nweb.markdown(\"https://example.org/post\")",
@@ -39,10 +39,10 @@
       "name": "encode",
       "kind": "fn",
       "signature": "fn encode(text: str) -> str",
-      "doc": "Percent-encode [text] for a query value or path segment.\n\n  encode(\"a b/\u00e9\")  #=> \"a%20b%2F%C3%A9\"",
+      "doc": "Percent-encode [text] for a query value or path segment.\n\n  encode(\"a b/é\")  #=> \"a%20b%2F%C3%A9\"",
       "doctests": [
         {
-          "expression": "encode(\"a b/\u00e9\")",
+          "expression": "encode(\"a b/é\")",
           "expected": "\"a%20b%2F%C3%A9\"",
           "line": 130
         }
@@ -57,7 +57,7 @@
       "doc": "One HTTP exchange with everything explicit. [headers] are extra\n\"Name: value\" lines, exactly as they go on the wire.",
       "doctests": [],
       "file": "web.mt",
-      "line": 375
+      "line": 443
     },
     {
       "name": "get",
@@ -66,7 +66,7 @@
       "doc": "GET [url].",
       "doctests": [],
       "file": "web.mt",
-      "line": 380
+      "line": 448
     },
     {
       "name": "post",
@@ -75,7 +75,7 @@
       "doc": "POST [body] to [url].",
       "doctests": [],
       "file": "web.mt",
-      "line": 385
+      "line": 453
     },
     {
       "name": "json",
@@ -84,7 +84,7 @@
       "doc": "GET [url] and parse the body as JSON. The one call here that treats\na non-2xx status as a failure, because its contract is the data.",
       "doctests": [],
       "file": "web.mt",
-      "line": 391
+      "line": 459
     },
     {
       "name": "header",
@@ -93,7 +93,7 @@
       "doc": "A response header by [name], case-insensitively, or missing.",
       "doctests": [],
       "file": "web.mt",
-      "line": 400
+      "line": 468
     },
     {
       "name": "markdown",
@@ -102,7 +102,7 @@
       "doc": "GET [url] and hand back the page as markdown, for reading rather\nthan rendering. HTML is converted with [to_markdown]; anything\nalready plain passes through.",
       "doctests": [],
       "file": "web.mt",
-      "line": 412
+      "line": 480
     },
     {
       "name": "events",
@@ -111,7 +111,7 @@
       "doc": "The events behind [url], lazily. The connection opens on the first\npull and stays open, so give [timeout] room for quiet spells.",
       "doctests": [],
       "file": "web.mt",
-      "line": 465
+      "line": 533
     },
     {
       "name": "ws",
@@ -120,7 +120,7 @@
       "doc": "Open a websocket at a ws:// or wss:// [url]. The handshake is HTTP\nand the accept key is verified with [_accept_key]. What comes back\nis the plain socket; talk through [ws_send] and [ws_messages].\n[headers] are extra \"Name: value\" lines on the handshake.",
       "doctests": [],
       "file": "web.mt",
-      "line": 518
+      "line": 583
     },
     {
       "name": "ws_send",
@@ -129,7 +129,7 @@
       "doc": "Send one text message on a websocket from [ws].",
       "doctests": [],
       "file": "web.mt",
-      "line": 559
+      "line": 623
     },
     {
       "name": "ws_messages",
@@ -138,16 +138,16 @@
       "doc": "The text messages arriving on a websocket, lazily. Pings are\nanswered, a close frame ends the stream and closes the socket.",
       "doctests": [],
       "file": "web.mt",
-      "line": 565
+      "line": 629
     },
     {
       "name": "listen",
       "kind": "fn",
       "signature": "fn listen(port: num) -> Stream[Request]",
-      "doc": "Requests arriving on a loopback [port], one connection each. Answer\nevery one with [reply].",
+      "doc": "Requests arriving on a loopback [port], one connection each. Answer\nevery one with [reply]. A visitor has 10 seconds to send the head of a\nrequest and 10 more for its body, and one who is slower or hangs up is\ndropped without the loop hearing of it.\n\nIt serves one visitor at a time, so a slow one holds up the rest for those\n20 seconds. It has no keep-alive, TLS, chunked bodies or streamed files,\nand a body over 10 MB is refused. `http.serve` has all of those but TLS, and\nis the server to give to anybody else.",
       "doctests": [],
       "file": "web.mt",
-      "line": 602
+      "line": 679
     },
     {
       "name": "reply",
@@ -156,7 +156,7 @@
       "doc": "Answer a request from [listen] and end its connection.",
       "doctests": [],
       "file": "web.mt",
-      "line": 642
+      "line": 725
     },
     {
       "name": "to_markdown",
@@ -165,11 +165,11 @@
       "doc": "HTML as markdown, for reading. Boilerplate containers are dropped,\nstructure becomes markdown structure, everything else becomes plain\ntext. It is a reader, not a browser: scripts never run and layout\nis gone.",
       "doctests": [],
       "file": "web.mt",
-      "line": 774
+      "line": 856
     }
   ],
   "uses": [
     "sys"
   ],
-  "native": false
+  "native": true
 }

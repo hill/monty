@@ -40,7 +40,7 @@ let spent = 0
 for path in files("receipts/*.jpg") {
   let r, bad = image(path).ask(Receipt) as Receipt
   match r {
-    missing => { print(f"skipped {path}") }
+    missing => { print("skipped \${path}") }
     r => { spent = spent + charged(r) }
   }
 }

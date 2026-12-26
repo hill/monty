@@ -19,6 +19,7 @@ recorded output, and `monty test` runs the `test` blocks inside `.mt` files.
 | `monty-vm` | Values, compiler to bytecode, the machine, core methods |
 | `monty-std` | Packages in the binary, each a `.mt` file and its native half |
 | `monty-cli` | The `monty` command |
+| `monty-wasm` | The machine for a browser, which the playground runs |
 
 Data flows one way: source, tree, `Checked`, bytecode, run. The checker writes
 its facts against `Expr.id`. The compiler never infers a type.
@@ -551,6 +552,42 @@ A type parameter bounded `[F: lit]` keeps a string argument as its literal
 type. A package's generic type applies as `robot.Pose["base", "tool"]`.
 `json as Map[str, T]` converts an object. An `as` inside a package resolves its
 types in that package.
+
+## In a browser
+
+`just site-wasm` builds `monty-wasm` for `wasm32-unknown-unknown`. The module is
+7.8 MB, and 1.7 MB as Brotli sends it. It exports plain functions, so nothing
+generates a binding, and `www/src/lib/machine.mjs` is all the JavaScript that
+runs it. The playground keeps it in a web worker and ends the worker to stop a
+program.
+
+`monty-vm` and `monty-std` have a `native` feature, on by default, for what a
+browser cannot do. Without it `host.rs` gives way to `browser.rs`, which has the
+same functions. A package reads and writes files through `monty_vm::disk`, which
+is `std::fs` or a map in memory.
+
+| Service | In a browser |
+|---|---|
+| `Fs` | Held in memory for as long as the page. Saving an image is refused. |
+| `Clock`, `Random` | The page's own |
+| `Net`, `Model`, `Proc` | Refused with a message that names the service, unless the program provides a layer |
+
+SQLite, `foreign` blocks and LeRobot datasets are refused too. Every `Wire` and
+`Socket` method a package calls needs its twin in `browser.rs`, and `just
+site-wasm` fails when one is absent. A package that uses threads goes through
+`rayon`, which falls back to one.
+
+## The website
+
+`www/` takes what it says of the language from the binary. `just site-data`
+writes `www/src/data` from `monty doc --json`, and `monty doc --json builtins`
+gives the names that need no import. `monty hints` prints what each name in a
+program is, as JSON, which is where the hovers come from.
+
+`just editor-words` writes the word lists in `editors/` from the lexer and the
+checker, and a test fails when they fall behind. Another runs every program in
+`docs/guide` and compares its output with the page. `just site-test` runs the
+same programs on the module the browser gets.
 
 ## Agents
 

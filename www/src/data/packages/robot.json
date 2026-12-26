@@ -1,6 +1,6 @@
 {
   "name": "robot",
-  "path": "robot",
+  "path": "crates/monty-std/packages/robot.mt",
   "summary": "Robot data and learned policies: frames and rotations that cannot be mixed up, sensor logs lined up in time, LeRobot episodes as tables, and action chunks run against a clock.",
   "description": "A frame is a written-out string in the type, so a pose of the tool in the base is a Pose[\"base\", \"tool\"] and cannot be used as anything else.",
   "example": "use \"robot\"\nlet raw = robot.episode(\"~/data/pusht\", 0)\nlet log = raw as Table[{timestamp: num[s], action_0: num}]",
@@ -38,7 +38,7 @@
     {
       "name": "Vec",
       "kind": "type",
-      "signature": "type Vec = {frame: F, x: num[m], y: num[m], z: num[m]}",
+      "signature": "type Vec[F] = {frame: F, x: num[m], y: num[m], z: num[m]}",
       "doc": "A point or a direction, and the frame its numbers are measured in.",
       "doctests": [],
       "file": "robot.mt",
@@ -47,7 +47,7 @@
     {
       "name": "Rotation",
       "kind": "type",
-      "signature": "type Rotation = {from: B, into: A, qw: num, qx: num, qy: num, qz: num}",
+      "signature": "type Rotation[A, B] = {into: A, from: B, qw: num, qx: num, qy: num, qz: num}",
       "doc": "A rotation that takes a direction measured in from and gives it\nmeasured in into. It is a unit quaternion whose parts are named, so\nthe order they are stored in is never a question.",
       "doctests": [],
       "file": "robot.mt",
@@ -56,7 +56,7 @@
     {
       "name": "Pose",
       "kind": "type",
-      "signature": "type Pose = {from: B, into: A, qw: num, qx: num, qy: num, qz: num, x: num[m], y: num[m], z: num[m]}",
+      "signature": "type Pose[A, B] = {into: A, from: B, x: num[m], y: num[m], z: num[m], qw: num, qx: num, qy: num, qz: num}",
       "doc": "Where from sits in into, a rotation and an offset. A Pose goes\nwherever a [Rotation] does, and a Table of them is a trajectory.",
       "doctests": [],
       "file": "robot.mt",
@@ -74,7 +74,7 @@
     {
       "name": "Rpy",
       "kind": "type",
-      "signature": "type Rpy = {pitch: num[rad], roll: num[rad], yaw: num[rad]}",
+      "signature": "type Rpy = {roll: num[rad], pitch: num[rad], yaw: num[rad]}",
       "doc": "Turns about the fixed x, then y, then z axes, as URDF writes them.",
       "doctests": [],
       "file": "robot.mt",
@@ -272,7 +272,7 @@
     {
       "name": "Stats",
       "kind": "type",
-      "signature": "type Stats = {high: num[U], low: num[U], mean: num[U], std: num[U]}",
+      "signature": "type Stats[U] = {mean: num[U], std: num[U], low: num[U], high: num[U]}",
       "doc": "What one column of training data looked like. low and high are its\nsmallest and largest values, or its 1st and 99th percentiles, whichever\nthe policy was trained with.",
       "doctests": [],
       "file": "robot.mt",
@@ -326,8 +326,8 @@
     {
       "name": "parquet",
       "kind": "native fn",
-      "signature": "fn parquet(path: str) -> Json",
-      "doc": "A Parquet file as an object of columns, which `as` makes a [Table]. This\nneeds pyarrow.",
+      "signature": "fn parquet(path: str) -> Json needs { Fs }",
+      "doc": "A Parquet file as an object of columns, which `as` makes a [Table]. A\nnumber that is not finite comes out as missing.",
       "doctests": [],
       "file": "robot.mt",
       "line": 404
@@ -335,7 +335,7 @@
     {
       "name": "Info",
       "kind": "type",
-      "signature": "type Info = {fps: num[1/s], robot_type: str?, total_episodes: num, total_frames: num}",
+      "signature": "type Info = {robot_type: str?, fps: num[1/s], total_episodes: num, total_frames: num}",
       "doc": "What a LeRobot v3 dataset says about itself.",
       "doctests": [],
       "file": "robot.mt",
@@ -407,7 +407,7 @@
     {
       "name": "Schedule",
       "kind": "type",
-      "signature": "type Schedule = {ask_at: num, deadline: num[s], rate: num[1/s]}",
+      "signature": "type Schedule = {rate: num[1/s], ask_at: num, deadline: num[s]}",
       "doc": "How a policy is run. It is asked again once ask_at steps or fewer are\nleft. It is given up on once deadline has passed.",
       "doctests": [],
       "file": "robot.mt",
@@ -416,7 +416,7 @@
     {
       "name": "Report",
       "kind": "type",
-      "signature": "type Report = {asked: num, late: num, starved: num, ticks: num}",
+      "signature": "type Report = {ticks: num, asked: num, late: num, starved: num}",
       "doc": "What happened in a [rehearse]. starved counts the ticks with no action\nto run, and late the calls that were given up on.",
       "doctests": [],
       "file": "robot.mt",
@@ -434,20 +434,20 @@
     {
       "name": "Policy",
       "kind": "type",
-      "signature": "type Policy = {about: Json, channels_first: bool, joints: str[], key: str, socket: Socket, url: str}",
+      "signature": "type Policy = {url: str, key: str, joints: str[], channels_first: bool, about: Json, socket: Socket}",
       "doc": "A policy served by openpi, from [openpi]. joints names the actions in the\norder the policy gives them, and about is what the server said of itself.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 561
+      "line": 563
     },
     {
       "name": "Answer",
       "kind": "type",
-      "signature": "type Answer = {rest: Json, steps: Json, took: num[s]}",
+      "signature": "type Answer = {steps: Json, took: num[s], rest: Json}",
       "doc": "One reply to [ask]. steps is an object of columns named by the policy's\njoints, so `as Table[Step]` makes it a chunk of actions. took is the time\nfrom sending to having the reply, and rest is whatever else came back.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 573
+      "line": 575
     },
     {
       "name": "openpi",
@@ -456,7 +456,7 @@
       "doc": "Connect to an openpi policy server, such as \"ws://192.168.1.20:8000\". The\nserver does not name its actions, so joints does, in the order of the\nrobot the policy was trained on.\n\nImages go channels first, the one order that openpi's ALOHA, DROID and\nLIBERO policies all take. Turn channels_first off for a policy of your own\nthat wants them last.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 582
+      "line": 584
     },
     {
       "name": "ask",
@@ -465,7 +465,7 @@
       "doc": "Send one observation and wait for the actions. An observation is a record\nwith the names the policy was trained on, quoted when they hold a slash,\nand its values are images, numbers, lists of numbers and text.\n\nThe answer is missing when the deadline passes first, because a robot has\nto carry on without it. A reply with the wrong number of joints or a\nnumber that is not finite is an error. A server compiles its model on the\nfirst call, so give that one a minute or two.\n\nNothing here moves a robot. It gives back numbers.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 604
+      "line": 606
     },
     {
       "name": "hang_up",
@@ -474,16 +474,16 @@
       "doc": "End the conversation. The next [ask] opens a new one.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 613
+      "line": 615
     },
     {
       "name": "Drive",
       "kind": "type",
-      "signature": "type Drive = {asked: num, late: num, skipped: num, starved: num, ticks: num, took: num[s][]}",
+      "signature": "type Drive = {ticks: num, asked: num, late: num, starved: num, skipped: num, took: num[s][]}",
       "doc": "What happened in a [drive]. ticks, asked, late and starved count as they\ndo in a [Report]. skipped counts the ticks that passed while observe or\nact was still busy, and took holds how long each answer needed.",
       "doctests": [],
       "file": "robot.mt",
-      "line": 620
+      "line": 622
     },
     {
       "name": "drive",
@@ -492,7 +492,7 @@
       "doc": "Run a policy on the real clock. The policy thinks in the background while\nthe steps it already gave go on. On every tick act is given the step to\nrun, or missing when there is none and the robot has to hold.\n\nread turns a reply into steps, as `fn(raw: Json) => raw as Table[Step]`\ndoes. An answer that needs more time than the plan's deadline is dropped.\nWhen the policy fails, act is given missing once more before the program\nstops.\n\nUse [ask] once first, because a server compiles its model on that call. To\ntry a plan with nothing connected, give took to [rehearse].",
       "doctests": [],
       "file": "robot.mt",
-      "line": 633
+      "line": 635
     }
   ],
   "uses": [

@@ -1,6 +1,9 @@
 //! The packages that ship inside the binary. Each is a monty source file
 //! under `packages/` and a Rust module holding its native half.
 
+// A browser build leaves the callers of some helpers out, and has no connection
+// for the code that would use one to reach.
+#![cfg_attr(not(feature = "native"), allow(dead_code, unreachable_code, unused_mut, unused_variables))]
 // `!(x > 0.0)` refuses NaN as well as what is too small, and `x <= 0.0` would
 // let it through.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
@@ -24,6 +27,7 @@ pub mod linalg;
 pub mod math;
 pub mod plot;
 pub mod robot;
+#[cfg_attr(not(feature = "native"), path = "sqlite_absent.rs")]
 pub mod sqlite;
 pub mod stats;
 pub mod sys;

@@ -27,10 +27,10 @@ use std::time::Duration;
 
 /// Values the stack has room for. The pages behind it are not touched until
 /// a program nests deeply enough to need them.
-const CAPACITY: usize = 1 << 22;
+const CAPACITY: usize = if cfg!(target_arch = "wasm32") { 1 << 18 } else { 1 << 22 };
 /// How many times a function written in Rust may call back into monty and
 /// be called again from there.
-const NESTED: usize = 20_000;
+const NESTED: usize = if cfg!(target_arch = "wasm32") { 200 } else { 20_000 };
 /// Marks an error that stays without a line, because its author wrote the
 /// whole message.
 pub(crate) const LINELESS: u32 = u32::MAX;
@@ -468,7 +468,10 @@ impl Machine {
         let context = self.context.clone();
         self.nested += 1;
         let result = loop {
+            #[cfg(feature = "native")]
             let ran = stacker::maybe_grow(96 * 1024, 4 * 1024 * 1024, || self.exec(floor));
+            #[cfg(not(feature = "native"))]
+            let ran = self.exec(floor);
             let e = match ran {
                 Ok(flow) => break Ok(flow),
                 Err(e) => e,
@@ -1033,7 +1036,7 @@ impl Machine {
                     return Ok(Flow::Yield(dup!(s)));
                 }
                 Op::Guard => {
-                    if self.context.is_some() {
+                    if self.context.is_some() || cfg!(not(feature = "native")) {
                         let (native, needs) = &p!().guards[0];
                         ok!(self.guard(native, needs))
                     }
@@ -1619,6 +1622,9 @@ impl Machine {
     pub(crate) fn emit(&mut self, text: &str) {
         match self.captured.last_mut() {
             Some(out) => out.push_str(text),
+            #[cfg(not(feature = "native"))]
+            None => crate::host::print(text),
+            #[cfg(feature = "native")]
             None => {
                 use std::io::Write;
                 // A reader that has gone away wants no more, and a program

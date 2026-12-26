@@ -1,8 +1,8 @@
 {
   "name": "math",
-  "path": "math",
+  "path": "crates/monty-std/packages/math.mt",
   "summary": "The arithmetic the operators do not cover: powers, roots, logs and trigonometry. Angles are in radians, as everywhere else.",
-  "description": "The native half is only what bottoms out in the C library: pow, sqrt, exp, log and the circular functions. Everything else is written from those.",
+  "description": "The native half is what has no short definition in monty: pow, sqrt, exp, log, the circular functions, and the gamma and error functions. Everything else is written from those.",
   "example": "use \"math\"\nmath.pow(2, 10)\nmath.sqrt(2)",
   "files": [
     "math.mt"
@@ -45,13 +45,31 @@
       "line": 23
     },
     {
+      "name": "log1p",
+      "kind": "native fn",
+      "signature": "fn log1p(x: num) -> num",
+      "doc": "The natural logarithm of 1 + x, accurate for an x too small to survive the\naddition.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 27
+    },
+    {
+      "name": "expm1",
+      "kind": "native fn",
+      "signature": "fn expm1(x: num) -> num",
+      "doc": "e raised to x, less 1, accurate for a small x.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 30
+    },
+    {
       "name": "sin",
       "kind": "native fn",
       "signature": "fn sin(x: num) -> num",
       "doc": "The sine of an angle in radians.",
       "doctests": [],
       "file": "math.mt",
-      "line": 26
+      "line": 33
     },
     {
       "name": "cos",
@@ -60,7 +78,7 @@
       "doc": "The cosine of an angle in radians.",
       "doctests": [],
       "file": "math.mt",
-      "line": 29
+      "line": 36
     },
     {
       "name": "asin",
@@ -69,7 +87,7 @@
       "doc": "The angle whose sine is x, from -pi/2 to pi/2.",
       "doctests": [],
       "file": "math.mt",
-      "line": 32
+      "line": 39
     },
     {
       "name": "acos",
@@ -78,7 +96,7 @@
       "doc": "The angle whose cosine is x, from 0 to pi.",
       "doctests": [],
       "file": "math.mt",
-      "line": 35
+      "line": 42
     },
     {
       "name": "atan",
@@ -87,7 +105,7 @@
       "doc": "The angle whose tangent is x, from -pi/2 to pi/2.",
       "doctests": [],
       "file": "math.mt",
-      "line": 38
+      "line": 45
     },
     {
       "name": "atan2",
@@ -96,7 +114,88 @@
       "doc": "The angle of the point (x, y) from the positive x axis, from -pi to pi.\nTwo arguments rather than a ratio, so the quadrant is known.",
       "doctests": [],
       "file": "math.mt",
-      "line": 42
+      "line": 49
+    },
+    {
+      "name": "gamma",
+      "kind": "native fn",
+      "signature": "fn gamma(x: num) -> num",
+      "doc": "The gamma function, which is `factorial(x - 1)` at a whole x. Zero and the\nnegative whole numbers stop the program.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 53
+    },
+    {
+      "name": "lgamma",
+      "kind": "native fn",
+      "signature": "fn lgamma(x: num) -> num",
+      "doc": "The natural logarithm of the absolute value of [gamma], for an x whose\ngamma is too large for a number.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 57
+    },
+    {
+      "name": "digamma",
+      "kind": "native fn",
+      "signature": "fn digamma(x: num) -> num",
+      "doc": "The slope of [lgamma] at an x above 0.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 60
+    },
+    {
+      "name": "beta",
+      "kind": "native fn",
+      "signature": "fn beta(a: num, b: num) -> num",
+      "doc": "The beta function of two values above 0.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 63
+    },
+    {
+      "name": "erf",
+      "kind": "native fn",
+      "signature": "fn erf(x: num) -> num",
+      "doc": "The error function.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 66
+    },
+    {
+      "name": "erfc",
+      "kind": "native fn",
+      "signature": "fn erfc(x: num) -> num",
+      "doc": "1 less [erf], accurate where erf is close to 1.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 69
+    },
+    {
+      "name": "erfinv",
+      "kind": "native fn",
+      "signature": "fn erfinv(x: num) -> num",
+      "doc": "The x whose [erf] is this, for a value between -1 and 1.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 72
+    },
+    {
+      "name": "comb",
+      "kind": "native fn",
+      "signature": "fn comb(n: num, k: num) -> num",
+      "doc": "How many ways to choose k things from n, ignoring order. Exact up to 2^53.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 75
+    },
+    {
+      "name": "factorial",
+      "kind": "native fn",
+      "signature": "fn factorial(n: num) -> num",
+      "doc": "The product of the whole numbers from 1 to n. Above 170 the answer is too\nlarge for a number, and [lgamma] holds its logarithm.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 79
     },
     {
       "name": "pi",
@@ -105,7 +204,7 @@
       "doc": "The ratio of a circle's circumference to its diameter.",
       "doctests": [],
       "file": "math.mt",
-      "line": 45
+      "line": 82
     },
     {
       "name": "tau",
@@ -114,7 +213,7 @@
       "doc": "A full turn in radians, which is 2 * pi.",
       "doctests": [],
       "file": "math.mt",
-      "line": 48
+      "line": 85
     },
     {
       "name": "e",
@@ -123,7 +222,7 @@
       "doc": "The base of the natural logarithm.",
       "doctests": [],
       "file": "math.mt",
-      "line": 51
+      "line": 88
     },
     {
       "name": "cbrt",
@@ -132,7 +231,7 @@
       "doc": "The cube root, defined for a negative x as well, since a real cube has\na real root.",
       "doctests": [],
       "file": "math.mt",
-      "line": 55
+      "line": 92
     },
     {
       "name": "log2",
@@ -141,7 +240,7 @@
       "doc": "The base 2 logarithm.",
       "doctests": [],
       "file": "math.mt",
-      "line": 63
+      "line": 100
     },
     {
       "name": "log10",
@@ -150,7 +249,7 @@
       "doc": "The base 10 logarithm.",
       "doctests": [],
       "file": "math.mt",
-      "line": 68
+      "line": 105
     },
     {
       "name": "tan",
@@ -159,7 +258,7 @@
       "doc": "The tangent of an angle in radians.",
       "doctests": [],
       "file": "math.mt",
-      "line": 73
+      "line": 110
     },
     {
       "name": "hypot",
@@ -168,7 +267,7 @@
       "doc": "The distance from the origin to (x, y).",
       "doctests": [],
       "file": "math.mt",
-      "line": 78
+      "line": 115
     },
     {
       "name": "radians",
@@ -177,7 +276,7 @@
       "doc": "Radians from degrees.",
       "doctests": [],
       "file": "math.mt",
-      "line": 83
+      "line": 120
     },
     {
       "name": "degrees",
@@ -186,7 +285,7 @@
       "doc": "Degrees from radians.",
       "doctests": [],
       "file": "math.mt",
-      "line": 88
+      "line": 125
     },
     {
       "name": "ceil",
@@ -195,7 +294,7 @@
       "doc": "The smallest whole number that is not below x.",
       "doctests": [],
       "file": "math.mt",
-      "line": 93
+      "line": 130
     }
   ],
   "uses": [],
