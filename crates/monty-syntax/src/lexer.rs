@@ -63,6 +63,51 @@ fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
+/// Whether a raw string, which has three quotes at each end, opens at `i`.
+pub fn opens_raw(src: &[char], i: usize) -> bool {
+    src.get(i..i + 3) == Some(&['"'; 3])
+}
+
+/// The index after the raw string that opens at `start`, or None when nothing
+/// closes it. The last three quotes of a run close it, so a text may end in a
+/// quote of its own.
+pub fn raw_end(src: &[char], start: usize) -> Option<usize> {
+    let mut i = start + 3;
+    while i < src.len() {
+        let run = src[i..].iter().take_while(|c| **c == '"').count();
+        if run >= 3 {
+            return Some(i + run);
+        }
+        i += run.max(1);
+    }
+    None
+}
+
+/// What a raw string holds. A line break after the opening quotes is not part
+/// of it, and neither is a last line with nothing but the closing quotes. The
+/// indentation of that last line comes off the others, as far as they all
+/// share it, so a block can stand inside a function and keep its own shape.
+fn unindented(text: &str) -> String {
+    let blank = |line: &str| line.chars().all(|c| matches!(c, ' ' | '\t'));
+    let (opened, body) = match text.split_once('\n') {
+        Some((first, rest)) if blank(first) => (true, rest),
+        _ => (false, text),
+    };
+    let (body, margin) = match body.rsplit_once('\n') {
+        Some((above, last)) if blank(last) => (above, last),
+        None if opened && blank(body) => return String::new(),
+        _ => return body.to_string(),
+    };
+    let shared = |line: &str, margin: &str| line.chars().zip(margin.chars()).take_while(|(a, b)| a == b).count();
+    let lines: Vec<&str> = body.split('\n').collect();
+    // Text on the line of the opening quotes has no indentation to lose.
+    let indented = &lines[usize::from(!opened)..];
+    let width = indented.iter().filter(|l| !blank(l)).map(|l| shared(l, margin)).min().unwrap_or(margin.len());
+    let mut out: Vec<&str> = lines[..lines.len() - indented.len()].to_vec();
+    out.extend(indented.iter().map(|l| &l[shared(l, margin).min(width)..]));
+    out.join("\n")
+}
+
 impl Scanner {
     fn at(&self, i: usize) -> char {
         self.src.get(i).copied().unwrap_or('\0')
@@ -95,10 +140,7 @@ impl Scanner {
             }
             ' ' | '\t' | '\r' => self.i += 1,
             '#' => self.comment(),
-            '"' if self.at(self.i + 1) == '"' && self.at(self.i + 2) == '"' => {
-                return Err(Error::new("a string opens with one quote", self.line)
-                    .hint("one pair of quotes can hold several lines, with \\\" for a quote inside"));
-            }
+            '"' if opens_raw(&self.src, self.i) => self.raw()?,
             '"' => self.string()?,
             _ if c.is_ascii_digit() || (c == '.' && self.at(self.i + 1).is_ascii_digit()) => {
                 self.number()?
@@ -205,7 +247,7 @@ impl Scanner {
         let e = Error::new(format!("unexpected character {:?}", self.at(self.i)), self.line);
         Err(match self.at(self.i) {
             '!' => e.hint("not ready"),
-            '\'' | '`' => e.hint("text goes in double quotes, with \\\" for one inside"),
+            '\'' | '`' => e.hint("text goes in double quotes, or in \"\"\" when it has quotes of its own"),
             _ => e,
         })
     }
@@ -234,7 +276,7 @@ impl Scanner {
             }
             _ => {
                 return Err(Error::new(format!("unknown escape \\{kind}"), self.line)
-                    .hint("a backslash that means itself is written \\\\"))
+                    .hint("a backslash that means itself is written \\\\, or as it is in a \"\"\" string"))
             }
         };
         Ok((simple, j + 2))
@@ -294,6 +336,22 @@ impl Scanner {
         Ok(())
     }
 
+    fn raw(&mut self) -> Result<()> {
+        let (start, line, col) = (self.i, self.line, self.col(self.i));
+        let Some(end) = raw_end(&self.src, start) else {
+            return Err(Error::new("unterminated string", line).hint("a string that opens with \"\"\" closes with \"\"\""));
+        };
+        for j in start..end {
+            if self.src[j] == '\n' {
+                self.newline(j);
+            }
+        }
+        let text = unindented(&self.text(start + 3, end - 3).replace("\r\n", "\n"));
+        self.toks.push(Token { tok: Tok::Str(text), line, col, end: self.line });
+        self.i = end;
+        Ok(())
+    }
+
     /// The index after the brace that closes an interpolation. A string in
     /// there means nothing by its braces, except by the `${` of its own. A
     /// remark is kept for the formatter, which has nowhere else to find it.
@@ -303,6 +361,12 @@ impl Scanner {
         let mut remark = None;
         while k < self.src.len() {
             let c = self.src[k];
+            if matches!(open.last(), Some(Some(_))) && remark.is_none() && opens_raw(&self.src, k) {
+                let end = raw_end(&self.src, k).unwrap_or(self.src.len());
+                (k..end).filter(|j| self.src[*j] == '\n').collect::<Vec<_>>().into_iter().for_each(|j| self.newline(j));
+                k = end;
+                continue;
+            }
             match (open.last_mut(), c) {
                 (_, '\n') => {
                     self.remark(remark.take(), k);

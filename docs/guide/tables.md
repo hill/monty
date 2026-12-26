@@ -143,7 +143,7 @@ error (line 3, col 5): r is a copy of a table row, so this write would be lost
 `as` checks every row. It takes an array of rows or an object of columns.
 
 ```monty
-let raw = json_text("{\"t\": [0, 1], \"x\": [1.5, 2.5]}")
+let raw = json_text("""{"t": [0, 1], "x": [1.5, 2.5]}""")
 let log = raw as Table[{t: num, x: num where it > 0}]
 print(log.x.sum())
 ```

@@ -152,7 +152,8 @@ fn repair(world: &World, program: &Program, reading: &Reading, start: usize, end
     // before the function's brace.
     let blocks = reading.open.iter().rev().take_while(|(c, _)| *c != '{').count();
     let inner = reading.closers(blocks);
-    let outer: String = reading.closers(reading.open.len()).chars().skip(blocks).collect();
+    let all = reading.closers(reading.open.len());
+    let outer = &all[inner.len()..];
     attempts.push(format!("{before}{inner} {{}}{outer}"));
     let source = attempts.into_iter().find(|s| monty_derive::parse(s).is_ok())?;
     Analysis::of(world, program.with(source)).ok()

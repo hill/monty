@@ -80,6 +80,21 @@ Before anything but a name on the same line, the word is itself a name."
       (setq found (not (member (match-string 2) monty--reserved))))
     found))
 
+(defun monty--raw-strings (start end)
+  "Mark the quotes of each raw string from START to END as its only ones.
+Three quotes open and close it, and between them a quote, a # and a
+backslash are text."
+  (goto-char start)
+  (when (nth 3 (syntax-ppss))
+    (goto-char (nth 8 (syntax-ppss))))
+  (while (re-search-forward "\"\"\"" end t)
+    (let ((open (match-beginning 0)))
+      (unless (nth 8 (save-excursion (syntax-ppss open)))
+        (put-text-property open (1+ open) 'syntax-table (string-to-syntax "|"))
+        (if (re-search-forward "\"\"\"+" nil t)
+            (put-text-property (1- (point)) (point) 'syntax-table (string-to-syntax "|"))
+          (goto-char (point-max)))))))
+
 (defconst monty-font-lock-keywords
   `(;; An @ that opens its line is an attribute, and any other is a confidence.
     ("^[ \t]*\\(@[A-Za-z_][A-Za-z0-9_.]*\\)" 1 font-lock-preprocessor-face)
@@ -140,6 +155,7 @@ Before anything but a name on the same line, the word is itself a name."
   "Major mode for editing monty source."
   :syntax-table monty-mode-syntax-table
   (setq-local font-lock-defaults '(monty-font-lock-keywords))
+  (setq-local syntax-propertize-function #'monty--raw-strings)
   (setq-local comment-start "# ")
   (setq-local comment-start-skip "#+[ \t]*")
   (setq-local comment-end "")

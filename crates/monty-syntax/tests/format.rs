@@ -463,3 +463,13 @@ fn a_function_block_the_author_broke_stays_broken() {
     let joined = "run(db, fn() { clear(db) stop() })\n";
     assert_eq!(format_source(joined).unwrap(), joined);
 }
+
+#[test]
+fn a_raw_string_is_kept_as_written() {
+    unchanged("let a = \"\"\"{\"n\": \"\\d ${x}\"}\"\"\"\n");
+    unchanged("fn f() -> str {\n  return g(\"\"\"\n    {\"n\":\n\n   1}  \n    \"\"\", 2)\n}\n");
+    assert_eq!(check("fn f() {\n      g( \"\"\"\n  a\n  \"\"\" )\n}"), "fn f() {\n  g(\"\"\"\n  a\n  \"\"\")\n}\n");
+    assert_eq!(check("let a = \"${len( \"\"\"x\"y\"\"\" )}\""), "let a = \"${len(\"\"\"x\"y\"\"\")}\"\n");
+    // A name for a test holds no source of its own to keep.
+    assert_eq!(check("test \"\"\"a \"b\" c\"\"\" {\n}"), "test \"a \\\"b\\\" c\" {\n}\n");
+}

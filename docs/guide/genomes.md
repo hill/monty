@@ -18,13 +18,13 @@ use "bio"
 let gene = bio.dna("ATGGCCAAATGGTAA")
 
 print(gene.size(), gene.gc())
-print(gene.reverse_complement().text())
+print(gene.reverse_complement().text(), gene[:3], gene[-3:])
 print(gene.translate(to_stop: true).protein_text())
 ```
 
 ```text
 15 0.4
-TTACCATTTGGCCAT
+TTACCATTTGGCCAT ATG TAA
 MAKW
 ```
 

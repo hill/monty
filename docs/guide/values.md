@@ -72,6 +72,35 @@ print("${len(xs)} items, doubled to ${xs.map(fn(x: num) -> num { return x * 2 })
 3 items, doubled to [2, 4, 6]
 ```
 
+Three quotes at each end hold text exactly as it was pasted. A quote, a
+backslash and a `${` mean nothing in there, which suits JSON, a regular
+expression and LaTeX.
+
+```monty
+fn reading() -> str {
+  return """
+    {
+      "site": "north",
+      "note": "pH \u00b1 0.1"
+    }
+    """
+}
+
+print(reading())
+print("plot 7".search("""\d+"""), """a "quoted" word""")
+```
+
+```text
+{
+  "site": "north",
+  "note": "pH \u00b1 0.1"
+}
+7 a "quoted" word
+```
+
+The line breaks next to the quotes are not part of the text. The indentation of
+the closing quotes comes off every line, as far as the lines share it.
+
 ## Lists
 
 ```monty

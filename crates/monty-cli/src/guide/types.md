@@ -16,13 +16,15 @@ type User = {
 `as` is how data gets a type. It checks every field and stops with each problem it finds. `as?` gives `missing` when the data does not fit.
 
 ```monty
-let ada = json_text("{\"id\": 1, \"name\": \"Ada\"}") as User
+let ada = json_text("""{"id": 1, "name": "Ada"}""") as User
 
 test "data is checked" {
   assert ada == {id: 1, name: "Ada", role: "member", email: missing}
-  assert json_text("{\"id\": 1}") as? User == missing
+  assert json_text("""{"id": 1}""") as? User == missing
 }
 ```
+
+Text with quotes of its own goes in `"""`, where nothing needs an escape and nothing is interpolated.
 
 `T?` is a value or `missing`. A comparison with `missing` narrows it, and `??` gives a fallback.
 
