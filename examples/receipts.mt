@@ -1,5 +1,6 @@
 # Total up a folder of receipt photos.
-# Wants: uv sync --extra media, ollama serve, ollama pull qwen3-vl:4b
+# Wants: ollama serve, ollama pull qwen3-vl:4b. MONTY_FAKE=1 runs it with
+# no model at all.
 # Run: just run examples/receipts.mt  (drop some photos in examples/receipts/ first)
 
 # The type is the schema. It drives the model, validates the reply, and is

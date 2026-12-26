@@ -1,5 +1,5 @@
 # Search a recording for where something was said.
-# Wants: uv sync --extra media (mlx-whisper pulls its weights on first use)
+# Wants: monty setup. MONTY_FAKE=1 runs it with no model at all.
 # Run: just run examples/meeting.mt
 
 let call = audio("examples/call.m4a")

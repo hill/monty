@@ -316,7 +316,7 @@ impl Checker {
         }
         if let Some(sig) = self.core_method(&ot, name) {
             self.callee(node, Callee::Method(sig.name));
-            if let Some(service) = reaches(sig.key, sig.name) {
+            for service in reaches(sig.key, sig.name) {
                 self.reach(service, node.into());
             }
             if CHANGES.contains(&(sig.key, sig.name)) {

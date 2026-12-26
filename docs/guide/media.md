@@ -4,8 +4,8 @@ summary: Images, audio and video as values with extent.
 order: 7
 ---
 
-`image`, `audio` and `video` open a file. Nothing loads until an operation
-needs it, and the path resolves against the working directory.
+`image`, `audio` and `video` open a file. The path resolves against the working
+directory.
 
 ```monty
 let photo = image("examples/bus.jpg")
@@ -16,10 +16,22 @@ print(photo)
 <image bus.jpg>
 ```
 
+## What to install
+
+`monty setup` installs the models that find, read and listen. It needs `uv`, and
+each model downloads its weights the first time you use it. `describe` and `ask`
+want a model server on your machine, either Ollama or anything that speaks the
+OpenAI API. Videos and slices of sound need ffmpeg.
+
+`MONTY_FAKE=1` answers for every model with something made up, so you can try a
+program with none of this installed.
+
+Every answer is kept by the content that was read, so a second run asks nothing.
+
 ## Searching a picture
 
-`find` returns regions, and every region carries its box and the confidence
-the model gave it.
+`find` returns regions. Every region has a box, a `label` and a `score`, and it
+prints with the name of the model that found it.
 
 ```monty
 let photo = image("examples/bus.jpg")
@@ -41,30 +53,41 @@ print(len(hits) >= 1)
 true
 ```
 
-## Counting is uncertain
-
-`count` returns a `Dist[num]`, because a model counting is an estimate.
-
 ```monty
 let photo = image("examples/bus.jpg")
-let buses = photo.count("bus")
-print(buses)
+let sure = photo.find("person") @ 0.5
+for r in sure {
+  print(r.label, r.width, r.height)
+}
 ```
 
-Ask for the probability rather than the number when the decision matters.
+## Counting is uncertain
 
-`count` and `"bus" in photo` turn a detector's confidence into a
-probability, which is honest only when the detector is calibrated. YOLO
-is not, so both need a provider that says it is, and today only the fake
-one used by the tests does. `find` never needs it, since it hands back
-the regions with their confidence.
+`count` returns a `Dist[num]`, because a model counting is an estimate. Ask for
+the probability rather than the number when the decision matters.
+
+A score only ranks the hits. `count` and `"bus" in photo` need the probability
+that each hit is right, so both refuse a detector that is not calibrated. YOLO,
+the one `monty setup` installs, is not. To calibrate it, label some pictures of
+your own, fit a curve from score to probability, and provide it as a layer.
 
 ```monty
-let photo = image("examples/bus.jpg")
-let buses = photo.count("bus")
+# This curve is made up. Fit yours to labelled pictures.
+fn chance(score: num) -> num => score * score
 
-if (buses > 0) @ 0.9 {
-  print("there is a bus")
+layer Calibrated: Model {
+  fn detect(picture, query) {
+    let raw = Model.detect(picture, query)
+    let found = raw.found.map(fn(hit) => {...hit, score: chance(hit.score)})
+    return {found: found, calibrated: true}
+  }
+}
+
+let photo = image("examples/bus.jpg")
+provide Calibrated {
+  if (photo.count("person") >= 2) @ 0.7 {
+    print("a crowd")
+  }
 }
 ```
 
@@ -105,15 +128,17 @@ two-name `let` always takes `as`, never `as?`.
 
 ## Audio and video have a timeline
 
-Slicing gives a clip that remembers its offset.
+A slice remembers its offset. `duration()` gives the length, and `start` where a
+slice starts.
 
 ```monty
 let call = audio("examples/call.m4a")
 print(call[10s:45s])
 ```
 
-`transcribe` and `text` return a `Transcript`, which is aligned with source
-time, so `find` on it gives durations you can slice with.
+`text` returns a `Transcript`. Its times count from the start of the file, so
+`find` gives durations you can slice the recording with, and `words` gives each
+word with its `start` and `end`.
 
 ```monty
 let call = audio("examples/call.m4a")
@@ -121,12 +146,38 @@ let words = call.text()
 print(words.find("pricing"))
 ```
 
-Video adds `frames`, which yields stills at an interval. Frames and slicing
-need ffmpeg on the machine.
+A video has `frames`, which gives stills at an interval. `find` on a video gives
+clips, the stretches in which the thing appears.
+
+```monty
+let film = video("examples/street.mp4")
+for clip in film.find("bus", every: 2s) {
+  print(clip.start, clip.score)
+}
+```
+
+## Your own model
+
+Every question on this page goes through the service `Model`. A test provides
+the answers, and an instrument with a model of its own can do the same.
+
+```monty
+layer Reader: Model {
+  fn read(picture) => "sample 12, ${picture.width} pixels wide"
+}
+
+provide Reader {
+  print(image("examples/note.png").text())
+}
+```
+
+`MONTY_WORKER` names a command that answers for the installed models instead, for
+every program you run. `docs/rust.md` in the repository describes what it reads and
+writes.
 
 ## The exact half
 
-Everything on this page asks a model, so everything on this page is a
-judgement. An image also has an extent, and every pixel in it has a colour,
-and none of that is uncertain. [Pixels](/docs/pixels) is that half: `img.width`,
+Everything above asks a model, so all of it is a judgement. An image also has an
+extent, and every pixel in it has a colour,
+and none of that is uncertain. [Pixels](/docs/pixels) covers `img.width`,
 `img[x, y]`, `Colour`, and comparing two renders with a stated tolerance.

@@ -29,7 +29,9 @@ mod verify;
 
 pub use host::{Cut, Socket, Wire};
 pub use machine::{check_interrupt, interrupt, Machine};
-pub use media::{pixels, stills, Pixels};
+pub use media::{
+    abandon, encoded, installed, media, pixels, reachable, runtime, stills, Encoded, Event, Evidence, Kind, Media, Pixels, Status, Word, SCRIPT,
+};
 pub use program::{Cases, Program, Stop, Test};
 pub use stream::Stream;
 

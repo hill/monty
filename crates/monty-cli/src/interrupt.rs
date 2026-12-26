@@ -28,6 +28,7 @@ extern "C" fn on_interrupt(signal: libc::c_int) {
     }
     // A second one before the first was noticed means nobody is looking.
     if !KEEP.load(Ordering::Relaxed) || PENDING.swap(true, Ordering::Relaxed) {
+        monty_vm::abandon();
         // Safety: _exit is safe to call from a signal handler.
         unsafe { libc::_exit(STATUS) }
     }
@@ -43,6 +44,7 @@ extern "C" fn on_closed_pipe(_: libc::c_int) {
     // to the struct above.
     unsafe {
         if libc::poll(&mut out, 1, 0) > 0 && out.revents & (libc::POLLHUP | libc::POLLERR) != 0 {
+            monty_vm::abandon();
             libc::_exit(crate::out::BROKEN_PIPE);
         }
     }

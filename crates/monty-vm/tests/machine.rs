@@ -1,6 +1,7 @@
 //! What a program can do that its output alone does not show.
 
 use monty_vm::{Program, Stop, Value};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 fn program() -> Program {
@@ -136,8 +137,13 @@ provide MemFs({}) { sqlite.open(\"x.db\") }";
     assert!(got.contains("sqlite.open works on the real disk, and Fs is answered by MemFs here"), "{got}");
 }
 
+/// One flag stops whatever the process is running, so the tests that raise it
+/// take turns.
+static STOPPING: Mutex<()> = Mutex::new(());
+
 #[test]
 fn an_interrupt_stops_a_loop_and_the_session_goes_on() {
+    let _turn = STOPPING.lock().unwrap_or_else(PoisonError::into_inner);
     let mut p = program();
     std::thread::spawn(|| {
         std::thread::sleep(Duration::from_millis(100));
@@ -149,6 +155,7 @@ fn an_interrupt_stops_a_loop_and_the_session_goes_on() {
 
 #[test]
 fn a_run_past_its_limit_stops_at_the_line_it_had_reached() {
+    let _turn = STOPPING.lock().unwrap_or_else(PoisonError::into_inner);
     let mut p = program();
     p.limit(Some(Duration::from_millis(80)));
     let mut stopped = |source: &str| {

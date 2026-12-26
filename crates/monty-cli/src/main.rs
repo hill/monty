@@ -16,6 +16,7 @@ mod program;
 mod project;
 mod repl;
 mod session;
+mod setup;
 mod test;
 
 use out::{complain, say};
@@ -188,11 +189,20 @@ const COMMANDS: &[Command] = &[
         options: &[],
         run: |_, _| session::serve(),
     },
+    Command {
+        name: "setup",
+        syntax: "",
+        summary: "install the models that read pictures and recordings",
+        takes: (0, 0),
+        flags: &[],
+        options: &[],
+        run: |_, _| setup::run(),
+    },
 ];
 
 /// Commands of the hosted toolchain. Naming one says so, since the word would
 /// otherwise be looked up as a file.
-const ELSEWHERE: &[&str] = &["mcp", "mentat", "ask", "diff", "notebook", "export", "kernel", "setup"];
+const ELSEWHERE: &[&str] = &["mcp", "mentat", "ask", "diff", "notebook", "export", "kernel"];
 
 fn help() {
     let title = |c: &Command| format!("{} {}", c.name, c.syntax).trim().to_string();
