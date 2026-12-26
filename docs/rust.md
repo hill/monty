@@ -556,7 +556,7 @@ types in that package.
 ## In a browser
 
 `just site-wasm` builds `monty-wasm` for `wasm32-unknown-unknown`. The module is
-7.6 MB, and 1.6 MB as Brotli sends it. It exports plain functions, so nothing
+7.8 MB, and 1.7 MB as Brotli sends it. It exports plain functions, so nothing
 generates a binding, and `www/src/lib/machine.mjs` is all the JavaScript that
 runs it. The playground keeps it in a web worker and ends the worker to stop a
 program.
