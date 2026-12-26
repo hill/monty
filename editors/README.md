@@ -108,6 +108,8 @@ installing the grammar needs a C compiler and nothing else.
 - The run between quotes is one token. A rule would let the comment extra in,
   and a `#` inside a string would open a comment. The run stops at `${` and
   nowhere else, so a lone `$` stays text.
+- A raw string is one token too, because a run of quotes closes it at its last
+  three.
 
 ## The word lists
 

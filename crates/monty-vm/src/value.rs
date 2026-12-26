@@ -470,6 +470,16 @@ pub trait Object: Any {
         Err(Error::new(format!("{} has no method '{name}'", self.present()), 0))
     }
 
+    /// For an object that takes `[a:b]`, how many places it has.
+    fn places(&self) -> Option<usize> {
+        None
+    }
+
+    /// The part from `a` up to `b`, both inside `places`.
+    fn part(&self, _a: usize, _b: usize) -> Option<Value> {
+        None
+    }
+
     /// Equality with another object. Identity is tried first.
     fn equals(&self, _other: &dyn Object) -> bool {
         false

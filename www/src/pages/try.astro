@@ -173,7 +173,7 @@ const KEYWORDS = [...keyword.patterns, constant].flatMap((p) => p.match.match(/\
 
   function paint(src: string) {
     let out = "";
-    const re = /(#[^\n]*)|("(?:[^"\\]|\\.)*")|(\b\d+(?:\.\d+)?s?\b)|([A-Za-z_][A-Za-z0-9_]*)|([\s\S])/g;
+    const re = /(#[^\n]*)|("""(?:[^"]|"{1,2}(?!"))*"{3,}|"(?:[^"\\]|\\[\s\S])*")|(\b\d+(?:\.\d+)?s?\b)|([A-Za-z_][A-Za-z0-9_]*)|([\s\S])/g;
     let m: RegExpExecArray | null;
     while ((m = re.exec(src))) {
       const [, com, str, num, word, other] = m;
@@ -192,6 +192,12 @@ const KEYWORDS = [...keyword.patterns, constant].flatMap((p) => p.match.match(/\
     let depth = 0, inStr = false, i = 0;
     while (i < src.length) {
       const c = src[i];
+      if (!inStr && src.startsWith('"""', i)) {
+        const raw = /^"""(?:[^"]|"{1,2}(?!"))*"{3,}/.exec(src.slice(i));
+        if (!raw) return true;
+        i += raw[0].length;
+        continue;
+      }
       if (inStr) {
         if (c === "\\") i++;
         else if (c === '"') inStr = false;

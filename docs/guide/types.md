@@ -139,7 +139,7 @@ print(swap({left: "a", right: "b"}))
 ```monty
 type Order = {sku: str, qty: num where it >= 1}
 
-let raw = json_text("{\"sku\": \"A-11\", \"qty\": 3}")
+let raw = json_text("""{"sku": "A-11", "qty": 3}""")
 let order = raw as Order
 print(order.qty)
 ```
@@ -154,7 +154,7 @@ list of issues.
 ```monty
 type Order = {sku: str, qty: num where it >= 1}
 
-let bad = json_text("{\"sku\": \"A-11\", \"qty\": 0}")
+let bad = json_text("""{"sku": "A-11", "qty": 0}""")
 print(bad as? Order)
 
 let order, issues = bad as Order
@@ -172,7 +172,7 @@ that do not.
 ```monty
 type Order = {sku: str, qty: num where it >= 1}
 
-let rows = json_text("[{\"sku\": \"A\", \"qty\": 2}, {\"sku\": \"B\", \"qty\": 0}]")
+let rows = json_text("""[{"sku": "A", "qty": 2}, {"sku": "B", "qty": 0}]""")
 let good, bad = rows as Order[]
 
 print(len(good), len(bad))

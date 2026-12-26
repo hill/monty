@@ -210,3 +210,42 @@ fn a_byte_order_mark_is_no_part_of_the_program() {
     becomes("\u{feff}## Why.\nlet a=1_000\n", "## Why.\nlet a = 1_000\n");
     assert!(parse("let a\u{feff} = 1").is_err());
 }
+
+fn text(src: &str) -> String {
+    let tree = parse(src).unwrap_or_else(|e| panic!("{src}\n{e}"));
+    let StmtKind::Let { value, .. } = &tree[0].kind else { panic!("{src}") };
+    let ExprKind::Str(s) = &value.kind else { panic!("{src}") };
+    s.clone()
+}
+
+#[test]
+fn a_raw_string_holds_what_was_pasted() {
+    for (src, want) in [
+        (r##"let a = """{"n": 1, "d": "\d+
+ ${x} # no"}""""##, r##"{"n": 1, "d": "\d+
+ ${x} # no"}"##),
+        ("let a = \"\"\"\"\"\"", ""),
+        ("let a = \"\"\"say \"hi\"\"\"\"", "say \"hi\""),
+        ("let a = \"\"\"  one line  \"\"\"", "  one line  "),
+        ("let a = \"\"\"\n{\n  \"a\": 1\n}\n\"\"\"", "{\n  \"a\": 1\n}"),
+        ("let a = \"\"\"\n    {\n\n      \"a\": 1\n    }\n    \"\"\"", "{\n\n  \"a\": 1\n}"),
+        // A paste at the left edge under an indented close loses nothing.
+        ("let a = \"\"\"\n{\n  \"a\": 1\n}\n    \"\"\"", "{\n  \"a\": 1\n}"),
+        ("let a = \"\"\"\n  x\n\n\"\"\"", "  x\n"),
+        ("let a = \"\"\"\r\n  x\r\n  y\r\n  \"\"\"", "x\ny"),
+        ("let a = \"\"\"one\n  two\n  \"\"\"", "one\ntwo"),
+        ("let a = \"\"\"\n\"\"\"", ""),
+        ("let a = \"\"\"\n   \"\"\"", ""),
+        ("let a = \"\"\"\n\té\n\t\t日本\n\t\"\"\"", "é\n\t日本"),
+    ] {
+        assert_eq!(text(src), want, "{src}");
+    }
+}
+
+#[test]
+fn a_raw_string_keeps_the_lines_and_the_braces_around_it() {
+    let tree = parse("let a = \"\"\"\n}\n\"\"\"\nlet b = \"${len(\"\"\"}\n\" # {\"\"\")} ${c}\"\nlet d = 1").unwrap();
+    assert_eq!(tree.iter().map(|s| s.pos.line).collect::<Vec<_>>(), [1, 4, 6]);
+    let e = parse("let a = 1\nlet b = \"\"\"{\n\"\"").unwrap_err();
+    assert_eq!((e.line, e.message.as_str()), (2, "unterminated string"));
+}

@@ -160,7 +160,7 @@ const NEVER: f32 = -1e30;
 
 /// The most an alignment may hold in memory, in bytes.
 const MOST: usize = 1 << 30;
-/// Below this the whole trace is kept, which saves going over it twice.
+/// What the trace may take before part of it is worked out twice.
 const SMALL: usize = 1 << 28;
 
 /// The scores the next row is worked out from.
@@ -217,11 +217,11 @@ impl Grid<'_> {
         scores
     }
 
-    /// Works out row i from the one above it. `row` holds the scores of
-    /// symbol i, and `steps` takes the way into each cell.
-    fn next(&self, i: usize, scores: &mut Scores, row: &[f32], steps: &mut [u8], end: &mut End) {
+    /// Works out row i from the one above it, as far as column `last`. `row`
+    /// holds the scores of symbol i, and `steps` takes the way into each cell.
+    fn next(&self, i: usize, last: usize, scores: &mut Scores, row: &[f32], steps: &mut [u8], end: &mut End) {
         let m = self.gaps_b.len();
-        let (local, free_a) = (self.mode == Mode::Local, self.free_a());
+        let free_a = self.free_a();
         let Scores { best, down, edge } = scores;
         let gap_a = self.gaps_a[i - 1];
         *edge -= if i == 1 { gap_a.open } else { gap_a.extend };
@@ -237,59 +237,89 @@ impl Grid<'_> {
             best[to - 1] = NEVER;
             down[to - 1] = NEVER;
         }
-        let mut across = NEVER;
         let mut here = NEVER;
-        for j in from..to {
-            if j == 0 {
-                diagonal = best[0];
-                here = if free_a { 0.0 } else { *edge };
-                best[0] = here;
-                down[0] = here;
-                steps[0] = if free_a { STOP } else { DOWN | if i > 1 { DOWN_ON } else { 0 } };
-                continue;
-            }
-            let mut step = 0;
-            let gap_b = self.gaps_b[j - 1];
+        let mut first = from;
+        if from == 0 && to > 0 {
+            diagonal = best[0];
+            here = if free_a { 0.0 } else { *edge };
+            best[0] = here;
+            down[0] = here;
+            steps[0] = if free_a { STOP } else { DOWN | if i > 1 { DOWN_ON } else { 0 } };
+            first = 1;
+        }
+        let to = to.min(last + 1);
+        if first >= to {
+            return;
+        }
+        let cells = Cells {
+            best: &mut best[first..to],
+            down: &mut down[first..to],
+            row: &row[first - 1..to - 1],
+            gaps_b: &self.gaps_b[first - 1..to - 1],
+            steps: &mut steps[first - from..to - from],
+        };
+        if self.mode != Mode::Local {
+            cells.fill::<false>(gap_a, diagonal, here);
+        } else if let Some((score, k)) = cells.fill::<true>(gap_a, diagonal, here).filter(|(score, _)| *score > end.0) {
+            *end = (score, i, first + k);
+        }
+    }
+}
+
+/// The part of a row that has a cell to its left, all of one length.
+struct Cells<'a> {
+    best: &'a mut [f32],
+    down: &'a mut [f32],
+    row: &'a [f32],
+    gaps_b: &'a [Gap],
+    steps: &'a mut [u8],
+}
+
+impl Cells<'_> {
+    /// `diagonal` and `here` are the cells above and to the left of the first.
+    /// Gives the first of the best cells when a stretch may start anywhere.
+    /// Every choice is worked out without a branch, because which way a path
+    /// goes is close to random and a wrong guess costs more than the cell.
+    fn fill<const LOCAL: bool>(self, gap_a: Gap, mut diagonal: f32, mut here: f32) -> Option<(f32, usize)> {
+        let mut across = NEVER;
+        let mut top = (0.0f32, None);
+        let cells = self.best.iter_mut().zip(self.down).zip(self.row).zip(self.gaps_b).zip(self.steps);
+        for (k, ((((best, down), pair), gap_b), step)) in cells.enumerate() {
             let (opened, extended) = (here - gap_b.open, across - gap_b.extend);
-            across = if extended > opened {
-                step |= ACROSS_ON;
-                extended
-            } else {
-                opened
-            };
-            let above = best[j];
-            let (opened, extended) = (above - gap_a.open, down[j] - gap_a.extend);
-            down[j] = if extended > opened {
-                step |= DOWN_ON;
-                extended
-            } else {
-                opened
-            };
-            let (mut score, mut source) = (diagonal + row[j - 1], DIAGONAL);
-            if down[j] > score {
-                (score, source) = (down[j], DOWN);
-            }
-            if across > score {
-                (score, source) = (across, ACROSS);
-            }
-            if local && score <= 0.0 {
-                (score, source) = (0.0, STOP);
+            let across_on = extended > opened;
+            across = if across_on { extended } else { opened };
+            let above = *best;
+            let (opened, extended) = (above - gap_a.open, *down - gap_a.extend);
+            let down_on = extended > opened;
+            *down = if down_on { extended } else { opened };
+            let mut score = diagonal + pair;
+            let mut source = DIAGONAL;
+            source = if *down > score { DOWN } else { source };
+            score = if *down > score { *down } else { score };
+            source = if across > score { ACROSS } else { source };
+            score = if across > score { across } else { score };
+            if LOCAL {
+                source = if score <= 0.0 { STOP } else { source };
+                score = if score <= 0.0 { 0.0 } else { score };
+                if score > top.0 {
+                    top = (score, Some(k));
+                }
             }
             diagonal = above;
-            best[j] = score;
+            *best = score;
             here = score;
-            steps[j - from] = step | source;
-            if local && score > end.0 {
-                *end = (score, i, j);
-            }
+            *step = source | (u8::from(across_on) * ACROSS_ON) | (u8::from(down_on) * DOWN_ON);
         }
+        top.1.map(|k| (top.0, k))
     }
 }
 
 /// How many rows lie between two kept rows of scores, and the bytes that
 /// takes. The way back needs the trace of one such block at a time, worked out
-/// again from the scores above it, so memory grows with the square root of the
-/// number of rows and the path is the one a full trace gives.
+/// again from the scores above it, and the path is the one a full trace gives.
+/// A block fills `small`, because the larger it is the less is worked out
+/// twice. Past that it grows with the square root of the number of rows, which
+/// is the least the trace and the kept scores can take between them.
 fn blocks(n: usize, stride: usize, m: usize, small: usize) -> (usize, usize) {
     let whole = (n + 1).saturating_mul(stride);
     if whole <= small {
@@ -297,7 +327,8 @@ fn blocks(n: usize, stride: usize, m: usize, small: usize) -> (usize, usize) {
     }
     let kept = (m + 1).saturating_mul(8);
     let ratio = kept as f64 / stride as f64;
-    let rows = ((n as f64 * ratio).sqrt().ceil() as usize).clamp(1, n.max(1));
+    let least = (n as f64 * ratio).sqrt().ceil() as usize;
+    let rows = least.max(small / stride.max(1)).clamp(1, n.max(1));
     (rows, rows.saturating_mul(stride).saturating_add(n.div_ceil(rows).saturating_mul(kept)))
 }
 
@@ -334,7 +365,6 @@ fn path_within(
     let local = mode == Mode::Local;
     let free_b = mode != Mode::Global;
     let free_a = grid.free_a();
-    let whole = block >= n;
     let mut row = vec![0.0; m];
     let mut end = (NEVER, 0usize, 0usize);
 
@@ -352,18 +382,18 @@ fn path_within(
     }
 
     let mut kept = vec![];
-    // With one block its trace is written on the way down.
-    let mut trace = vec![STOP; if whole { n * stride } else { stride }];
+    let mut trace = vec![STOP; block * stride];
     for i in 1..=n {
         if i % 64 == 0 {
             check_interrupt()?;
         }
-        if !whole && (i - 1) % block == 0 {
+        let inside = (i - 1) % block;
+        if inside == 0 {
             kept.push(scores.clone());
         }
         fill(i - 1, &mut row);
-        let at = if whole { (i - 1) * stride } else { 0 };
-        grid.next(i, &mut scores, &row, &mut trace[at..][..stride], &mut end);
+        let at = inside * stride;
+        grid.next(i, m, &mut scores, &row, &mut trace[at..][..stride], &mut end);
         let (from, to) = grid.span(i);
         let best = &scores.best;
         if free_a && !local && to == m + 1 && best[m] > end.0 {
@@ -391,7 +421,8 @@ fn path_within(
         Some((last, n)) if *last == op => *n += 1,
         _ => ops.push((op, 1)),
     };
-    let mut held = whole.then_some(0);
+    // The way down leaves the trace of the last block behind.
+    let mut held = n.checked_sub(1).map(|i| i / block);
     let mut at = |i: usize, j: usize| -> Result<u8> {
         let column = j - grid.span(i).0;
         if i == 0 {
@@ -400,16 +431,15 @@ fn path_within(
         let (own, inside) = ((i - 1) / block, (i - 1) % block);
         if held != Some(own) {
             let mut scores = kept[own].clone();
-            trace.clear();
-            trace.resize(block * stride, STOP);
-            // No row under this one is on the way back.
+            // Nothing under this row or right of this column is on the way
+            // back.
             for k in own * block + 1..=i {
                 if k % 64 == 0 {
                     check_interrupt()?;
                 }
                 fill(k - 1, &mut row);
                 let at = (k - 1 - own * block) * stride;
-                grid.next(k, &mut scores, &row, &mut trace[at..][..stride], &mut (0.0, 0, 0));
+                grid.next(k, j, &mut scores, &row, &mut trace[at..][..stride], &mut (0.0, 0, 0));
             }
             held = Some(own);
         }
@@ -619,6 +649,7 @@ pub mod tests {
                     .map_err(|e| e.message)
             };
             assert_eq!(within(0), within(usize::MAX), "round {round}");
+            assert_eq!(within(roll(4000) as usize), within(usize::MAX), "round {round}");
         }
     }
 

@@ -4,6 +4,7 @@
 //! an editor's line and UTF-16 column from 0.
 
 use serde_json::{json, Value};
+use monty_syntax::lexer::{opens_raw, raw_end};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -159,11 +160,14 @@ pub fn word_start(chars: &[char], offset: usize) -> usize {
 /// refuses a string that has not ended.
 #[derive(Default)]
 pub struct Reading {
-    /// Each open bracket, quote and `${`, outermost first.
+    /// Each open bracket, quote and `${`, outermost first. `RAW` stands for
+    /// the three quotes of a raw string.
     pub open: Vec<(char, usize)>,
     pub pairs: HashMap<usize, usize>,
     pub in_comment: bool,
 }
+
+pub const RAW: char = 'r';
 
 pub fn read(chars: &[char]) -> Reading {
     let mut r = Reading::default();
@@ -181,6 +185,13 @@ pub fn read(chars: &[char]) -> Reading {
                 _ => {}
             }
             i += 1;
+            continue;
+        }
+        if opens_raw(chars, i) {
+            r.open.push((RAW, i));
+            let Some(end) = raw_end(chars, i) else { return r };
+            i = end;
+            close(&mut r, end - 1);
             continue;
         }
         match c {
@@ -207,16 +218,17 @@ fn close(r: &mut Reading, at: usize) {
 
 impl Reading {
     pub fn in_string(&self) -> bool {
-        self.open.last().is_some_and(|(c, _)| *c == '"')
+        self.open.last().is_some_and(|(c, _)| matches!(*c, '"' | RAW))
     }
 
     /// Closes the innermost `count` of what is open.
     pub fn closers(&self, count: usize) -> String {
         let closer = |c: char| match c {
-            '(' => ')',
-            '[' => ']',
-            '"' => '"',
-            _ => '}',
+            '(' => ")",
+            '[' => "]",
+            '"' => "\"",
+            RAW => "\"\"\"",
+            _ => "}",
         };
         self.open.iter().rev().take(count).map(|(c, _)| closer(*c)).collect()
     }
@@ -260,4 +272,16 @@ impl Reading {
 fn after_keyword(chars: &[char], at: usize) -> bool {
     let word: String = chars[word_start(chars, at)..at].iter().collect();
     monty_syntax::lexer::KEYWORDS.contains(&word.as_str())
+}
+
+#[test]
+fn a_raw_string_is_one_thing_to_an_unfinished_program() {
+    let reading = |src: &str| read(&src.chars().collect::<Vec<_>>());
+    let open = reading("f(\"\"\"{\"a\": \"");
+    assert!(open.in_string());
+    assert_eq!(open.closers(2), "\"\"\")");
+    let src: Vec<char> = "g(\"\"\"a (\"b\" # \"\"\"".chars().collect();
+    let closed = read(&src);
+    assert!(!closed.in_string() && !closed.in_comment);
+    assert_eq!(closed.expression(&src, src.len(), false), Some(2));
 }

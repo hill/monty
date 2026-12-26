@@ -75,6 +75,7 @@ module.exports = grammar({
     $._fails,
     $.doc_comment,
     $.string_content,
+    $._raw_string,
     $._error_sentinel,
   ],
 
@@ -818,13 +819,13 @@ module.exports = grammar({
 
     hole: _ => '?',
 
-    // Every string is a template. Only `${` opens an interpolation, so a
+    // Every string but a raw one is a template. Only `${` opens an interpolation, so a
     // lone `$` is text and the scanner hands it back as content.
-    string: $ => seq(
+    string: $ => choice($._raw_string, seq(
       '"',
       repeat(choice($.escape_sequence, $.interpolation, $.string_content)),
       '"',
-    ),
+    )),
 
     interpolation: $ => seq('${', $._expression, '}'),
 

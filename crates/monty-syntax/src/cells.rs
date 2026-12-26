@@ -49,10 +49,11 @@ fn spaced(text: &str) -> Option<&str> {
 /// marker inside a string that spans lines is text, so strings are tracked.
 pub fn cells(src: &str) -> Vec<Cell> {
     let mut out: Vec<Cell> = Vec::new();
-    let (mut in_string, mut offset) = (false, 0);
+    // How many quotes close the string that is open, or 0 outside one.
+    let (mut quotes, mut offset) = (0, 0);
     for (index, line) in src.split_inclusive('\n').enumerate() {
         let next = offset + line.len();
-        let found = if in_string { None } else { marker(line.trim_end_matches(['\r', '\n'])) };
+        let found = if quotes > 0 { None } else { marker(line.trim_end_matches(['\r', '\n'])) };
         if let Some((kind, name)) = found {
             match out.last_mut() {
                 Some(last) => last.end = offset,
@@ -63,16 +64,21 @@ pub fn cells(src: &str) -> Vec<Cell> {
             }
             out.push(Cell { kind, name, start_line: index as u32 + 2, start: next, end: src.len() });
         }
-        let mut chars = line.chars();
-        while let Some(c) = chars.next() {
-            match c {
-                '\\' if in_string => {
-                    chars.next();
-                }
-                '"' => in_string = !in_string,
-                '#' if !in_string => break,
+        let mut rest = line;
+        while let Some(c) = rest.chars().next() {
+            let run = rest.len() - rest.trim_start_matches('"').len();
+            let mut step = c.len_utf8();
+            match (quotes, run) {
+                (0, 0) if c == '#' => break,
+                (0, 3..) => (quotes, step) = (3, 3),
+                (0, 1) => quotes = 1,
+                (3, 3..) => (quotes, step) = (0, run),
+                (3, 1..) => step = run,
+                (1, 1..) => quotes = 0,
+                (1, _) if c == '\\' => step += rest[1..].chars().next().map_or(0, char::len_utf8),
                 _ => {}
             }
+            rest = &rest[step..];
         }
         offset = next;
     }
@@ -80,4 +86,12 @@ pub fn cells(src: &str) -> Vec<Cell> {
         out.push(Cell { kind: CellKind::Code, name: None, start_line: 1, start: 0, end: src.len() });
     }
     out
+}
+
+#[test]
+fn a_marker_in_a_raw_string_is_text() {
+    let spans = |src: &str| cells(src).iter().map(|c| src[c.start..c.end].to_string()).collect::<Vec<_>>();
+    let one = "# %% a\nlet s = \"\"\"\n# %% \"not\" one \\\"\"\"\n";
+    assert_eq!(spans(&format!("{one}# %% b\nlet e = \"\"\"\"\"\"\n# %% c\n1\n")).len(), 3);
+    assert_eq!(spans("let s = \"\"\"a \"é\"\"\"\"  # \"\n# %% b\n1\n").len(), 2);
 }

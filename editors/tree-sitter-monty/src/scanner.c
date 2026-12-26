@@ -21,6 +21,7 @@ enum TokenType {
   FAILS,
   DOC_COMMENT,
   STRING_CONTENT,
+  RAW_STRING,
   ERROR_SENTINEL,
 };
 
@@ -187,6 +188,29 @@ static bool scan_string_content(TSLexer *lexer) {
   return true;
 }
 
+// Three quotes at each end, and nothing between them has a meaning. A run of
+// three or more closes it, and a rule grammar would stop at the third.
+static bool scan_raw_string(TSLexer *lexer) {
+  for (unsigned i = 0; i < 3; i++) {
+    if (lexer->lookahead != '"') return false;
+    lexer->advance(lexer, false);
+  }
+  while (!lexer->eof(lexer)) {
+    unsigned run = 0;
+    while (lexer->lookahead == '"') {
+      lexer->advance(lexer, false);
+      run++;
+    }
+    if (run >= 3) {
+      lexer->mark_end(lexer);
+      lexer->result_symbol = RAW_STRING;
+      return true;
+    }
+    if (run == 0) lexer->advance(lexer, false);
+  }
+  return false;
+}
+
 // A bracket with nothing in it is the list-type suffix, which the rule grammar
 // reads as one token.
 static bool scan_bracket(TSLexer *lexer, const bool *valid_symbols, bool same_line) {
@@ -239,6 +263,7 @@ bool tree_sitter_monty_external_scanner_scan(void *payload, TSLexer *lexer,
       lexer->mark_end(lexer);
       lexer->result_symbol = SAME_LINE_PAREN;
       return valid_symbols[SAME_LINE_PAREN] && same_line;
+    case '"': return valid_symbols[RAW_STRING] && scan_raw_string(lexer);
     case '[': return scan_bracket(lexer, valid_symbols, same_line);
     // An @ on a fresh line opens an attribute, which the rule grammar reads.
     case '@':

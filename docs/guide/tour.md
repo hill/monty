@@ -18,7 +18,7 @@ fn total(o: Order) -> num {
   return o.qty * o.price
 }
 
-let raw = json_text("{\"sku\": \"A-11\", \"qty\": 3, \"price\": 12.5}")
+let raw = json_text("""{"sku": "A-11", "qty": 3, "price": 12.5}""")
 let order = raw as Order
 
 print(order.sku, "costs", total(order), order.currency)
@@ -36,7 +36,7 @@ told the checker what `order.sku` is.
 ```monty
 type Order = {sku: str where len(it) >= 1, qty: num where it >= 1}
 
-let bad = json_text("{\"sku\": \"\", \"qty\": 0}")
+let bad = json_text("""{"sku": "", "qty": 0}""")
 let order, issues = bad as Order
 
 for i in issues {

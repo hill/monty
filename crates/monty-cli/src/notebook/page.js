@@ -46,7 +46,7 @@ const failed = error => notice(error.message);
 
 // Source
 
-const TOKEN = /(#[^\n]*)|("(?:\\[^]|\$\{[^}]*\}|[^"\\])*"?)|(\b\d[\w.]*)|([\p{L}_][\p{L}\p{N}_]*)|([^])/gu;
+const TOKEN = /(#[^\n]*)|("""(?:[^"]|"{1,2}(?!"))*(?:"{3,})?|"(?:\\[^]|\$\{[^}]*\}|[^"\\])*"?)|(\b\d[\w.]*)|([\p{L}_][\p{L}\p{N}_]*)|([^])/gu;
 const KEYWORDS = new Set(WORDS.keywords);
 const BUILTINS = new Set(WORDS.builtins);
 

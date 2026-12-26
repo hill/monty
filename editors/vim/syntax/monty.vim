@@ -12,6 +12,9 @@ syn match montyEscape "\\\%([$ntr0\"\\]\|u\x\{4}\|x\x\{2}\)" contained
 syn region montyInterp matchgroup=montyInterpBrace start="\${" end="}" contained
       \ contains=montyString,montyNumber,montyKeyword,montyBuiltin,montyOperator
 syn region montyString start=+"+ skip=+\\.+ end=+"+ contains=montyEscape,montyInterp
+" Three quotes at each end, with nothing special between. Coming second, it wins
+" the first quote from the plain form.
+syn region montyString start=+"""+ end=+"""\ze\%([^"]\|$\)+
 
 " A later match outranks an earlier one at the same position, so the doc form
 " has to come second to win the ## it shares with the plain form.

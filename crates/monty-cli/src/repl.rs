@@ -4,7 +4,7 @@ use crate::engine::{Engine, Stop};
 use crate::interrupt;
 use crate::lineedit::{read_entry, read_stdin, width, Action, Decoder, Editor, Span};
 use crate::out::{print, say};
-use monty_syntax::lexer::KEYWORDS;
+use monty_syntax::lexer::{opens_raw, raw_end, KEYWORDS};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::io::{ErrorKind, IsTerminal};
@@ -213,21 +213,24 @@ fn evaluate(engine: &mut Engine, entry: &str, colour: bool) {
 /// Whether an entry has a bracket or a string still open.
 fn unclosed(src: &str) -> bool {
     let (mut depth, mut in_string) = (0i64, false);
-    let mut chars = src.chars();
-    while let Some(c) = chars.next() {
-        match c {
-            '\\' if in_string => {
-                chars.next();
-            }
+    let src: Vec<char> = src.chars().collect();
+    let mut i = 0;
+    while i < src.len() {
+        if !in_string && opens_raw(&src, i) {
+            let Some(end) = raw_end(&src, i) else { return true };
+            i = end;
+            continue;
+        }
+        match src[i] {
+            '\\' if in_string => i += 1,
             '"' => in_string = !in_string,
             _ if in_string => {}
-            '#' => {
-                chars.by_ref().find(|c| *c == '\n');
-            }
+            '#' => i += src[i..].iter().take_while(|c| **c != '\n').count(),
             '(' | '[' | '{' => depth += 1,
             ')' | ']' | '}' => depth -= 1,
             _ => {}
         }
+        i += 1;
     }
     depth > 0 || in_string
 }
@@ -242,6 +245,10 @@ fn spans(line: &str) -> Vec<Span> {
     while i < text.len() {
         let start = i;
         match text[i] {
+            '"' if opens_raw(&text, i) => {
+                i = raw_end(&text, i).unwrap_or(text.len());
+                found.push((start, i, STRING));
+            }
             '"' => {
                 i = string_end(&text, i);
                 string_spans(&text, start, i, &mut found);
@@ -425,6 +432,8 @@ mod tests {
         assert!(unclosed("let s = \"half"));
         assert!(!unclosed("let s = \"{\"  # ("));
         assert!(!unclosed("f(1)"));
+        assert!(unclosed("let s = \"\"\"\n{\"a\""));
+        assert!(!unclosed("let s = \"\"\"\n{\"a\" #\n\"\"\""));
     }
 
     #[test]

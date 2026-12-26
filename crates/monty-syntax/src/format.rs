@@ -6,7 +6,7 @@
 use crate::ast::*;
 use crate::cells::{cells, is_marker, CellKind};
 use crate::error::{Error, Result};
-use crate::lexer::{scan, Comment, Tok};
+use crate::lexer::{opens_raw, raw_end, scan, Comment, Tok};
 use crate::parser::{default_alias, parse_with_layout, Layout, INFIX_WORDS};
 use std::collections::HashMap;
 
@@ -1019,6 +1019,9 @@ impl<'a> Formatter<'a> {
                 self.spelled(e, &Tok::Dur(*v)).unwrap_or_else(|| format!("{}s", number(*v)))
             }
             ExprKind::Str(s) => {
+                if let Some(raw) = self.raw(e) {
+                    return Ok(raw);
+                }
                 let mut out = String::from("\"");
                 escape_into(&mut out, s, self.runs_over(e));
                 out + "\""
@@ -1100,6 +1103,22 @@ impl<'a> Formatter<'a> {
             ExprKind::Unary(..) | ExprKind::Binary(..) | ExprKind::Near { .. }
             | ExprKind::As { .. } | ExprKind::Fn(_) => self.expr(e)?,
         })
+    }
+
+    /// The source of a raw string, which means what it says as it stands.
+    fn raw(&self, e: &Expr) -> Option<String> {
+        let from = (e.pos.line as usize).checked_sub(1)?;
+        let first: Vec<char> = self.source.get(from)?.chars().skip((e.pos.col as usize).saturating_sub(1)).collect();
+        if !opens_raw(&first, 0) {
+            return None;
+        }
+        let mut text = first;
+        for line in &self.source[from + 1..] {
+            text.push('\n');
+            text.extend(line.chars());
+        }
+        text.truncate(raw_end(&text, 0)?);
+        Some(text.into_iter().collect::<String>().replace("\r\n", "\n"))
     }
 
     /// Whether the string that starts here ends on a later line.
