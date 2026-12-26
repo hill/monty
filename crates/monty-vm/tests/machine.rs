@@ -583,3 +583,11 @@ fn a_fractional_step_says_how_to_make_a_grid() {
     assert!(run("range(0, 1, 0.25)").contains("range(n).map(fn(i) => i * 0.25)"));
     assert_eq!(run("range(5).map(fn(i) => i * 0.25)"), "[0, 0.25, 0.5, 0.75, 1]");
 }
+
+#[test]
+fn a_sort_by_a_truth_value_puts_false_first_and_keeps_the_rest_in_order() {
+    assert_eq!(run("[5, 1, 4, 2].sort(by: fn(x) => x > 3)"), "[1, 2, 5, 4]");
+    assert_eq!(run("[5, 1, 4, 2].sort(by: fn(x) => x > 3, desc: true)"), "[5, 4, 1, 2]");
+    assert_eq!(run("[5, 1, 4, 2].sort(by: fn(x) => (x > 3, x))"), "[1, 2, 4, 5]");
+    assert_eq!(run("Table({x: [3, 1, 2]}).sort(by: fn(r) => r.x > 2).x.list()"), "[1, 2, 3]");
+}

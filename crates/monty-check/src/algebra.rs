@@ -369,6 +369,17 @@ pub fn groupable(t: &Ty) -> bool {
     }
 }
 
+/// The keys `sort(by:)` takes. A list in order of a truth value has the false
+/// ones first, though `<` between two of them is a mistake.
+pub fn sortable(t: &Ty) -> bool {
+    match &**t {
+        Type::Bool => true,
+        Type::Tuple(parts) => parts.iter().all(sortable),
+        Type::Refined(_) | Type::Lit(_) | Type::Union(_) => sortable(&widen(t)),
+        _ => orderable(t),
+    }
+}
+
 /// `&` over two record types. A shared field must agree, or refine one base,
 /// in which case both constraints apply.
 pub fn merge_records(left: &Ty, right: &Ty, pretty: &dyn Fn(&Ty) -> String) -> Result<Ty, String> {

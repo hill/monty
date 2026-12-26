@@ -415,7 +415,7 @@ sorted: Order[]
 let rows = [{flag: true}]
 rows.sort(by: fn(r: {flag: bool}) => r.flag)
 %%
-error (line 2, col 6): sort's by returns bool, which has no order
+rows: {flag: bool}[]
 %%%%
 let xs = [1, 2]
 let head = xs.first()

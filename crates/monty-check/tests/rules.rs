@@ -313,3 +313,10 @@ fn a_column_takes_one_plain_value_and_a_filter_does_not_take_a_column() {
     }
     passes("let m: Map[str, num] = Map([\"a\"].zip([1]))");
 }
+
+#[test]
+fn a_sort_key_can_be_a_truth_value_and_a_comparison_cannot() {
+    passes("let xs: num[] = [3, 1].sort(by: fn(x) => x > 2)\nlet ys: num[] = [3, 1].sort(by: fn(x) => (x > 2, x), desc: true)");
+    assert_eq!(errors("[1].min_by(fn(x) => x > 2)"), ["min_by's key returns bool, which has no order"]);
+    assert_eq!(errors("true < false").len(), 1);
+}
