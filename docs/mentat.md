@@ -1,26 +1,19 @@
 # The Mentat
 
-The Mentat answers questions about a Monty program for the program that is
-writing it. It knows the type a gap needs, what would fit there, who calls a
-function and what an edit would break. It never runs Monty code.
+The Mentat answers static questions about a Monty program for another program or agent that is editing it. It knows the type that a hole requires, what expressions would fit there, which definitions call a function, and what an edit would break. It never executes Monty code.
 
-The protocol is `monty-mentat/2`, and [Version 2](#version-2) lists how it
-differs from version 1.
+The protocol version is `monty-mentat/2`. [Version 2](#version-2) lists how it differs from version 1.
 
 ## Start it
 
-Agents that speak the Model Context Protocol should use [`monty mcp`](#mcp).
-The other two ways in are for scripts.
+Agents that use the Model Context Protocol should connect through [`monty mcp`](#mcp). The other two entry points are for scripts.
 
 ```sh
 monty mentat .                                      # a request on each line
 monty ask '{"ask":"surface","path":"main.mt"}' .    # one request
 ```
 
-The last argument is the project root and defaults to the current folder. Each
-request is one line of JSON, and so is each answer. The process keeps what it has
-worked out, so a second question about the same text costs little. It stops at the
-end of its input. `monty ask` exits with 0 for an answer and 1 for a refusal.
+The final argument is the project root and defaults to the current directory. Each request is a single line of JSON, and each response is a single line of JSON. The long-running `monty mentat` process caches previous analysis results, making repeated queries about the same source text inexpensive. It exits when standard input closes. `monty ask` exits with status 0 for an answer and status 1 for a refusal.
 
 ## Requests
 
@@ -38,12 +31,9 @@ end of its input. `monty ask` exits with 0 for an answer and 1 for a refusal.
 | `of` | string | The name of a definition |
 | `budget` | integer | The most bytes the answer should take |
 
-`source` lets an agent ask about an edit before it writes one. Nothing here ever
-writes a file. A field the query does not take is refused by name, so a slip in
-spelling cannot pass for an answer.
+`source` lets an agent test a proposed edit before writing it to disk. The Mentat never modifies any file. Any field that a query does not accept is rejected by name, preventing a typo from silently being ignored.
 
-Every answer says which protocol it is in, whether it worked and whether it is
-whole. Answers about a file also carry the hash of the text they are about.
+Every response identifies its protocol version, whether the request succeeded, and whether the result is complete. Responses about a file also include the hash of the analysed text.
 
 ```json
 {
@@ -55,9 +45,7 @@ whole. Answers about a file also carry the hash of the text they are about.
 }
 ```
 
-`complete` is `false` when a budget cut something, when a search ran out of time
-or when a file of the project could not be read. An answer is stale once the hash
-of the text is different.
+`complete` is `false` when a budget truncated the response, when a search timed out, or when a project file could not be read. A cached answer is stale once the source hash changes.
 
 ## Queries
 
@@ -77,9 +65,7 @@ of the text is different.
 
 ## Holes
 
-A hole is an expression written `?`. It can stand wherever an expression can. The
-checker works out what it needs from what is around it, and `monty run`, `monty
-test` and `monty lint` refuse a program that still has one.
+A hole is an expression written as `?`. It can appear anywhere an expression is valid. The checker infers the required type from the surrounding context, and `monty run`, `monty test`, and `monty lint` reject any program that still contains a hole.
 
 ```monty
 type Order = {tax: num, total: num}
@@ -89,16 +75,9 @@ fn owed(order: Order) -> num {
 }
 ```
 
-An address is a path through the syntax. `owed/body/0/value/right` is the right
-side of what the first statement of `owed` returns. An address that names a whole
-definition will do when there is one hole inside it, so `owed` works here too. A
-hole in a layer reads `Steady/ops/0/body/0/value`, and one in a test starts with
-the test's name. Ask `holes` again after an edit, since a new statement moves the
-ones below it.
+An address is a path through the syntax tree. For example, `owed/body/0/value/right` selects the right-hand side of the return expression in the first statement of `owed`. When a definition contains only one hole, the definition's name alone suffices as the address (meaning `owed` works above). A hole inside a layer has an address such as `Steady/ops/0/body/0/value`, and a hole inside a test starts with the test's name. Query `holes` again after editing a file because adding or removing statements shifts addresses below the edit.
 
-`type-at` gives the type as text in `required` and as a tree in `type_data`.
-The tree has a `kind` for every type in the language, so a unit, the row of a
-table and the `where` of a constraint can each be read without parsing.
+`type-at` returns the required type both as formatted text in `required` and as a structured tree in `type_data`. Every type in the language maps to a distinct `kind` in `type_data`, allowing callers to inspect units, table row types, and `where` constraints without parsing text.
 
 ## What fits
 
@@ -129,29 +108,21 @@ table and the `where` of a constraint can each be read without parsing.
 | 7 | A function or value of a package the file uses |
 | 8 | A method |
 
-Each one is put in the hole and the file is checked again before it is offered.
-So a function that says `needs {}` is never offered an operation of a service,
-and `num[m]` is never offered where `num[s]` belongs. A type says nothing about
-meaning, though. `order.total` fits the hole above as well as `order.tax` does.
+The Mentat inserts each candidate expression into the hole and re-checks the entire file before returning it. Because of this check, a function marked `needs {}` is never offered a service operation, and `num[m]` is never offered where `num[s]` is required. However, types do not capture intent: in the example above, `order.total` satisfies the type checker just as well as `order.tax`.
 
-The function a hole is in is left out, because a call to itself fits every return.
-An argument prefers a value with the parameter's name.
+The enclosing function that contains the hole is excluded from candidates because a recursive self-call type-checks in any return position. When filling an argument slot, the search prefers a variable whose name matches the parameter name.
 
-`path` looks for calls one around another, such as `total(decode(raw))`. `depth`
-is the most calls, from 0 to 6, and 3 if left out. It looks in the packages a file
-uses only when the file's own functions lead nowhere.
+`path` searches for nested single-argument calls such as `total(decode(raw))`. `depth` controls the maximum number of calls (from 0 to 6, defaulting to 3). It searches imported packages only when functions defined in the current file produce no valid path.
 
 ## Fill and check
 
-`fill` puts expressions in holes and asks the question of the result.
+`fill` substitutes expressions into holes before running the requested query.
 
 ```json
 {"ask": "check", "path": "orders.mt", "fill": {"owed": "order.tax"}}
 ```
 
-`check` answers with `diagnostics`, `holes` and, after a `fill`, the `text` that
-was checked. That text is ready to save. A file that does not parse is one
-diagnostic here, and the refusal `parse-error` to the other queries.
+`check` returns `diagnostics`, `holes`, and—when `fill` is supplied—the resulting `text` ready to save. If the file fails to parse, `check` returns a single diagnostic while all other queries return a `parse-error` refusal.
 
 ## Surfaces
 
@@ -160,11 +131,7 @@ diagnostic here, and the refusal `parse-error` to the other queries.
 {"ask": "surface", "package": "stats"}
 ```
 
-Each declaration has a `kind`, a `name`, a `type` and its `type_data`. The kinds
-are `type`, `function`, `value`, `service`, `layer`, `foreign-function`,
-`native-type` and `native-function`. A name that starts with `_` is private and
-left out. `needs` lists the services a function reaches, `doc` is its comment, and
-`members` holds what a derive wrote.
+Each declaration includes `kind`, `name`, `type`, and `type_data`. Valid kinds are `type`, `function`, `value`, `service`, `layer`, `foreign-function`, `native-type`, and `native-function`. Private names starting with `_` are omitted. `needs` lists the services that a function reaches, `doc` contains its doc comment, and `members` lists definitions generated by `@derive`.
 
 ## Fingerprints
 
@@ -175,21 +142,15 @@ left out. `needs` lists the services a function reaches, `doc` is its comment, a
 | `interface` | Something a caller can notice changes |
 | `closure` | Its structure changes, or that of anything it rests on |
 
-The interface of a function is its type, the names of its parameters, how many of
-them a caller may leave out, and the services it `needs`. Names count because any
-argument may be given by name. The interface of a type is all of its fields,
-constraints, units and derives. A service has its operations and its default
-layer, and a layer has its parameters and what it needs in turn.
+A function's interface comprises its type, its parameter names, the number of optional parameters, and the services that it `needs`. Parameter names are included because callers may pass arguments by name. A type's interface includes all of its fields, constraints, units, and derives. A service's interface includes its operations and default layer, while a layer's interface includes its parameters and required services.
 
-The closure follows imports into other files and packages. Functions that call
-each other are told apart.
+The closure hash follows imports into other files and packages. Mutually recursive functions are distinguished accurately.
 
-Equal fingerprints mean equal structure. `x + 0` and `x` do the same thing and
-have different ones.
+Equal fingerprints guarantee equal syntax structure. Expressions that behave the same but are written differently, such as `x + 0` and `x`, produce different fingerprints.
 
 ## What changed
 
-`changed-since` compares two texts and `monty diff` compares two files.
+`changed-since` compares two source texts, and `monty diff` compares two files.
 
 ```sh
 monty diff before.mt after.mt
@@ -211,14 +172,11 @@ interface: work -> work
 | `renamed` | The same structure has another name |
 | `added`, `removed` | It is new, or gone |
 
-Each definition gets the first of these that is true. `tests` lists the tests that
-changed, and `statements_changed` says whether the file does something else as it
-loads. `monty diff` exits with 0 for no change, 1 for a change and 2 for a file it
-cannot read.
+Each definition is assigned the first category in that table that applies. `tests` lists modified tests, and `statements_changed` indicates whether top-level side effects during module loading changed. `monty diff` exits with 0 for no change, 1 for a change, and 2 if a file cannot be read.
 
 ## Before an edit
 
-`dependents` gives the definitions and tests that use one.
+`dependents` lists the definitions and tests that depend on a given definition.
 
 ```json
 {"ask": "dependents", "path": "fees.mt", "of": "fee", "transitive": true}
@@ -232,19 +190,15 @@ cannot read.
 }
 ```
 
-`impact` takes the whole text of a file as it would be, and checks every file of
-the project against it.
+`impact` accepts the proposed full text of a file and re-checks every file in the project against it.
 
 ```json
 {"ask": "impact", "path": "fees.mt", "source": "fn fee(total: str) -> num { return 0 }\n"}
 ```
 
-It gives `interface_changes`, the `diff`, and the `diagnostics` that were not
-there before. Each diagnostic names the file, line and definition.
+The response returns `interface_changes`, `diff`, and any newly introduced `diagnostics`. Each diagnostic identifies the file, line, and definition where the error occurs.
 
-When a file of the project does not parse, `unread` gives its path and why, and
-`complete` is `false`. A search of the project skips hidden folders, `build`, `dist`, `node_modules` and
-`__pycache__`.
+If a project file fails to parse, `unread` lists its path and reason, and `complete` is set to `false`. Project scans skip hidden directories as well as `build`, `dist`, `node_modules`, and `__pycache__`.
 
 ## Refusals
 
@@ -261,30 +215,22 @@ When a file of the project does not parse, `unread` gives its path and why, and
 }
 ```
 
-The codes are `bad-request`, `malformed-json`, `unknown-query`, `source-read`,
-`bad-source`, `parse-error`, `unknown-hole`, `unknown-definition`,
-`unknown-package`, `bad-depth`, `bad-budget`, `bad-snapshot`, `outside-root` and
-`internal-error`. The process goes on after any of them.
+The valid error codes are `bad-request`, `malformed-json`, `unknown-query`, `source-read`, `bad-source`, `parse-error`, `unknown-hole`, `unknown-definition`, `unknown-package`, `bad-depth`, `bad-budget`, `bad-snapshot`, `outside-root`, and `internal-error`. The server continues running after any refusal.
 
 ## Limits
 
-- A request is at most 4 MiB and a source file at most 1 MiB.
-- A question about the project looks through at most 2,000 files.
-- `fits` and `path` try at most 400 expressions and stop after 3 seconds.
-- 128 analysed files are kept.
+- A request may be at most 4 MiB, and a source file may be at most 1 MiB.
+- A project-wide query scans at most 2,000 files.
+- `fits` and `path` evaluate at most 400 candidate expressions and time out after 3 seconds.
+- The cache retains up to 128 analysed files.
 
-Nothing outside the root is read. That holds for a path with `..` in it, for a
-link that leads out and for a `use` in the text of a request. The folders that
-packages are installed in are the one exception. A pipe or a device is refused.
+The Mentat never reads files outside the project root. This restriction covers paths containing `..`, symlinks pointing outside the root, and `use` directives inside a request's `source` text. Installed package directories are the sole exception. Pipes and device files are refused.
 
-A `budget` is at least 64 bytes. Lists lose entries from the end until the answer
-fits, the least important list first. Fields that say what the answer is always
-stay, so a small budget can be passed.
+The minimum `budget` is 64 bytes. When an answer exceeds the budget, the Mentat trims entries from the end of lists—starting with the least important list—until the response fits. Essential metadata fields are always preserved, ensuring that even a small budget produces a valid response.
 
 ## MCP
 
-`monty mcp` serves these questions to an agent, along with other tools. The argument is the
-folder to work in.
+`monty mcp` exposes these queries to an agent alongside tools that execute code. Its single argument is the project directory.
 
 ```sh
 claude mcp add monty -- monty mcp /path/to/project
@@ -299,74 +245,47 @@ claude mcp add monty -- monty mcp /path/to/project
 | `monty_test` | Runs the tests of a `path` or of `source` |
 | `monty_reset` | Stops a session and forgets its names |
 
-**`monty_eval` and `monty_test` run code with your own access.** That code can
-read, change and delete your files, start commands and use the network. There is
-no sandbox. The folder given to `monty mcp` limits what `monty_ask` and
-`monty_check` read, and it does not limit a program. Let an agent call these two
-without asking only where you would let it use your shell.
+**`monty_eval` and `monty_test` execute code with your own user permissions.** That code can read, modify, and delete your files, run shell commands, and access the network without sandboxing. The project directory passed to `monty mcp` restricts only `monty_ask` and `monty_check`; it does not restrict executed programs. Allow an agent to invoke `monty_eval` or `monty_test` without confirmation only in environments where you would trust it with shell access.
 
-An evaluation stops after 30 seconds unless `timeout` gives another number, up to
-600. The session keeps its names when that happens. A program that will not stop is
-killed, and then the session starts again and the answer says so. A client can also
-cancel a call. That call gets no answer, so if its program had to be killed, the
-session is empty the next time with nothing to say so. Each session is a process of its own, at most 16 at once, so a
-crash in one leaves the server and the others running. Calls to one session run in
-the order they came.
+Evaluations time out after 30 seconds by default, or after the number of seconds specified by `timeout` (up to 600). After a normal timeout, the session retains its defined bindings. If a program ignores cancellation and has to be killed, the session restarts and the response notes that it was reset. Clients may also cancel an in-flight call. Cancelled calls receive no response, meaning that if cancellation required killing the process, the next call starts with an empty session without explicit notice. Each session runs in its own subprocess (up to 16 concurrent sessions), preventing a crash in one session from affecting the server or other sessions. Calls targeting the same session run in arrival order.
 
-Whatever a program prints comes back in the answer. What it writes to standard
-output by other means goes to standard error, and standard input is empty, so
-nothing it does can reach the protocol. Long output loses its middle.
+Output printed by a program is returned in the response. Anything written to standard output through other channels is redirected to standard error, and standard input is closed, preventing user code from corrupting the MCP protocol stream. Very long output is truncated in the middle.
 
-The server follows revision
-[2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28), in which
-each request says which revision it is in. A client that opens with `initialize`
-gets 2025-11-25, 2025-06-18, 2025-03-26 or 2024-11-05, whichever it asks for.
+The server supports revision [2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28), where each request carries its protocol revision. Clients that open with `initialize` receive `2025-11-25`, `2025-06-18`, `2025-03-26`, or `2024-11-05`, matching what they requested.
 
 ## A way to work
 
-To write something new:
+To write new code:
 
-1. Read `monty_docs` for the part of the language you need.
-2. Write the program with its types and tests, and `?` where you are unsure.
-3. Give it to `monty_check`. Fix the mistakes and leave the holes.
-4. Ask `fits` for each hole, then `path`.
-5. Ask `check` with a `fill`, and save the `text` once it has no mistakes.
+1. Read `monty_docs` for the relevant part of the language.
+2. Write the program with its types, tests, and `?` holes where you are unsure.
+3. Pass the program to `monty_check`. Fix any errors while leaving the holes intact.
+4. Query `fits` for each hole, followed by `path` if needed.
+5. Call `check` with a `fill` map and save the resulting `text` once zero errors remain.
 6. Run `monty_test`.
 
-To change something that others use:
+To modify existing code:
 
-1. Ask `dependents` with `transitive`.
-2. Ask `impact` with the new text, and change it until nothing in `diagnostics`
-   is a surprise.
-3. Save, then run the tests that `dependents` named.
-4. Read `monty diff` before you commit.
+1. Query `dependents` with `transitive` set to `true`.
+2. Query `impact` with the proposed text and revise it until `diagnostics` contains no unexpected errors.
+3. Save the file, then run the tests listed by `dependents`.
+4. Review `monty diff` before committing.
 
 ## Version 2
 
-Version 1 told an agent that some changes were safe when they were not. The
-fingerprints had to change to put that right, so hashes from the two versions
-cannot be compared.
+Version 1 occasionally told agents that certain changes were safe when they were not. Fixing those errors required changing the fingerprint format, meaning hashes from version 1 and version 2 cannot be compared.
 
-- A new `needs` is a change of interface. So is a change to a service, a layer, a
-  constraint or a derive. Version 1 knew none of these.
-- A change to the fields of a type is a change of interface. Version 1 called it
-  `implementation`, because it hashed only the type's name.
-- A new name for a parameter is a change of interface, since callers may use it.
-  Version 1 called it `spelling`.
-- A function that calls another one of the same type has changed. So has one that
-  swaps two calls, as in `a() - b()` and `b() - a()`. Version 1 called both
-  `spelling`.
-- `dependency` comes before `spelling`, so a new comment cannot hide a change
-  further down.
-- `fits` checks each candidate in place, and never offers the function the hole is
-  in.
-- The fields of a record come in the order they were written.
-- `definition` is `null` for a mistake inside a test, and `test` names the test.
-- An unknown field in a request is refused.
+- Adding a `needs` clause is now an interface change, as is modifying a service, a layer, a constraint, or a derive. Version 1 did not track any of these.
+- Changing the fields of a type is now an interface change. Version 1 reported it as `implementation` because it hashed only the type's name.
+- Renaming a parameter is now an interface change because callers can pass arguments by name. Version 1 reported it as `spelling`.
+- Changing a function to call a different function of the same type—or swapping two calls such as `a() - b()` and `b() - a()`—is no longer ignored. Version 1 reported both as `spelling`.
+- `dependency` now takes priority over `spelling`, preventing a comment change from hiding a change to a dependency.
+- `fits` validates each candidate in place and excludes the enclosing function.
+- Record fields are returned in the order in which they were written.
+- `definition` is `null` for an error inside a test, and `test` supplies the test's name.
+- Unknown fields in a request are rejected.
 
-`check`, `fill`, `package`, `scope`, `tests`, `needs`, `doc` and `members` are new.
-Other answers have the shape they had, and
-`crates/monty-cli/tests/mentat/reference.json` holds version 1's to compare with.
+The fields `check`, `fill`, `package`, `scope`, `tests`, `needs`, `doc`, and `members` are new in version 2. All other responses keep their version 1 shape. `crates/monty-cli/tests/mentat/reference.json` stores version 1 responses for comparison.
 
 ## Where the code is
 
@@ -379,5 +298,4 @@ Other answers have the shape they had, and
 | The protocol of `monty mcp` | `crates/monty-cli/src/mcp.rs` |
 | Its tools and their processes | `crates/monty-cli/src/mcp/` |
 
-Types, holes and what each name refers to all come from `monty-check`. The Mentat
-has no analysis of its own.
+Types, holes, and name resolution all come from `monty-check`. The Mentat does not perform its own analysis.

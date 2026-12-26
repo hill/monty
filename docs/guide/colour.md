@@ -4,16 +4,17 @@ summary: Linear light, XYZ, OKLab and the blends between them.
 order: 8.5
 ---
 
-A `Colour` is four encoded sRGB channels, which is how a display takes a
-colour and how a person writes one down. The `chroma` package is every
-other set of numbers for the same light. Each space is a record, so it
-destructures and prints like any other value, and nothing here calls a
-model.
+A `Colour` stores four gamma-encoded sRGB channels, which match what displays
+expect and what people normally write. The `chroma` package converts between
+sRGB and other colour spaces that represent the same light. Each colour space
+is represented as an ordinary record that you can print and destructure, and
+none of these functions call a model.
 
 ## Encoded values are not light
 
-A display's bytes are gamma encoded. `decode` undoes the sRGB transfer
-function, and `linear` does it for a whole colour.
+Display byte values are gamma-encoded rather than proportional to light
+intensity. `chroma.decode` reverses the sRGB transfer function for a single
+channel, and `chroma.linear` does it for all three RGB channels of a colour.
 
 ```monty
 use "chroma"
@@ -30,8 +31,9 @@ print(chroma.linear(purple))
 
 ## What the eye measures
 
-CIE XYZ is the 1931 standard for the three cone responses, with `y` the
-luminance. A chromaticity divides the brightness out.
+CIE XYZ is the 1931 standard representing the eye's three cone responses,
+where `y` is relative luminance. Chromaticity (`chroma.xy`) normalises out
+overall brightness so that only hue and saturation remain.
 
 ```monty
 use "chroma"
@@ -48,10 +50,11 @@ print(chroma.luminance(purple))
 
 ## What a person sees
 
-OKLab is fitted so that lightness, chroma and hue each mean one thing to
-a person. OKLCH is the same space in polar form, and `fit` takes a point
-with more chroma than the display has back inside the gamut without
-moving its hue.
+OKLab is a perceptually uniform colour space designed so that lightness,
+chroma, and hue correspond closely to human vision. OKLCH expresses the same
+space in polar coordinates. If a colour has more chroma than sRGB can
+display, `chroma.fit` reduces its chroma to fit inside the gamut while
+preserving its hue.
 
 ```monty
 use "chroma"
@@ -66,8 +69,8 @@ print(chroma.fit({l: 0.6, c: 0.4, h: 300}))
 #9c43ff
 ```
 
-A conversion that leaves the gamut stops the program rather than clipping
-in silence.
+If a conversion falls outside the sRGB gamut, Monty stops with an error
+instead of silently clipping the colour channels.
 
 ```monty-error
 use "chroma"
@@ -81,10 +84,10 @@ error: this OKLCH colour is outside the sRGB gamut, linear (0.435, -0.086, 1.71)
 
 ## Blending
 
-`mix` blends two colours in a named space. Bytes darken in the middle,
-linear light keeps the brightness, and OKLab keeps the brightness a
-person sees. A list of colours shows as a strip of swatches in a
-notebook.
+`chroma.mix` interpolates between two colours in a chosen colour space. Mixing
+gamma-encoded sRGB bytes produces dark midpoints; mixing in `linear` preserves
+physical light intensity; mixing in `oklab` preserves perceived brightness. A
+list of colours renders as a strip of swatches in a notebook.
 
 ```monty
 use "chroma"
@@ -106,8 +109,8 @@ print(chroma.ramp(colour("#000"), colour("#fff"), 4, "oklab"))
 
 ## Painting
 
-`paint` is the one way to make an image without a file. The function runs
-once per pixel, with `x` across and `y` down.
+`paint` creates an image in memory without loading a file. It calls your
+function once for each pixel, passing `x` across and `y` down.
 
 ```monty
 use "chroma"
@@ -122,10 +125,10 @@ print(ramp.width, ramp.height, ramp[0, 0], ramp[63, 7])
 
 ## Moving one thing at a time
 
-`lighten`, `saturate` and `rotate` each change one OKLCH coordinate and
-leave the other two alone. `grey` keeps the lightness and drops the rest,
-`contrast` is the WCAG ratio, and `distance` is how far apart two colours
-look.
+`lighten`, `saturate`, and `rotate` each adjust a single OKLCH coordinate
+without changing the other two. `grey` preserves lightness while setting
+chroma to zero. `contrast` computes the WCAG contrast ratio, and `distance`
+measures perceptual colour difference.
 
 ```monty
 use "chroma"

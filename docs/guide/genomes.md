@@ -4,13 +4,15 @@ summary: Sequences with types, files read a record at a time, and genotypes that
 order: 6.7
 ---
 
-`use "bio"` reads the files a sequencer and its tools write, and does the usual
-work on them.
+The `bio` package reads standard sequencing file formats and provides common
+bioinformatics operations such as sequence manipulation, alignment, variant
+calling, and differential expression.
 
 ## Sequences
 
-DNA, RNA and protein are different types, so one cannot be passed for another.
-Positions count from zero and an end is not included.
+DNA, RNA, and protein sequences have distinct types. That prevents you from
+accidentally passing one kind of sequence to a function that expects another.
+Positions are zero-based, and slice end indices are exclusive.
 
 ```monty
 use "bio"
@@ -28,7 +30,8 @@ TTACCATTTGGCCAT ATG TAA
 MAKW
 ```
 
-A letter outside the alphabet stops the program where the sequence was made.
+If a sequence contains a character outside its valid alphabet, Monty reports
+an error immediately when you construct the sequence.
 
 ```monty-error
 use "bio"
@@ -41,7 +44,8 @@ error (line 3): 'U' at position 3 is not a DNA base
   try: bio.rna reads a sequence written with U
 ```
 
-`find` allows mismatches and `align` allows gaps.
+Use `find` to search for motifs with allowed mismatches, and use `align` to
+perform sequence alignment with gaps.
 
 ```monty
 use "bio"
@@ -60,9 +64,10 @@ print(bio.show(bio.align(bio.dna("ACGTACGT"), bio.dna("ACGTCGT"))))
 
 ## Files
 
-`fasta`, `fastq`, `bam`, `vcf`, `bed` and `gff` are streams, so a file larger
-than memory is read a record at a time. A compressed file needs nothing extra.
-The files on this page are synthetic, and live in `examples/data/bio`.
+`fasta`, `fastq`, `bam`, `vcf`, `bed`, and `gff` return streams that read one
+record at a time. You can process files larger than memory without loading
+them all at once, and compressed files are decompressed automatically. The
+example files on this page are synthetic and live in `examples/data/bio`.
 
 ```monty
 use "bio"
@@ -82,7 +87,8 @@ print("${kept} of ${seen} reads have under 0.1 errors expected")
 314 of 2700 reads have under 0.1 errors expected
 ```
 
-A genome is opened once and read at any position.
+You can open an indexed genome once and fetch slices from any contig and
+coordinate range.
 
 ```monty
 use "bio"
@@ -102,9 +108,10 @@ ATGGGTCTCGAG
 
 ## A genotype is a guess with a stated error
 
-A sequencer reports how sure it is of every letter. `genotype` carries that
-through, so its answer is a `Dist`, and the checker refuses an `if` on one until
-the program says how sure it has to be.
+A sequencer reports a quality score for every base. `bio.genotype` propagates
+that uncertainty into a `Dist` rather than collapsing it to a single label.
+The type checker refuses to branch on that distribution in an `if` statement
+until you specify a confidence threshold with `@`.
 
 ```monty
 use "bio"
@@ -124,7 +131,8 @@ three reads: false
 ten reads:   true
 ```
 
-`call_variants` does this at every position of a set of aligned reads.
+`bio.call_variants` runs this genotype calculation at every position across a
+file of aligned reads.
 
 ```monty
 use "bio"
@@ -144,8 +152,9 @@ chr1:2200 T>C, 30 reads, not one copy
 
 ## Which genes changed
 
-`differential` compares counts between two sets of samples. It corrects for how
-deeply each was sequenced and for asking about many genes at once.
+`bio.differential` compares gene expression counts between two groups of
+samples. It normalises for sequencing depth in each sample and adjusts p-values
+for multiple testing across all genes.
 
 ```monty
 use "bio"
@@ -173,5 +182,5 @@ for g in bio.differential(counts, ["c1", "c2", "c3"], ["t1", "t2", "t3"]) {
 gene2: log2 fold 3.2
 ```
 
-The [package page](/packages/bio) covers k-mers, intervals, read mapping,
-multiple alignment and trees.
+See the [package page](/packages/bio) for k-mers, genomic intervals, read
+mapping, multiple sequence alignment, and phylogenetic trees.

@@ -4,14 +4,17 @@ summary: Tests that give an effect beside the p-value, models, and pictures of t
 order: 6.5
 ---
 
-`use "stats"` has the tests and models a paper reports. Every test returns the
-size of the effect with an interval, so a small p-value never travels alone.
+The `stats` package provides the hypothesis tests and regression models that
+you typically see in a published paper. Every test returns the effect size
+together with a confidence interval alongside the p-value. That prevents you
+from relying on a small p-value without knowing whether the actual difference
+is large enough to matter.
 
 ## Look first
 
-These are the dried weights of plants grown in different ways, from Dobson's *An
-Introduction to Statistical Modelling* (1983). They ship with R as
-`PlantGrowth`.
+The example below uses the dried weights of plants grown under different
+conditions, from Dobson's *An Introduction to Statistical Modelling* (1983). R
+includes this dataset as `PlantGrowth`.
 
 ```monty
 use "stats"
@@ -28,8 +31,9 @@ print(round(stats.sd(control), 2), round(stats.sd(treated), 2))
 0.58 0.44
 ```
 
-`plot` draws them. A chart shows in the terminal, a notebook and the
-playground, and `save` writes it as an SVG file.
+You can plot these groups with the `plot` package. Charts render directly in
+the terminal, in a notebook, and in the playground, and `save` writes a chart
+to an SVG file.
 
 ```monty
 use "plot"
@@ -60,17 +64,19 @@ p = 0.048
 mean difference 0.49, from 0.005 to 0.98
 ```
 
-The p-value is just under 0.05, and the interval says why to be careful. The
-true difference could be almost nothing or almost a whole unit.
+The p-value is just under 0.05, and the confidence interval explains why you
+should interpret that result cautiously. The true difference could be close to
+zero or nearly a full unit.
 
-`mann_whitney`, `wilcoxon`, `fisher_exact`, `chi_squared_test` and `cor_test`
-answer with the same `Test`.
+`mann_whitney`, `wilcoxon`, `fisher_exact`, `chi_squared_test`, and `cor_test`
+all return the same `Test` type with an effect size and interval.
 
 ## More than two
 
-Test every pair and keep the best p-value, and pure noise will give you a
-finding. `anova` asks one question of all the groups, and its pairs are already
-corrected.
+If you test every pair of groups separately and keep the lowest p-value,
+random noise can easily produce a false positive. Use `anova` to test all
+groups together in a single comparison. Its pairwise results are already
+adjusted for multiple testing.
 
 ```monty
 use "stats"
@@ -93,8 +99,9 @@ control and second 0.198
 first and second 0.012
 ```
 
-A program that runs thousands of tests passes the p-values through
-`benjamini_hochberg`, which controls the share of findings that are false.
+When you run many tests at once, pass the resulting p-values to
+`benjamini_hochberg`. That adjusts them to control the false discovery rate
+(the expected proportion of significant results that are actually false).
 
 ```monty
 use "stats"
@@ -108,9 +115,10 @@ print(stats.benjamini_hochberg([0.001, 0.02, 0.03, 0.5]))
 
 ## Fitting a line
 
-A model takes the outcome and a record or table of columns. James Forbes wanted
-to know whether the temperature water boils at could stand in for a barometer.
-These are some of the readings he published in 1857.
+A regression model takes an outcome column and a record or table of predictor
+columns. In 1857, James Forbes studied whether you could use the boiling point
+of water to estimate barometric pressure. Here are several of his published
+measurements.
 
 ```monty
 use "math"
@@ -132,14 +140,16 @@ slope 0.0206, from 0.0202 to 0.021
 at 205 F, 25.9 inches of mercury
 ```
 
-A column of text becomes a set of indicators. `logistic`, `poisson` and
-`negative_binomial` fit yes-or-no outcomes and counts. `kaplan_meier`,
-`log_rank` and `cox` handle a study that ended before everyone had an event.
+Monty automatically encodes text columns as indicator variables. Use
+`logistic` for binary outcomes, and use `poisson` or `negative_binomial` for
+count data. For survival analysis (where a study ends before every subject
+experiences an event), use `kaplan_meier`, `log_rank`, or `cox`.
 
 ## An answer to decide with
 
-A p-value is an ordinary number. When the question is how likely something is,
-ask for a posterior, which is a [distribution](/docs/distributions).
+A p-value does not directly tell you the probability that a hypothesis is
+true. When you want to ask how likely a specific value or threshold is,
+compute a posterior [distribution](/docs/distributions) instead.
 
 ```monty
 use "stats"
@@ -158,6 +168,6 @@ if (rate > 0.7) @ 0.9 {
 plant the lot
 ```
 
-`bootstrap` and `permutation_test` take a statistic you write yourself, for the
-question no named test asks. The [package page](/packages/stats) lists
-everything.
+When no built-in test matches your problem, use `bootstrap` or
+`permutation_test` with a custom statistic function that you write yourself.
+See the [package page](/packages/stats) for the full list of functions.

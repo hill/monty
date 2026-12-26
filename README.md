@@ -1,13 +1,25 @@
 # monty
 
-A statically typed language for working with uncertain data and evidence.
-Uncertain values are distributions by default, and the type checker won't let
-you branch on one without an explicit confidence threshold. It ships as a
-single binary with built-in support for curve fitting, Bayesian inference,
-causal graphs, bioinformatics, scientific imaging, media, and web services.
+Monty is a statically typed programming language built for situations where your
+data is noisy, incomplete, or uncertain.
 
-Take a made-up medical test that catches a condition 90% of the time for a
-disease affecting 1% of people. What does a positive result actually mean?
+In most languages, an uncertain measurement immediately collapses into a plain
+floating-point number. Once that happens, the compiler cannot warn you if you
+mix up metres and seconds, forget to account for correlation between two
+variables, or act on a noisy estimate as if it were a confirmed fact. Monty
+keeps uncertainty, physical units, and data constraints inside the type system.
+A distribution stays a distribution until you state the confidence level that
+you need to act on it.
+
+Everything ships in a single Rust binary, including packages for curve fitting,
+Bayesian inference, causal graphs, bioinformatics, scientific imaging, media,
+and web services.
+
+## Why this matters
+
+Consider a made-up medical test that detects a condition 90% of the time when
+the disease affects roughly 1% of people. What does a positive result actually
+mean?
 
 ```monty
 let prevalence = 0.005 to 0.02     # a 90% interval
@@ -37,31 +49,41 @@ after two positives: 0.8
 test again
 ```
 
-Remove `@ 0.95` and the program fails type checking.
+Even with a 90%-accurate test, a single positive result means there is only
+about a 20% chance that the patient has the disease. If you remove `@ 0.95` from
+the `if` condition, Monty will not run the program. You have to decide explicitly
+how confident you need to be before your code branches on an uncertain result.
+
+In Python, R, or Julia, you can achieve all of this with libraries, but you have
+to wire several packages together by hand and remember every convention
+yourself. Monty gives you one consistent environment where distributions, units,
+validation rules, and side effects are checked before your code runs.
 
 ## Install
 
-Requires [Rust](https://rustup.rs) and [`just`](https://just.systems).
+You need [Rust](https://rustup.rs) and [`just`](https://just.systems).
 
 ```sh
 just install
 monty repl
 ```
 
-This installs `monty` into `~/.cargo/bin` with the standard library, LSP
-server, and notebook built in. Run `monty new survey` to scaffold a project or
-`monty guide` for quick examples by topic.
+This command builds and installs `monty` into `~/.cargo/bin`. The binary
+includes the standard library, the language server (LSP), and the notebook
+server. Run `monty new survey` to create a new project, or run `monty guide` to
+view short example cards for specific topics.
 
 ## Tour
 
-The [guide](docs/guide) covers each feature in detail, starting with
-[a first program](docs/guide/tour.md).
+The [guide](docs/guide) documents each part of the language in detail. Start
+with [A first program](docs/guide/tour.md) if you are new to Monty.
 
 ### Uncertain numbers
 
-Arithmetic propagates uncertainty automatically. Reusing a variable keeps it
-correlated with itself (`d - d` is always zero). The `|` operator conditions a
-distribution on observed evidence.
+Arithmetic automatically propagates uncertainty across distributions. When you
+use the same distribution variable more than once, Monty preserves the
+correlation between those uses (`d - d` is always exactly zero). You can use the
+`|` operator to condition a distribution on observed data.
 
 ```monty
 let depth = gauss(10, 2)
@@ -73,14 +95,15 @@ print(round(mean(depth)), round(mean(after)), p(depth - depth == 0))
 10 12 1
 ```
 
-See [distributions](docs/guide/distributions.md) and
-[statistics](docs/guide/statistics.md).
+For more details, read [Distributions](docs/guide/distributions.md) and
+[Statistics](docs/guide/statistics.md).
 
 ### Types, units, and tables
 
-Programs are type-checked ahead of execution. External data enters through
-`as`, which validates each item and returns any errors alongside the valid
-rows.
+Monty type-checks the entire file before running any code. When you load
+external data with `as`, Monty validates every item against the target type.
+If you bind a second variable, you get back a list of every validation error
+instead of crashing on the first bad row.
 
 ```monty
 type Run = {far: num[m] where it > 0, took: num[s] where it > 0}
@@ -99,17 +122,24 @@ print(speed)
 3
 ```
 
-Mismatched units (like adding metres to seconds) are type errors. See
-[types](docs/guide/types.md), [units](docs/guide/units.md), and
-[tables](docs/guide/tables.md).
+Units are checked at compile time. If you try to add metres to seconds, you get
+a type error before the script runs. See [Types](docs/guide/types.md),
+[Units](docs/guide/units.md), and [Tables](docs/guide/tables.md).
 
 ### Models and inference
 
-Four packages cover the modelling loop: `solve` integrates differential
-equations and solves numerical problems, `fit` estimates parameters from data,
-`infer` samples posteriors, and `cause` checks what a causal graph can
-identify. All four report when the data can't pin down an answer. In the
-example below, `a` and `b` only appear as their product `a * b`:
+Four built-in packages support scientific modelling:
+
+- `solve` integrates differential equations and solves roots, optimization,
+  quadrature, splines, and spectra.
+- `fit` estimates model parameters from data and reports confidence intervals.
+- `infer` runs posterior sampling for any Monty function.
+- `cause` analyses causal graphs to tell you what the data can identify.
+
+Each package checks whether your data actually supports a unique answer and
+warns you when it does not. In the example below, `a` and `b` only appear as
+the product `a * b`. Because changing `a` and `b` together produces the same
+curve, the data cannot identify either parameter on its own:
 
 ```monty
 use "fit"
@@ -129,14 +159,16 @@ the data do not pin down a, b
 a, b can change together and leave the fit as it is
 ```
 
-See [mechanisms](docs/guide/mechanisms.md).
+Read [Mechanisms](docs/guide/mechanisms.md) for examples of all four packages.
 
 ### Services and derives
 
-External dependencies are declared as `service` interfaces and implemented by
-`layer` values. Tests swap in fake layers with `provide` without modifying
-application code. `@derive` generates boilerplate for HTTP servers/clients,
-CLIs, CSV I/O, and SQLite tables directly from types and services.
+External dependencies are declared as `service` interfaces, and concrete
+implementations are written as `layer` values. In tests, you can swap in a fake
+layer with `provide` without editing the function under test. You can also use
+`@derive` to generate boilerplate for HTTP servers and clients, command-line
+parsers, CSV readers, and SQLite tables directly from your type and service
+definitions.
 
 ```monty
 type Batch = {id: num, sample: str}
@@ -158,14 +190,17 @@ test "a label has the batch and its sample" {
 }
 ```
 
-`Batches.serve(8080)` starts an HTTP server; `Batches.client(url)` produces a
-layer backed by a remote one. See [services](docs/guide/services.md) and
-[derives](docs/guide/derives.md).
+Calling `Batches.serve(8080)` starts an HTTP server that implements this
+service. Calling `Batches.client(url)` creates a layer that forwards calls to a
+remote server. See [Services](docs/guide/services.md) and
+[Derives](docs/guide/derives.md) for more examples.
 
 ### Images, audio, and video
 
-Image dimensions, pixels, and time ranges are exact values. Model outputs
-(OCR, detection, transcription) carry their confidence score and source model.
+Measurements taken directly from a file—such as image dimensions, pixel values,
+and timestamps—are exact. Results that come from a machine-learning model (such
+as OCR, object detection, or transcription) include a confidence score and the
+name of the model that produced them.
 
 ```monty
 let photo = image("examples/bus.jpg")
@@ -179,76 +214,81 @@ let call = audio("examples/call.m4a")
 print(call[10s:45s])
 ```
 
-Run `monty setup` to install the local model worker (requires
-[`uv`](https://docs.astral.sh/uv/), runs in an isolated Python process). Video
-handling uses `ffmpeg`, and `describe`/`ask` connect to an OpenAI-compatible
-model server such as Ollama. See [media](docs/guide/media.md),
-[pixels](docs/guide/pixels.md), and [imaging](docs/guide/imaging.md) (for
-micrographs and gels).
+To run perception models locally, run `monty setup`. That command requires
+[`uv`](https://docs.astral.sh/uv/) and installs the models in an isolated
+Python process. Video operations require `ffmpeg`. The `describe` and `ask`
+operations connect to an OpenAI-compatible model server such as Ollama.
+
+See [Media](docs/guide/media.md), [Pixels](docs/guide/pixels.md), and
+[Imaging](docs/guide/imaging.md) (for measuring micrographs and gels).
 
 ## Packages
 
-All packages are compiled into the `monty` binary and imported with
-`use "<name>"`. Inspect any package's API with `monty doc <name>`.
+All 18 standard packages are compiled directly into the `monty` binary. You can
+import any of them with `use "<name>"` without installing anything else. Run
+`monty doc <name>` to see the public API of a package.
 
-| Package | Purpose |
+| Package | What it provides |
 |---|---|
-| `stats` | Summaries, distributions, hypothesis tests, regression, survival, resampling, clustering |
-| `bio` | Sequences, FASTA/FASTQ/BAM/VCF I/O, alignment, genomic intervals, variant calling |
-| `imaging` | Scientific image measurement (micrographs, gels, calibrated object counting) |
-| `solve` | ODEs, root finding, optimization, quadrature, splines, spectra |
-| `fit` | Parameter estimation with intervals and identifiability diagnostics |
-| `infer` | Posterior sampling for arbitrary Monty functions, chain diagnostics, model comparison |
-| `cause` | Causal graph identifiability and effect estimation |
-| `linalg` | Matrices and factorizations |
-| `math` | Powers, roots, logs, trigonometry, hyperbolic functions |
+| `stats` | Summaries, probability distributions, hypothesis tests, regression, survival analysis, resampling, and clustering |
+| `bio` | DNA/RNA/protein sequences, FASTA/FASTQ/BAM/VCF I/O, alignment, genomic intervals, and variant calling |
+| `imaging` | Scientific image measurement for micrographs and gels, including calibrated object counting |
+| `solve` | ODE integration, root finding, optimization, numerical integration, splines, and spectra |
+| `fit` | Curve and parameter fitting with confidence intervals and identifiability checks |
+| `infer` | Posterior sampling for any Monty function, chain-mixing checks, and model comparison |
+| `cause` | Causal graph identifiability checks and effect estimation |
+| `linalg` | Matrix operations and factorisations |
+| `math` | Powers, roots, logarithms, trigonometry, and hyperbolic functions |
 | `date` | Validated calendar dates and date arithmetic |
-| `plot` | SVG and terminal charts |
-| `csv`, `sqlite` | Typed CSV and SQLite row I/O |
-| `http` | HTTP server and client with derived routes |
-| `web` | HTTP, SSE, and WebSockets written in Monty on top of sockets |
-| `sys` | Environment variables, paths, subprocesses, digests |
+| `plot` | SVG charts and terminal plots |
+| `csv`, `sqlite` | Typed CSV and SQLite row reading and writing |
+| `http` | HTTP server and client with routes derived from types |
+| `web` | HTTP, server-sent events, and WebSockets implemented in Monty on top of sockets |
+| `sys` | Environment variables, file paths, subprocesses, and digests |
 | `chroma` | Colour spaces from linear light to OKLCH |
-| `robot` | Frame-checked poses and time-aligned sensor logs |
+| `robot` | Pose math with checked coordinate frames and time-aligned sensor logs |
 
-See [packages](docs/guide/packages.md) for writing packages and calling C
-libraries via FFI.
+See [Packages](docs/guide/packages.md) to learn how to write your own packages
+and call C libraries through FFI.
 
 ## Demos
 
-| Demo | Question |
+| Demo | What it shows |
 |---|---|
-| [enzyme](demos/elucidation/enzyme.mt) | How does puromycin affect an enzyme reaction? |
-| [outbreak](demos/elucidation/outbreak.mt) | Does the textbook fit of the 1978 boarding-school flu outbreak hold up? |
-| [stones](demos/elucidation/stones.mt) | Simpson's paradox in kidney stone treatment data |
-| [variants](demos/genomes/variants.mt) | Calling variants from reads and predicting protein effects |
-| [cells](demos/imaging/cells.mt) | Counting cells in a micrograph and measuring threshold sensitivity |
-| [poll](demos/apps/poll/main.mt) | Live-updating poll using server-sent events |
+| [enzyme](demos/elucidation/enzyme.mt) | Measuring how puromycin affects an enzyme reaction |
+| [outbreak](demos/elucidation/outbreak.mt) | Checking whether the textbook fit for a 1978 flu outbreak holds up |
+| [stones](demos/elucidation/stones.mt) | Investigating Simpson's paradox in kidney stone treatment data |
+| [variants](demos/genomes/variants.mt) | Calling variants from sequencing reads and predicting protein effects |
+| [cells](demos/imaging/cells.mt) | Counting cells in a micrograph and testing how sensitive the count is to thresholds |
+| [poll](demos/apps/poll/main.mt) | Building a live poll with server-sent events |
 
-More in [`demos`](demos/README.md).
+Browse the rest in [`demos`](demos/README.md).
 
 ## Tools
 
-- `monty test` runs inline `test` blocks and doc-comment examples.
-- `monty lint` type-checks without executing; `monty fmt` applies a single
-  canonical format.
-- `monty notebook` opens a `.mt` file as a reactive notebook. `monty export`
-  builds a standalone HTML file.
-- [`editors`](editors/README.md) provides VS Code, Helix, Vim, and Emacs setup.
-- `monty mcp` and `monty mentat` expose static analysis for coding agents
-  (start at [`llms.txt`](llms.txt)).
+- `monty test` runs inline `test` blocks and examples from doc comments.
+- `monty lint` checks types without running the program. `monty fmt` formats
+  files into one standard style.
+- `monty notebook` opens a `.mt` file as a reactive notebook that reruns cells
+  when their dependencies change. `monty export` writes the notebook as a
+  single HTML file.
+- [`editors`](editors/README.md) explains how to configure VS Code, Helix, Vim,
+  and Emacs.
+- `monty mcp` and `monty mentat` provide static analysis tools for coding
+  agents. Agents can start by reading [`llms.txt`](llms.txt).
 
-See [commands](docs/guide/commands.md) for the full CLI. `www` contains the
-website and a WebAssembly playground.
+See [Commands](docs/guide/commands.md) for the full command-line reference. The
+`www` directory contains the website and a WebAssembly playground that runs
+Monty in the browser.
 
-For developing Monty itself, `just build` builds the release binary in
-`target/release` and `just test` runs the full suite.
-[`docs/rust.md`](docs/rust.md) covers the implementation; the remaining files
-in [`docs`](docs) cover design notes and proposals.
+To build and test Monty itself, run `just build` (which puts the release binary
+in `target/release`) and `just test` (which runs the test suite). Read
+[`docs/rust.md`](docs/rust.md) for implementation details and browse
+[`docs`](docs) for design notes and proposals.
 
 ## Background
 
-Monty started as an attempt to build the language Linus Lee described in
+Monty started as an attempt to build the language that Linus Lee describes in
 [Media-native programming languages](https://stream.thesephist.com/updates/1634798898):
 
 > Modern programming languages are very good at handling strings. Not only do
@@ -284,16 +324,19 @@ Monty started as an attempt to build the language Linus Lee described in
 > we can program with rich visual and sonic information with the same ease with
 > which we work with text. That day can't come quick enough.
 
-The twist was treating model output as uncertain by requiring explicit
-confidence thresholds before branching. That turned out to be just as useful
-for statistics and scientific modelling, and the language grew around it.
-[DESIGN.md](DESIGN.md) covers the media design.
+The original idea added one rule: model outputs are uncertain, and the compiler
+requires an explicit confidence threshold before branching on them. That same
+rule turned out to solve an even broader problem in statistics and scientific
+modelling, where uncertain estimates are routinely treated as exact numbers.
+Monty grew around that idea. Read [DESIGN.md](DESIGN.md) for the original
+media-native design.
 
 Related work worth reading:
 [Uncertain\<T\>](https://www.cs.utexas.edu/~bornholt/papers/uncertaint-asplos14.pdf)
-(confidence-gated conditionals), ViperGPT (image methods), Scallop (weighted
-results), MTP (schema-as-prompt extraction), EvaDB (cached model calls), and
-Wolfram Language (`missing` instead of exceptions).
+introduced confidence-gated conditionals. ViperGPT inspired image methods,
+Scallop inspired weighted results, MTP inspired using types as prompts for
+extraction, and EvaDB inspired caching model results. Wolfram Language inspired
+the `missing` value as an alternative to exceptions.
 
 If Brendan Eich could do JavaScript in 10 days, watch me do monty in 3.
 

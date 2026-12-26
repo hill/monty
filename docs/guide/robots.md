@@ -4,12 +4,15 @@ summary: Frames, sensor logs, LeRobot episodes and policies that answer late.
 order: 9.5
 ---
 
-`use "robot"` adds the parts of robot work that go wrong without an error.
+The `robot` package adds type safety and timing helpers for robotics code,
+catching common mistakes—such as mismatched coordinate frames, unscaled policy
+outputs, and late actions—that would otherwise fail silently.
 
 ## Frames and rotations
 
-A frame's name is part of the type. This is where the tool sits in the base,
-from the wrist in the base and the tool in the wrist.
+Coordinate frame names are tracked directly in the type. The example below
+computes the tool pose relative to the base frame by chaining the wrist pose
+(in `base`) with the tool pose (in `wrist`).
 
 ```monty
 use "robot"
@@ -28,9 +31,10 @@ print(round(tool.x, 3), round(tool.y, 3), round(tool.z, 3))
 1 0.2 0
 ```
 
-The names say which order a quaternion was stored in, so there is no `wxyz`
-or `xyzw` to remember later. Chaining two poses whose middle frames differ is
-an error.
+The constructor names (`from_wxyz` and `from_xyzw`) state the quaternion
+component order explicitly. That eliminates ambiguity when loading rotations
+from different libraries. If you try to chain two poses or rotations whose
+intermediate frames do not match, the type checker reports an error.
 
 ```monty-error
 use "robot"
@@ -46,8 +50,9 @@ error (line 5, col 19): argument wants robot.Rotation["wrist", ?], got robot.Rot
 
 ## Sensors that never tick together
 
-`nearest` finds the row of one log that goes with each row of another, and
-stops the program when there is none close enough.
+Sensors rarely publish readings on the exact same timestamps. `robot.nearest`
+matches each timestamp in one log to the closest timestamp in another and
+stops with an error if no reading falls within the allowed tolerance.
 
 ```monty
 use "robot"
@@ -64,12 +69,14 @@ print(joints.with(file: seen.file))
 Table{t: [0.01, 0.03, 0.06], elbow: [1, 2, 3], file: ["a", "b", "c"]}
 ```
 
-`resample` draws a straight line between readings instead.
+Use `robot.resample` instead when you want linear interpolation between
+readings.
 
 ## LeRobot episodes
 
-`robot.columns(root)` lists the names in a LeRobot v3 dataset on this
-machine. Pick the ones you want in a type, and give each its unit.
+`robot.columns(root)` lists the column names in a local LeRobot v3 dataset.
+Define a record type containing the columns that you need and attach the
+appropriate physical unit to each one.
 
 ```monty
 use "robot"
@@ -86,14 +93,16 @@ fn lag(root: str) -> num[deg] {
 }
 ```
 
-The dataset does not record units, so find out what they are before you
-write them. LeRobot's SO arms can store a joint in degrees or as a share of
-its travel from -100 to 100. A smallest or largest value of exactly 100 in
-the statistics means the second. `robot.dataset_stats(root)` has its training statistics under
-the same names.
+Because LeRobot datasets do not store units in their metadata, verify the
+conventions for your robot before annotating your type. For example,
+LeRobot's SO arms store joint positions either in degrees or as a normalised
+range from -100 to 100. If the minimum or maximum in the dataset statistics
+is exactly 100, the values use the normalised range. Call
+`robot.dataset_stats(root)` to inspect those training statistics under the
+same column names.
 
-`frames` gives what a camera saw, one image for each row of the episode. It
-needs ffmpeg.
+Use `robot.frames` to extract camera images aligned to the rows of an episode.
+This requires ffmpeg.
 
 ```monty
 use "robot"
@@ -105,9 +114,10 @@ fn first_look(root: str) -> Image {
 
 ## The scale a policy was trained in
 
-A policy answers in the scale of its training data. `standardise` and
-`squeeze` take the unit off on the way in, and `unstandardise` and `unsqueeze`
-put it back, so a raw answer cannot pass for an angle.
+A learned policy outputs normalised numbers in the scale of its training data.
+`standardise` and `squeeze` strip the physical unit when preparing inputs, and
+`unstandardise` and `unsqueeze` restore the unit on the way out. That prevents
+your code from accidentally sending a raw normalised number as a joint angle.
 
 ```monty
 use "robot"
@@ -125,9 +135,11 @@ Column[20, 28.165]
 
 ## A policy that answers late
 
-A learned policy returns a chunk of actions, and the arm keeps moving while it
-thinks. `rehearse` runs one against a pretend clock and counts the ticks with
-nothing to do.
+Learned policies typically return a chunk of future actions while the robot
+continues executing earlier steps during inference. `robot.rehearse` simulates
+that loop against a virtual clock and counts how many control ticks run out
+of actions (starvation ticks). This helps you tune `ask_at` and latency
+budgets before connecting real hardware.
 
 ```monty
 use "robot"
@@ -157,9 +169,9 @@ print(starved(0), starved(6))
 
 ## Asking an openpi server
 
-`openpi` connects to a policy server and `ask` sends it one observation. The
-server does not name its actions, so you do, in the order of the robot the
-policy was trained on.
+`robot.openpi` connects to an openpi policy server, and `robot.ask` sends a
+single observation to it. Because the server returns unnamed action vectors,
+you supply the action names in the order that the policy was trained on.
 
 ```monty
 use "robot"
@@ -180,19 +192,23 @@ fn start(url: str) -> robot.Policy {
 }
 ```
 
-An answer that comes after the deadline is `missing`, and the checker makes
-you say what the robot does then. A reply with the wrong number of joints, or
-with a number that is not finite, stops the program.
+If a response arrives after the deadline, `robot.ask` returns `missing`, and
+the type checker forces you to handle that case explicitly. If the server
+returns the wrong number of joints or any non-finite value (such as NaN),
+Monty stops the program immediately.
 
-The names in an observation come from the policy's training config. A server
-compiles its model on the first call, so give that one a minute or two.
+Use the observation field names from the policy's training configuration.
+Because an openpi server compiles its model on the first request, allow a
+longer timeout (one or two minutes) for that initial call.
 
-`ask` returns numbers and moves nothing.
+`robot.ask` only returns action data; it never commands hardware directly.
 
 ## Moving while the policy thinks
 
-`drive` takes the same plan as `rehearse` and runs it on the real clock. The
-question goes out in the background and the steps already in hand carry on.
+`robot.drive` uses the same schedule configuration as `rehearse` but runs on
+the real clock. It dispatches policy requests in the background while your
+robot continues executing the actions already buffered from the previous
+response.
 
 ```monty
 use "robot"
@@ -212,9 +228,10 @@ fn run(p: robot.Policy, look: fn(num) -> {state: num[]}, send: fn(Step?) -> nil)
 }
 ```
 
-`send` is yours, and it is the only thing here that can move a robot. It gets
-`missing` when there is no step to run, and has to hold the robot still. Check
-each step against the joint limits there too.
+You provide the `send` callback, which is the only function that actually
+sends commands to your hardware. When no action is available, `drive` passes
+`missing` to `send` so that your callback can hold the robot still. Validate
+every step against your hardware joint limits inside `send` as well.
 
-`drive` returns how long every answer took. Give those times to `rehearse` to
-try another plan with nothing connected.
+`drive` records the latency of every policy response. You can feed those
+measured latencies back into `rehearse` to test different schedules offline.

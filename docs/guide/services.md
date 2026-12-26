@@ -4,9 +4,10 @@ summary: Naming what a program reaches outside itself, and answering it another 
 order: 7
 ---
 
-A service names something outside the program, such as an instrument, a file or
-the clock. A layer answers it. The same analysis then runs against the real
-thing, a recording of it or a made-up one.
+A service declares an external dependency such as an instrument, a filesystem,
+or the clock. A layer provides an implementation for that service. Separating
+the interface from the implementation lets you run the exact same code against
+real hardware, recorded data, or test stubs.
 
 ```monty
 service Thermometer {
@@ -29,9 +30,10 @@ provide Fixed(-4) {
 true
 ```
 
-`Thermometer.celsius()` goes to the nearest `provide` around it at the time of
-the call. A program that reaches a service nobody answers is refused before it
-runs.
+When your code calls `Thermometer.celsius()`, Monty dispatches the call to the
+innermost enclosing `provide` block at runtime. If a program can reach a
+service that has no provider or default layer, the type checker rejects it
+before execution begins.
 
 ```monty-error
 service Thermometer {
@@ -50,8 +52,9 @@ error (line 7, col 7): nothing provides Thermometer, reached through freezing
 
 ## A default
 
-`default` names the layer to use when nothing else is provided. A layer's `let`
-bindings run once, when it is provided.
+Use `default` to specify a fallback layer that runs when no caller overrides
+the service with `provide`. Any `let` bindings inside a layer are evaluated
+once when the layer is provided.
 
 ```monty
 service Activity default Sheet {
@@ -78,8 +81,9 @@ print(Activity.rate("cobalt"), Activity.rate("radium"))
 
 ## Wrapping a layer
 
-A layer that calls its own service reaches the one outside it. That is how to
-add a log, a cache or a fault.
+When a layer calls methods on its own service, Monty delegates those calls to
+the outer `provide` block. You can use this pattern to wrap an existing layer
+with logging, caching, retries, or fault injection.
 
 ```monty
 service Thermometer {
@@ -114,9 +118,11 @@ print(seen)
 
 ## What a function reaches
 
-The checker works out which services each function needs, through everything it
-calls, and `monty needs file.mt` prints them. Writing `needs` turns that into a
-promise. `needs {}` promises that a function reaches nothing outside.
+The type checker automatically infers which services each function reaches
+transitively across all of its calls. Run `monty needs file.mt` to inspect
+those requirements. Adding a `needs` clause turns that inference into a
+checked contract; `needs {}` guarantees that a function uses no external
+services at all.
 
 ```monty-error
 fn first_line(path: str) -> str needs {} {
@@ -131,10 +137,11 @@ error (line 1, col 4): first_line reaches Fs, and its needs does not list it
 
 ## The ones that ship
 
-Files, the network, models, time, processes and randomness are the services
-`Fs`, `Net`, `Model`, `Clock`, `Proc` and `Random`. Each has a default, so a
-script just runs. `MemFs` answers `Fs` from memory, which gives a test its files
-without touching the disk.
+Monty ships with six built-in services: `Fs` (files), `Net` (networking),
+`Model` (AI models), `Clock` (time), `Proc` (subprocesses), and `Random`
+(randomness). Each service has a default layer so scripts work without extra
+setup. In tests, provide `MemFs` to supply in-memory files instead of writing
+to disk.
 
 ```monty
 fn total(path: str) -> num {
@@ -148,5 +155,6 @@ test "a column of numbers adds up" {
 }
 ```
 
-In the [playground](/try) files last as long as the page, because a browser has
-no disk to give.
+In the [playground](/try), `Fs` uses browser memory because a web page does
+not have direct disk access. Any files that you create last until you reload
+the page.

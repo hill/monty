@@ -4,15 +4,17 @@ summary: Filters, objects, lanes and channels, measured in real units.
 order: 8.5
 ---
 
-`use "imaging"` measures what is in a scientific image, such as a micrograph, a
-gel or a plate of colonies. Everything on this page is arithmetic on pixels, and
-nothing asks a model.
+The `imaging` package helps you measure features in scientific images such as
+micrographs, gels, and colony plates. Every operation in this package performs
+deterministic arithmetic directly on pixel values without calling a machine
+learning model.
 
 ## Images of numbers
 
-An `Image` has four channels of 8 bits, for looking at. A `Grey` has one number
-for each pixel, for measuring. `open` reads a greyscale PNG or TIFF of up to 64
-bits and leaves every value as it was stored.
+An `Image` stores four 8-bit colour channels for display, whereas a `Grey`
+stores one numeric value per pixel for measurement. `imaging.open` reads
+greyscale PNG and TIFF files up to 64 bits deep and preserves the exact stored
+pixel values.
 
 ```monty
 use "imaging"
@@ -25,17 +27,20 @@ fn load(path: str) -> num {
 }
 ```
 
-`imaging.stack` reads every page at once. `imaging.luma` and `imaging.channel`
-make a `Grey` from any `Image`. A JPEG has to come in that way, and its values are
-only near what was measured.
+Use `imaging.stack` to load all pages of a multi-page TIFF at once. Use
+`imaging.luma` or `imaging.channel` to convert an `Image` (including any JPEG)
+into a `Grey`. Keep in mind that lossy JPEG compression alters exact pixel
+values, which makes JPEGs approximate for quantitative measurement.
 
-Some TIFFs call white 0. Their whole numbers are turned over as they are read,
-so a larger value is always lighter.
+Some TIFF files use an inverted convention where 0 represents white.
+`imaging.open` automatically inverts integer values when reading those files
+so that higher numbers always represent brighter pixels.
 
 ## Scale
 
-An image starts with no scale, and every length is a number of pixels. `scaled`
-says how big a pixel is. Lengths and areas then carry the unit.
+An unscaled image measures all lengths in pixels. Call `scaled` to assign the
+physical size of each pixel. After that, all lengths, radii, and areas carry
+that unit in their types.
 
 ```monty
 use "imaging"
@@ -51,7 +56,9 @@ print(raw.above(100).covered(), area)
 638 159.5
 ```
 
-A bare number is then refused, because it does not say whether it means pixels.
+Once an image has a physical scale, passing a plain number without a unit is a
+type error. This prevents you from confusing pixel distances with physical
+distances such as micrometres.
 
 ```monty-error
 use "imaging"
@@ -65,17 +72,19 @@ error (line 4, col 16): argument wants num[um], got num
   try: 2 as num[um]
 ```
 
-`imaging.pixel_size(path)` gives the micrometres that a TIFF states, or
-`missing`. The type of a scaled image is `imaging.Grey[num[um]]`, and one with no
-scale is `imaging.Grey[num]`.
+`imaging.pixel_size(path)` returns the pixel size in micrometres from a TIFF
+header, or `missing` if the file does not include one. A scaled image has
+type `imaging.Grey[num[um]]`, while an unscaled image has type
+`imaging.Grey[num]`.
 
-Positions are measured from the centre of the top left pixel, with x to the
-right and y down.
+Coordinates start at the centre of the top-left pixel, with x increasing to
+the right and y increasing downward.
 
 ## From light to objects
 
-Take off the background, smooth a little, choose a threshold, and split what
-touches.
+A standard segmentation pipeline subtracts uneven background light, applies
+light smoothing if needed, selects a threshold, and separates touching
+objects.
 
 ```monty
 use "imaging"
@@ -108,20 +117,23 @@ for o in objects.measure(flat) {
 | Number objects | `label`, `split`, `watershed` |
 | Choose objects | `keep`, `without_edge`, `without_small` |
 
-Measure the image the light was recorded in, and not the smoothed copy the
-objects were found in.
+Always measure intensities on the original (or background-subtracted) image
+rather than on a smoothed copy that you used to detect the object boundaries.
 
-Filters mirror the image past its edges. In a mask nothing outside the image
-counts as background, so an object at the edge is not eaten from outside.
+Spatial filters mirror pixel values across the image boundaries. On binary
+masks, pixels outside the image are ignored rather than treated as background.
+This keeps morphological operations from eroding objects that touch the edge.
 
-`split` cuts an object at a neck. `depth` is how much wider than the neck each
-side has to be, on the half width. Raise it when rough outlines come apart into
+`split` separates touching objects at narrow necks. The `depth` parameter
+controls how much wider each side must be than the neck (measured in
+half-width). Increase `depth` if rough object outlines are being split into
 too many pieces.
 
 ## Check by eye
 
-`picture` stretches an image for the screen and leaves its values alone.
-`overlay` draws the outline and number of each object, and `save` writes a PNG.
+`picture` stretches pixel contrast for display without modifying the
+underlying measurement data. `overlay` draws each object's outline and label
+number on top of that image, and `save` writes the result as a PNG file.
 
 ```monty
 use "imaging"
@@ -131,13 +143,14 @@ fn check(g: imaging.Grey[num], objects: imaging.Labels[num], path: str) {
 }
 ```
 
-A filter on the table goes back to the picture through the labels, as in
-`objects.keep(table.label)`.
+After you filter the measurement table, you can apply the same selection to
+the labelled image by calling `objects.keep(table.label)`.
 
 ## How sure is the count
 
-A count from a threshold depends on the threshold. `sweep` shows by how much. A
-count to trust stays level over a wide range.
+Object counts often change depending on the threshold that you choose.
+`sweep` reports the count across a range of thresholds. A reliable count stays
+roughly flat over a wide interval.
 
 ```monty
 use "imaging"
@@ -155,8 +168,10 @@ for step in plate.sweep([20, 50, 100, 150]) {
 150 1
 ```
 
-`count_above` takes a threshold you are not sure of, as a distribution, and gives
-a count that is one too. An `if` on it then has to say how sure it wants to be.
+If you represent an uncertain threshold as a distribution, `count_above`
+returns the resulting object count as a distribution as well. You must then
+state your required confidence level with `@` before branching on that count
+in an `if` statement.
 
 ```monty
 use "imaging"
@@ -173,15 +188,18 @@ if (colonies >= 3) @ 0.95 {
 three or more
 ```
 
-That doubt is only about the threshold. A second plate would also differ by
-chance, which `stats` covers. Neither function splits objects that touch. To
-include that, ask at each threshold with
+This uncertainty reflects only your choice of threshold. Sampling variation
+between replicate plates is separate and can be analysed with `stats`. Neither
+`sweep` nor `count_above` splits touching objects. To include splitting at
+each threshold, run
 `limits.map(fn(t: num) => g.above(t).split().count)`.
 
 ## Lanes and lines
 
-`down` averages across a lane and gives the profile along it. `bands` finds the
-bands in a profile and the light in each, above a straight line between its ends.
+`down` averages pixel intensities horizontally across a lane to produce a
+vertical profile. `imaging.bands` locates peaks along that profile and
+integrates the signal in each band above a straight baseline connecting its
+endpoints.
 
 ```monty
 use "imaging"
@@ -197,12 +215,14 @@ Column[20, 45]
 3
 ```
 
-For dark bands on a light gel, turn the image over first with
-`g.linear(-1, 65535)`. `across` gives the profile that shows where the lanes are,
-and `profile` follows a line at any angle.
+For dark bands on a light background, invert the image first with
+`g.linear(-1, 65535)`. Use `across` to generate a horizontal profile that
+locates the lanes, and use `profile` to sample intensity along an arbitrary
+line segment.
 
-`bands` and `peaks` work on a table or a list, which no package owns, so they are
-called by name and not as methods.
+Because `bands` and `peaks` operate on plain tables and lists rather than
+imaging-specific types, call them as package functions (`imaging.bands(...)`,
+`imaging.peaks(...)`) instead of methods.
 
 ## Two channels
 
@@ -219,26 +239,30 @@ print(shared.first, shared.second, round(red.pearson(green), 2))
 0.5 1 0.69
 ```
 
-`manders` gives the share of each channel's light that lies where the other has
-some. Any background counts as light, so take it off and pass a limit for each
-channel. `demos/imaging/overlap.mt` shows what happens without that.
+`manders` computes the fraction of each channel's intensity that overlaps with
+nonzero pixels in the other channel. Because background noise counts as
+signal, subtract the background first and pass explicit thresholds for both
+channels. See `demos/imaging/overlap.mt` for an example of how unfiltered
+background distorts the result.
 
 ## Where conventions differ
 
-| Measure | Here | Elsewhere |
+| Measure | Monty (`imaging`) | Other tools |
 |---|---|---|
-| Perimeter | Crofton's formula over four directions. Right to 1% for a disc, and 5% under the four sides of a square. | scikit-image's `perimeter` follows the border. Its `perimeter_crofton` with 4 directions is this one. |
-| Circularity | `4 * pi * area / perimeter ** 2`, which can pass 1 for a few pixels | ImageJ caps it at 1. |
-| Orientation | Degrees from the x axis to the long axis, anticlockwise | scikit-image gives radians from the vertical axis. |
-| Gradient | Value per pixel | `scipy.ndimage.sobel` is 8 times this. |
-| Joining | Pixels that meet at a corner are one object, unless `diagonal: false` | `scipy.ndimage.label` does not join them by default. |
-| `median` and `local_mean` | The square that reaches `radius` each way | ImageJ's use a circle. |
-| Otsu | One bin for each whole number, or 65,536 bins | scikit-image uses 256 bins for numbers that are not whole. |
+| Perimeter | Crofton's formula over 4 directions (accurate within 1% for a disc and 5% below a square's four-side sum) | scikit-image's `perimeter` traces the border; its `perimeter_crofton(directions=4)` matches Monty. |
+| Circularity | `4 * pi * area / perimeter ** 2`, which can exceed 1 for very small objects | ImageJ caps the value at 1. |
+| Orientation | Degrees anticlockwise from the x-axis to the major axis | scikit-image returns radians from the vertical axis. |
+| Gradient | Change in intensity per pixel | `scipy.ndimage.sobel` returns values 8 times larger. |
+| Connectivity | Diagonal neighbours belong to the same object unless you pass `diagonal: false` | `scipy.ndimage.label` excludes diagonal neighbours by default. |
+| `median` and `local_mean` | Square window extending `radius` pixels in each direction | ImageJ uses a circular window. |
+| Otsu | One bin per integer value, or 65,536 bins for non-integer values | scikit-image uses 256 bins for non-integer values. |
 
 ## What it costs
 
-On 20 megapixels most steps take under a second on a busy laptop. `count_above`
-takes about two, and a `watershed` that floods the whole image about five.
+On a 20-megapixel image, most operations finish in under a second on a typical
+laptop. `count_above` takes roughly two seconds, and a full-image `watershed`
+takes roughly five seconds.
 
-A value is a `num`, so 20 megapixels take 160 MB. `draw` calls a function for every
-pixel and is for small test images.
+Each pixel is stored as a `num` (8 bytes), meaning a 20-megapixel image uses
+160 MB of memory. `imaging.draw` invokes a callback function for every pixel
+and is intended only for small test images.

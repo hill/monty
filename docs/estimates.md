@@ -5,15 +5,15 @@
 
 > Design note. Implemented.
 
-> An estimate is a distribution the author states, so `Dist[num]` is honest
-> for it.
+> An estimate is a distribution that the author writes explicitly. Modelling
+> it as `Dist[num]` directly reflects the author's stated uncertainty.
 
-Monty refuses to manufacture a distribution from a detector score
-(DESIGN.md, "It should not pretend confidence is probability"). An estimate
-is the opposite case. When you write "the commute takes 20 to 40 minutes" you
-are stating a distribution, and the language should take you at your word.
-Scientists and analysts think in intervals and write means. The notation
-below lets them write the interval.
+Monty refuses to fabricate a distribution from a detector score (DESIGN.md,
+"It should not pretend confidence is probability"). An estimate is the opposite
+case. When you write "the commute takes 20 to 40 minutes", you are stating a
+belief distribution yourself, and the language takes you at your word.
+Scientists and analysts often think in intervals while computing with means.
+The `to` operator lets you write those intervals directly.
 
 ## Notation
 
@@ -23,26 +23,28 @@ p(commute > 35)
 mean(commute * 1.1)
 ```
 
-`a to b` is an infix operator. Both sides are `num` and the result is
-`Dist[num]` with the label `20 to 40`, so the REPL and the notebook show the
-estimate as written.
+`a to b` is an infix operator. Both operands must have type `num`, and the
+result is `Dist[num]` carrying the source label `20 to 40`. Both the REPL and
+the notebook display that estimate exactly as you wrote it.
 
-The operator binds tighter than `~` and the comparisons and looser than `+`
-and `-`. So `1 to 10 * 2` is `1 to 20` and `d > 5 to 10` is `d > (5 to 10)`.
+The operator binds tighter than `~` and the comparison operators, and looser
+than `+` and `-`. As a result, `1 to 10 * 2` parses as `1 to 20`, and
+`d > 5 to 10` parses as `d > (5 to 10)`.
 
-It does not chain. `1 to 2 to 3` is a parse error, because a range of ranges
-has no meaning.
+`to` does not chain: `1 to 2 to 3` is a parse error because a range of ranges
+has no clear meaning.
 
-`to` becomes a reserved word. Any program that uses `to` as a variable name
-stops parsing. That is a breaking change and the release note must say so.
+`to` is a reserved keyword. Any existing program that uses `to` as a variable
+name will fail to parse. That is a breaking change that release notes must
+mention.
 
 ## Semantics
 
-`a to b` is a 90% interval. The 5th percentile of the distribution is `a`
+`a to b` defines a 90% interval: the 5th percentile of the distribution is `a`,
 and the 95th percentile is `b`.
 
-When `0 < a < b` the distribution is lognormal. With `z = 1.6449` (the 95th
-percentile of the standard normal),
+When `0 < a < b`, Monty constructs a lognormal distribution. Using `z = 1.6449`
+(the 95th percentile of the standard normal distribution):
 
 ```text
 mu    = (ln a + ln b) / 2
@@ -56,88 +58,98 @@ mu    = (a + b) / 2
 sigma = (b - a) / (2 z)
 ```
 
-`a >= b` is an error with the hint `10 to 100`.
+If `a >= b`, Monty raises an error with the hint `10 to 100`.
 
-Lognormal is the right default for two reasons. Most estimated quantities
-are multiplicative. A duration, a cost, a count of cells on a slide, all
-spread out more on the high side. A lognormal also never samples a negative
-number, so `20 to 40` minutes never produces a negative commute. Squiggle
-and Guesstimate made the same choice and their users rarely override it.
+Lognormal is the right default for positive bounds for two reasons. First, most
+estimated quantities—durations, costs, cell counts on a slide—are
+multiplicative and skew upward on the high side. Second, a lognormal
+distribution never produces negative samples, ensuring that `20 to 40` minutes
+cannot yield a negative commute time. Both Squiggle and Guesstimate chose
+lognormal defaults, and their users rarely need to override them.
 
 ## Composition
 
-An estimate is an ordinary `Dist[num]`, so everything that works on a
-distribution works on it.
+Because an estimate is an ordinary `Dist[num]`, every distribution operation
+works on it:
 
-- Arithmetic lifts. `(20 to 40) + (5 to 10)` samples both and adds.
-- `p(d > x)` gives a probability and `(d > x) @ 0.9` gives a checked bool.
-- `d | d > 30` conditions by rejection like any other distribution.
-- Reuse stays correlated. `commute - commute` is exactly 0, because one
-  `Dist` object is one sample vector (`monty/dist.py`, the `Dist` class).
+- Arithmetic lifts elementwise: `(20 to 40) + (5 to 10)` samples both operands
+  and adds them.
+- `p(d > x)` returns a probability, and `(d > x) @ 0.9` produces a checked
+  boolean.
+- `d | d > 30` conditions by rejection sampling just like any other
+  distribution.
+- Reusing a variable keeps samples correlated: `commute - commute` is exactly
+  `0`, because one `Dist` value holds one fixed sample vector (`monty/dist.py`,
+  the `Dist` class).
 
 ## Rules
 
-1. An estimate SHOULD read as the author wrote it. The label is the source
-   text, and `hist`, `boxplot` and `density` work on it unchanged.
-2. The language SHOULD NOT present an estimate as a confidence interval
-   computed from data. It is a statement of belief, and the doc string of
-   the operator says so.
-3. `dur to dur` SHOULD wait. `Dist[dur]` has no `mean`, `sd` or `hist`
-   support today (`monty/dist.py:195-198` rejects non-numeric samples), so
-   `20s to 40s` is a type error until that lands.
-4. `to` SHOULD NOT chain or take a third argument for the median. A skewed
-   interval is a different constructor, if it is ever needed.
+1. An estimate SHOULD display as the author wrote it. Its label preserves the
+   source text, and `hist`, `boxplot`, and `density` work on it without any
+   special cases.
+2. Monty SHOULD NOT present an estimate as a confidence interval computed from
+   observed data. It represents a stated belief, and the operator's docstring
+   says so explicitly.
+3. `dur to dur` SHOULD wait. `Dist[dur]` does not yet support `mean`, `sd`, or
+   `hist` (`monty/dist.py:195-198` rejects non-numeric samples). Until that
+   support exists, `20s to 40s` remains a type error.
+4. `to` SHOULD NOT chain or accept a third argument for a median. If skewed
+   three-point intervals are ever needed, they belong in a separate
+   constructor.
 
-Against the DESIGN.md decision checklist, the operator is a general property
-of media programs (every measurement has a range), the checker must know the
-result type, and the result composes with every other distribution. A
-library function `estimate(20, 40)` would lose nothing technically, but
-notation is the point. The operator exists so that people write the interval
-they mean.
+Measured against the DESIGN.md decision checklist, estimates are a general need
+in media programs because almost every real-world measurement has a range. The
+checker must know the result type (`Dist[num]`), and estimates compose cleanly
+with all other distributions. Technically, a library function `estimate(20, 40)`
+would work just as well, yet concise syntax is the whole point: the operator
+lets authors write the interval that they mean.
 
 ## Proposed implementation
 
-- `monty/lexer.py`. Add `to` to `KEYWORDS`.
-- `monty/parser.py`. A new `estimate` level between `similarity` (line 228)
-  and `additive` (line 235). `similarity` calls `estimate` for its operands.
-  A second `to` after the first raises "'to' does not chain".
-- `monty/format.py`. Add `to` to `PRECEDENCE` between `~` and `+`. The
-  formatter raises `KeyError` for an unknown operator (line 211), so every
-  example file depends on this entry.
-- `monty/check.py`. `Checker.binary` (line 401) dispatches `to` to a new
-  rule, `num to num -> Dist[num]`, any other operand types error with the
-  hint `10 to 100`.
-- `monty/dist.py`. `estimate(low, high)` beside `gauss` (line 54), using
+- `monty/lexer.py`: Add `to` to `KEYWORDS`.
+- `monty/parser.py`: Insert a new `estimate` precedence level between
+  `similarity` (line 228) and `additive` (line 235). Have `similarity` parse
+  its operands with `estimate`. Raise "'to' does not chain" if a second `to`
+  follows the first.
+- `monty/format.py`: Add `to` to `PRECEDENCE` between `~` and `+`. The
+  formatter raises `KeyError` on unknown operators (line 211), which makes this
+  entry required for every example file.
+- `monty/check.py`: In `Checker.binary` (line 401), dispatch `to` to a rule
+  typing `num to num -> Dist[num]`. Reject other operand types with the hint
+  `10 to 100`.
+- `monty/dist.py`: Add `estimate(low, high)` beside `gauss` (line 54), calling
   `random.Random.lognormvariate` and `gauss`.
-- `monty/interp.py`. `binary` (line 114) evaluates `to` before the
-  arithmetic fall-through.
-- `monty/lsp.py`. `KEYWORDS` and `OPERATOR_DOCS` entries. `_word_at` already
-  matches a word, so hover works.
-- `editors/vscode/syntaxes/monty.tmLanguage.json`. A word operator pattern.
-- Tests. `tests/test_dist.py` checks the 5th and 95th sample quantiles of
-  `10 to 100` land near 10 and 100, that `-5 to 5` is normal, that reversed
-  bounds error, and that the label round-trips. `tests/test_check.py` checks
-  the result type and the operand error. `tests/test_format.py` checks
-  `let e = 1 to 10 * 2` formats without parentheses and `(1 to 10) + 1`
-  keeps them. `tests/test_lang.py` checks `to` is reserved.
-- `examples/tour.monty`. A stanza after `height` with `let commute = 20 to
-  40`.
+- `monty/interp.py`: In `binary` (line 114), handle `to` before falling
+  through to arithmetic operators.
+- `monty/lsp.py`: Add entries to `KEYWORDS` and `OPERATOR_DOCS`. Hover works
+  automatically because `_word_at` already matches words.
+- `editors/vscode/syntaxes/monty.tmLanguage.json`: Add a word operator pattern
+  for `to`.
+- Tests: `tests/test_dist.py` checks that the 5th and 95th sample quantiles of
+  `10 to 100` fall near 10 and 100, that `-5 to 5` uses a normal distribution,
+  that reversed bounds fail, and that the label round-trips.
+  `tests/test_check.py` checks the result type and operand errors.
+  `tests/test_format.py` verifies that `let e = 1 to 10 * 2` formats without
+  parentheses while `(1 to 10) + 1` keeps them. `tests/test_lang.py` checks
+  that `to` is reserved.
+- `examples/tour.monty`: Add a stanza after `height` demonstrating
+  `let commute = 20 to 40`.
 
 ## Sources
 
 - [Squiggle, distribution creation](https://www.squiggle-language.com/docs/Guides/DistributionCreation).
-  The `5 to 10` notation, lognormal by default, normal when a bound is not
-  positive.
-- [Guesstimate](https://www.getguesstimate.com/) (Ozzie Gooen, 2015). The
-  spreadsheet that made 90% intervals the unit of estimation.
+  Provides the `5 to 10` notation: lognormal by default, normal when either
+  bound is not positive.
+- [Guesstimate](https://www.getguesstimate.com/) (Ozzie Gooen, 2015).
+  Popularised 90% intervals as the basic unit of estimation in spreadsheets.
 - Bornholt, Mytkowicz and McKinley,
   [Uncertain\<T\>: A First-Order Type for Uncertain Data](https://www.cs.utexas.edu/~bornholt/papers/uncertaint-asplos14.pdf)
-  (ASPLOS 2014). The distribution type and the conditional discipline that
-  monty already uses.
+  (ASPLOS 2014). Introduces the distribution type and conditional discipline
+  that Monty already uses.
 - Weinstein and Adam,
   [Guesstimation](https://press.princeton.edu/books/paperback/9780691129495/guesstimation)
-  (Princeton University Press, 2008). Fermi estimation as a practice.
+  (Princeton University Press, 2008). Covers Fermi estimation in practice.
 - Hubbard,
   [How to Measure Anything](https://www.howtomeasureanything.com/)
-  (Wiley, 2007). Calibrated 90% confidence intervals as the way experts
-  state what they know.
+  (Wiley, 2007). Advocates calibrated 90% confidence intervals for expressing
+  expert judgement.

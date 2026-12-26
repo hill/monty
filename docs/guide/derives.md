@@ -4,12 +4,16 @@ summary: Files, databases, command lines and test data written from one type.
 order: 7.5
 ---
 
-`@derive` writes Monty from a declaration. It is checked like the code you write
-yourself, and `monty expand file.mt` prints it.
+The `@derive` attribute generates Monty code from a type or service
+declaration. That saves you from writing repetitive parsing, validation,
+storage, and API boilerplate by hand. Monty type-checks generated code just
+like handwritten code, and you can inspect the exact output by running
+`monty expand file.mt`.
 
 ## Reading a file of rows
 
-`Csv` checks every row against the type on the way in.
+`@derive(Csv)` generates a typed CSV reader that validates every row against
+your record's field types and `where` constraints as it loads the file.
 
 ```monty
 @derive(Csv)
@@ -30,8 +34,10 @@ provide MemFs({"log.csv": "station,celsius\nnorth,11.5\nsouth,8\n"}) {
 
 ## Making values up
 
-`Gen` gives a distribution over the whole type, inside its constraints. A test
-that loops over it runs 100 samples, and reports the smallest failure it finds.
+`@derive(Gen)` generates a distribution of random test values that satisfy the
+type's constraints. A property test using `for s in Sample.gen()` runs 100
+generated samples and shrinks any failure down to the smallest counterexample
+that it can find.
 
 ```monty
 @derive(Gen)
@@ -50,7 +56,8 @@ test "twice as much of a thing is as dense" for s in Sample.gen() {
 
 ## Keeping rows
 
-`Row` keeps a record in SQLite.
+`@derive(Row)` generates table creation, insert, and query helpers for storing
+records in SQLite.
 
 ```monty
 use "sqlite"
@@ -75,8 +82,10 @@ print(Batch.where(db, "milligrams > :least", {least: 20}))
 
 ## A command line
 
-`Args` reads one. A field with no default is an argument and a field with one
-is a flag. `--help` comes from the doc comments.
+`@derive(Args)` generates a command-line parser from a record type. Fields
+without default values become positional arguments, and fields with defaults
+become named flags. Monty also generates `--help` output from your doc
+comments.
 
 ```monty
 ## Show the first rows of a file.
@@ -98,8 +107,9 @@ print(Options.parse(["runs.csv", "--top", "3"]))
 
 ## A service over HTTP
 
-`Http` gives a service a server, a client and an OpenAPI description. `Cli` gives
-one a command for each operation.
+`@derive(Http)` generates an HTTP server, a typed client layer, and an OpenAPI
+schema directly from a `service` declaration. `@derive(Cli)` generates a
+command-line subcommand for each operation in the service.
 
 ```monty
 @derive(Http)
@@ -125,5 +135,6 @@ print(fields(Batches.openapi() as {openapi: Json, paths: Json}))
 ["openapi", "paths"]
 ```
 
-`Batches.client(url)` is a layer, so a program that asks a server is the same
-program that read them from memory.
+Because `Batches.client(url)` returns a normal service layer, the same code
+can either call a remote HTTP server or run against an in-memory layer
+without changing a single line of business logic.

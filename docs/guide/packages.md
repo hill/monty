@@ -4,8 +4,9 @@ summary: Directories, imports and the search path.
 order: 9
 ---
 
-A package is a directory. Every `.mt` file directly inside it is one module,
-loaded in name order. There is no manifest and no version.
+In Monty, a package is simply a directory. Monty loads every `.mt` file
+directly inside that directory as a module in alphabetical order. There is no
+manifest file and no version field.
 
 ```monty
 use "sys"
@@ -19,8 +20,8 @@ print(sys.md5("abc"))
 
 ## Namespaces
 
-A module is always reached through a namespace, which defaults to the last
-path segment. Rename it with `as`.
+You always access imported declarations through a namespace, which defaults to
+the final segment of the import path. Use `as` to choose a different name.
 
 ```monty
 use "sys" as os
@@ -34,7 +35,8 @@ a9993e364706816aba3e25717850c26c9cd0d89d
 
 ## What a module exports
 
-Everything declared at the top level, except names beginning with `_`.
+A module exports every top-level declaration whose name does not start with
+`_`.
 
 ```monty
 # helpers.mt
@@ -49,16 +51,18 @@ fn _double(x: num) -> num {
 
 ## Where a package is found
 
-A spec starting with `./` or `../` is a path, resolved relative to the file
-that imports it. Anything else is a package, looked for in order in
+An import string that starts with `./` or `../` is treated as a file path and
+resolved relative to the importing file. Any other import string is treated as
+a package name. Monty searches for packages in the following order:
 
-1. the folder of the importing file
-2. every directory in `MONTY_PATH`
-3. any `monty_packages` directory beside the importing file or above it
+1. the directory containing the importing file
+2. each directory listed in `MONTY_PATH`
+3. any `monty_packages` directory beside the importing file or in a parent directory
 4. `~/.monty/monty_packages`
-5. the packages inside `monty` itself, which work with nothing installed
+5. the built-in packages bundled inside `monty`, which require no installation
 
-Installing a package is putting it where monty looks. This one would then be
+To install a third-party package, place its directory in one of those search
+locations. After running the command below, you can import it with
 `use "assays"`.
 
 ```text
@@ -67,8 +71,9 @@ git clone https://example.org/assays ~/.monty/monty_packages/assays
 
 ## Calling a C library
 
-`foreign` declares what a library offers. The C types say how a value crosses,
-and the function you call takes ordinary Monty values.
+Use a `foreign` block to declare functions exported by a native C library. The
+C parameter and return types specify how values are converted across the
+boundary, while callers pass and receive ordinary Monty values.
 
 ```monty
 foreign "m" {
@@ -82,22 +87,22 @@ print(hypot(3, 4))
 5
 ```
 
-A `struct` crosses as a record, and a Monty function can be handed over as a
-callback. Checking a program never loads the library.
-[monty-sqlite](https://github.com/hill/monty-sqlite) is a whole driver written
-this way.
+C structs map to Monty records, and you can pass a Monty function as a C
+callback. Type-checking a program never loads the dynamic library. See
+[monty-sqlite](https://github.com/hill/monty-sqlite) for a complete database
+driver written using `foreign`.
 
 ## The packages that ship
 
-| For | Packages |
+| Area | Packages |
 |---|---|
-| Evidence | [`stats`](/docs/statistics), [`plot`](/packages/plot), [`linalg`](/packages/linalg), [`math`](/packages/math) |
+| Statistics and maths | [`stats`](/docs/statistics), [`plot`](/packages/plot), [`linalg`](/packages/linalg), [`math`](/packages/math) |
 | Biology and images | [`bio`](/docs/genomes), [`imaging`](/docs/imaging), [`chroma`](/docs/colour) |
 | Files and databases | [`csv`](/packages/csv), [`date`](/packages/date), [`sqlite`](/packages/sqlite) |
-| The web | [`http`](/packages/http), [`web`](/packages/web) |
-| Machines | [`sys`](/packages/sys), [`robot`](/docs/robots) |
+| Web and HTTP | [`http`](/packages/http), [`web`](/packages/web) |
+| System and robotics | [`sys`](/packages/sys), [`robot`](/docs/robots) |
 
-`monty doc stats` prints what a package offers.
+Run `monty doc stats` to print the API documentation for a package.
 
 ```monty
 use "sys"

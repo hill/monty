@@ -1,83 +1,85 @@
 # Monty guidance for language models
 
-Monty is a typed, probabilistic language for finding out how something works from
-evidence. Source files use the `.mt` extension.
+Monty is a typed, probabilistic language for drawing conclusions from evidence.
+Source files use the `.mt` extension.
 
-Use the Mentat static-analysis service before editing Monty source. It answers
-type, completion, dependency, identity, diff, and edit-impact questions
-without running code.
+Use the Mentat static analysis service before you edit Monty source code.
+Mentat answers questions about types, completions, dependencies, cell identity,
+diffs and edit impact without executing code.
 
 ## Primary references
 
-- `skills/use-monty-mentat/SKILL.md` gives the required agent workflow.
+- `skills/use-monty-mentat/SKILL.md` gives the required workflow for agents.
 - `skills/use-monty-mentat/references/protocol-and-examples.md` gives exact
   requests and worked transcripts.
 - `docs/mentat.md` defines the full production protocol.
 - `README.md` introduces the language.
-- `docs/guide/tables.md` covers tables, for numeric, sensor and robot data.
-- `docs/guide/units.md` covers numbers with units, `num[m/s]`.
-- `docs/guide/robots.md` covers frames, LeRobot episodes and learned policies.
+- `docs/guide/tables.md` covers tables for numeric, sensor and robot data.
+- `docs/guide/units.md` covers numbers with units, such as `num[m/s]`.
+- `docs/guide/robots.md` covers coordinate frames, LeRobot episodes and learned
+  policies.
 
 ## Start here
 
-Inspect the protocol.
+Inspect the protocol:
 
 ```sh
 monty ask '{"ask":"describe"}' .
 ```
 
-Inspect a file's public API.
+Inspect the public API of a file:
 
 ```sh
 monty ask '{"ask":"surface","path":"main.mt"}' .
 ```
 
-Find typed holes.
+Find typed holes:
 
 ```sh
 monty ask '{"ask":"holes","path":"main.mt"}' .
 ```
 
-Start a warm JSON-lines process for several requests.
+Start a persistent JSON Lines process when you plan to make several requests:
 
 ```sh
 monty mentat .
 ```
 
-Use `monty_ask` when the Monty MCP server exists.
+Use `monty_ask` when the Monty MCP server is available.
 
 ## Required agent loop
 
-1. Ask `surface` before guessing names or signatures.
-2. Ask `holes` before referring to a typed-hole address.
-3. Keep the response source hash with every planned edit.
-4. Ask `fits` and then `path` for an unknown expression.
-5. Ask transitive `dependents` before public type changes.
-6. Ask `impact` with the complete proposed file before writing it.
-7. Reject analysis whose source hash no longer matches.
-8. Remove every `?` before execution.
-9. Run `monty lint` and tests under a 60-second process timeout.
+1. Query `surface` before you guess names or signatures.
+2. Query `holes` before you refer to the address of a typed hole.
+3. Keep the source hash from the response with every planned edit.
+4. Query `fits` and then `path` when you need an unknown expression.
+5. Query transitive `dependents` before you change a public type.
+6. Query `impact` with the full proposed file before you write it to disk.
+7. Discard any analysis whose source hash no longer matches the file.
+8. Remove every `?` placeholder before you run the program.
+9. Run `monty lint` and the test suite with a 60-second process timeout.
 
-Mentat never writes files. Apply returned edit text through the repository's
-normal patch tool.
+Mentat never modifies files directly. Apply any returned edit text with the
+repository's normal patch tool.
 
-`monty run`, `monty test`, and `monty lint` refuse source which contains a
+`monty run`, `monty test` and `monty lint` reject source code that contains a
 typed hole.
 
-Use `monty_eval` and `monty_test` only when execution belongs in the task. Both
-run code with the user's own access. Use `monty_ask` and `monty_check` for static
-inspection, and `monty_docs` for the guide and the packages.
+Use `monty_eval` and `monty_test` only when the task requires executing code,
+because both run with the user's own permissions. Use `monty_ask` and
+`monty_check` for static inspection, and use `monty_docs` to read the guide and
+package documentation.
 
 ## Semantic review
 
-Use this command for two source files.
+Use this command to compare two source files:
 
 ```sh
 monty diff before.mt after.mt --json
 ```
 
-Exit code one means the diff contains a checked change. Exit code two means
-the command failed.
+Exit code `1` means that the diff contains a checked change. Exit code `2`
+means that the command failed.
 
-Mentat fingerprints checked structure. Equal fingerprints do not prove all
-runtime behaviour equal.
+Mentat compares fingerprints of checked structure. Equal fingerprints do not
+guarantee that all runtime behaviour is identical.

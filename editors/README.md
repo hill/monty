@@ -7,8 +7,9 @@
 | Vim, Neovim | regex | brace only | no | through a client |
 | Emacs | regex | brace only | no | through a client |
 
-Helix is the only one of the four that reads the tree-sitter grammar. Vim and
-Emacs carry their own regex modes and need no compiler.
+Of these four editors, only Helix uses the tree-sitter grammar directly. Vim
+and Emacs provide their own regex-based syntax modes and do not require a
+compiled parser.
 
 ## Helix
 
@@ -16,20 +17,23 @@ Emacs carry their own regex modes and need no compiler.
 just helix
 ```
 
-That builds `editors/tree-sitter-monty` into `~/.config/helix/runtime/grammars/monty.so`
-and links the queries. The grammar tracks the checkout, so `just grammar`
-after a grammar edit followed by `just helix` is enough to see the change.
+This command compiles `editors/tree-sitter-monty` into
+`~/.config/helix/runtime/grammars/monty.so` and links the query files. Because
+the installed grammar points to your local checkout, run `just grammar` followed
+by `just helix` whenever you change the grammar.
 
-Then copy `helix/languages.toml` into `~/.config/helix/languages.toml`. Check
-it with `hx --health monty`, which should report a parser and three query sets.
+Next, copy `helix/languages.toml` into `~/.config/helix/languages.toml`. Run
+`hx --health monty` to verify the setup; Helix should report one parser and
+three query sets.
 
-The language server is `monty lsp`, and `just install` puts `monty` on your
-PATH. Drop the `language-servers` line and the `[language-server.monty]` block if
-you do not want diagnostics.
+The language server command is `monty lsp`, and `just install` places `monty` on
+your `PATH`. If you do not want live diagnostics, remove the
+`language-servers` line and the `[language-server.monty]` block from
+`languages.toml`.
 
-The `[[grammar]]` entry in that file points at GitHub, which is what a machine
-without this checkout needs. `just helix` overwrites whatever it builds, so
-keeping both costs nothing.
+The `[[grammar]]` entry in `helix/languages.toml` points to GitHub for users
+who do not have a local checkout of this repository. Because `just helix`
+overwrites the built grammar anyway, keeping both entries causes no conflict.
 
 ## Vim and Neovim
 
@@ -38,12 +42,12 @@ mkdir -p ~/.vim/pack/monty/start
 ln -s "$PWD/editors/vim" ~/.vim/pack/monty/start/monty
 ```
 
-Neovim reads `~/.config/nvim/pack/...` instead. Either way `*.mt` picks up the
-filetype, the syntax and two-space indentation.
+Neovim uses `~/.config/nvim/pack/...` instead. In both editors, `*.mt` files
+receive filetype detection, syntax highlighting and two-space indentation.
 
-Neovim can run the tree-sitter grammar as well, through `nvim-treesitter`. The
-capture names in `queries/highlights.scm` follow Helix, and Neovim spells eight
-of them differently.
+Neovim can also use the tree-sitter grammar through `nvim-treesitter`. The
+capture names in `queries/highlights.scm` follow Helix conventions, and Neovim
+uses different names for eight of them:
 
 | Helix | Neovim |
 | --- | --- |
@@ -56,8 +60,8 @@ of them differently.
 | `@constant.builtin.boolean` | `@boolean` |
 | `@comment.block.documentation` | `@comment.documentation` |
 
-Neovim falls back to the parent scope when a name is unknown, so the file
-works unedited and those eight lines are the only ones that lose precision.
+Because Neovim falls back to the parent scope for unrecognised capture names,
+the file works without edits. Only those eight highlights lose some specificity.
 
 ## Emacs
 
@@ -66,30 +70,32 @@ works unedited and those eight lines are the only ones that lose precision.
 (require 'monty-mode)
 ```
 
-`monty-mode.el` ships untested. Emacs was not installed on the machine that
-wrote it, so the elisp is balanced and read but never loaded.
+`monty-mode.el` is untested. Emacs was not installed when the file was written,
+and although the elisp parentheses are balanced and the code was reviewed by
+hand, it has never been loaded in Emacs.
 
 ## VS Code
 
-Link the folder into VS Code's extensions, then restart it.
+Symlink the folder into your VS Code extensions directory, then restart VS Code:
 
 ```sh
 ln -s "$PWD/editors/vscode" ~/.vscode/extensions/tomhill.monty-lang
 cd editors/vscode && bun install
 ```
 
-A `.mt` file with `# %%` cells opens as a notebook. The extension runs `monty`, or
-the command that `monty.command` names, and in a checkout of this repository it
-finds `target/release/monty` by itself.
+Any `.mt` file that contains `# %%` cells opens as a notebook. The extension
+runs `monty` (or the command configured in `monty.command`). Inside a checkout
+of this repository, it automatically locates `target/release/monty`.
 
-`vscode/` is a full extension, built with `bun`. The TextMate grammar in
-`vscode/syntaxes/` is independent of the tree-sitter one, so both need editing
-when the language gains syntax. `bun test` in `vscode/` checks that the TextMate
-grammar loads and that it knows each form. It also draws each kind of notebook
-output with `renderer.js` and round-trips cells through `serializer.js`.
+The `vscode/` directory contains a full extension that is built with `bun`. The
+TextMate grammar in `vscode/syntaxes/` is separate from the tree-sitter
+grammar. When you add new syntax to the language, update both grammars.
+Running `bun test` inside `vscode/` verifies that the TextMate grammar loads
+and recognises each language form. It also tests rendering each notebook output
+type with `renderer.js` and round-tripping cells through `serializer.js`.
 
-A notebook's cells run through `monty kernel`. [Notebooks](../docs/notebook.md)
-has the messages.
+Notebook cells execute through `monty kernel`. See
+[Notebooks](../docs/notebook.md) for the protocol messages.
 
 ## The grammar
 
@@ -98,44 +104,49 @@ just grammar        # regenerate src/parser.c from grammar.js
 just grammar-test   # the corpus, then every .mt file in the repo
 ```
 
-`grammar-test` is the real check. Every `.mt` file in the repo already parses
-under `crates/monty-syntax/src/parser.rs`, so a file that fails here is a
-grammar bug.
+`grammar-test` is the main correctness check. Every `.mt` file in the
+repository already parses with `crates/monty-syntax/src/parser.rs`. Any file
+that fails `grammar-test` indicates a bug in the tree-sitter grammar.
 
-`src/parser.c`, `src/grammar.json` and `src/node-types.json` are committed, so
-installing the grammar needs a C compiler and nothing else.
+Because `src/parser.c`, `src/grammar.json` and `src/node-types.json` are
+committed to the repository, installing the grammar requires only a C compiler.
 
-`src/scanner.c` handles what the rule grammar cannot.
+`src/scanner.c` handles syntax rules that the main grammar cannot express
+directly:
 
-- A `(` or `[` extends an expression only from the same line. A zero-width
-  token says that no newline lies between them. An `@` works the same way, and
-  one on a fresh line opens an attribute.
+- A `(` or `[` continues an expression only when it appears on the same line.
+  The scanner emits a zero-width token to confirm that no newline separates
+  them. It handles `@` in the same way, because an `@` at the start of a new
+  line begins an attribute.
 - `to`, `near`, `within`, `where`, `service`, `layer`, `provide`, `needs`,
-  `before`, `after` and `fails` are ordinary names. Each becomes a keyword only
-  where the parser would read it as one, so `let service = 1` still parses.
-- The `[` of `Map[str, num]` is told apart from an index, because
-  `x as Map[str, num]` could be either.
-- A `##` is documentation only where it opens its line.
-- The run between quotes is one token. A rule would let the comment extra in,
-  and a `#` inside a string would open a comment. The run stops at `${` and
-  nowhere else, so a lone `$` stays text.
-- A raw string is one token too, because a run of quotes closes it at its last
-  three.
+  `before`, `after` and `fails` are ordinary identifiers. The parser treats
+  each one as a keyword only in positions where the grammar expects it. As a
+  result, code such as `let service = 1` remains valid.
+- The `[` in `Map[str, num]` is distinguished from an index bracket, because an
+  expression such as `x as Map[str, num]` could otherwise be parsed either way.
+- A `##` starts a doc comment only when it appears at the start of a line.
+- The text inside string quotes is scanned as a single token. If it were split
+  across grammar rules, the comment extra rule could match `#` inside a string.
+  Scanning stops only at `${`, ensuring that a lone `$` remains ordinary text.
+- A raw string is also scanned as a single token, because a sequence of quotes
+  closes the string at its final three quotes.
 
 ## The word lists
 
-Vim, Emacs and TextMate cannot read the lexer, and the tree-sitter queries name
-the builtins one by one. Four files therefore carry a copy of monty's
-vocabulary, between `>>> generated` and `<<< generated` markers.
+Vim, Emacs and TextMate cannot read the Monty lexer, and the tree-sitter
+queries list each built-in name explicitly. Four editor files therefore store
+a copy of Monty's vocabulary between `>>> generated` and `<<< generated`
+markers.
 
 ```
 just editor-words
 ```
 
-That rewrites every marked region from the lexer, the parser, the names of the
-builtins and the table of methods. `crates/monty-cli/tests/editors.rs` holds the
-lists, and fails when a file and the language disagree. A new builtin therefore
-cannot reach the language without reaching the editors.
+This command regenerates every marked region from the lexer, the parser, the
+list of built-ins and the method table. `crates/monty-cli/tests/editors.rs`
+checks those lists and fails if an editor file falls out of sync with the
+language. That prevents a new built-in from being added without updating the
+editor files.
 
-The words that depend on their position, such as `service` and `needs`, sit
-outside the markers.
+Contextual keywords such as `service` and `needs` remain outside the generated
+markers.

@@ -4,8 +4,8 @@ summary: Images, audio and video as values with extent.
 order: 7
 ---
 
-`image`, `audio` and `video` open a file. The path resolves against the working
-directory.
+Use `image`, `audio`, and `video` to open media files. Relative paths resolve
+against the current working directory.
 
 ```monty
 let photo = image("examples/bus.jpg")
@@ -18,24 +18,29 @@ print(photo)
 
 ## What to install
 
-`monty setup` installs the models that find, read and listen. It needs `uv`, and
-each model downloads its weights the first time you use it. `describe` and `ask`
-want a model server on your machine, either Ollama or anything that speaks the
-OpenAI API. Videos and slices of sound need ffmpeg.
+Run `monty setup` (which requires `uv`) to install the local models for object
+detection, OCR, similarity scoring, and transcription. Each model downloads
+its weights the first time you run it. The `describe` and `ask` methods
+require a local model server such as Ollama or any server that supports the
+OpenAI API. Working with videos or slicing audio files requires ffmpeg.
 
-Finding uses YOLO-World, reading uses Apple's Vision framework, likeness uses
-MobileCLIP and listening uses Whisper. Ollama and llama.cpp are found on their
-usual ports. `MONTY_VLM_URL` and `MONTY_VLM` name another server and its model.
+Monty uses YOLO-World for object detection, Apple's Vision framework for OCR,
+MobileCLIP for image-text similarity, and Whisper for audio transcription. It
+automatically checks the default ports for Ollama and llama.cpp. Set
+`MONTY_VLM_URL` and `MONTY_VLM` to select a different server and model.
 
-`MONTY_FAKE=1` answers for every model with something made up, so you can try a
-program with none of this installed.
+Set `MONTY_FAKE=1` to replace all models with synthetic stub responses. This
+lets you run and test media programs without installing any models.
 
-Every answer is kept by the content that was read, so a second run asks nothing.
+Monty caches every model response keyed by the exact input content. Running
+the same query a second time returns the cached result without calling the
+model again.
 
 ## Searching a picture
 
-`find` returns regions. Every region has a box, a `label` and a `score`, and it
-prints with the name of the model that found it.
+`find` returns a list of detected regions. Each region includes a bounding
+box, a `label`, and a `score`, and prints alongside the name of the model that
+produced it.
 
 ```monty
 let photo = image("examples/bus.jpg")
@@ -44,8 +49,8 @@ for r in photo.find("bus") {
 }
 ```
 
-A region is a view into the picture, so it keeps its source coordinates and
-you can crop to it.
+Each region is a view into the original image. It keeps its coordinates in the
+source image, and you can inspect or crop directly to it.
 
 ```monty
 let photo = image("examples/bus.jpg")
@@ -67,13 +72,17 @@ for r in sure {
 
 ## Counting is uncertain
 
-`count` returns a `Dist[num]`, because a model counting is an estimate. Ask for
-the probability rather than the number when the decision matters.
+`count` returns a `Dist[num]` because object counts from a model are
+estimates rather than exact facts. When making a decision from a count, check
+a probability threshold rather than assuming a single integer is exact.
 
-A score only ranks the hits. `count` and `"bus" in photo` need the probability
-that each hit is right, so both refuse a detector that is not calibrated. YOLO,
-the one `monty setup` installs, is not. To calibrate it, label some pictures of
-your own, fit a curve from score to probability, and provide it as a layer.
+Raw detection scores only rank candidate boxes; they are not true
+probabilities. Both `count` and `"bus" in photo` require calibrated
+probabilities and therefore refuse to run with an uncalibrated detector.
+YOLO-World (installed by `monty setup`) is not calibrated out of the box. To
+use it with `count` or `in`, label a set of your own images, fit a curve
+that maps raw scores to probabilities, and wrap `Model` in a layer as shown
+below.
 
 ```monty
 # This curve is made up. Fit yours to labelled pictures.
@@ -102,8 +111,8 @@ let photo = image("examples/bus.jpg")
 print(photo.text())
 ```
 
-`describe` gives a sentence, and `~` scores how alike an image and a phrase
-are, between minus one and one.
+`describe` returns a short caption, and the `~` operator returns a similarity
+score between -1 and 1 comparing an image with a text phrase.
 
 ```monty
 let photo = image("examples/bus.jpg")
@@ -117,8 +126,9 @@ true
 
 ## Typed extraction
 
-`ask` sends a record type to the model as a schema and validates the answer
-against it. See [types](/docs/types) for what a type carries.
+`ask` sends a record type to the model as a schema and validates the response
+against that type. See [types](/docs/types) for the constraints that a type
+can express.
 
 ```monty
 type Sign = {text: str, colour: str in ["red", "green", "blue", "other"]}
@@ -127,22 +137,24 @@ let photo = image("examples/bus.jpg")
 let sign, issues = photo.ask(Sign) as Sign
 ```
 
-Binding the issues is what stops an unreadable photo from ending the run. A
-two-name `let` always takes `as`, never `as?`.
+Capturing `issues` in the second variable prevents a failed validation (for
+example, from a blurry photo) from stopping the program. A two-variable `let`
+binding always uses `as` rather than `as?`.
 
 ## Audio and video have a timeline
 
-A slice remembers its offset. `duration()` gives the length, and `start` where a
-slice starts.
+An audio slice remembers its offset in the original recording. Call
+`duration()` to get its length, and read `start` to get the timestamp where it
+begins.
 
 ```monty
 let call = audio("examples/call.m4a")
 print(call[10s:45s])
 ```
 
-`text` returns a `Transcript`. Its times count from the start of the file, so
-`find` gives durations you can slice the recording with, and `words` gives each
-word with its `start` and `end`.
+`text()` returns a `Transcript` whose timestamps are measured from the start
+of the file. You can pass the durations returned by `find` directly to slice
+the audio, or read `words` to inspect each word's `start` and `end` times.
 
 ```monty
 let call = audio("examples/call.m4a")
@@ -150,8 +162,8 @@ let words = call.text()
 print(words.find("pricing"))
 ```
 
-A video has `frames`, which gives stills at an interval. `find` on a video gives
-clips, the stretches in which the thing appears.
+On a video, `frames` extracts still images at a given interval, and `find`
+returns clips covering the time ranges in which the query appears.
 
 ```monty
 let film = video("examples/street.mp4")
@@ -162,8 +174,9 @@ for clip in film.find("bus", every: 2s) {
 
 ## Your own model
 
-Every question on this page goes through the service `Model`. A test provides
-the answers, and an instrument with a model of its own can do the same.
+Every model call on this page goes through the built-in `Model` service. You
+can replace it with a custom layer to return fixed answers in tests or to
+integrate your own model.
 
 ```monty
 layer Reader: Model {
@@ -175,13 +188,13 @@ provide Reader {
 }
 ```
 
-`MONTY_WORKER` names a command that answers for the installed models instead, for
-every program you run. `docs/rust.md` in the repository describes what it reads and
-writes.
+To swap out the installed models globally across every program that you run,
+set `MONTY_WORKER` to a custom worker command. See `docs/rust.md` in the
+repository for the protocol that the worker reads and writes.
 
 ## The exact half
 
-Everything above asks a model, so all of it is a judgement. An image also has an
-extent, and every pixel in it has a colour,
-and none of that is uncertain. [Pixels](/docs/pixels) covers `img.width`,
-`img[x, y]`, `Colour`, and comparing two renders with a stated tolerance.
+Every operation above relies on a model and therefore produces an estimate. By
+contrast, an image's dimensions and pixel colours are exact measurements with
+no uncertainty. Read [Pixels](/docs/pixels) for `img.width`, `img[x, y]`,
+`Colour`, and comparing images within a chosen tolerance.

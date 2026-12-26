@@ -2,15 +2,16 @@
 
 > Design note. Implemented, including sockets.
 
-> A stream is a lazy, single-use sequence. `for` pulls one element at a
-> time, so an unbounded source is an ordinary loop.
+> A stream is a lazy, single-use sequence. A `for` loop pulls one element at a
+> time, allowing you to process unbounded sources with an ordinary loop.
 
-Monty's values are eager. A list exists all at once, a `Dist` is a fixed
-sample vector, a notebook cell is a rerunnable unit. That is right for
-data at rest and wrong for data that arrives: a log that grows, lines
-piped into a process, files landing in a folder, frames from a camera.
-This note adds the smallest value kind that covers arrival, and draws
-the line where laziness stops.
+Most values in Monty are eager. A list exists completely in memory, a `Dist`
+holds a fixed sample vector, and a notebook cell is a rerunnable unit. Eager
+evaluation works well for data at rest, but it does not fit data that arrives
+over time: a growing log file, lines piped into a process, new files appearing
+in a directory, or frames coming from a camera. This note introduces the
+smallest value type that handles incoming data and explains where laziness
+ends.
 
 ## What is implemented
 
@@ -33,20 +34,21 @@ for path in watch("inbox/*.jpg") {          # files as they land
 for line in stdin().take(100) { }           # bound an unbounded source
 ```
 
-`Stream[T]` is a type like `T[]` and `Dist[T]`. Three builtins produce
-one, all `Stream[str]`:
+`Stream[T]` is a built-in generic type, alongside `T[]` and `Dist[T]`. Three
+builtins produce a `Stream[str]`:
 
-- `stdin()` yields each line piped to the process, and ends at EOF.
-- `tail(path)` follows a file from its current end, yielding each
-  complete line as it is written. It never ends. History is not
-  re-read; that is `read(path).lines()`, and the two compose.
-- `watch(pattern)` polls a glob and yields each path once, existing
-  files first, then new ones as they appear. It never ends.
+- `stdin()` yields each line piped into the process and stops at EOF.
+- `tail(path)` follows a file from its current end and yields each complete
+  line as it is written. It never ends. It does not re-read existing lines; for
+  that, use `read(path).lines()`. The two compose naturally.
+- `watch(pattern)` polls a glob pattern and yields each matching path once. It
+  yields existing files first and then yields new files as they appear. It
+  never ends.
 
-A stream supports exactly two things. `for` pulls elements one at a
-time, and `take(n)` returns the stream bounded to n elements. `take`
-bounds a stream from outside; `break` leaves a loop from inside, which
-is what makes a combinator like take-while expressible:
+Streams support exactly two operations: `for` pulls elements one at a time, and
+`take(n)` returns a new stream limited to at most `n` elements. While `take`
+bounds a stream from the outside, `break` exits a loop from the inside. That
+lets you write combinators such as take-while:
 
 ```monty
 fn until[T](source: Stream[T], stop: fn(T) -> bool) -> Stream[T] {
@@ -59,18 +61,20 @@ fn until[T](source: Stream[T], stop: fn(T) -> bool) -> Stream[T] {
 }
 ```
 
-Without `break` that loop would keep pulling an endless source forever
-after the last value it wanted. A monitor that should run forever simply
-loops forever, and ctrl-c is the supervisor, as it is for tail(1).
+Without `break`, that loop would keep pulling from an endless source long
+after receiving the last value that it wanted. When you genuinely want a
+monitor to run indefinitely, write an ordinary loop without `break` and stop it
+with Ctrl-C—just as you would stop `tail(1)`.
 
-Strings gained the decomposition that files need: `s.lines()` and
-`s.split(sep)` return `str[]`. `read(path).lines()` is the eager
-counterpart of `tail(path)`.
+Strings also gained the splitting methods needed for text files: `s.lines()`
+and `s.split(sep)` both return `str[]`. `read(path).lines()` is the eager
+counterpart to `tail(path)`.
 
 ## Generators
 
-A function that contains `yield` returns a `Stream`, so streams have a
-user-space constructor and stdin, tail and watch stop being special.
+Any function that contains `yield` returns a `Stream`. Generators let you
+define streams in user code instead of relying exclusively on `stdin`, `tail`,
+and `watch`:
 
 ```monty
 fn errors(lines: Stream[str]) -> Stream[str] {
@@ -86,45 +90,46 @@ for line in errors(tail("server.log")).take(10) {
 }
 ```
 
-The return type is `Stream[T]`, written or inferred from the yields. A
-generator ends by falling off its body or by a bare `return`; `return
-value` inside one is a checker error, because a stream's values arrive
-by yield. `yield` outside a function is an error. The body runs lazily:
-nothing executes until the first pull, and a `take(2)` never runs the
-body past its second yield.
+A generator's return type is `Stream[T]`, either written explicitly or inferred
+from its `yield` statements. A generator finishes when execution reaches the
+end of its body or hits a bare `return`. Writing `return value` inside a
+generator is a checker error because stream values must be produced with
+`yield`. Using `yield` outside a function is also an error. Generator bodies
+run lazily: nothing runs until the first pull, and calling `.take(2)` never
+executes the body past its second `yield`.
 
-Because monty has no `while`, a generator is as bounded as its inputs.
-It transforms and filters streams; the unbounded sources stay the three
-builtins. That is a constraint today and a feature until an unbounded
-loop earns its place.
+Because Monty has no `while` loop, a generator can run no longer than its input
+streams allow. User-defined generators transform and filter streams, while
+unbounded sources remain limited to the three builtins. That keeps unbounded
+iteration explicit until general unbounded loops justify themselves.
 
 ## Rules
 
-1. A stream SHOULD be pull-based and single-use. The consumer's loop
-   sets the pace, nothing buffers unboundedly, and a second loop over a
-   consumed stream sees nothing. The label prints in the value's
-   presentation, `<stream tail server.log>`, so a stream is visibly not
+1. A stream SHOULD be pull-based and single-use. The consumer's loop controls
+   the pace, nothing buffers indefinitely, and looping over an already-consumed
+   stream yields no elements. Streams print with their label, such as
+   `<stream tail server.log>`, making it visually obvious that a stream is not
    a list.
-2. A stream SHOULD NOT support `len`, indexing, slicing, `map`, or
-   arithmetic. Anything that needs the whole sequence at once belongs to
-   lists; a program that wants those collects with `for` first. This
-   keeps eager semantics the default and laziness the exception.
-3. A distribution SHOULD NOT be built from a stream. `count` over an
-   unbounded source has no sample vector. The boundary between arrival
-   and evidence is a `for` body that processes one bounded item at a
-   time.
-4. In a notebook, a cell holding an unbounded loop never becomes ready,
-   and blocks its dependents. That is honest, and the fix is `take` or
-   a script. The notebook is not the place for a resident monitor.
-5. Model calls inside a stream loop SHOULD go through the ordinary
-   cache, and do. A watch loop that re-runs after a crash repeats no
-   call that already succeeded; this is the let-it-crash story from
-   `docs/errors.md` applied to monitors.
+2. A stream SHOULD NOT support `len`, indexing, slicing, `map`, or arithmetic.
+   Operations that require the whole sequence belong on lists; collect the
+   stream with a `for` loop first if you need them. That keeps eager semantics
+   as the default and laziness as the exception.
+3. You SHOULD NOT build a distribution directly from a stream. Calling `count`
+   over an unbounded source has no fixed sample vector. The boundary between
+   incoming data and statistical evidence is a `for` loop body that processes
+   one bounded item at a time.
+4. In a notebook, a cell that contains an unbounded loop never finishes and
+   blocks every cell that depends on it. That behaviour is honest. Use `take`
+   in a notebook, or run a long-lived monitor as a script instead.
+5. Model calls inside a stream loop SHOULD use the standard cache, and they
+   already do. If a `watch` loop crashes and you rerun it, Monty skips every
+   model call that previously succeeded. That applies the "let it crash"
+   principle from `docs/errors.md` to long-running monitors.
 
 ## Sockets
 
-A socket is not a stream of lines, it is a conversation, so it is a value
-of its own.
+A socket is a two-way conversation rather than a one-way sequence of lines. It
+therefore has its own type (`Socket`):
 
 ```monty
 let sock = connect("127.0.0.1", 8080, timeout: 5s)
@@ -142,59 +147,60 @@ for caller in serve(8080) {
 }
 ```
 
-The design answers the questions this note once left open, and names what
-it does not answer.
+This design resolves the questions that this note originally left open and
+identifies what remains deferred:
 
-1. Framing is the caller's. `send` writes exactly its text and nothing
-   more. Reading is newline-framed through `lines()`, one honest choice
-   for v1 rather than the only one forever. Byte and length-framed
-   reads exist beside it, `read_line()`, `read(n)`, `read_all()`,
-   `read_raw(n)` and `send_raw(bytes)` share one buffer and leave
-   `send` unchanged. `docs/web.md` builds HTTP on them.
-2. Timeouts are explicit. `connect` takes `timeout:` for establishment,
-   ten seconds by default, and `lines(idle: 5s)` fails the read when the
-   far end goes silent for longer. A misbehaving far end is a failure and
-   stops the cell, per `errors.md`.
-3. A closed far end ends the stream. `lines()` yields what remains and
-   stops, the same shape as `stdin()` at EOF.
-4. `serve(port)` binds loopback only, like every server monty starts, and
-   yields one `Socket` per caller, sequentially. One conversation at a
-   time is what a single-threaded interpreter can honestly offer, and
-   concurrent connections wait for the evaluator work, as before.
-5. `connect` and `serve` are effectful calls, so a notebook cell that
-   opens a conversation runs only when asked.
+1. **Framing belongs to the caller.** `send` writes the exact text that you
+   pass and appends nothing. `lines()` performs newline-framed reading as one
+   straightforward default for v1. Byte- and length-framed operations sit
+   alongside it: `read_line()`, `read(n)`, `read_all()`, `read_raw(n)`, and
+   `send_raw(bytes)` share one underlying buffer and leave `send` unchanged.
+   `docs/web.md` builds HTTP on top of these primitives.
+2. **Timeouts are explicit.** `connect` accepts `timeout:` for establishing the
+   connection (defaulting to ten seconds). `lines(idle: 5s)` fails the read if
+   the peer sends nothing for longer than that duration. An unresponsive peer
+   is treated as a failure that stops the cell, matching `errors.md`.
+3. **Closing ends the stream.** When the remote end closes the connection,
+   `lines()` yields any remaining data and then stops, just like `stdin()` at
+   EOF.
+4. **`serve(port)` binds loopback only** and yields one `Socket` per caller
+   sequentially, matching every other server that Monty starts. Handling one
+   conversation at a time is what a single-threaded interpreter can support
+   cleanly. Concurrent connections wait for future evaluator work.
+5. **`connect` and `serve` are effectful.** A notebook cell that opens a
+   network socket runs only when you explicitly ask it to run.
 
-What still waits is concurrency, request and response protocols above the
-line level, and whether a served notebook and a served socket are the same
-thing. Those stay with the lazy-evaluator work the README names under
-LOTUS and Palimpzest.
+Three areas remain deferred: concurrency, higher-level request/response
+protocols above raw lines, and whether a served notebook and a served socket
+share the same abstraction. Those topics belong with the lazy-evaluator work
+referenced in the README under LOTUS and Palimpzest.
 
 ## Proposed next steps
 
-- `stream.map(f)` and `stream.filter(f)` as sugar; a three-line
-  generator already does both jobs.
-- `video(path, live: true)` yielding `Stream[Image]` from a camera,
-  which makes rule 3 load-bearing.
-- concurrent `serve`, after the evaluator work.
+- Add `stream.map(f)` and `stream.filter(f)` as convenience methods; a
+  three-line generator can already express either operation.
+- Support `video(path, live: true)` returning `Stream[Image]` from a camera,
+  which will test rule 3 directly.
+- Add concurrent `serve` after the evaluator work lands.
 
 ## Sources
 
 - McIlroy, Pinson and Tague,
   [UNIX Time-Sharing System: Foreword](https://archive.org/details/bstj57-6-1899)
-  (Bell System Technical Journal, 1978). Streams of lines between
-  processes, the model stdin and tail copy.
+  (Bell System Technical Journal, 1978). Introduces streams of lines piped
+  between processes, the model that `stdin` and `tail` follow.
 - Griswold and Griswold,
   [The Icon Programming Language](https://www2.cs.arizona.edu/icon/books.htm)
-  (3rd edition, 1996). Generators as lazy sequences a loop drives.
+  (3rd edition, 1996). Describes generators as lazy sequences driven by loops.
 - Hoare,
   [Communicating Sequential Processes](https://www.cs.cmu.edu/~crary/819-f09/Hoare78.pdf)
-  (Communications of the ACM, 1978). Why a conversation over a channel
-  is a different object from a sequence, the reason sockets wait.
+  (Communications of the ACM, 1978). Explains why a conversation over a
+  channel differs from a sequence, motivating a dedicated `Socket` type.
 - Czaplicki and Chong,
   [Asynchronous Functional Reactive Programming for GUIs](https://people.seas.harvard.edu/~chong/pubs/pldi13-elm.pdf)
-  (PLDI 2013). The push model this note rejects; Elm later removed
-  signals for the same reason monty avoids them.
+  (PLDI 2013). Describes the push-based model that this design rejects; Elm
+  later removed signals for similar reasons.
 - Patel et al., [LOTUS](https://arxiv.org/abs/2407.11418) (2024), and
   Liu et al., [Palimpzest](https://arxiv.org/abs/2405.14696) (2024).
-  Lazy, batched evaluation over model calls, the machinery streams
-  ultimately want to share.
+  Explore lazy, batched evaluation over model calls—machinery that streams
+  should eventually share.

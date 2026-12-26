@@ -4,19 +4,21 @@ summary: Solve a model, fit it, weigh what is left unknown, and ask what caused 
 order: 6.6
 ---
 
-A regression says how two things move together. These four packages work with a
-model of how something happens, written as an ordinary function.
+A regression model describes how variables correlate in your data. These four
+packages let you write a mechanistic model as an ordinary Monty function and
+then simulate, fit, infer, and reason about causality with it.
 
-| Package | Answers |
+| Package | Question it helps you answer |
 |---|---|
-| `solve` | What does this mechanism do? |
-| `fit` | Which parameters bring it nearest to the data? |
-| `infer` | What may the parameters be, given what was known before? |
-| `cause` | Can these data say what the effect is at all? |
+| `solve` | How does this model behave over time or across inputs? |
+| `fit` | Which parameter values best match the observed data? |
+| `infer` | Which parameter values remain plausible after combining prior knowledge with the data? |
+| `cause` | Can you estimate a causal effect from these data under your assumptions? |
 
 ## Run a mechanism
 
-`solve.ode` takes the rate of change of each part of a state.
+`solve.ode` integrates a system of differential equations from a function that
+returns the rate of change for each field in the state.
 
 ```monty
 use "solve"
@@ -38,9 +40,10 @@ print(round(run.states.map(fn(v) => v.ill).max() ?? 0), "ill at the worst")
 478 ill at the worst
 ```
 
-`until:` stops at an event, and a stiff equation gets a stiff method by itself.
-The package also has roots, least values, areas, curves through points and
-spectra.
+Pass `until:` to stop integration when an event occurs. If a system is stiff,
+`solve.ode` switches to a stiff solver automatically. The `solve` package also
+includes root finding, optimisation, numerical integration, interpolation, and
+spectral analysis.
 
 ## Fit it to data
 
@@ -62,8 +65,10 @@ print(round(rate.value ?? 0, 3), "from", round(rate.low ?? 0, 3), "to", round(ra
 0.311 from 0.294 to 0.328
 ```
 
-A fit gives no number that the data do not support. Here `a` and `b` only ever
-act together, so neither can be known.
+`fit.curve` refuses to return parameter estimates that the data cannot
+identify. In the example below, `a` and `b` only appear as the product
+`a * b`. Because changing both together can produce the exact same curve, the
+fit cannot estimate either parameter on its own.
 
 ```monty
 use "fit"
@@ -85,13 +90,15 @@ the data do not pin down a, b
 a, b can change together and leave the fit as it is
 ```
 
-`fit.compare` ranks rival mechanisms by AICc.
+Use `fit.compare` to rank competing models by AICc (the corrected Akaike
+information criterion).
 
 ## Learn from what was seen
 
-`infer.posterior` takes a prior for each parameter and a function that gives a
-distribution for each observation. The answer is a `Dist` of the whole record, so
-the parameters stay paired.
+`infer.posterior` takes a prior distribution for each parameter and a model
+function that returns a distribution for every observation. It returns a
+single `Dist` over the entire parameter record. Keeping the parameters in one
+record preserves their joint correlation across samples.
 
 ```monty
 use "infer"
@@ -114,15 +121,17 @@ if (p.slope > 0.5) @ 0.95 { print("it grows by more than half a unit a day") }
 it grows by more than half a unit a day
 ```
 
-When the chains disagree, `params` is missing, `trouble` says why, and `trusted`
-stops the program. `infer.check` compares the model's own predictions with the
-data, and `infer.compare` ranks rivals by how well they predict what they have
-not seen.
+If the sampling chains fail to converge, `found.params` is `missing`,
+`found.trouble` explains the problem, and `infer.trusted(found)` stops the
+program instead of letting you use unreliable samples. Use `infer.check` to
+compare posterior predictions against your observed data, and use
+`infer.compare` to rank competing models by out-of-sample predictive accuracy.
 
 ## Ask what caused what
 
-Draw what you believe causes what. `cause` then says which measurements an
-honest answer needs.
+Describe your causal assumptions as a directed graph. The `cause` package then
+identifies which variables you need to measure and adjust for to estimate an
+effect without bias.
 
 ```monty
 use "cause"
@@ -141,13 +150,16 @@ print(cause.frontdoor(smoking, "smoking", "cancer"))
 ["tar"]
 ```
 
-`a <-> b` stands for a common cause that nobody measured. With one between
-smoking and cancer, no adjustment is enough, but the path through tar still
-gives an answer.
+The notation `a <-> b` represents an unmeasured common cause between `a` and
+`b`. In the smoking example, that unmeasured confounder prevents direct
+backdoor adjustment, but you can still identify the causal effect through the
+mediating variable `tar` using the frontdoor criterion.
 
-`cause.effect` estimates the effect from data, and refuses when the graph says it
-cannot be had. The graph is your claim. `cause.check` tests what it implies, and
-data can refute a graph but never prove one.
+`cause.effect` estimates the causal effect from data and returns an error if
+the graph shows that the effect is not identifiable. Remember that the graph
+encodes your assumptions. You can use `cause.check` to test the conditional
+independences that the graph predicts; data can falsify a causal graph, but
+cannot prove that one is correct.
 
-[`demos/elucidation`](https://github.com/hill/monty/tree/main/demos/elucidation)
-puts the four to work on real questions.
+See [`demos/elucidation`](https://github.com/hill/monty/tree/main/demos/elucidation)
+for worked examples that combine all four packages.
