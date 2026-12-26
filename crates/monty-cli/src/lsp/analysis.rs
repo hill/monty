@@ -72,7 +72,7 @@ impl Analysis {
         };
         let mut checker = Checker::new(program.path.clone(), loader);
         let (checked, mut findings) = facts::check(&mut checker, &tree);
-        findings.extend(lint::of_cells(&program.source));
+        findings.extend(lint::of_cells(&program.source, program.path.as_deref(), checker.loader()));
         let needs = checker
             .names()
             .map(|(name, b)| (name.to_string(), b.needs.iter().map(|n| algebra::short(n).to_string()).collect()))

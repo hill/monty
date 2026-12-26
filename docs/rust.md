@@ -311,6 +311,32 @@ gives an image as a PNG or a JPEG. `Program::take_events()` says which model
 answered each question since the last call, and whether the answer was computed
 or cached.
 
+## Notebooks
+
+[Notebooks](notebook.md) has the file format and the rules. The code is in
+`crates/monty-cli/src/notebook`.
+
+| File | Holds |
+|---|---|
+| `analysis.rs` | What each cell defines and uses, the graph, and identities |
+| `book.rs` | One open notebook, with its edits, results and saves |
+| `run.rs` | The runner, which owns the engine |
+| `bundle.rs` | A value as MIME types and JSON, for an editor |
+| `html.rs` | A value as HTML, for the page and the export alike |
+| `server.rs`, `page.*` | The browser notebook |
+
+Values are not `Send`, so one thread owns the engine and takes jobs from a
+channel. Request threads share only the `Book`, which holds text and drawings.
+`Machine::show(&value)` makes the bridge. It returns a `Shown` with the value's
+text and an optional `Rich`, and neither refers to the machine.
+
+A new kind of value is shown by adding a `Rich` in
+`crates/monty-vm/src/rich.rs`, then a branch in `bundle.rs`, `html.rs` and
+`editors/vscode/renderer.js`.
+
+An interrupt ends the running cell between two instructions. A call that is
+waiting on a model or a process is told to give up.
+
 ## Types that follow the value
 
 1. A type may hold itself through `?`, a list, a map or a table, and two types

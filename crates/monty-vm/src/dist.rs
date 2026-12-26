@@ -17,7 +17,7 @@ fn err<T>(message: impl Into<String>) -> Result<T> {
     Err(Error::new(message, 0))
 }
 
-fn buffer(s: DistSamples) -> Col {
+pub(crate) fn buffer(s: DistSamples) -> Col {
     match s {
         DistSamples::Num(v) => Col::Num(v),
         DistSamples::Bool(v) => Col::Bool(v),
@@ -27,7 +27,7 @@ fn buffer(s: DistSamples) -> Col {
 }
 
 /// The product of every factor, or None when nothing weights the samples.
-fn weights(d: &Dist) -> Option<Vec<f64>> {
+pub(crate) fn weights(d: &Dist) -> Option<Vec<f64>> {
     let (first, rest) = d.factors.split_first()?;
     let mut w = first.1.to_vec();
     for (_, factor) in rest {

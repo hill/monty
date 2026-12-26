@@ -2,7 +2,7 @@
   "name": "monty-lang",
   "displayName": "monty",
   "description": "Language server and Git-first notebooks for monty",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "tomhill",
   "engines": {
     "vscode": "^1.85.0"
@@ -60,6 +60,10 @@
         "requiresMessaging": "optional",
         "mimeTypes": [
           "application/vnd.monty.distribution+json",
+          "application/vnd.monty.table+json",
+          "application/vnd.monty.chart+json",
+          "application/vnd.monty.fields+json",
+          "application/vnd.monty.items+json",
           "application/vnd.monty.colour+json",
           "application/vnd.monty.colours+json",
           "application/vnd.monty.image+json",
@@ -170,12 +174,12 @@
         },
         "monty.server.command": {
           "type": "string",
-          "default": "monty-lsp",
-          "description": "Path to the monty-lsp executable. ${workspaceFolder} is expanded."
+          "default": "monty",
+          "description": "Path to the executable that serves the language server. ${workspaceFolder} is expanded."
         },
         "monty.server.args": {
           "type": "array",
-          "default": [],
+          "default": ["lsp"],
           "description": "Arguments passed to the language server."
         }
       }

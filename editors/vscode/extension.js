@@ -28,11 +28,11 @@ function workspaceFolder(uri) {
 function resolveCommand(setting, uri) {
   const folder = vscode.workspace.getWorkspaceFolder(uri) || vscode.workspace.workspaceFolders?.[0];
   const command = config().get(setting).replace(/\$\{workspaceFolder\}/g, folder?.uri.fsPath || "");
-  // A bare default beside a checkout's venv resolves to that venv, so a
-  // cloned repo works before anything is on PATH.
-  if (folder && !command.includes(path.sep)) {
-    const venv = path.join(folder.uri.fsPath, ".venv", "bin", command);
-    if (fs.existsSync(venv)) return venv;
+  // A checkout of Monty runs the binary it built, so a cloned repo works
+  // before anything is on PATH.
+  if (folder && command === "monty") {
+    const built = path.join(folder.uri.fsPath, "target", "release", "monty");
+    if (fs.existsSync(built)) return built;
   }
   return command;
 }
@@ -52,7 +52,7 @@ class MontySerializer {
         cell.value,
         cell.kind === "markdown" ? "markdown" : "monty",
       );
-      data.metadata = { name: cell.name, preamble: cell.preamble };
+      data.metadata = { name: cell.name, preamble: cell.preamble, gap: cell.gap };
       return data;
     });
     const notebook = new vscode.NotebookData(cells);
@@ -66,6 +66,7 @@ class MontySerializer {
       value: cell.value,
       name: cell.metadata?.name || null,
       preamble: Boolean(cell.metadata?.preamble),
+      gap: cell.metadata?.gap,
     }));
     return new TextEncoder().encode(serializeCells(cells, data.metadata?.newline || "\n"));
   }
@@ -77,6 +78,7 @@ function notebookSource(notebook) {
     value: cell.document.getText(),
     name: cell.metadata?.name || null,
     preamble: Boolean(cell.metadata?.preamble),
+    gap: cell.metadata?.gap,
   }));
   return serializeCells(cells, notebook.metadata?.newline || "\n");
 }
@@ -233,7 +235,7 @@ class Kernel {
         if (event.event === "cell") this.settle(event.cell);
       });
       if (result.cells.length !== cells.length) {
-        throw new Error("the kernel split the notebook differently; a cell probably contains a `# %%` line");
+        throw new Error("a cell holds a line that starts a new one, `# %%`");
       }
       this.graph = result.cells.map((cell) => ({ definitions: cell.definitions, references: cell.references }));
       for (const index of started) this.finish(index, errorOutput("the cell did not run"), false);
@@ -306,6 +308,11 @@ class Kernel {
     }
   }
 
+  // Past the queue, since the run it stops is at the head of it.
+  interrupt() {
+    if (this.process) this.request("interrupt", {}).catch((error) => log.appendLine(error.message));
+  }
+
   restart() {
     this.dispose();
     this.order = 0;
@@ -319,7 +326,7 @@ function kernelFor(notebook, controller) {
   return kernels.get(key);
 }
 
-// Opening: a `.monty` file with cells opens as a notebook, a plain script as text.
+// Opening: a `.mt` file with cells opens as a notebook, a plain script as text.
 
 function isPlainMontyEditor(editor) {
   return editor && editor.document.languageId === "monty" && editor.document.uri.scheme === "file";
@@ -407,7 +414,7 @@ function activate(context) {
   controller.supportsExecutionOrder = true;
   controller.description = "Local monty kernel";
   controller.executeHandler = (cells, notebook) => kernelFor(notebook, controller).execute(cells);
-  controller.interruptHandler = (notebook) => kernelFor(notebook, controller).restart();
+  controller.interruptHandler = (notebook) => kernelFor(notebook, controller).interrupt();
 
   const messaging = vscode.notebooks.createRendererMessaging(RENDERER_ID);
 

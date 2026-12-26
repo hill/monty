@@ -78,8 +78,8 @@ fn given(v: &Value) -> Option<&Value> {
 
 /// A chosen presentation of a value, still a value.
 pub struct View {
-    kind: &'static str,
-    value: Value,
+    pub(crate) kind: &'static str,
+    pub(crate) value: Value,
 }
 
 impl Object for View {
@@ -305,8 +305,9 @@ static BUILTINS: &[Builtin] = &[
     }),
     Builtin::new("boxplot", "d", |_, a| view("boxplot", &a[0])),
     Builtin::new("density", "d", |_, a| view("density", &a[0])),
-    // Outside a notebook nobody can move a slider, so it is its value.
-    Builtin::new("slider", "minimum maximum value? step? label?", |_, a| {
+    // Outside a notebook nobody can move a slider, so it is its value. A
+    // notebook passes the name the slider is bound to.
+    Builtin::new("slider", "minimum maximum value? step? label? binding?", |m, a| {
         let (low, high) = (a[0].as_num()?, a[1].as_num()?);
         let value = given(&a[2]).map_or(Ok(low), Value::as_num)?;
         if high < low {
@@ -318,6 +319,19 @@ static BUILTINS: &[Builtin] = &[
         if given(&a[3]).map(Value::as_num).transpose()?.is_some_and(|s| s <= 0.0) {
             return err("slider step must be positive");
         }
+        let Some(binding) = given(&a[5]) else { return Ok(Value::Num(value)) };
+        let binding = binding.as_str()?.to_string();
+        let default = value;
+        let value = m.moved.get(&binding).map_or(default, |v| v.clamp(low, high));
+        m.sliders.push(crate::Slider {
+            binding,
+            minimum: low,
+            maximum: high,
+            value,
+            default,
+            step: given(&a[3]).map(Value::as_num).transpose()?,
+            label: given(&a[4]).map(|l| l.as_str().map(str::to_string)).transpose()?,
+        });
         Ok(Value::Num(value))
     }),
     Builtin::new("seed", "n", |m, a| {

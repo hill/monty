@@ -4,6 +4,7 @@ use super::timed::{Timed, Transcript, What};
 use super::{Image, Seen};
 use crate::{Result, Value};
 use std::path::PathBuf;
+use std::rc::Rc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -128,4 +129,11 @@ pub fn media(v: &Value) -> Option<Media> {
 /// when the value is not an image.
 pub fn encoded(v: &Value) -> Result<Option<Encoded>> {
     v.downcast::<Image>().ok().map(Image::encoded).transpose()
+}
+
+/// The whole picture that every one of these regions is of.
+pub(crate) fn pictured(regions: &[Value]) -> Option<Value> {
+    let first = regions.first()?.downcast::<Image>().ok()?;
+    let same = |v: &Value| v.downcast::<Image>().is_ok_and(|i| Rc::ptr_eq(&i.of, &first.of));
+    regions.iter().all(same).then(|| Value::object(Image { of: first.of.clone(), area: None, seen: None }))
 }

@@ -54,6 +54,20 @@ const STYLE = `
 .monty-colour .swatch { width: 22px; height: 22px; border-radius: 4px; border: 1px solid var(--vscode-notebook-cellBorderColor, var(--vscode-editorWidget-border)); }
 .monty-colours { display: flex; height: 32px; border-radius: 4px; overflow: hidden; border: 1px solid var(--vscode-notebook-cellBorderColor, var(--vscode-editorWidget-border)); }
 .monty-colours .swatch { flex: 1; min-width: 2px; }
+.monty-table { max-height: 420px; overflow: auto; }
+.monty-table table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.monty-table th, .monty-table td { padding: 3px 18px 3px 0; text-align: left; vertical-align: top; }
+.monty-table th { position: sticky; top: 0; font-weight: 600; white-space: nowrap; background: var(--vscode-notebook-outputContainerBackgroundColor, var(--vscode-editor-background)); }
+.monty-table tr + tr td { border-top: 1px solid var(--vscode-notebook-cellBorderColor, var(--vscode-editorWidget-border)); }
+.monty-table .n { text-align: right; white-space: nowrap; }
+.monty-table .gone { font-style: italic; color: var(--vscode-descriptionForeground); }
+.monty-chart svg { display: block; width: 100%; max-width: 720px; height: auto; }
+.monty-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 18px; margin: 0; }
+.monty-fields dt { color: var(--vscode-descriptionForeground); }
+.monty-fields dd { margin: 0; min-width: 0; }
+.monty-fields .wide { grid-column: 1 / 3; } .monty-fields dt.wide { margin-top: 6px; }
+.monty-fields pre { margin: 0; white-space: pre-wrap; max-height: 160px; overflow: auto; }
+.monty-items { display: grid; gap: 12px; }
 .monty-provenance { display: flex; flex-wrap: wrap; gap: 4px; }
 .monty-provenance span { padding: 1px 7px; border: 1px solid var(--vscode-notebook-cellBorderColor, var(--vscode-editorWidget-border)); border-radius: 99px; font-size: 10px; color: var(--vscode-descriptionForeground); }
 .monty-provenance span.computed { border-color: ${ACCENT}; }
@@ -76,6 +90,7 @@ function el(tag, attrs = {}, children = []) {
 
 const precision = (value) => Number(value).toPrecision(4);
 const short = (value) => Number(Number(value).toPrecision(3)).toString();
+export const sure = (claim) => claim.confidence != null ? percent(claim.confidence, 0) : claim.score != null ? `score ${claim.score.toFixed(2)}` : "";
 const percent = (value, digits = 1) => `${(value * 100).toFixed(digits)}%`;
 
 function histogram(rows) {
@@ -132,7 +147,9 @@ function distribution(view) {
   const preferred = modes.includes(view.preferred) ? view.preferred : "histogram";
   const titles = { histogram: "Histogram", boxplot: "Box plot", density: "Density" };
   const section = el("section", { class: "monty monty-distribution" });
-  section.append(el("header", {}, [view.label || "Distribution", view.via ? el("small", { class: "muted" }, `via ${view.via}`) : null]));
+  if (view.label || view.via) {
+    section.append(el("header", {}, [view.label, view.via ? el("small", { class: "muted" }, `via ${view.via}`) : null]));
+  }
   if (view.summary) {
     const s = view.summary;
     const stat = (name, value) => el("span", {}, [el("span", { class: "muted" }, `${name} `), el("b", { class: "mono" }, value)]);
@@ -187,7 +204,7 @@ function imageView(view) {
       context.strokeStyle = colour;
       context.fillStyle = colour;
       context.strokeRect(x1 * sx, y1 * sy, (x2 - x1) * sx, (y2 - y1) * sy);
-      const label = `${region.label || "region"}${region.confidence == null ? "" : ` ${percent(region.confidence, 0)}`}`;
+      const label = `${region.label || "region"} ${sure(region)}`;
       context.fillText(label, x1 * sx + 3, Math.max(12, y1 * sy - 4));
     }
   };
@@ -195,7 +212,7 @@ function imageView(view) {
   if (image.complete && image.naturalWidth) draw();
   new ResizeObserver(draw).observe(image);
   const list = regions.length
-    ? el("ul", {}, regions.map((region) => el("li", {}, [el("b", {}, region.label || "region"), region.confidence == null ? "" : ` ${percent(region.confidence)}`])))
+    ? el("ul", {}, regions.map((region) => el("li", {}, [el("b", {}, region.label || "region"), ` ${sure(region)}`])))
     : null;
   return el("section", { class: "monty monty-image" }, [el("div", { class: "frame" }, [image, canvas]), list]);
 }
@@ -210,7 +227,7 @@ function videoView(view) {
   boundPlayback(video, view);
   const clips = (view.clips || []).map((clip) => el("button", {
     onclick: () => { video.currentTime = clip.start; video.play(); },
-  }, [`${clip.label} ${clip.start.toFixed(1)}s to ${clip.end.toFixed(1)}s `, el("b", {}, percent(clip.confidence, 0))]));
+  }, [`${clip.label} ${clip.start.toFixed(1)}s to ${clip.end.toFixed(1)}s `, el("b", {}, sure(clip))]));
   return el("section", { class: "monty monty-media" }, [video, clips.length ? el("div", { class: "clips" }, clips) : null]);
 }
 
@@ -283,6 +300,66 @@ function coloursView(view) {
   })));
 }
 
+function tableView(view) {
+  const numeric = view.columns.map((column) => (column.numeric ? "n" : null));
+  const cell = (value, i) => value == null
+    ? el("td", { class: `gone ${numeric[i] || ""}` }, "missing")
+    : el("td", { class: numeric[i] || "" }, value);
+  const table = el("table", {}, [
+    el("thead", {}, el("tr", {}, view.columns.map((column, i) => el("th", { class: numeric[i] || "" }, column.name)))),
+    el("tbody", {}, view.rows.map((row) => el("tr", {}, row.map(cell)))),
+  ]);
+  const count = view.total > view.rows.length ? `${view.rows.length} of ${view.total} rows` : view.total > 10 ? `${view.total} rows` : null;
+  return el("section", { class: "monty" }, [el("div", { class: "monty-table" }, table), count && el("small", { class: "muted" }, count)]);
+}
+
+// A chart carries both palettes and picks by the system's theme. The editor
+// has a theme of its own. Each chart also needs class names of its own, since
+// a heatmap's colours mean something else in the next.
+let charts = 0;
+export function themed(svg, dark) {
+  const [, head, style, body] = svg.match(/^([^]*?)<style>([^]*?)<\/style>([^]*)$/) || [null, svg, "", ""];
+  const [light, night = ""] = style.split("@media (prefers-color-scheme: dark){");
+  const own = `mp${++charts}-`;
+  const rules = `${light}${dark ? night.replace(/\}$/, "") : ""}.mp-bg{fill:none}`;
+  return `${head}<style>${rules.replaceAll(".mp-", `.${own}`)}</style>${body.replaceAll('class="mp-', `class="${own}`)}`;
+}
+
+const isDark = () => /vscode-dark|vscode-high-contrast(?!-light)/.test(document.body.className);
+
+function chartView(view) {
+  const box = el("div", { class: "monty monty-chart" });
+  const draw = () => {
+    const parsed = new DOMParser().parseFromString(themed(view.svg, isDark()), "image/svg+xml");
+    box.replaceChildren(document.importNode(parsed.documentElement, true));
+  };
+  draw();
+  const watcher = new MutationObserver(() => (box.isConnected ? draw() : watcher.disconnect()));
+  watcher.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  return box;
+}
+
+// One value inside a record or a list.
+function part(data, context) {
+  const rich = Object.keys(data).find((mime) => mime !== "text/plain");
+  return rich ? render(rich, data[rich], context) : el("pre", { class: "mono" }, data["text/plain"]);
+}
+
+function fieldsView(view, context) {
+  return el("dl", { class: "monty monty-fields" }, view.fields.flatMap(({ name, data }) => {
+    const wide = Object.keys(data).length > 1 || data["text/plain"].includes("\n") ? "wide" : "";
+    return [el("dt", { class: wide }, name), el("dd", { class: wide }, part(data, context))];
+  }));
+}
+
+function itemsView(view, context) {
+  const more = view.total - view.items.length;
+  return el("div", { class: "monty monty-items" }, [
+    ...view.items.map(({ data }) => part(data, context)),
+    more > 0 ? el("small", { class: "muted" }, `${more} more`) : null,
+  ]);
+}
+
 function provenanceView(view) {
   return el("div", { class: "monty monty-provenance" }, view.operations.map((operation) => el("span", {
     class: operation.status,
@@ -293,6 +370,10 @@ function provenanceView(view) {
 function render(mime, view, context) {
   switch (mime) {
     case "application/vnd.monty.distribution+json": return distribution(view);
+    case "application/vnd.monty.table+json": return tableView(view);
+    case "application/vnd.monty.chart+json": return chartView(view);
+    case "application/vnd.monty.fields+json": return fieldsView(view, context);
+    case "application/vnd.monty.items+json": return itemsView(view, context);
     case "application/vnd.monty.image+json": return imageView(view);
     case "application/vnd.monty.video+json": return videoView(view);
     case "application/vnd.monty.audio+json": return audioView(view);

@@ -131,13 +131,6 @@ fn a_command_with_the_wrong_arguments_prints_its_usage() {
 }
 
 #[test]
-fn a_command_of_the_hosted_toolchain_says_so() {
-    for name in ["notebook", "export", "kernel"] {
-        run(&[name]).fails_with(2, &format!("error: monty {name} is not part of this build"));
-    }
-}
-
-#[test]
 fn help_lists_the_commands() {
     let help = run(&["--help"]);
     assert_eq!(help.code, Some(0));
@@ -338,9 +331,9 @@ fn a_hole_lists_what_fits() {
 fn lint_holds_a_notebook_to_one_owner_a_name() {
     let p = Project::new(&[("a.mt", "# %% one\nlet x = 1\n# %% one\nx = 2\nlet y = 1\n# %%\nlet y = 2\n")]);
     let ran = p.run(&["lint"]);
-    ran.fails_with(1, "a.mt: error: duplicate cell name 'one'");
-    ran.fails_with(1, "a.mt: error: cell 1 mutates 'x' from cell 0; define a new value with let instead");
-    ran.fails_with(1, "a.mt: error: name 'y' is defined by both cell 1 and cell 2");
+    ran.fails_with(1, "a.mt:3: error: duplicate cell name 'one'");
+    ran.fails_with(1, "a.mt:4: error: cell 1 mutates 'x' from cell 0; define a new value with let instead");
+    ran.fails_with(1, "a.mt:7: error: name 'y' is defined by both cell 1 and cell 2");
 }
 
 // ── doc, expand and needs ──────────────────────────────────────────────

@@ -6,6 +6,7 @@ mod facts;
 mod fmt;
 mod guide;
 mod interrupt;
+mod kernel;
 mod lineedit;
 mod lint;
 mod lsp;
@@ -13,6 +14,7 @@ mod mcp;
 mod mentat;
 mod nearest;
 mod new;
+mod notebook;
 mod out;
 mod program;
 mod project;
@@ -36,7 +38,7 @@ struct Command {
     takes: (usize, usize),
     /// Flags it understands, of which `run` hears the ones it was given.
     flags: &'static [&'static str],
-    /// Flags that a number follows.
+    /// Flags that a value follows.
     options: &'static [&'static str],
     run: fn(&[String], &Given) -> i32,
 }
@@ -48,6 +50,9 @@ struct Given {
     seed: Option<u64>,
     /// Zero is no limit.
     timeout: Option<Duration>,
+    /// Zero is any that is free.
+    port: u16,
+    output: Option<String>,
 }
 
 impl Given {
@@ -58,6 +63,8 @@ impl Given {
     fn set(&mut self, option: &str, value: &str) -> Option<()> {
         match option {
             "--seed" => self.seed = Some(value.parse().ok()?),
+            "--port" => self.port = value.parse().ok()?,
+            "-o" => self.output = Some(value.to_string()),
             _ => self.timeout = Some(Duration::try_from_secs_f64(value.parse().ok()?).ok()?),
         }
         Some(())
@@ -100,6 +107,24 @@ const COMMANDS: &[Command] = &[
         flags: &[],
         options: &["--seed"],
         run: |args, given| program::file(&args[0], &args[1..], given.seed),
+    },
+    Command {
+        name: "notebook",
+        syntax: "[--no-browser] [--port N] <file.mt>",
+        summary: "open a file's cells in the browser",
+        takes: (1, 1),
+        flags: &["--no-browser"],
+        options: &["--port"],
+        run: |args, given| notebook::serve(&args[0], given.port, !given.any()),
+    },
+    Command {
+        name: "export",
+        syntax: "[-o page.html] <file.mt>",
+        summary: "run a notebook and write it as one HTML page",
+        takes: (1, 1),
+        flags: &[],
+        options: &["-o"],
+        run: |args, given| notebook::export::run(&args[0], given.output.as_deref()),
     },
     Command {
         name: "fmt",
@@ -174,6 +199,15 @@ const COMMANDS: &[Command] = &[
         run: |_, _| program::stdin(),
     },
     Command {
+        name: "kernel",
+        syntax: "<file.mt>",
+        summary: "run a notebook for an editor, JSON lines over stdio",
+        takes: (1, 1),
+        flags: &[],
+        options: &[],
+        run: |args, _| kernel::serve(&args[0]),
+    },
+    Command {
         name: "lsp",
         syntax: "",
         summary: "language server for editors, over stdio",
@@ -238,10 +272,6 @@ const COMMANDS: &[Command] = &[
     },
 ];
 
-/// Commands of the hosted toolchain. Naming one says so, since the word would
-/// otherwise be looked up as a file.
-const ELSEWHERE: &[&str] = &["notebook", "export", "kernel"];
-
 fn help() {
     let title = |c: &Command| format!("{} {}", c.name, c.syntax).trim().to_string();
     // A long one has the summary under it, so the rest stay close to theirs.
@@ -262,10 +292,6 @@ fn dispatch(args: &[String]) -> i32 {
         return 0;
     }
     let Some(command) = COMMANDS.iter().find(|c| c.name == name) else {
-        if ELSEWHERE.contains(&name.as_str()) {
-            complain!("error: monty {name} is not part of this build");
-            return 2;
-        }
         return program::file(name, rest, None);
     };
     // Only the flag a command declares reads as one, so `monty -e "-1 + 2"`
