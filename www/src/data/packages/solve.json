@@ -1,0 +1,277 @@
+{
+  "name": "solve",
+  "path": "crates/monty-std/packages/solve.mt",
+  "summary": "The numerical work a mechanism needs: differential equations, roots, least values, areas, curves through points, and frequencies.",
+  "description": "A state or an unknown is a number, a list of numbers, or a record of either. Units are checked wherever a number is taken or given. The one link that is not is between a state and its slope, which are two types with the same field names. A solution, a root or an area that did not settle stops the program. A search for a least value says whether it settled.",
+  "example": "use \"solve\"\ntype Pot = {temp: num[K]}\nfn cooling(t: num[s], pot: Pot) -> {temp: num[K/s]} => {temp: 0.01 as num[1/s] * (293K - pot.temp)}\nlet path = solve.ode(cooling, {temp: 373K} as Pot, at: [0s, 60s, 120s])\npath.last.temp",
+  "files": [
+    "solve.mt"
+  ],
+  "entries": [
+    {
+      "name": "Steps",
+      "kind": "native type",
+      "signature": "native type Steps",
+      "doc": "The steps a solution was built from.",
+      "doctests": [],
+      "file": "solve.mt",
+      "line": 21
+    },
+    {
+      "name": "Path",
+      "kind": "type",
+      "signature": "type Path[T, Y] = {at: num[T][], states: Y[], end: num[T], last: Y, stopped: bool, stiff: bool, steps: num, _run: Steps}",
+      "doc": "A solution of a differential equation. [end] is how far it went, which is\nshort of the last time when `until` came true and [stopped] it, and [last] is\nthe state there. [stiff] says that the equations needed the stiff method.",
+      "doctests": [],
+      "file": "solve.mt",
+      "line": 26
+    },
+    {
+      "name": "Method",
+      "kind": "type",
+      "signature": "type Method = \"auto\" or \"explicit\" or \"stiff\"",
+      "doc": null,
+      "doctests": [],
+      "file": "solve.mt",
+      "line": 37
+    },
+    {
+      "name": "ode",
+      "kind": "native fn",
+      "signature": "fn ode[T, Y, D](slope: fn(num[T], Y) -> D, from: Y, at: num[T][], until: (fn(num[T], Y) -> bool)? = missing, method: Method = \"auto\", rtol: num = 0.000001, atol: num = 0.000000001, most: num = 100000) -> Path[T, Y]",
+      "doc": "Follows a differential equation from the state it has at the first of the\ntimes in [at]. [slope] is given a time and a state, and gives a record with\nthe same names holding how fast each part changes.\n\nThe \"explicit\" method is Dormand and Prince's of order 5, and the \"stiff\" one\nis Radau IIA of order 5. \"auto\" starts with the first and changes to the\nsecond when the equations need it. Steps are chosen so that each adds an\nerror below [rtol] times the state plus [atol].\n\nIt stops early at the moment [until] first holds.",
+      "doctests": [],
+      "file": "solve.mt",
+      "line": 49
+    },
+    {
+      "name": "state_at",
+      "kind": "native fn",
+      "signature": "fn state_at[T, Y](path: Path[T, Y], t: num[T]) -> Y",
+      "doc": "The state at any moment the solution covers, between the listed times or on\nthem.",
+      "doctests": [],
+      "file": "solve.mt",
+      "line": 53
+    },
+    {
+      "name": "root",
+      "kind": "native fn",
+      "signature": "fn root[X, Y](f: fn(num[X]) -> num[Y], low: num[X], high: num[X]) -> num[X]",
+      "doc": "Where a function crosses zero between two ends at which it has opposite\nsigns, by Brent's method.",
+      "doctests": [],
+      "file": "solve.mt",
+      "line": 57
+    },
+    {
+      "name": "roots",
+      "kind": "native fn",
+      "signature": "fn roots[P, R](f: fn(P) -> R, start: P) -> P",
+      "doc": "The unknowns that make every number [f] gives zero, by Newton's method from\na start. It wants as many equations as unknowns.",
+      "doctests": [],
+      "file": "solve.mt",
+      "line": 61
+    },
+    {
+      "name": "Least",
+      "kind": "type",
+      "signature": "type Least[P] = {at: P, value: num, converged: bool, rounds: num, trouble: str}",
+      "doc": "The end of a search. [trouble] says why when it did not converge, and [at] is\nthen only the best point it reached.",
+      "doctests": [],
+      "file": "solve.mt",
+      "line": 65
+    },
+    {
+      "name": "Search",
+      "kind": "type",
+      "signature": "type Search = \"slopes\" or \"simplex\"",
+      "doc": null,
+      "doctests": [],
+      "file": "solve.mt",
+      "line": 73
+    },
+    {
+      "name": "minimise",
+      "kind": "native fn",
+      "signature": "fn minimise[P, L, H](cost: fn(P) -> num, start: P, low: L? = missing, high: H? = missing, by: Search = \"slopes\", most: num = 5000) -> Least[P]",
+      "doc": "The parameters at which a cost is least near a start. [low] and [high] bound\nthem, as records that may leave parameters out or as one number for all.\n\n\"slopes\" follows the gradient, which Monty works out from the function\nitself. \"simplex\" needs none, so it suits a cost that is noisy or has corners.",
+      "doctests": [],
+      "file": "solve.mt",
+      "line": 80
+    },
+    {
+      "name": "gradient",
+      "kind": "native fn",
+      "signature": "fn gradient[P](f: fn(P) -> num, at: P) -> Map[str, num]",
+      "doc": "How fast a function changes along each of its parameters, by name. A number\nin a list is called `z[3]`. The slopes are exact to rounding where Monty can\nfollow the function's arithmetic, and central differences where it cannot, as\nwhen the function prints or keeps a count.",
+      "doctests": [],
+      "file": "solve.mt",
+      "line": 86
+    },
+    {
+      "name": "lowest",
+      "kind": "native fn",
+      "signature": "fn lowest[X, Y](f: fn(num[X]) -> num[Y], low: num[X], high: num[X]) -> num[X]",
+      "doc": "Where between two ends a function is least, by Brent's method. It finds one\ndip, so a function with several needs narrower ends.",
+      "doctests": [],
+      "file": "solve.mt",
+      "line": 90
+    },
+    {
+      "name": "integral",
+      "kind": "fn",
+      "signature": "fn integral[X, Y](f: fn(num[X]) -> num[Y], low: num[X], high: num[X], rtol: num = 0.0000000001, atol: num = 0) -> num[X*Y]",
+      "doc": "The area under a function between two ends, by adaptive Gauss and Kronrod\nrules. An end may be infinite.",
+      "doctests": [],
+      "file": "solve.mt",
+      "line": 96
+    },
+    {
+      "name": "Cubics",
+      "kind": "native type",
+      "signature": "native type Cubics",
+      "doc": "The cubics that join the points of a curve.",
+      "doctests": [],
+      "file": "solve.mt",
+      "line": 101
+    },
+    {
+      "name": "Curve",
+      "kind": "type",
+      "signature": "type Curve[X, Y] = {x: num[X][], y: num[Y][], _cubics: Cubics}",
+      "doc": "A curve through points.",
+      "doctests": [],
+      "file": "solve.mt",
+      "line": 104
+    },
+    {
+      "name": "Shape",
+      "kind": "type",
+      "signature": "type Shape = str in [\"smooth\", \"natural\", \"monotone\", \"straight\"]",
+      "doc": null,
+      "doctests": [],
+      "file": "solve.mt",
+      "line": 110
+    },
+    {
+      "name": "curve",
+      "kind": "native fn",
+      "signature": "fn curve[X, Y](x: num[X][], y: num[Y][], shape: Shape = \"smooth\") -> Curve[X, Y]",
+      "doc": "A curve through points that go up along x. \"smooth\" is the cubic spline whose\nend pieces run on past their first knot, \"natural\" the one with no bend at the\nends, \"monotone\" never overshoots the points, and \"straight\" joins them with\nlines.",
+      "doctests": [],
+      "file": "solve.mt",
+      "line": 116
+    },
+    {
+      "name": "at",
+      "kind": "native fn",
+      "signature": "fn at[X, Y](c: Curve[X, Y], x: num[X]) -> num[Y]",
+      "doc": "The height of a curve. Outside its points it has none, and stops the program.",
+      "doctests": [],
+      "file": "solve.mt",
+      "line": 119
+    },
+    {
+      "name": "slope",
+      "kind": "native fn",
+      "signature": "fn slope[X, Y](c: Curve[X, Y], x: num[X]) -> num[Y/X]",
+      "doc": "The slope of a curve.",
+      "doctests": [],
+      "file": "solve.mt",
+      "line": 122
+    },
+    {
+      "name": "area",
+      "kind": "native fn",
+      "signature": "fn area[X, Y](c: Curve[X, Y], from: num[X], to: num[X]) -> num[X*Y]",
+      "doc": "The area under a curve.",
+      "doctests": [],
+      "file": "solve.mt",
+      "line": 125
+    },
+    {
+      "name": "Waves",
+      "kind": "type",
+      "signature": "type Waves = {re: num[], im: num[]}",
+      "doc": "Complex numbers as their real and imaginary parts.",
+      "doctests": [],
+      "file": "solve.mt",
+      "line": 128
+    },
+    {
+      "name": "fft",
+      "kind": "native fn",
+      "signature": "fn fft(xs: num[]) -> Waves",
+      "doc": "The discrete Fourier transform, of any length.",
+      "doctests": [],
+      "file": "solve.mt",
+      "line": 134
+    },
+    {
+      "name": "ifft",
+      "kind": "native fn",
+      "signature": "fn ifft(waves: Waves) -> Waves",
+      "doc": "The inverse of [fft], still complex.",
+      "doctests": [],
+      "file": "solve.mt",
+      "line": 137
+    },
+    {
+      "name": "Spectrum",
+      "kind": "type",
+      "signature": "type Spectrum = {at: num[], power: num[]}",
+      "doc": "How strongly each frequency is present.",
+      "doctests": [],
+      "file": "solve.mt",
+      "line": 140
+    },
+    {
+      "name": "power",
+      "kind": "fn",
+      "signature": "fn power(xs: num[], rate: num, window: num = 256) -> Spectrum",
+      "doc": "The power density of a signal sampled [rate] times a second, or in whatever\nelse the frequencies are to come out in. It averages Hann windows that\noverlap by half, as Welch did, so a longer [window] tells closer frequencies\napart and a shorter one gives a steadier answer.",
+      "doctests": [],
+      "file": "solve.mt",
+      "line": 151
+    },
+    {
+      "name": "strongest",
+      "kind": "fn",
+      "signature": "fn strongest(s: Spectrum) -> num",
+      "doc": "The frequency with the most power.",
+      "doctests": [],
+      "file": "solve.mt",
+      "line": 154
+    },
+    {
+      "name": "low_pass",
+      "kind": "fn",
+      "signature": "fn low_pass(xs: num[], cut: num, rate: num, order: num = 4) -> num[]",
+      "doc": "Keeps what is slower than [cut], with a Butterworth filter run both ways so\nthat nothing moves in time.",
+      "doctests": [],
+      "file": "solve.mt",
+      "line": 168
+    },
+    {
+      "name": "high_pass",
+      "kind": "fn",
+      "signature": "fn high_pass(xs: num[], cut: num, rate: num, order: num = 4) -> num[]",
+      "doc": "Keeps what is faster than [cut].",
+      "doctests": [],
+      "file": "solve.mt",
+      "line": 171
+    },
+    {
+      "name": "band_pass",
+      "kind": "fn",
+      "signature": "fn band_pass(xs: num[], low: num, high: num, rate: num, order: num = 4) -> num[]",
+      "doc": "Keeps what lies between two frequencies.",
+      "doctests": [],
+      "file": "solve.mt",
+      "line": 174
+    }
+  ],
+  "uses": [
+    "math"
+  ],
+  "native": true
+}

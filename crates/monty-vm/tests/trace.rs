@@ -104,5 +104,5 @@ exact near rough within 1e-6 and exact != 0 and n[0] > 1"
 
 #[test]
 fn averages_and_totals_are_recorded() {
-    assert_eq!(slopes("return mean([p.x, p.y, 1]) * 3 + [p.x, p.y].mean() + sum([p.y, 2])"), "(1.5, 2.5, 0, false)");
+    assert_eq!(slopes("return mean([p.x, p.y, 1]) * 3 + [p.x, p.y].mean() + [p.y, 2].sum()"), "(1.5, 2.5, 0, false)");
 }

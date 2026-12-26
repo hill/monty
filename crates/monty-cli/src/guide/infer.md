@@ -5,7 +5,11 @@
 ```monty
 use "infer"
 
-type Trend = {start: num, slope: num, noise: num}
+type Trend = {
+  start: num,
+  slope: num,
+  noise: num,
+}
 
 let day = [1, 2, 3, 4, 5, 6]
 let height = [2.1, 2.9, 4.2, 4.8, 6.1, 6.9]
@@ -43,7 +47,10 @@ test "predictions" {
 `loo` says how well a model predicts what it has not seen, and `compare` ranks rivals with the error of the difference.
 
 ```monty
-type Flat = {level: num, noise: num}
+type Flat = {
+  level: num,
+  noise: num,
+}
 
 test "is there a trend at all" {
   let still: Dist[Flat] = {level: gauss(0, 10), noise: infer.half_normal(2)}

@@ -117,13 +117,67 @@
       "line": 49
     },
     {
+      "name": "sinh",
+      "kind": "native fn",
+      "signature": "fn sinh[X: numeric](x: X) -> X",
+      "doc": "The hyperbolic sine.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 52
+    },
+    {
+      "name": "cosh",
+      "kind": "native fn",
+      "signature": "fn cosh[X: numeric](x: X) -> X",
+      "doc": "The hyperbolic cosine.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 55
+    },
+    {
+      "name": "tanh",
+      "kind": "native fn",
+      "signature": "fn tanh[X: numeric](x: X) -> X",
+      "doc": "The hyperbolic tangent, between -1 and 1.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 58
+    },
+    {
+      "name": "asinh",
+      "kind": "native fn",
+      "signature": "fn asinh[X: numeric](x: X) -> X",
+      "doc": "The x whose [sinh] is this.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 61
+    },
+    {
+      "name": "acosh",
+      "kind": "native fn",
+      "signature": "fn acosh[X: numeric](x: X) -> X",
+      "doc": "The x of 0 or more whose [cosh] is this, for a value of 1 or more.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 64
+    },
+    {
+      "name": "atanh",
+      "kind": "native fn",
+      "signature": "fn atanh[X: numeric](x: X) -> X",
+      "doc": "The x whose [tanh] is this, for a value between -1 and 1.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 67
+    },
+    {
       "name": "gamma",
       "kind": "native fn",
       "signature": "fn gamma[X: numeric](x: X) -> X",
       "doc": "The gamma function, which is `factorial(x - 1)` at a whole x. Zero and the\nnegative whole numbers stop the program.",
       "doctests": [],
       "file": "math.mt",
-      "line": 53
+      "line": 71
     },
     {
       "name": "lgamma",
@@ -132,7 +186,7 @@
       "doc": "The natural logarithm of the absolute value of [gamma], for an x whose\ngamma is too large for a number.",
       "doctests": [],
       "file": "math.mt",
-      "line": 57
+      "line": 75
     },
     {
       "name": "digamma",
@@ -141,7 +195,7 @@
       "doc": "The slope of [lgamma] at an x above 0.",
       "doctests": [],
       "file": "math.mt",
-      "line": 60
+      "line": 78
     },
     {
       "name": "beta",
@@ -150,7 +204,7 @@
       "doc": "The beta function of two values above 0.",
       "doctests": [],
       "file": "math.mt",
-      "line": 63
+      "line": 81
     },
     {
       "name": "erf",
@@ -159,7 +213,7 @@
       "doc": "The error function.",
       "doctests": [],
       "file": "math.mt",
-      "line": 66
+      "line": 84
     },
     {
       "name": "erfc",
@@ -168,7 +222,7 @@
       "doc": "1 less [erf], accurate where erf is close to 1.",
       "doctests": [],
       "file": "math.mt",
-      "line": 69
+      "line": 87
     },
     {
       "name": "erfinv",
@@ -177,7 +231,7 @@
       "doc": "The x whose [erf] is this, for a value between -1 and 1.",
       "doctests": [],
       "file": "math.mt",
-      "line": 72
+      "line": 90
     },
     {
       "name": "comb",
@@ -186,7 +240,7 @@
       "doc": "How many ways to choose k things from n, ignoring order. Exact up to 2^53.",
       "doctests": [],
       "file": "math.mt",
-      "line": 75
+      "line": 93
     },
     {
       "name": "factorial",
@@ -195,7 +249,7 @@
       "doc": "The product of the whole numbers from 1 to n. Above 170 the answer is too\nlarge for a number, and [lgamma] holds its logarithm.",
       "doctests": [],
       "file": "math.mt",
-      "line": 79
+      "line": 97
     },
     {
       "name": "pi",
@@ -204,7 +258,7 @@
       "doc": "The ratio of a circle's circumference to its diameter.",
       "doctests": [],
       "file": "math.mt",
-      "line": 82
+      "line": 100
     },
     {
       "name": "tau",
@@ -213,7 +267,7 @@
       "doc": "A full turn in radians, which is 2 * pi.",
       "doctests": [],
       "file": "math.mt",
-      "line": 85
+      "line": 103
     },
     {
       "name": "e",
@@ -222,7 +276,16 @@
       "doc": "The base of the natural logarithm.",
       "doctests": [],
       "file": "math.mt",
-      "line": 88
+      "line": 106
+    },
+    {
+      "name": "inf",
+      "kind": "let",
+      "signature": "let inf: num",
+      "doc": "More than any number, for a range with no end or a least value so far.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 109
     },
     {
       "name": "cbrt",
@@ -231,7 +294,7 @@
       "doc": "The cube root, defined for a negative x as well, since a real cube has\na real root.",
       "doctests": [],
       "file": "math.mt",
-      "line": 92
+      "line": 113
     },
     {
       "name": "log2",
@@ -240,7 +303,7 @@
       "doc": "The base 2 logarithm.",
       "doctests": [],
       "file": "math.mt",
-      "line": 95
+      "line": 116
     },
     {
       "name": "log10",
@@ -249,7 +312,7 @@
       "doc": "The base 10 logarithm.",
       "doctests": [],
       "file": "math.mt",
-      "line": 98
+      "line": 119
     },
     {
       "name": "tan",
@@ -258,7 +321,7 @@
       "doc": "The tangent of an angle in radians.",
       "doctests": [],
       "file": "math.mt",
-      "line": 101
+      "line": 122
     },
     {
       "name": "hypot",
@@ -267,7 +330,7 @@
       "doc": "The distance from the origin to (x, y).",
       "doctests": [],
       "file": "math.mt",
-      "line": 104
+      "line": 125
     },
     {
       "name": "radians",
@@ -276,7 +339,7 @@
       "doc": "Radians from degrees.",
       "doctests": [],
       "file": "math.mt",
-      "line": 107
+      "line": 128
     },
     {
       "name": "degrees",
@@ -285,7 +348,7 @@
       "doc": "Degrees from radians.",
       "doctests": [],
       "file": "math.mt",
-      "line": 110
+      "line": 131
     },
     {
       "name": "ceil",
@@ -294,7 +357,7 @@
       "doc": "The smallest whole number that is not below x.",
       "doctests": [],
       "file": "math.mt",
-      "line": 113
+      "line": 134
     }
   ],
   "uses": [],

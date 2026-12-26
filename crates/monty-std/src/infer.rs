@@ -293,8 +293,7 @@ fn run(
         let u: Vec<f64> = (0..n).map(|_| 2.0 * look.uniform() - 1.0).collect();
         model.learn(host, &place(priors, &u)).unwrap_or(false)
     });
-    // A browser has no threads. The chains then take turns, each with the
-    // same draws that it would have made on one.
+    // A browser has no threads, so its chains take turns on this machine.
     if start && cfg!(feature = "native") {
         done = away(host, priors, model, o, &seeds, errors)?;
     }

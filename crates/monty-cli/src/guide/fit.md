@@ -6,7 +6,10 @@
 use "fit"
 use "math"
 
-type Decay = {start: num, rate: num}
+type Decay = {
+  start: num,
+  rate: num,
+}
 
 let times = [0, 1, 2, 3, 4, 5, 6, 7]
 let counts = [101, 74, 52, 42, 28, 22, 15, 12]
@@ -18,7 +21,7 @@ test "a decay" {
   let p = fit.trusted(found)
   assert p.rate near 0.3 within 0.02
   let e = fit.estimate(found, "rate")
-  assert (e.low ?? 0) < 0.3 and 0.3 < (e.high ?? 0)
+  assert e.low ?? 0 < 0.3 and 0.3 < e.high ?? 0
 }
 ```
 
@@ -33,7 +36,7 @@ test "two parameters that only act together" {
   assert found.params == missing
   assert "do not pin down a, b" in found.trouble.join(" ")
   # The rate is known all the same.
-  assert (fit.estimate(found, "rate").value ?? 0) near 0.3 within 0.02
+  assert fit.estimate(found, "rate").value ?? 0 near 0.3 within 0.02
 }
 ```
 

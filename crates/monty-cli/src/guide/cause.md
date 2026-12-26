@@ -40,8 +40,8 @@ test "what the graph claims" {
 ```monty
 test "an effect" {
   let size = range(200).map(fn(i) => i % 2 == 0)
-  let surgery = range(200).map(fn(i) => i % 10 < (if i % 2 == 0 { 7 } else { 4 }))
-  let cured = range(200).map(fn(i) => (i * 7) % 20 < (if i % 2 == 0 { 9 } else { 14 }))
+  let surgery = range(200).map(fn(i) => i % 10 < if i % 2 == 0 { 7 } else { 4 })
+  let cured = range(200).map(fn(i) => i * 7 % 20 < if i % 2 == 0 { 9 } else { 14 })
   let e = cause.effect(g, {size: size, surgery: surgery, cured: cured}, "surgery", "cured")
   assert e.adjusted == ["size"] and e.method == "robust"
   assert e.low < e.estimate and e.estimate < e.high

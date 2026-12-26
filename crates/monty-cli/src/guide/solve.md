@@ -6,7 +6,10 @@
 use "solve"
 use "math"
 
-type Village = {well: num, ill: num}
+type Village = {
+  well: num,
+  ill: num,
+}
 
 fn change(t: num, v: Village) -> Village {
   let caught = 0.5 * v.well * v.ill / 1000
