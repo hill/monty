@@ -420,3 +420,38 @@ fn a_gap_in_one_row_is_a_gap_the_column_may_have() {
     // The list could otherwise put a gap in r, which has none.
     assert_eq!(errors("let r = {x: 1}\nlet rows = [r, {x: missing}]").len(), 1);
 }
+
+#[test]
+fn an_assert_proves_what_it_checked() {
+    let head = "type S = {x: num?, y: num}\nfn find(n: num) -> S? { return if n > 0 { {x: n, y: n} } else { missing } }\n";
+    let one = "let s = find(1)\n";
+    for body in [
+        format!("{one}assert s != missing\ns.y"),
+        format!("{one}assert missing != s\ns.y"),
+        format!("{one}assert not (s == missing)\ns.y"),
+        format!("{one}let r = find(2)\nassert s != missing and r != missing\ns.y + r.y"),
+        format!("{one}assert s != missing and s.x != missing\ns.x + 1"),
+        "fn f(s: S?) -> num {\n  assert s != missing\n  assert s.x != missing\n  return s.x + s.y\n}".into(),
+        format!("test \"t\" {{\n  {one}  assert s != missing\n  assert s.y == 1\n}}"),
+        "for n in [1, 2] {\n  let s = find(n)\n  assert s != missing\n  print(s.y)\n}".into(),
+        format!("{one}if 1 < 2 {{\n  assert s != missing\n}} else {{\n  fail(\"no\")\n}}\ns.y"),
+    ] {
+        passes(&format!("{head}{body}"));
+    }
+    for body in [
+        "assert s != missing or 1 < 2\ns.y",
+        "assert s == missing\ns.y",
+        "assert fails { assert s != missing }\ns.y",
+        "if 1 < 2 { assert s != missing }\ns.y",
+        "assert s != missing\ns = find(0)\ns.y",
+        "for n in [1, 2] {\n  assert s != missing\n}\ns.y",
+        "assert s != missing\nfor n in [1, 2] {\n  print(s.y)\n  s = find(n)\n}",
+        // Another name for the same record can take the field away.
+        "assert s != missing and s.x != missing\nlet r = s\nr.x = missing\ns.x + 1",
+    ] {
+        let source = format!("{head}{one}{body}");
+        let guard = source.replace("assert s != missing and s.x != missing", "if s == missing or s.x == missing { fail(\"no\") }");
+        assert!(!errors(&source).is_empty(), "{source}");
+        assert_eq!(errors(&source), errors(&guard), "{source}");
+    }
+}

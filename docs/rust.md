@@ -402,7 +402,9 @@ test "the top has no boss" {
 
 2. A test or an assignment narrows a name that may be missing. An assignment is
    judged by the declared type, and one that puts `missing` back ends what was
-   known. What both branches of an `if` prove holds after it.
+   known. What both branches of an `if` prove holds after it. So does what an
+   `assert` checked, since a failed one goes no further. `assert fails` proves
+   nothing.
 3. A record literal is built as the type it is wanted at. It may leave out a
    field that has a default, as long as it has no field the type lacks, and it
    becomes a `Map` where one is wanted. `Checked::built` says which.

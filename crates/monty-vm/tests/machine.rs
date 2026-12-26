@@ -599,3 +599,11 @@ fn a_table_written_with_a_gap_keeps_it() {
     assert_eq!(run(&format!("{t}t[t.x != missing].x.mean()")), "3");
     assert_eq!(run(&format!("{t}t.map(fn(r) => r.x ?? 0).list()")), "[1, 0, 5]");
 }
+
+#[test]
+fn what_an_assert_proved_runs() {
+    let s = "type S = {x: num?}\nfn find(n: num) -> S? { return if n > 0 { {x: n} } else { missing } }\n";
+    let f = "fn f(n: num) -> num {\n  let s = find(n)\n  assert s != missing and s.x != missing\n  return s.x + 1\n}\n";
+    assert_eq!(run(&format!("{s}{f}f(2)")), "3");
+    assert!(run(&format!("{s}{f}f(0)")).starts_with("error"));
+}
