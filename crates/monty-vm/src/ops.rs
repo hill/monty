@@ -301,6 +301,10 @@ impl Machine {
             _ => {}
         }
         if matches!(a, Value::Dist(_)) || matches!(b, Value::Dist(_)) {
+            // Whether there is a distribution at all is not uncertain.
+            if matches!(op, BinOp::Eq | BinOp::Ne) && (matches!(a, Value::Missing) || matches!(b, Value::Missing)) {
+                return Ok(Value::Bool(op == BinOp::Ne));
+            }
             return self.lift2(op, a, b);
         }
         self.plain(op, a, b)
