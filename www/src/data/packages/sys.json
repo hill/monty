@@ -1,6 +1,6 @@
 {
   "name": "sys",
-  "path": "sys",
+  "path": "crates/monty-std/packages/sys.mt",
   "summary": "The machine outside the program: environment, paths and processes.",
   "description": "Reading and running are effects, so notebook cells that use them wait for an explicit run.",
   "example": "use \"sys\"\nsys.env(\"HOME\")\nsys.sh(\"git rev-parse HEAD\")",
@@ -11,83 +11,101 @@
     {
       "name": "env",
       "kind": "native fn",
-      "signature": "fn env(name: str) -> str?",
+      "signature": "fn env(name: str) -> str? needs { Proc }",
       "doc": "The environment variable [name], or missing when it is unset.",
       "doctests": [],
       "file": "sys.mt",
       "line": 11
     },
     {
-      "name": "cwd",
+      "name": "args",
       "kind": "native fn",
-      "signature": "fn cwd() -> str",
-      "doc": "The current working directory.",
+      "signature": "fn args() -> str[] needs { Proc }",
+      "doc": "What followed the program's name on the command line.",
       "doctests": [],
       "file": "sys.mt",
       "line": 14
     },
     {
-      "name": "write",
+      "name": "exit",
       "kind": "native fn",
-      "signature": "fn write(path: str, text: str) -> nil",
-      "doc": "Write [text] to [path], creating or replacing the file.",
+      "signature": "fn exit(code: num where it >= 0) -> nil needs { Proc }",
+      "doc": "End the program now with an exit [code], where 0 means it went well.",
       "doctests": [],
       "file": "sys.mt",
       "line": 17
     },
     {
-      "name": "exists",
+      "name": "cwd",
       "kind": "native fn",
-      "signature": "fn exists(path: str) -> bool",
-      "doc": "Whether [path] is there at all, as a file or as a directory.",
+      "signature": "fn cwd() -> str needs { Proc }",
+      "doc": "The current working directory.",
       "doctests": [],
       "file": "sys.mt",
       "line": 20
     },
     {
-      "name": "mkdir",
+      "name": "write",
       "kind": "native fn",
-      "signature": "fn mkdir(path: str) -> nil",
-      "doc": "Make [path] a directory, and its parents with it. A directory that is\nalready there is success, so this needs no guard in front of it.",
+      "signature": "fn write(path: str, text: str) -> nil needs { Fs }",
+      "doc": "Write [text] to [path], creating or replacing the file and making any\ndirectory it needs on the way.",
       "doctests": [],
       "file": "sys.mt",
       "line": 24
     },
     {
+      "name": "exists",
+      "kind": "native fn",
+      "signature": "fn exists(path: str) -> bool needs { Fs }",
+      "doc": "Whether [path] is there at all, as a file or as a directory.",
+      "doctests": [],
+      "file": "sys.mt",
+      "line": 27
+    },
+    {
+      "name": "mkdir",
+      "kind": "native fn",
+      "signature": "fn mkdir(path: str) -> nil needs { Fs }",
+      "doc": "Make [path] a directory, and its parents with it. A directory that is\nalready there is success, so this needs no guard in front of it.",
+      "doctests": [],
+      "file": "sys.mt",
+      "line": 31
+    },
+    {
       "name": "move",
       "kind": "native fn",
-      "signature": "fn move(source: str, dest: str) -> nil",
+      "signature": "fn move(source: str, dest: str) -> nil needs { Fs }",
       "doc": "Move [source] onto [dest], making the parent of [dest] on the way.\nAn existing [dest] is refused, because the file that would go under\nthe wheels is not the one the caller named. Ask [exists] first and\npick another name.",
       "doctests": [],
       "file": "sys.mt",
-      "line": 30
+      "line": 37
     },
     {
       "name": "copy",
       "kind": "native fn",
-      "signature": "fn copy(source: str, dest: str) -> nil",
+      "signature": "fn copy(source: str, dest: str) -> nil needs { Fs }",
       "doc": "Copy [source] to [dest], under the same rules as [move].",
       "doctests": [],
       "file": "sys.mt",
-      "line": 33
+      "line": 40
     },
     {
       "name": "sh",
       "kind": "native fn",
-      "signature": "fn sh(command: str) -> {code: num, err: str, out: str}",
-      "doc": "Run [command] through the shell and capture what it did.",
+      "signature": "fn sh(command: str) -> {code: num, err: str, out: str} needs { Proc }",
+      "doc": "Run [command] through the shell and capture what it did. It is stopped\nafter two minutes. Never build a command out of text a program was\nhanded, because the shell runs whatever that text says.",
       "doctests": [],
       "file": "sys.mt",
-      "line": 36
+      "line": 45
     },
     {
       "name": "random",
       "kind": "native fn",
-      "signature": "fn random(n: num where it >= 1) -> num[]",
+      "signature": "fn random(n: num where it >= 1) -> num[] needs { Random }",
       "doc": "[n] bytes of entropy from the operating system, each 0 to 255. The\nin-language distributions are seeded and repeatable on purpose, so a\nnonce or key must come from here.",
       "doctests": [],
       "file": "sys.mt",
-      "line": 41
+      "line": 50
     },
     {
       "name": "md5",
@@ -96,7 +114,7 @@
       "doc": "The MD5 digest of a string's UTF-8 bytes, as lowercase hex. For change\ndetection, not for security.",
       "doctests": [],
       "file": "sys.mt",
-      "line": 45
+      "line": 54
     },
     {
       "name": "sha1",
@@ -105,7 +123,7 @@
       "doc": "The SHA-1 digest of a string's UTF-8 bytes, as lowercase hex.",
       "doctests": [],
       "file": "sys.mt",
-      "line": 48
+      "line": 57
     },
     {
       "name": "sha256",
@@ -114,7 +132,70 @@
       "doc": "The SHA-256 digest of a string's UTF-8 bytes, as lowercase hex.",
       "doctests": [],
       "file": "sys.mt",
-      "line": 51
+      "line": 60
+    },
+    {
+      "name": "Option",
+      "kind": "type",
+      "signature": "type Option = {help: str, kind: str, name: str}",
+      "doc": "One value a command line may carry. The kind is str, num, bool, dur or\njson, with `[]` when it repeats and `?` when it may be left out. A value\nthat has to be there is given by position or by name, and everything\nelse by name alone.",
+      "doctests": [],
+      "file": "sys.mt",
+      "line": 68
+    },
+    {
+      "name": "Command",
+      "kind": "type",
+      "signature": "type Command = {about: str, name: str, options: Option[]}",
+      "doc": "A command and the options it takes. `@derive(Args)` writes one of these\nfrom a type.",
+      "doctests": [],
+      "file": "sys.mt",
+      "line": 76
+    },
+    {
+      "name": "Choice",
+      "kind": "type",
+      "signature": "type Choice = {help: str, name: str}",
+      "doc": "One subcommand, for [choose].",
+      "doctests": [],
+      "file": "sys.mt",
+      "line": 83
+    },
+    {
+      "name": "flags",
+      "kind": "native fn",
+      "signature": "fn flags(command: Command, args: str[]) -> Json needs { Proc }",
+      "doc": "The values on a command line, ready for `as`. Prints the usage and ends\nthe program when the line asks for `--help`, and stops with the usage\nwhen the line does not make sense.",
+      "doctests": [],
+      "file": "sys.mt",
+      "line": 91
+    },
+    {
+      "name": "usage",
+      "kind": "native fn",
+      "signature": "fn usage(command: Command) -> str",
+      "doc": "What `--help` prints.",
+      "doctests": [],
+      "file": "sys.mt",
+      "line": 94
+    },
+    {
+      "name": "misuse",
+      "kind": "native fn",
+      "signature": "fn misuse(command: Command, issues: {message: str, path: str}[]) -> str",
+      "doc": "What to say when the values on a command line did not fit their types.",
+      "doctests": [],
+      "file": "sys.mt",
+      "line": 97
+    },
+    {
+      "name": "choose",
+      "kind": "native fn",
+      "signature": "fn choose(name: str, about: str, choices: Choice[], args: str[]) -> str needs { Proc }",
+      "doc": "The subcommand a command line asks for, which is its first word.",
+      "doctests": [],
+      "file": "sys.mt",
+      "line": 100
     }
   ],
   "uses": [],

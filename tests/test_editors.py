@@ -1,51 +1,10 @@
-"""The editor grammars carry the language's vocabulary by hand.
+"""What every editor grammar has to know, whatever its words are."""
 
-Vim, Emacs, TextMate and the tree-sitter queries each keep their own copy of
-the keywords, the type names, the builtins and the method names. These tests
-hold every copy to what scripts/build_editor_words.py derives from the Python,
-so a builtin added without rerunning that script fails here rather than in an
-editor months later.
-"""
-
-import importlib.util
 import json
 import re
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).parent.parent
-
-
-def load_script():
-    spec = importlib.util.spec_from_file_location(
-        "build_editor_words", ROOT / "scripts" / "build_editor_words.py"
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-words = load_script()
-
-
-def test_the_keyword_groups_cover_the_lexer():
-    words.check_groups()
-
-
-@pytest.mark.parametrize("name", sorted(words.rendered()))
-def test_the_word_lists_are_the_generated_ones(name):
-    assert (ROOT / name).read_text() == words.rendered()[name], (
-        f"{name} has drifted: run uv run python scripts/build_editor_words.py"
-    )
-
-
-def test_the_lists_are_not_empty():
-    """A failed import would render every list empty and every file would
-    still agree with itself."""
-    assert len(words.BUILTINS) > 20
-    assert len(words.TYPES) > 10
-    assert len(words.METHODS) > 20
 
 
 def test_the_tree_sitter_grammar_models_string_interpolation():

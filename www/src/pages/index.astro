@@ -6,10 +6,13 @@ import Section from "../components/Section.astro";
 import Note from "../components/Note.astro";
 import Ref from "../components/Ref.astro";
 import registry from "../data/registry.json";
+import evidence from "../shown/evidence.mt?raw";
+import uncertainty from "../shown/uncertainty.mt?raw";
+import types from "../shown/types.mt?raw";
+import services from "../shown/services.mt?raw";
 
 const description =
-  "monty is a small statically typed language where images, audio and video are native types and every model answer is a probability distribution.";
-const webLines = registry.packages.find((p) => p.name === "web")?.lines;
+  "monty is a small statically typed language for finding out how something works from evidence. What it is unsure of is a probability distribution, and the checker keeps it one.";
 const links = [
   { href: "/try", label: "try" },
   { href: "/docs", label: "docs" },
@@ -30,15 +33,65 @@ const links = [
 
     <div class="lede-block">
       <p class="lede">
-        A statically typed scripting language. Images, audio and video are
-        native types. Anything a model infers has type <Ref name="Dist[T]" />, a
-        distribution the checker will not let you read as a fact.
+        A statically typed scripting language for finding out how something
+        works from evidence. Anything uncertain has type <Ref name="Dist[T]" />,
+        a distribution the checker will not let you read as a fact.
       </p>
       <div class="actions">
         <a class="button primary" href="/try">Try it in the browser</a>
         <a class="button" href="/docs">Read the docs</a>
       </div>
     </div>
+
+    <Section title="Uncertainty">
+      <p slot="intro">
+        An estimate is written as a 90% interval, <code>20 to 40</code>, and
+        carried as a vector of samples.<Note>The notation is
+        <a href="https://www.squiggle-language.com/docs/Guides/DistributionCreation">Squiggle</a>'s,
+        and <a href="https://www.getguesstimate.com/">Guesstimate</a>'s before it.</Note>
+        Arithmetic lifts over distributions and samples pair by index, so
+        <code>d - d</code> is exactly zero. A comparison gives
+        <Ref name="Dist[bool]" />. Collapsing one into a branch takes a stated
+        confidence, written <code>@ 0.95</code>, and the checker rejects the
+        program without it.<Note>The rule comes from
+        <a href="https://www.cs.utexas.edu/~bornholt/papers/uncertaint-asplos14.pdf">Uncertain&lt;T&gt;</a>,
+        Bornholt, Mytkowicz and McKinley, ASPLOS 2014.</Note>
+      </p>
+      <Code code={uncertainty} />
+    </Section>
+
+    <Section title="Evidence">
+      <p slot="intro">
+        Every test in <a href="/packages/stats">stats</a> returns its effect and
+        an interval beside the p-value. <a href="/packages/bio">bio</a> reads the
+        files a sequencer writes, and carries the error of each base through to a
+        genotype. <a href="/packages/plot">plot</a> draws what you found.
+      </p>
+      <Code code={evidence} />
+    </Section>
+
+    <Section title="Types">
+      <p slot="intro">
+        A record type is a schema. <code>as T</code> validates incoming
+        <Ref name="Json" /> against it and gives back a <code>T</code>, with a
+        list of what did not fit and where.<Note><a href="https://zod.dev/">Zod</a> and
+        <a href="https://docs.pydantic.dev/latest/">Pydantic</a> exist because
+        their host languages erase types at runtime. monty keeps them, so there
+        is no second declaration to hold in sync.</Note> A number can carry its
+        unit, and metres do not add to millimetres.
+      </p>
+      <Code code={types} />
+    </Section>
+
+    <Section title="Services">
+      <p slot="intro">
+        A <a href="/docs/services">service</a> names what a program reaches
+        outside itself, such as an instrument, a file or the clock. A layer
+        answers it, so one analysis runs against the real thing, a recording or a
+        made-up one.
+      </p>
+      <Code code={services} />
+    </Section>
 
     <Section title="Media">
       <p slot="intro">
@@ -56,53 +109,7 @@ photo.text()                 # "Q3 Roadmap, draft"
 photo ~ "a tidy desk"        # 0.31
 
 let call = audio("meeting.m4a")
-call[10s:45s].transcribe()`} />
-    </Section>
-
-    <Section title="Uncertainty">
-      <p slot="intro">
-        A perceptual or estimated value has type <Ref name="Dist[T]" />, carried as
-        a vector of samples. Arithmetic lifts over distributions and samples pair
-        by index, so <code>d - d</code> is exactly zero. Comparison gives
-        <Ref name="Dist[bool]" />, not <Ref name="bool" />. Collapsing one into a
-        branch takes a stated confidence, written <code>@ 0.9</code>, and the
-        checker rejects the program without it.<Note>The rule comes from
-        <a href="https://www.cs.utexas.edu/~bornholt/papers/uncertaint-asplos14.pdf">Uncertain&lt;T&gt;</a>,
-        Bornholt, Mytkowicz and McKinley, ASPLOS 2014.</Note> A written estimate
-        is an interval, <code>20 to 40</code>.<Note>The notation is
-        <a href="https://www.squiggle-language.com/docs/Guides/DistributionCreation">Squiggle</a>'s,
-        and <a href="https://www.getguesstimate.com/">Guesstimate</a>'s before it.</Note>
-      </p>
-      <Code code={`let cars = image("street.jpg").count("car")
-
-mean(cars)
-p(cars > 2)
-
-if cars > 2 { }              # error: branching on a distribution
-if (cars > 2) @ 0.9 { }      # without a confidence level`} />
-    </Section>
-
-    <Section title="Types">
-      <p slot="intro">
-        A record type is a schema. <code>ask(T)</code> serialises the type to
-        <a href="https://json-schema.org/">JSON Schema</a>, so literal unions
-        become enums and <code>where</code> clauses become constraints, the same
-        shape as
-        <a href="https://platform.openai.com/docs/guides/structured-outputs">structured
-        outputs</a>. <code>as T</code> validates incoming <Ref name="Json" />
-        against that type and gives back either a <code>T</code> or a list of
-        issues with field paths.<Note><a href="https://zod.dev/">Zod</a> and
-        <a href="https://docs.pydantic.dev/latest/">Pydantic</a> exist because
-        their host languages erase types at runtime. monty keeps them, so there
-        is no second declaration to hold in sync.</Note>
-      </p>
-      <Code code={`type Receipt = {
-  vendor: str where len(it) >= 1,
-  total: num where it >= 0,
-  currency: str in ["USD", "AUD", "EUR"] = "AUD",
-}
-
-let receipt, issues = image("receipt.jpg").ask(Receipt) as Receipt`} />
+call[10s:45s].text()`} />
     </Section>
 
     <Section title="Packages">
@@ -112,14 +119,12 @@ let receipt, issues = image("receipt.jpg").ask(Receipt) as Receipt`} />
         against the importing file or a search path. There is no manifest, no
         version and no lockfile.<Note>After
         <a href="https://go.dev/ref/spec#Packages">Go's package model</a>.</Note>
-        The <a href="/packages/web">web package</a> covers HTTP, server-sent
-        events, websockets, SHA-1 and base64 in {webLines} lines of monty, with
-        no Python in it.
+        {registry.packages.length} packages <a href="/docs/packages#the-packages-that-ship">ship
+        inside the binary</a>.
       </p>
-      <Code code={`use "packages/sqlite"
-use "vendor/analytics" as stats
-
-let db = sqlite.open("shop.db")`} />
+      <Code code={`use "sqlite"
+use "./assays"
+use "vendor/plates" as plates`} />
     </Section>
 
     <Section title="Agents">
@@ -133,17 +138,20 @@ let db = sqlite.open("shop.db")`} />
         tests.<Note>After Python's
         <a href="https://docs.python.org/3/library/doctest.html">doctest</a>.</Note>
       </p>
-      <Code lang="json" code={`{"session":"a","code":"let order = raw as Order"}
-{"session":"a","code":"order.qty * 2"}`} />
+      <Code lang="json" code={`{"session":"a","code":"let n = 2"}
+{"session":"a","code":"n * 21"}`} />
     </Section>
 
     <Section title="Get it">
       <p slot="intro">
-        The language and the distribution core have no dependencies. Media and
-        local models are an optional extra. Nothing leaves the machine.
+        One binary holds the language and its packages. The models that read
+        pictures and recordings are extra, and <code>monty setup</code> installs
+        them.
       </p>
 
-      <Code lang="sh" code={`uv tool install monty-lang`} />
+      <Code lang="sh" code={`git clone https://github.com/hill/monty
+cd monty
+just rust-install`} />
 
       <table class="cmds">
         <tbody>
@@ -156,6 +164,7 @@ let db = sqlite.open("shop.db")`} />
           <tr><td><code>monty doc</code></td><td>public names and their docs, or JSON with <code>--json</code></td></tr>
           <tr><td><code>monty session</code></td><td>JSON lines on stdin, one JSON object per line back</td></tr>
           <tr><td><code>monty mcp</code></td><td>the same evaluator over the Model Context Protocol</td></tr>
+          <tr><td><code>monty needs f.mt</code></td><td>the services each function reaches</td></tr>
           <tr><td><code>monty notebook f.mt</code></td><td>a reactive notebook, where the file stays ordinary monty</td></tr>
         </tbody>
       </table>

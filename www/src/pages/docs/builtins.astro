@@ -21,10 +21,8 @@ const headings = builtins.groups.map((g) => ({ slug: g.title.replace(/\s+/g, "-"
     <article class="ref">
       <h1>Builtins</h1>
       <p class="lede">
-        Every name the language provides without an import. The signatures come
-        from <code>monty/builtins.mt</code>, and a test fails when a builtin is
-        added without a description or when a declaration disagrees with the
-        checker. Generated at <code>{COMMIT}</code>.
+        Every name the language provides without an import. The signatures are
+        the checker's own. Generated at <code>{COMMIT}</code>.
       </p>
 
       {builtins.groups.map((group) => (

@@ -25,7 +25,7 @@ pub struct View<'a> {
 }
 
 /// The types that take other types.
-const GENERIC: &[&str] = &["Dist", "Stream", "Map", "Set", "Table", "Column"];
+pub const GENERIC: &[&str] = &["Dist", "Stream", "Map", "Set", "Table", "Column"];
 
 impl View<'_> {
     /// The mention of a name that an offset touches.

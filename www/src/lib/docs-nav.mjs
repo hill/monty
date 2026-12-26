@@ -4,8 +4,10 @@
  */
 export const GROUPS = [
   { title: "start", items: ["tour"] },
-  { title: "the language", items: ["values", "functions", "control-flow", "types"] },
-  { title: "what makes it different", items: ["distributions", "media", "pixels", "colour"] },
+  { title: "the language", items: ["values", "functions", "control-flow", "streams", "types", "tables", "units"] },
+  { title: "evidence", items: ["distributions", "statistics", "genomes"] },
+  { title: "images and recordings", items: ["imaging", "media", "pixels", "colour"] },
+  { title: "the world outside", items: ["services", "derives", "robots"] },
   { title: "libraries and tools", items: ["packages", "testing"] },
   { title: "reference", items: ["builtins"] },
 ];
@@ -35,6 +37,6 @@ export function assertCovers(slugs) {
     const parts = [];
     if (missing.length) parts.push(`not in the sidebar: ${missing.join(", ")}`);
     if (extra.length) parts.push(`listed but missing from docs/guide/: ${extra.join(", ")}`);
-    throw new Error(`src/lib/docs-nav.mjs is out of step with docs/guide/ — ${parts.join("; ")}`);
+    throw new Error(`src/lib/docs-nav.mjs is out of step with docs/guide/: ${parts.join(". ")}`);
   }
 }

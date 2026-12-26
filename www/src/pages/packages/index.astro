@@ -13,7 +13,7 @@ const packages = registry.packages;
       <p class="lede">
         A package is a directory of <code>.mt</code> files on a search path.
         There is no manifest and no version, so these are listed by what they
-        contain rather than by a number. Generated from source at
+        contain. Generated from source at
         <code>{COMMIT}</code>.
       </p>
 
@@ -34,7 +34,7 @@ const packages = registry.packages;
               {Object.entries(p.kinds).map(([k, n]) => <span>{n} {k}</span>)}
               <span>{p.lines} lines</span>
               {p.doctests > 0 && <span>{p.doctests} doctests</span>}
-              {p.native && <span>python half</span>}
+              {p.native && <span>partly native</span>}
               {p.uses.length > 0 && <span>uses {p.uses.join(", ")}</span>}
             </span>
           </a>

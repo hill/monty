@@ -1144,6 +1144,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "monty-wasm"
+version = "0.2.0"
+dependencies = [
+ "monty-check",
+ "monty-derive",
+ "monty-std",
+ "monty-syntax",
+ "monty-vm",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "nano-gemm"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

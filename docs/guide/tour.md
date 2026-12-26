@@ -45,8 +45,8 @@ for i in issues {
 ```
 
 ```text
-qty - 0 fails qty >= 1
 sku - "" fails len(sku) >= 1
+qty - 0 fails qty >= 1
 ```
 
 Binding the issues is what stops a conversion from ending the program. Without

@@ -62,6 +62,7 @@ cells.gaussian(2)
 
 ```text
 error (line 4, col 16): argument wants num[um], got num
+  try: 2 as num[um]
 ```
 
 `imaging.pixel_size(path)` gives the micrometres that a TIFF states, or
@@ -192,7 +193,7 @@ print(round(found.amount[0] / found.amount[1], 1))
 ```
 
 ```text
-[20, 45]
+Column[20, 45]
 3
 ```
 

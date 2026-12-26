@@ -60,7 +60,7 @@ q3-roadmap,-draft
 007 ababab
 ```
 
-An f-string interpolates any expression. Strings insert raw, every other value
+`${}` puts any expression in a string. Strings insert raw, every other value
 uses its canonical presentation, so there is no format language.
 
 ```monty

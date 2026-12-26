@@ -21,8 +21,11 @@ pub static PACKAGE: Package = Package {
         ("cwd", cwd),
         ("write", write),
         ("exists", exists),
+        #[cfg(feature = "native")]
         ("mkdir", mkdir),
+        #[cfg(feature = "native")]
         ("move", rename),
+        #[cfg(feature = "native")]
         ("copy", copy),
         ("sh", sh),
         ("random", random),
@@ -74,7 +77,7 @@ pub fn path_of(text: &str) -> PathBuf {
 
 pub fn make_parent(path: &Path) -> Result<()> {
     match path.parent() {
-        Some(dir) if !dir.as_os_str().is_empty() => std::fs::create_dir_all(dir)
+        Some(dir) if !dir.as_os_str().is_empty() => monty_vm::disk::create_dir_all(dir)
             .map_err(|e| Error::new(format!("cannot make {}: {e}", dir.display()), 0)),
         _ => Ok(()),
     }
@@ -146,7 +149,7 @@ fn copy(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
 }
 
 fn sh(host: &mut dyn Host, args: &[Value]) -> Result<Value> {
-    if host.provided("Proc") {
+    if host.provided("Proc") || cfg!(not(feature = "native")) {
         let ran = host.op("Proc", "sh", args)?;
         return Ok(record([("code", field(&ran, "code")?), ("err", field(&ran, "err")?), ("out", field(&ran, "out")?)]));
     }
@@ -214,7 +217,11 @@ fn random(_: &mut dyn Host, args: &[Value]) -> Result<Value> {
         return fail("random gives at most 16777216 bytes at a time");
     }
     let mut bytes = vec![0u8; count];
-    match getrandom::fill(&mut bytes) {
+    #[cfg(not(feature = "native"))]
+    let filled = monty_vm::random(&mut bytes);
+    #[cfg(feature = "native")]
+    let filled = getrandom::fill(&mut bytes);
+    match filled {
         Ok(()) => Ok(Value::nums(bytes.into_iter().map(f64::from).collect())),
         Err(e) => fail(format!("the operating system has no entropy to give: {e}")),
     }

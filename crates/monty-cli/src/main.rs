@@ -154,7 +154,7 @@ const COMMANDS: &[Command] = &[
     },
     Command {
         name: "doc",
-        syntax: "[--json] <file.mt|package>",
+        syntax: "[--json] <file.mt|package|builtins>",
         summary: "print a file or package's public names and docs",
         takes: (1, 1),
         flags: &["--json"],
@@ -214,6 +214,15 @@ const COMMANDS: &[Command] = &[
         flags: &[],
         options: &[],
         run: |_, _| lsp::serve(),
+    },
+    Command {
+        name: "hints",
+        syntax: "[file.mt]",
+        summary: "print what each name in a program is, as JSON",
+        takes: (0, 1),
+        flags: &[],
+        options: &[],
+        run: |args, _| lsp::hints::run(args.first()),
     },
     Command {
         name: "session",

@@ -93,7 +93,7 @@ print(colour("#abc"), rgb(30, 30, 46, 128))
 `luma` is how light a pixel is, the Rec. 709 weighted sum of the encoded
 channels. It is called luma and not luminance because relative luminance
 needs the sRGB transfer function undone first, which is
-`chroma.luminance` on the [colour spaces](/docs/guide/colour) page.
+`chroma.luminance` on the [colour spaces](/docs/colour) page.
 
 ```monty
 print(round(colour("#ffffff").luma), round(colour("#8a8895").luma))
@@ -252,7 +252,7 @@ print(image("/tmp/corner.png") near chart[2:5, 1:4] within 0)
 true
 ```
 
-[Imaging](/docs/guide/imaging) measures what is in a scientific image, with more
+[Imaging](/docs/imaging) measures what is in a scientific image, with more
 than 8 bits and real units.
 
 ## What it costs

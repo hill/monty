@@ -24,7 +24,7 @@ syn match montyNumber "\<\d\%(_\?\d\)*\%(\.\d\%(_\?\d\)*\)\?\%([eE][+-]\?\d\+\)\
 syn match montyNumber "\.\d\%(_\?\d\)*\%([eE][+-]\?\d\+\)\?\>"
 syn match montyDuration "\<\%(\d\%(_\?\d\)*\%(\.\d\%(_\?\d\)*\)\?\|\.\d\%(_\?\d\)*\)s\>"
 
-" The three regions below come from scripts/build_editor_words.py. Edit that,
+" The three regions below come from `just editor-words`. Edit its lists,
 " not these lines.
 " >>> generated: keywords
 syn keyword montyConditional if else match
@@ -41,9 +41,9 @@ syn keyword montyConstant missing
 syn match montyHook "^\s*\%(before\|after\)\ze\s*{"
 
 " >>> generated: types
-syn keyword montyType Audio Clip Colour Column Dist Image Json Region Set Socket Stream
-syn keyword montyType Table Transcript Video View bool cell cstr dur f64 i32 i64 list
-syn keyword montyType nil num ptr str
+syn keyword montyType Audio Clip Colour Column Dist Image Json Map Region Seq Set Socket
+syn keyword montyType Stream Table Transcript Video View bool cell cstr dur f64 i32 i64
+syn keyword montyType list nil num ptr str
 " <<< generated
 
 syn match montyUserType "\<\u\w*\>"
@@ -56,9 +56,6 @@ syn keyword montyBuiltin json_object json_of json_text len max mean min null num
 syn keyword montyBuiltin ord p paint print prob ptr_of range read rgb round sample sd
 syn keyword montyBuiltin seed serve slider stdin str tail uniform video watch
 " <<< generated
-
-" Core constructors the generated list does not carry.
-syn keyword montyBuiltin Column Table
 
 syn match montyFunction "\<fn\s\+\zs\w\+"
 syn match montyFunction "\<\h\w*\ze\s*("

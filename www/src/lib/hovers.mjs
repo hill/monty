@@ -1,40 +1,56 @@
 /**
- * Type hints for every program on the site, from the language's own checker.
+ * What each name in the site's programs is, from the language's own checker.
  *
- * Each block is handed to scripts/site_hovers.py, which returns the span,
- * type and page of every name the checker knows. Shiki then wraps those
- * spans, so a reader hovers `cars` and sees `Dist[num]`, and follows it to
- * the page on distributions. The answers are cached on disk by the block's
- * hash, so a rebuild only pays for programs that changed.
+ * `monty hints` gives the span of every name it knows with its declaration
+ * and its doc. Shiki wraps those spans, so a reader hovers `cars`, sees
+ * `Dist[num]` and follows it to the page on distributions. An answer is kept
+ * on disk by the block and the binary that gave it.
  */
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { BINARY, monty, ROOT } from "./monty.mjs";
+import { typeHint, typePage, wordPage } from "./type-pages.mjs";
 
-const ROOT = new URL("../../..", import.meta.url).pathname;
-const CACHE = join(ROOT, "www", ".cache", "hovers");
+const CACHE = join(ROOT, "www/.cache/hovers");
 
-export function hintsFor(source) {
-  const key = createHash("sha256").update(source).digest("hex").slice(0, 24);
+let stamp;
+
+function hintsFor(source) {
+  stamp ??= existsSync(BINARY) ? String(statSync(BINARY).mtimeMs) : "";
+  const key = createHash("sha256").update(stamp).update(source).digest("hex").slice(0, 24);
   const file = join(CACHE, `${key}.json`);
   if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8"));
   let found = [];
   try {
-    const out = execFileSync("uv", ["run", "python", "scripts/site_hovers.py"], {
-      cwd: ROOT,
-      input: JSON.stringify({ source }),
-      encoding: "utf8",
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-    found = JSON.parse(out);
+    found = JSON.parse(monty(["hints"], source));
   } catch (error) {
-    // A block the checker cannot read still renders, only without hints.
+    // A block that shows a fragment may not parse, and reads well enough
+    // without hints.
     console.warn(`hovers: ${String(error.stderr || error.message).trim().split("\n").pop()}`);
+    return found;
   }
   mkdirSync(CACHE, { recursive: true });
   writeFileSync(file, JSON.stringify(found));
   return found;
+}
+
+const sentence = (doc) => doc.replace(/\s+/g, " ").split(/(?<=[.!?])\s/, 1)[0];
+
+function pageOf(h, word) {
+  if (h.kind === "package") return h.from && `/packages/${h.from}`;
+  if (h.from) return h.from === "builtins" ? `/docs/builtins#${word}` : `/packages/${h.from}#${word}`;
+  if (h.kind === "method") return h.text.startsWith("fn ") ? null : typePage(h.text.slice(0, h.text.indexOf(`.${word}(`)));
+  if (h.kind === "value" || h.kind === "field") return typePage(h.text.slice(h.text.indexOf(": ") + 2));
+  return h.kind === "word" ? wordPage(word) : null;
+}
+
+function describe(h, word) {
+  if (h.kind === "type" && h.text === word) return typeHint(word);
+  const [first, ...rest] = h.text.split("\n");
+  const text = rest.length ? first.replace(/ \{$/, "") : first;
+  const doc = sentence(h.doc);
+  return { hint: doc ? `${text}\n${doc}` : text, href: pageOf(h, word) };
 }
 
 /** A shiki transformer that wraps each known name. */
@@ -43,14 +59,16 @@ export const hoverTransformer = {
   preprocess(code, options) {
     if (options.lang !== "monty" && options.lang !== "monty-error") return;
     const lines = code.split("\n");
-    const decorations = hintsFor(code)
-      .filter((h) => h.line < lines.length && h.end <= lines[h.line].length && h.col < h.end)
-      .map((h) => ({
+    const decorations = hintsFor(code).flatMap((h) => {
+      const said = describe(h, lines[h.line].slice(h.col, h.end));
+      if (!said) return [];
+      return [{
         start: { line: h.line, character: h.col },
         end: { line: h.line, character: h.end },
-        tagName: h.href ? "a" : "span",
-        properties: { class: "hov", "data-hint": h.hint, ...(h.href ? { href: h.href } : {}) },
-      }));
+        tagName: said.href ? "a" : "span",
+        properties: { class: "hov", "data-hint": said.hint, ...(said.href ? { href: said.href } : {}) },
+      }];
+    });
     options.decorations = [...(options.decorations ?? []), ...decorations];
   },
 };

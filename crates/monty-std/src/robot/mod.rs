@@ -2,7 +2,9 @@
 //! Nothing here knows about robots beyond those two formats, and everything
 //! leaves as data the caller types.
 
+#[cfg(feature = "native")]
 mod dataset;
+#[cfg(feature = "native")]
 mod openpi;
 #[cfg(test)]
 mod tests;
@@ -14,6 +16,10 @@ pub static PACKAGE: Package = Package {
     source: include_str!("../../packages/robot.mt"),
     // Parquet is read in place, which no operation of `Fs` can do.
     through: &["_read_json", "_dataset_columns", "_stats_data", "_cameras"],
+    // Every one reads a dataset from a disk or talks to a policy server.
+    #[cfg(not(feature = "native"))]
+    natives: &[],
+    #[cfg(feature = "native")]
     natives: &[
         ("parquet", dataset::parquet),
         ("_read_json", dataset::read_json),
