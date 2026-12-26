@@ -58,7 +58,7 @@
     "map" "matches" "max" "max_by" "mean" "median" "min" "min_by" "names"
     "pad_end" "pad_start" "pairs" "pixels" "push" "quantile" "read"
     "read_all" "read_line" "read_raw" "reduce" "remove" "repeat" "replace"
-    "reverse" "rows" "sd" "search" "send" "send_raw" "sort" "split"
+    "reverse" "rows" "save" "sd" "search" "send" "send_raw" "sort" "split"
     "starts_with" "stream" "stride" "sum" "sum_by" "take" "take_while"
     "tally" "text" "title" "trim" "trim_end" "trim_start" "unique" "upper"
     "values" "windows" "with" "words"))
