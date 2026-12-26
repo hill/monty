@@ -27,6 +27,9 @@ pub struct TypeEnv {
     modules: RefCell<HashMap<String, Rc<TypeEnv>>>,
 }
 
+/// See `TypeEnv::snapshot`.
+pub struct Declared(HashMap<String, Rc<Decl>>, HashMap<String, Rc<TypeEnv>>);
+
 type Bound<'a> = HashMap<&'a str, Ty>;
 
 impl TypeEnv {
@@ -41,6 +44,20 @@ impl TypeEnv {
     pub fn declare(&self, name: &str, vars: &[String], body: &TypeExpr) {
         let decl = Decl { vars: vars.to_vec(), body: body.clone(), done: RefCell::new(None), busy: RefCell::default() };
         self.decls.borrow_mut().insert(name.into(), Rc::new(decl));
+    }
+
+    pub fn forget(&self, names: &[String]) {
+        self.decls.borrow_mut().retain(|n, _| !names.contains(n));
+        self.modules.borrow_mut().retain(|n, _| !names.contains(n));
+    }
+
+    pub fn snapshot(&self) -> Declared {
+        Declared(self.decls.borrow().clone(), self.modules.borrow().clone())
+    }
+
+    pub fn go_back(&self, to: Declared) {
+        self.decls.replace(to.0);
+        self.modules.replace(to.1);
     }
 
     pub fn import(&self, alias: &str, types: &Rc<TypeEnv>) {

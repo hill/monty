@@ -1423,6 +1423,26 @@ fn format_once(src: &str) -> Result<String> {
     Ok(out + &src[copied..])
 }
 
+/// A program as the formatter prints it with its comments and blank lines
+/// gone, so that two that mean the same read the same.
+pub fn canonical(src: &str) -> Result<String> {
+    let print = |src: &str| {
+        let (program, layout) = parse_with_layout(src)?;
+        let mut formatter = Formatter::new("", Vec::new());
+        formatter.layout = layout;
+        formatter.program(&program)
+    };
+    let mut text = print(src)?;
+    for _ in 0..16 {
+        let next = print(&text)?;
+        if next == text {
+            break;
+        }
+        text = next;
+    }
+    Ok(text)
+}
+
 /// Formats a program. The result is a fixed point.
 ///
 /// Whether a list or a chain breaks depends on the lines its parts sit on,

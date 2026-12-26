@@ -454,6 +454,11 @@ pub trait Object: Any {
         format!("<{}>", self.type_name())
     }
 
+    /// More than text, for a frontend that can draw.
+    fn rich(&self) -> Option<crate::Rich> {
+        None
+    }
+
     fn attr(&self, _name: &str) -> Option<Value> {
         None
     }

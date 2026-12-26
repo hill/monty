@@ -170,6 +170,9 @@ pub struct Machine {
     pub(crate) trampolines: Vec<&'static crate::foreign::Trampoline>,
     /// What the program was called with.
     pub(crate) args: Vec<String>,
+    /// The bound sliders made so far, and where a notebook has moved them.
+    pub(crate) sliders: Vec<crate::Slider>,
+    pub(crate) moved: HashMap<String, f64>,
 }
 
 /// # Safety
@@ -241,6 +244,8 @@ impl Machine {
             letters: (0..128u8).map(|b| Value::str((b as char).to_string())).collect(),
             nested: 0,
             args: vec![],
+            sliders: vec![],
+            moved: HashMap::new(),
         }
     }
 

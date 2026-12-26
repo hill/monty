@@ -8,7 +8,7 @@ use crate::stats::describe::{quantile_sorted, sorted};
 use crate::stats::{Grid, elements, fail, grid_of, nums};
 use monty_vm::native::{Host, NativeFn, Package};
 use monty_vm::value::Object;
-use monty_vm::{Error, Result, Value};
+use monty_vm::{Error, Result, Rich, Value};
 use std::any::Any;
 
 pub static PACKAGE: Package = Package {
@@ -221,6 +221,10 @@ impl Object for Plot {
 
     fn present(&self) -> String {
         text::render(&self.0)
+    }
+
+    fn rich(&self) -> Option<Rich> {
+        Some(Rich::Chart(svg::render(&self.0)))
     }
 
     fn method(&self, _host: &mut dyn Host, name: &str, _args: &[Value]) -> Result<Value> {

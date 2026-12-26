@@ -11,6 +11,7 @@ mod lint;
 mod lsp;
 mod nearest;
 mod new;
+mod notebook;
 mod out;
 mod program;
 mod project;

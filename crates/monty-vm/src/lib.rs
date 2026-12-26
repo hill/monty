@@ -17,6 +17,7 @@ pub mod native;
 mod ops;
 mod present;
 mod program;
+mod rich;
 mod rng;
 mod service;
 mod stream;
@@ -30,7 +31,8 @@ mod verify;
 pub use host::{Cut, Socket, Wire};
 pub use machine::{check_interrupt, interrupt, Machine};
 pub use media::{pixels, stills, Pixels};
-pub use program::{Cases, Program, Stop, Test};
+pub use program::{Cases, Program, Snapshot, Stop, Test};
+pub use rich::{Cell, Dist, Domain, Image, Medium, Player, Region, Rich, Shown, Slider, Span, Summary, Table};
 pub use stream::Stream;
 
 pub use monty_syntax::{Error, Result};

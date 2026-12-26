@@ -24,7 +24,7 @@ fn err<T>(message: impl Into<String>) -> Result<T> {
 
 /// Red, green, blue and alpha.
 #[derive(Clone, Copy, PartialEq)]
-struct Colour([u8; 4]);
+pub(crate) struct Colour(pub(crate) [u8; 4]);
 
 impl Colour {
     fn hex(&self) -> String {
@@ -213,7 +213,7 @@ pub fn stills(folder: PathBuf) -> Result<Vec<Value>> {
 }
 
 /// A picture, or a rectangle of one. Taking a rectangle copies nothing.
-struct Image {
+pub(crate) struct Image {
     of: Rc<Picture>,
     /// Left, top, right and bottom in the picture.
     area: Option<[usize; 4]>,
