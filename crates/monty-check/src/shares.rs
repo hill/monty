@@ -1065,14 +1065,14 @@ impl Shares<'_> {
                 self.does(&given, Does::Now(KEEP.into()), a.into(), None);
             } else if name == "reduce" {
                 back = given;
-            } else if name == "zip" {
-                back.extend(given);
+            } else if matches!(name, "zip" | "join" | "left_join") {
+                back.extend(if table { each(given, Reach::copied) } else { given });
             }
         }
         match name {
             // What these give back came out of the function they were given,
             // which answers for whatever it returns.
-            "map" | "flat_map" => vec![],
+            "map" | "flat_map" | "scan" => vec![],
             "reduce" => back,
             _ => each(back, self.given_back(e)),
         }

@@ -363,9 +363,18 @@ static BUILTINS: &[Builtin] = &[
         m.each(&a[0], &|x| text::round(x, places), "round")
     }),
     Builtin::new("floor", "value", |m, a| m.each(&a[0], &f64::floor, "floor")),
-    Builtin::new("str", "value", |m, a| match &a[0] {
+    Builtin::new("str", "value places?", |m, a| match (&a[0], given(&a[1])) {
+        (Value::Num(n), Some(places)) => match places {
+            Value::Num(p) if p.fract() == 0.0 && (0.0..=300.0).contains(p) => Ok(Value::str(text::fixed(*n, *p as usize))),
+            v => {
+                let shown = m.pretty(v);
+                err(format!("str wants a whole number of places from 0 to 300, got {shown}"))
+            }
+        },
+        (v, _) => match v {
         Value::Str(_) => Ok(a[0].clone()),
-        v => Ok(Value::str(m.pretty(v))),
+            v => Ok(Value::str(m.pretty(v))),
+        },
     }),
     Builtin::new("num", "value", |m, a| {
         let n = match &a[0] {

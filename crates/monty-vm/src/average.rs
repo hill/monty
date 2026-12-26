@@ -22,6 +22,20 @@ pub fn variance(xs: &[f64]) -> f64 {
     moment(xs, mean(xs), 2) * n / (n - 1.0)
 }
 
+/// The total after each number, carrying the rounding error along so the last
+/// one is what `sum` gives.
+pub fn running(xs: &[f64]) -> Vec<f64> {
+    let (mut total, mut lost) = (0.0f64, 0.0f64);
+    xs.iter()
+        .map(|x| {
+            let t = total + x;
+            lost += if total.abs() >= x.abs() { (total - t) + x } else { (x - t) + total };
+            total = t;
+            if lost.is_finite() { total + lost } else { total }
+        })
+        .collect()
+}
+
 pub fn sd(xs: &[f64]) -> f64 {
     variance(xs).sqrt()
 }

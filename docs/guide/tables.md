@@ -69,6 +69,28 @@ print(log.with(speed: log.x / log.t))
 Table{t: [1, 2], x: [4, 10], speed: [4, 5]}
 ```
 
+One plain value fills the whole column, as in `log.with(site: "north")`.
+
+## Joining two tables
+
+`join` pairs the rows that share a key. `left_join` keeps every row of the
+first table, and what the second one lacks is `missing`.
+
+```monty
+let soil = Table({site: ["a", "b", "c"], ph: [6, 7, 8]})
+let rain = Table({site: ["b", "a"], mm: [40, 90]})
+print(soil.join(rain, on: "site"))
+print(soil.left_join(rain, on: "site").mm)
+```
+
+```text
+Table{site: ["a", "b"], ph: [6, 7], mm: [90, 40]}
+Column[90, 40, missing]
+```
+
+A key that occurs twice in the second table gives two rows. Two columns with
+one name are refused, so no measurement replaces another unseen.
+
 ## Choosing rows
 
 A comparison gives a column of bools, and that column picks rows.

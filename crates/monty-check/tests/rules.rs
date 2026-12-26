@@ -276,3 +276,40 @@ fn a_near_miss_shows_the_call_that_works() {
         assert!(monty_derive::parse(source).expect_err(source).hint.is_some(), "{source}");
     }
 }
+
+#[test]
+fn a_join_has_the_columns_of_both_tables() {
+    let two = "type S = {site: str, ph: num}\nlet s: Table[S] = Table([{site: \"a\", ph: 6}])\n\
+               let u = Table([{site: \"a\", rain: 9}])\n";
+    passes(&format!("{two}let j: Table[{{site: str, ph: num, rain: num}}] = s.join(u, on: \"site\")"));
+    passes(&format!("{two}let j: Table[{{site: str, ph: num, rain: num?}}] = s.left_join(u, on: \"site\")"));
+    for (call, message) in [
+        ("s.join(u)", "join wants another table and the column they share"),
+        ("s.join([1], on: \"site\")", "join wants a table, got num[]"),
+        ("s.join(u, by: \"site\")", "join has no argument 'by'"),
+        ("let k = \"site\"\ns.join(u, on: k)", "join's on wants the name of a column, written out"),
+        ("s.join(s, on: \"site\")", "both tables have a column 'ph'"),
+        ("s.join(Table([{site: 1}]), on: \"site\")", "join's key 'site' cannot match str with num"),
+        ("s.join(s.left_join(u, on: \"site\"), on: \"rain\")",
+            "join needs 'rain' in both tables, got Table[S] and Table[{site: str, ph: num, rain: num?}]"),
+    ] {
+        assert_eq!(errors(&format!("{two}{call}")), [message], "{call}");
+    }
+}
+
+#[test]
+fn a_column_takes_one_plain_value_and_a_filter_does_not_take_a_column() {
+    let t = "let t = Table({x: [1, 2]})\n";
+    passes(&format!("{t}let u: Table[{{x: num, kind: str}}] = t.with(kind: \"soil\")"));
+    for (call, hint) in [
+        ("t.filter(t.x > 1)", "t[t.x > 1] keeps the rows where a column says so"),
+        ("t[\"x\"]", "t.x"),
+        ("t.sort(\"x\")", "t.sort(by: fn(r) => r.x, desc: true)"),
+        ("[1] * 2", "Column(xs) * ... works on every element, and .list() turns it back"),
+        ("1 < 2 < 3", "a < b and b < c"),
+        ("Map(3)", "Map(), Map(keys.zip(values)), or let m: Map[str, num] = {a: 1}"),
+    ] {
+        assert_eq!(only(&format!("{t}{call}")).1, hint, "{call}");
+    }
+    passes("let m: Map[str, num] = Map([\"a\"].zip([1]))");
+}

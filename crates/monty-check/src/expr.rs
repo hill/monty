@@ -633,6 +633,10 @@ impl Checker {
                     return ot.clone();
                 }
                 let what = if matches!(*ot, Type::Table(_)) { "table index" } else { "column index" };
+                if let (ExprKind::Str(field), Type::Table(_)) = (&index.kind, &*ot) {
+                    let of = if let ExprKind::Name(n) = &obj.kind { n } else { "t" };
+                    return self.error_try(node, "a table's column is a field of it", format!("{of}.{field}"));
+                }
                 self.expect(index, &it, &num(), what);
                 x.clone()
             }
@@ -1213,6 +1217,18 @@ impl Checker {
         if timed {
             return self.error_try(node, message, "d / 1s is a duration as a plain number of seconds");
         }
+        if let ExprKind::Binary(_, a, _) = &node.kind {
+            let of = if let ExprKind::Name(n) = &a.kind { n } else { "xs" };
+            match (op, &**lt, &**rt) {
+                (Mul, Type::Str, Type::Num) => return self.error_try(node, message, "\"-\".repeat(3)"),
+                (Add, Type::Str, Type::Num) => return self.error_try(node, message, "text + str(n), or \"${n}\" in one"),
+                (Add | Sub | Mul | Div | Pow, Type::List(x), _) if numeric(&self.resolve(x)) && (numeric(rt) || lt == rt) => {
+                    let hint = format!("Column({of}) {} ... works on every element, and .list() turns it back", op.source());
+                    return self.error_try(node, message, hint);
+                }
+                _ => {}
+            }
+        }
         self.error(node, message)
     }
 
@@ -1350,7 +1366,11 @@ impl Checker {
         }
         let (a, b) = (self.pretty(lt), self.pretty(rt));
         if lt != rt || !matches!(**lt, Type::Tuple(_) | Type::Str | Type::Dur | Type::Param(..)) {
-            return self.error(node, format!("cannot compare {a} and {b}"));
+            let message = format!("cannot compare {a} and {b}");
+            if matches!(**lt, Type::Bool) && is_num(rt) {
+                return self.error_try(node, message, "a < b and b < c");
+            }
+            return self.error(node, message);
         }
         if orderable(lt) {
             return boolean();

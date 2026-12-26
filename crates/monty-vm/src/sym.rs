@@ -17,18 +17,18 @@ macro_rules! names {
 names! {
     ADD = "add", ALL = "all", ANY = "any", AT = "at", CHARS = "chars", CHUNK = "chunk",
     COLLECT = "collect", COMPACT = "compact", CONTAINS = "contains", COUNT = "count",
-    COUNT_MATCHES = "count_matches", DROP = "drop", DROP_WHILE = "drop_while", ENDS_WITH = "ends_with",
+    COUNT_MATCHES = "count_matches", CUMSUM = "cumsum", DIFFERENCE = "difference", DROP = "drop", DROP_WHILE = "drop_while", ENDS_WITH = "ends_with",
     ENUMERATE = "enumerate", FILTER = "filter", FIND = "find", FIND_ALL = "find_all", FIRST = "first",
     FLAT_MAP = "flat_map", FLATTEN = "flatten", GET = "get", GROUP_BY = "group_by", HAS = "has",
-    INDEX_OF = "index_of", INTERVAL = "interval", ITEMS = "items", JOIN = "join", KEYS = "keys", KIND = "kind", LAST = "last",
+    INDEX_OF = "index_of", INTERSECT = "intersect", INTERVAL = "interval", ITEMS = "items", JOIN = "join", KEYS = "keys", KIND = "kind", LAST = "last", LEFT_JOIN = "left_join",
     LINES = "lines", LIST = "list", LOWER = "lower", MAP = "map", MATCHES = "matches", MAX = "max",
     MAX_BY = "max_by", MEAN = "mean", MEDIAN = "median", MIN = "min", MIN_BY = "min_by", NAMES_ = "names", PAD_END = "pad_end",
     PAD_START = "pad_start", PAIRS = "pairs", PUSH = "push", QUANTILE = "quantile", REDUCE = "reduce", REMOVE = "remove",
-    REPEAT = "repeat", REPLACE = "replace", REVERSE = "reverse", ROWS = "rows", SD = "sd", SEARCH = "search",
+    REPEAT = "repeat", REPLACE = "replace", REVERSE = "reverse", ROWS = "rows", SCAN = "scan", SD = "sd", SEARCH = "search",
     SHUFFLE = "shuffle", SORT = "sort", SPLIT = "split", STARTS_WITH = "starts_with", STREAM = "stream", STRIDE = "stride", SUM = "sum",
     SUM_BY = "sum_by", TAKE = "take", TAKE_WHILE = "take_while", TALLY = "tally", TEXT = "text",
     TITLE = "title", TRIM = "trim", TRIM_END = "trim_end", TRIM_START = "trim_start", UNIQUE = "unique",
-    UPPER = "upper", VALUES = "values", WINDOWS = "windows", WITH = "with", WORDS = "words", ZIP = "zip",
+    UNION = "union", UPPER = "upper", VALUES = "values", WINDOWS = "windows", WITH = "with", WORDS = "words", ZIP = "zip",
 }
 
 struct Table {

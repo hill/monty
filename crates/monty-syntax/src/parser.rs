@@ -168,6 +168,7 @@ impl Parser {
                 Err(match (op, t) {
                     ("{", Tok::Op(":")) => e.hint("braces round a block, if x > 0 { ... }"),
                     ("{", Tok::Kw("else")) => e.hint(CHOICE),
+                    (",", Tok::Op("=>")) => e.hint("fn(x) => x + 1"),
                     (",", Tok::Kw("for")) => e.hint("xs.map(fn(x) => x * 2), and xs.filter(fn(x) => x > 0) to choose"),
                     _ => e,
                 })
@@ -1605,6 +1606,7 @@ impl Parser {
             ("+", "+") => format!("{of} = {of} + 1"),
             ("&", "&") => "a and b".into(),
             ("|", "|") => "a or b".into(),
+            ("(" | ",", "|") => return Some(Error::new("a function is written with fn", line).hint("fn(x) => x + 1")),
             ("/", "/") => "floor(a / b)".into(),
             _ => return None,
         };
@@ -1630,6 +1632,7 @@ impl Parser {
             "import" | "from" | "library" => "use \"stats\"",
             "elif" | "elseif" | "elsif" => "else if",
             "const" | "var" | "val" => "let x = 1",
+            "print" => "print(x)",
             _ => return None,
         };
         Some(Error::new(format!("there is no '{word}'"), self.line()).hint(hint))

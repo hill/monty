@@ -110,6 +110,8 @@ pub(crate) fn absent(of: &str, name: &str, call: &str) -> String {
 fn worked(key: &str, name: &str) -> Option<&'static str> {
     Some(match (key, name) {
         ("T[]", "sort") => "xs.sort(by: fn(o) => o.total, desc: true)",
+        ("Table[T]", "sort") => "t.sort(by: fn(r) => r.x, desc: true)",
+        ("T[]", "reduce") => "xs.reduce(fn(total, x) => total + x, 0)",
         ("T[]", "unique") => "xs.unique(by: fn(o) => o.id)",
         ("T[]", "sum_by") => "xs.sum_by(fn(o) => o.total)",
         ("T[]", "min_by") => "xs.min_by(fn(o) => o.total)",
@@ -451,6 +453,7 @@ impl Checker {
         match (sig.key, name) {
             ("Image" | "Audio" | "Video", "ask") => return self.ask(node, ot, args),
             ("Table[T]", "with") => return self.with_columns(node, ot, args),
+            ("Table[T]", "join" | "left_join") => return self.join(node, ot, name == "left_join", args),
             _ => {}
         }
         let mut binding = Bound::new();
@@ -500,6 +503,10 @@ impl Checker {
                 let only = positional.len() == 1 && p.name == positional[0].name;
                 let what = if only { name.to_string() } else { format!("{name}'s {}", p.name) };
                 let have = self.expect_type(arg, Some(&want));
+                if (sig.key, name) == ("Table[T]", "filter") && matches!(*self.resolve(&have), Type::Col(_)) {
+                    let message = "filter wants a function of one row, and this is a column";
+                    return self.error_try(node, message, "t[t.x > 1] keeps the rows where a column says so");
+                }
                 // A function is handed the elements, and may only read them.
                 if matches!(*want, Type::Fn(_)) {
                     self.expect_lent(arg, &have, &want, &what);
@@ -519,8 +526,11 @@ impl Checker {
             return refused;
         }
         // A total, an average and a spread are in the unit of the values.
-        if let (Type::Col(x) | Type::List(x), "sum" | "mean" | "sd") | (Type::List(x), "median") = (&**ot, name) {
+        if let (Type::Col(x) | Type::List(x), "sum" | "mean" | "sd" | "median") = (&**ot, name) {
             return x.clone();
+        }
+        if name == "cumsum" {
+            return ot.clone();
         }
         match (&**ot, name) {
             (Type::Dist(x), "quantile" | "median" | "mean" | "sd") => return x.clone(),
@@ -622,19 +632,73 @@ impl Checker {
         };
         let mut fields = r.fields.clone();
         for (name, value) in &args.named {
-            let t = self.expr(value);
-            let t = self.resolve(&t);
+            let t = self.plain(value);
             match &*t {
                 Type::Col(x) | Type::List(x) => match fields.iter_mut().find(|f| *f.name == **name) {
                     Some(f) => (f.ty, f.default) = (x.clone(), None),
                     None => fields.push(Field { name: name.as_str().into(), ty: x.clone(), default: None }),
                 },
                 Type::Var(_) => {}
+                // One plain value stands for the whole column, as it does
+                // beside one in arithmetic.
+                Type::Num | Type::Quantity(_) | Type::Str | Type::Bool | Type::Dur => {
+                    match fields.iter_mut().find(|f| *f.name == **name) {
+                        Some(f) => (f.ty, f.default) = (t.clone(), None),
+                        None => fields.push(Field { name: name.as_str().into(), ty: t.clone(), default: None }),
+                    }
+                }
                 _ => {
                     let shown = self.pretty(&t);
-                    self.error_try(value, format!("with's {name} wants a column or a list, got {shown}"), HINT);
+                    self.error_try(value, format!("with's {name} wants a column, a list or one plain value, got {shown}"), HINT);
                 }
             }
+        }
+        Rc::new(Type::Table(Rc::new(Type::Record(RecordType { fields }))))
+    }
+
+    /// The columns of both tables. The key's name decides the type of the
+    /// row, so it has to be written out.
+    fn join(&mut self, node: &Expr, ot: &Ty, left: bool, args: &Args) -> Ty {
+        const HINT: &str = "samples.join(sites, on: \"site\")";
+        let word = if left { "left_join" } else { "join" };
+        let ([other], [(label, on)]) = (&args.positional[..], &args.named[..]) else {
+            self.drop_args(args);
+            return self.error_try(node, format!("{word} wants another table and the column they share"), HINT);
+        };
+        let theirs = self.plain(other);
+        self.expr(on);
+        let (Type::Table(a), Type::Table(b)) = (&**ot, &*theirs) else {
+            let shown = self.pretty(&theirs);
+            return self.error_try(other, format!("{word} wants a table, got {shown}"), HINT);
+        };
+        let (a, b) = (self.resolve(a), self.resolve(b));
+        let (Type::Record(a), Type::Record(b)) = (&*a, &*b) else {
+            return self.error(node, format!("{word} needs two tables of known row types"));
+        };
+        let ExprKind::Str(key) = &on.kind else {
+            return self.error_try(on, format!("{word}'s on wants the name of a column, written out"), HINT);
+        };
+        if label != "on" {
+            return self.error_try(node, format!("{word} has no argument '{label}'"), HINT);
+        }
+        let (Some(mine), Some(yours)) = (a.get(key), b.get(key)) else {
+            let (first, second) = (self.pretty(ot), self.pretty(&theirs));
+            return self.error(on, format!("{word} needs '{key}' in both tables, got {first} and {second}"));
+        };
+        let (x, y) = (widen(&self.resolve(&mine.ty)), widen(&self.resolve(&yours.ty)));
+        if x != y || !groupable(&x) {
+            let (x, y) = (self.pretty(&x), self.pretty(&y));
+            return self.error(on, format!("{word}'s key '{key}' cannot match {x} with {y}"));
+        }
+        let mut fields = a.fields.clone();
+        for f in b.fields.iter().filter(|f| *f.name != **key) {
+            if a.get(&f.name).is_some() {
+                let hint = format!("Table({{{key}: u.{key}, other_{0}: u.{0}}}) renames one", f.name);
+                return self.error_try(node, format!("both tables have a column '{}'", f.name), hint);
+            }
+            let gap = left && !matches!(*self.resolve(&f.ty), Type::Opt(_));
+            let ty = if gap { opt(f.ty.clone()) } else { f.ty.clone() };
+            fields.push(Field { name: f.name.clone(), ty, default: None });
         }
         Rc::new(Type::Table(Rc::new(Type::Record(RecordType { fields }))))
     }

@@ -52,6 +52,16 @@ test "a total for each route" {
 }
 ```
 
+`join` pairs the rows that share a key. `left_join` keeps rows with no match and leaves their new columns `missing`.
+
+```monty
+test "a fact from another table" {
+  let airports = Table({route: ["LHR-JFK"], miles: [3451]})
+  assert flights.join(airports, on: "route").miles.list() == [3451, 3451]
+  assert flights.left_join(airports, on: "route").miles.list() == [3451, missing, 3451]
+}
+```
+
 `Column` makes a column from a list and `list` turns it back. Slices of a column line up, which is how to take a difference.
 
 ```monty

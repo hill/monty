@@ -518,7 +518,7 @@ fn completion_after_a_dot_goes_by_type() {
     offers(&format!("{SHOP}Order.§"), &["all", "create", "delete", "find", "insert", "insert_all", "update", "where"]);
     offers(&format!("{SHOP}let u = Users.find(1)\nif u != missing {{\n  print(u.§\n"), &["id", "name"]);
     assert!(offers(&format!("{SHOP}trips.§"), &[]).contains(&"route".to_string()));
-    let column = offers(&format!("{SHOP}trips.km.§"), &["list", "map", "max", "mean", "min", "sd", "sum"]);
+    let column = offers(&format!("{SHOP}trips.km.§"), &["cumsum", "list", "map", "max", "mean", "median", "min", "sd", "sum"]);
     assert!(!column.contains(&"any".to_string()));
     offers("use \"./lib\"\nlib.§", &["T", "one"]);
     offers("use \"./lib\"\nlet t: lib.§ = {a: 1}\n", &["T", "one"]);

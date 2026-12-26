@@ -67,6 +67,11 @@ pub fn number(v: f64) -> String {
     if !v.is_finite() {
         return special(v);
     }
+    // Past this a number's own digits run out long before its zeros do.
+    if v.abs() >= 1e21 {
+        let text = shortest(v);
+        return if text.len() <= 18 { text } else { general(v, 6) };
+    }
     if v.fract() == 0.0 {
         return format!("{v:.0}");
     }
@@ -185,6 +190,18 @@ pub fn sum(items: impl IntoIterator<Item = f64>) -> f64 {
     if lost.is_finite() { total + lost } else { total }
 }
 
+/// Written with exactly this many decimals, and no minus sign on a zero.
+pub fn fixed(v: f64, places: usize) -> String {
+    if !v.is_finite() {
+        return special(v);
+    }
+    let out = format!("{v:.places$}");
+    match out.strip_prefix('-') {
+        Some(zero) if zero.chars().all(|c| matches!(c, '0' | '.')) => zero.into(),
+        _ => out,
+    }
+}
+
 /// Rounded to a number of decimal places, ties to even.
 pub fn round(v: f64, places: i32) -> f64 {
     if !v.is_finite() || places > 300 {
@@ -209,7 +226,7 @@ mod tests {
             (0.1 + 0.2, "0.3"),
             (2_911.251_234_567_89, "2911.25"),
             (1234567.8900000001, "1234567.89"),
-            (1e22, "10000000000000000000000"),
+            (1e22, "1e+22"),
             (1e-7, "1e-07"),
             (-0.0, "0"),
             (170.12099999999998, "170.121"),

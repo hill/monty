@@ -548,3 +548,32 @@ fn a_draw_from_a_fresh_distribution_follows_its_law() {
     // One that evidence weights is still asked as a whole.
     assert_eq!(run("seed(4)\nlet d = gauss(0, 1)\nlet up = d | d > 1\nrange(200).all(fn(_) => sample(up) > 1)"), "true");
 }
+
+#[test]
+fn a_join_pairs_every_row_that_shares_a_key() {
+    let two = "let s = Table({site: [\"a\", \"b\", \"c\"], ph: [6, 7, 8]})\nlet u = Table({site: [\"b\", \"a\", \"b\"], rain: [1, 2, 3]})\n";
+    let said = |call: &str| run(&format!("{two}{call}"));
+    assert_eq!(said("s.join(u, on: \"site\")"), "Table{site: [\"a\", \"b\", \"b\"], ph: [6, 7, 7], rain: [2, 1, 3]}");
+    assert_eq!(
+        said("s.left_join(u, on: \"site\")"),
+        "Table{site: [\"a\", \"b\", \"b\", \"c\"], ph: [6, 7, 7, 8], rain: [2, 1, 3, missing]}"
+    );
+    let empty = "let none: Table[{site: str, wind: num}] = Table()\n";
+    assert_eq!(said(&format!("{empty}[len(s.join(none, on: \"site\")), len(none.join(s, on: \"site\"))]")), "[0, 0]");
+    assert_eq!(said(&format!("{empty}s.left_join(none, on: \"site\").wind.list()")), "[missing, missing, missing]");
+    assert_eq!(said(&format!("{empty}none.left_join(s, on: \"site\").ph.list()")), "[]");
+}
+
+#[test]
+fn running_totals_sets_and_fixed_decimals() {
+    assert_eq!(run("let xs = range(10).map(fn(_) => 0.1)\nxs.cumsum()[-1] == xs.sum() and Column(xs).cumsum().list() == xs.cumsum()"), "true");
+    assert_eq!(run("[2, 3, 4].scan(fn(total, x) => total * x, 1)"), "[2, 6, 24]");
+    let sets = "let a = Set([1, 2, 3])\nlet b = Set([2, 3, 4])\n";
+    assert_eq!(run(&format!("{sets}a.union(b)")), "Set{1, 2, 3, 4}");
+    assert_eq!(run(&format!("{sets}a.intersect(b)")), "Set{2, 3}");
+    assert_eq!(run(&format!("{sets}a.difference(b)")), "Set{1}");
+    assert_eq!(run("[str(3.1, 2), str(-0.001, 2), str(2 / 3, 4), str(5, 0)]"), "[\"3.10\", \"0.00\", \"0.6667\", \"5\"]");
+    assert!(run("str(3.1, 2.5)").contains("str wants a whole number of places from 0 to 300, got 2.5"));
+    assert_eq!(run("[6.02e23, 1e20, 2 ** 80]"), "[6.02e+23, 100000000000000000000, 1.20893e+24]");
+    assert_eq!(run("Table({x: [1, 2]}).with(kind: \"a\").kind.list()"), "[\"a\", \"a\"]");
+}

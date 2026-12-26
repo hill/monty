@@ -5591,6 +5591,7 @@ fn _set() -> Set[num] {
 let _out = [1, 2].reduce(1, fn(p0: str, p1: num) => "a", "a")
 %%
 error (line 10, col 19): reduce wants (f: fn(U, T) -> U, start: U)
+  try: xs.reduce(fn(total, x) => total + x, 0)
 %%%%
 fn _stream() -> Stream[num] {
   yield 1
@@ -5815,6 +5816,7 @@ fn _set() -> Set[num] {
 let _out = Table([{a: 1}]).sort(1, by: fn(p0: {a: num}) => 1)
 %%
 error (line 10, col 28): sort takes by: and desc:
+  try: t.sort(by: fn(r) => r.x, desc: true)
 %%%%
 fn _stream() -> Stream[num] {
   yield 1
@@ -6639,6 +6641,7 @@ let t: Table[B] = Table([{x: 1, tag: "a"}])
 t.tag * 2
 %%
 error (line 3, col 7): cannot * str and num
+  try: "-".repeat(3)
 %%%%
 type B = {x: num, tag: str}
 let t: Table[B] = Table([{x: 1, tag: "a"}])
@@ -6651,8 +6654,7 @@ type B = {x: num, tag: str}
 let t: Table[B] = Table([{x: 1, tag: "a"}])
 t.with(z: 1)
 %%
-error (line 3, col 11): with's z wants a column or a list, got num
-  try: t.with(speed: t.distance / t.time)
+t: Table[B]
 %%%%
 type B = {x: num, tag: str}
 let t: Table[B] = Table([{x: 1, tag: "a"}])
