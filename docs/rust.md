@@ -405,7 +405,9 @@ test "the top has no boss" {
 
 2. A test or an assignment narrows a name that may be missing. An assignment is
    judged by the declared type, and one that puts `missing` back ends what was
-   known. What both branches of an `if` prove holds after it.
+   known. What both branches of an `if` prove holds after it. So does what an
+   `assert` checked, since a failed one goes no further. `assert fails` proves
+   nothing.
 3. A record literal is built as the type it is wanted at. It may leave out a
    field that has a default, as long as it has no field the type lacks, and it
    becomes a `Map` where one is wanted. `Checked::built` says which.
@@ -467,6 +469,20 @@ test "the top has no boss" {
 16. A layer uses the operation's parameter names. It may rename one that no other
     parameter shares a type with, and a leading underscore marks one it ignores.
 
+## Raw text
+
+A string that opens with `"""` holds what stands before the next `"""`, with no
+escape and no `${`. A run of quotes closes it at its last three, so a text may
+end in a quote. A line break after the opening quotes is not part of the text,
+and neither is a last line that holds only the closing ones. The indentation of
+that line comes off the lines above, as far as they all share it, so the shape
+of a pasted block survives. A `\r\n` in the file reads as `\n`.
+
+The lexer gives the parser an ordinary string, so a raw one works wherever a
+string does. The formatter copies its source. `lexer::raw_end` says where one
+stops, and the cell splitter, the prompt, the editor service and the notebook
+all ask it.
+
 ## Lists and order
 
 1. A method that takes a function walks the elements there were when it began,
@@ -488,7 +504,9 @@ test "the top has no boss" {
 6. `d.map(f)` calls `f` on every sample of a distribution, and the answer stays
    paired with `d`. A sample the evidence ruled out is never handed to `f`, so
    `(d | d > 0).map(math.log)` works.
-7. A map key, a set element or a group's key has an order or is a `bool`.
+7. A map key, a set element or a group's key has an order or is a `bool`, and so
+   does what `sort(by:)` sorts on, with false first. `<`, `min_by` and a plain
+   `sort` refuse a `bool`.
 8. `a to b`, `uniform` and `gauss` refuse an end, a centre or a spread that is
    not finite, on the line that makes the distribution.
 

@@ -7,7 +7,7 @@ use super::document::hex;
 use super::typst;
 use crate::repl::SOFT_KEYWORDS;
 use monty_check::builtins::NAMES;
-use monty_syntax::lexer::KEYWORDS;
+use monty_syntax::lexer::{opens_raw, raw_end, KEYWORDS};
 use monty_vm::text::general;
 use monty_vm::{Cell, Dist, Domain, Event, Image, Medium, Player, Rich, Shown, Slider, Status, Summary, Table};
 use sha2::{Digest, Sha256};
@@ -438,6 +438,10 @@ pub fn highlight(source: &str) -> String {
                 i = until(i, &|c| c == '\n');
                 put("comment", from, i);
             }
+            '"' if opens_raw(&text, i) => {
+                i = raw_end(&text, i).unwrap_or(text.len());
+                put("string", from, i);
+            }
             '"' => {
                 i += 1;
                 while i < text.len() && text[i] != '"' {
@@ -654,9 +658,10 @@ mod tests {
             }
             out.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&")
         };
-        for source in ["let x = \"a ${b} \\\" c\" # 'd'", "\"open", "\"\\", "1.5e3 <= é & xs.len()", ""] {
+        for source in ["let x = \"a ${b} \\\" c\" # 'd'", "\"open", "\"\\", "1.5e3 <= é & xs.len()", "", "\"\"\"a \"b\" # \\\"\"\"\"", "\"\"\"open \""] {
             assert_eq!(plain(&highlight(source)), source);
         }
+        assert!(highlight("\"\"\"a \"b\" # let\"\"\" let").ends_with("</span> <span class=\"tk-keyword\">let</span>"));
         assert!(highlight("let len = 1").starts_with("<span class=\"tk-keyword\">let</span>"));
     }
 

@@ -14,22 +14,23 @@ function stripLineBreak(line) {
 
 function findMarkers(lines) {
   const markers = [];
-  let inString = false;
-  let escaped = false;
+  // How many quotes close the string that is open, or 0 outside one.
+  let quotes = 0;
   lines.forEach((line, index) => {
-    if (!inString) {
+    if (quotes === 0) {
       const match = CELL_MARKER.exec(stripLineBreak(line));
       if (match) markers.push({ index, kind: match[1] ? "markdown" : "code", name: match[2] || null });
     }
-    for (const char of line) {
-      if (inString) {
-        if (escaped) escaped = false;
-        else if (char === "\\") escaped = true;
-        else if (char === '"') inString = false;
-      } else if (char === "#") {
-        break;
-      } else if (char === '"') {
-        inString = true;
+    for (let i = 0; i < line.length; ) {
+      const run = /^"*/.exec(line.slice(i))[0].length;
+      if (quotes === 0 && line[i] === "#") break;
+      if (quotes === 0 && run > 0) i += quotes = run >= 3 ? 3 : 1;
+      else if (quotes === 3 && run > 0) {
+        if (run >= 3) quotes = 0;
+        i += run;
+      } else {
+        if (quotes === 1 && run > 0) quotes = 0;
+        i += quotes === 1 && line[i] === "\\" ? 2 : 1;
       }
     }
   });

@@ -30,6 +30,8 @@ describe("parseCells", () => {
   test("ignores markers inside strings", () => {
     const source = 'let s = "\n# %% not a cell\n"\n# %% real\ns\n';
     expect(parseCells(source).cells).toHaveLength(2);
+    const raw = 'let s = """\n# %% "not" a cell \\"""\n# %% real\ns\n';
+    expect(parseCells(raw).cells).toHaveLength(2);
     expect(hasCellMarkers("let x = 1\n")).toBe(false);
     expect(hasCellMarkers("# %% a\n")).toBe(true);
   });

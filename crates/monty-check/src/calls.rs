@@ -1,7 +1,7 @@
 //! Calls: of functions, of the methods in the table, and of package functions
 //! written as methods.
 
-use crate::algebra::{boolean, function, groupable, instance, list, num, numeric, opaque, open, opt, orderable, record, supertype, text, var, widen};
+use crate::algebra::{boolean, function, groupable, instance, list, num, numeric, opaque, open, opt, orderable, record, sortable, supertype, text, var, widen};
 use crate::checker::{Checker, JSON_HINT};
 use crate::expr::is_handle;
 use crate::signatures::{by_name, reaches, table, Shape, Sig};
@@ -674,7 +674,7 @@ impl Checker {
             _ => return None,
         };
         let key = self.resolve(&bound(binding, "K"));
-        if orderable(&key) {
+        if if name == "sort" { sortable(&key) } else { orderable(&key) } {
             return None;
         }
         let shown = self.pretty(&key);

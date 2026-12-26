@@ -406,7 +406,8 @@ could not.
 
 `"${o.id} owes ${o.total}"` interpolates any expression, in any string,
 with no prefix. A bare `$` is just a dollar, `"cost $5k"` means what it
-says, and `\$` writes a literal `${`. Strings insert raw and every
+says, and `\$` writes a literal `${`. Pasted JSON or a regular expression goes between
+`"""` and `"""`, where nothing is an escape. Strings insert raw and every
 other value uses its canonical presentation, so there is no
 format-specifier language to learn. `+` concatenates two strings and
 nothing else, and mixing types is what interpolation is for. Functions are

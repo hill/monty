@@ -73,7 +73,8 @@ native fn text(seq: Dna) -> str
 ## How many bases there are.
 native fn size(seq: Dna) -> num
 
-## The bases from [start] up to [end]. Nothing is copied.
+## The bases from [start] up to [end]. Nothing is copied. An end outside the
+## sequence is an error here, where `seq[a:b]` stops at the edge as a str does.
 native fn slice(seq: Dna, start: num, end: num) -> Dna
 
 ## Several sequences end to end.
@@ -579,7 +580,7 @@ type Alignment = {
 ## either side of the one that joins the corners, which is far faster for long
 ## sequences that are alike, and can miss a better path outside it. It never
 ## uses more than 1 GB, which holds two sequences of 300,000 bases. Past 16,000
-## it works through the pair twice to save memory.
+## it works part of the pair out twice, which keeps 80,000 under 300 MB.
 native fn align(a: Dna, b: Dna, mode: AlignMode = "global", reward: num = 5, penalty: num = -4, open: num = 10, extend: num = 0.5, band: num = 0) -> Alignment
 
 ## Align two proteins. The defaults are those of EMBOSS needle and water.
@@ -993,6 +994,17 @@ test "bad letters are refused" {
   assert fails {
     dna("ACG").slice(2, 9)
   }
+}
+
+test "sequences are sliced as text is" {
+  let bases = "ACGTTGCA"
+  let seq = dna(bases)
+  for (a, b) in [(1, 4), (-3, 8), (0, -2), (5, 99), (6, 2), (-99, 3)] {
+    assert text(seq[a:b]) == bases[a:b]
+  }
+  assert seq[1:4] == slice(seq, 1, 4) and seq[2:][1:3] == dna("TT")
+  assert rna("ACGU")[:2] == rna_slice(rna("ACGU"), 0, 2)
+  assert protein("MKVL")[-2:] == protein_slice(protein("MKVL"), 2, 4)
 }
 
 test "searching allows mismatches" {

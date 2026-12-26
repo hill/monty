@@ -1339,7 +1339,11 @@ impl Checker {
             StmtKind::Test { name, cases, body } => self.test_def(s, name, cases.as_ref(), body),
             StmtKind::Before(body) => self.hook(s, true, body),
             StmtKind::After(body) => self.hook(s, false, body),
-            StmtKind::Assert(e) => self.condition(e),
+            StmtKind::Assert(e) => {
+                self.condition(e);
+                let (held, _) = self.narrowing(e);
+                self.scopes.last_mut().expect("the top level never closes").extend(held);
+            }
             StmtKind::AssertFails(body) => self.block(body),
             StmtKind::Use { path, alias } => self.use_stmt(s, path, alias),
             StmtKind::Module { name, body } => self.derived_module(s.pos, name, body, true),

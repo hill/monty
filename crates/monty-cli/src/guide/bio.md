@@ -10,6 +10,7 @@ let gene = bio.dna("ATGGCCAAATGGTAA")
 test "from gene to protein" {
   assert bio.size(gene) == 15
   assert bio.gc(gene) == 0.4
+  assert gene[:3] == bio.dna("ATG")
   assert bio.protein_text(bio.translate(gene, to_stop: true)) == "MAKW"
   assert bio.text(bio.reverse_complement(gene)) == "TTACCATTTGGCCAT"
 }

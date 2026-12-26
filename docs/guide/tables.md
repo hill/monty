@@ -24,6 +24,20 @@ print(log.x)
 Column[1, 4, 9]
 ```
 
+A field that is `missing` in one row may be missing in any, so the column below
+is a `num?`. A mask that rules the gaps out gives plain numbers.
+
+```monty
+let soil = Table([{site: "a", ph: 6}, {site: "b", ph: missing}, {site: "c", ph: 7}])
+print(soil.ph)
+print(soil[soil.ph != missing].ph.mean())
+```
+
+```text
+Column[6, missing, 7]
+6.5
+```
+
 A record of columns builds the same table, and so does pushing rows onto an
 empty one.
 
@@ -143,7 +157,7 @@ error (line 3, col 5): r is a copy of a table row, so this write would be lost
 `as` checks every row. It takes an array of rows or an object of columns.
 
 ```monty
-let raw = json_text("{\"t\": [0, 1], \"x\": [1.5, 2.5]}")
+let raw = json_text("""{"t": [0, 1], "x": [1.5, 2.5]}""")
 let log = raw as Table[{t: num, x: num where it > 0}]
 print(log.x.sum())
 ```

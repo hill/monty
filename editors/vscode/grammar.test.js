@@ -26,6 +26,16 @@ describe("the TextMate grammar", () => {
     }
   });
 
+  test("a raw string is tried before a plain one, and ends at the last quotes", () => {
+    const listed = rules(grammar).flatMap((r) => (r.patterns ?? []).map((p) => p.include)).filter((i) => /string$/.test(i));
+    expect(listed.length).toBeGreaterThan(0);
+    listed.forEach((name, i) => expect(name).toBe(i % 2 ? "#string" : "#raw-string"));
+    const { begin, end } = grammar.repository["raw-string"];
+    const line = '"""say "hi""""';
+    expect(line.search(new RegExp(begin))).toBe(0);
+    expect(line.slice(3).search(new RegExp(end)) + 6).toBe(line.length);
+  });
+
   test.each([
     ["service", "service Users default Live {", "service Users default"],
     ["service", "layer Fixed(name: str): Users {", "layer Fixed"],

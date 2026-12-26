@@ -583,3 +583,36 @@ fn a_fractional_step_says_how_to_make_a_grid() {
     assert!(run("range(0, 1, 0.25)").contains("range(n).map(fn(i) => i * 0.25)"));
     assert_eq!(run("range(5).map(fn(i) => i * 0.25)"), "[0, 0.25, 0.5, 0.75, 1]");
 }
+
+#[test]
+fn a_sort_by_a_truth_value_puts_false_first_and_keeps_the_rest_in_order() {
+    assert_eq!(run("[5, 1, 4, 2].sort(by: fn(x) => x > 3)"), "[1, 2, 5, 4]");
+    assert_eq!(run("[5, 1, 4, 2].sort(by: fn(x) => x > 3, desc: true)"), "[5, 4, 1, 2]");
+    assert_eq!(run("[5, 1, 4, 2].sort(by: fn(x) => (x > 3, x))"), "[1, 2, 4, 5]");
+    assert_eq!(run("Table({x: [3, 1, 2]}).sort(by: fn(r) => r.x > 2).x.list()"), "[1, 2, 3]");
+}
+
+#[test]
+fn a_table_written_with_a_gap_keeps_it() {
+    let t = "let t = Table([{x: 1, k: \"a\"}, {x: missing, k: \"b\"}, {x: 5, k: \"c\"}])\n";
+    assert_eq!(run(&format!("{t}t.x.list()")), "[1, missing, 5]");
+    assert_eq!(run(&format!("{t}t[t.x != missing].x.mean()")), "3");
+    assert_eq!(run(&format!("{t}t.map(fn(r) => r.x ?? 0).list()")), "[1, 0, 5]");
+}
+
+#[test]
+fn what_an_assert_proved_runs() {
+    let s = "type S = {x: num?}\nfn find(n: num) -> S? { return if n > 0 { {x: n} } else { missing } }\n";
+    let f = "fn f(n: num) -> num {\n  let s = find(n)\n  assert s != missing and s.x != missing\n  return s.x + 1\n}\n";
+    assert_eq!(run(&format!("{s}{f}f(2)")), "3");
+    assert!(run(&format!("{s}{f}f(0)")).starts_with("error"));
+}
+
+#[test]
+fn json_given_the_text_itself_says_which_call_reads_text() {
+    for tail in ["1]", &"1, ".repeat(2000)] {
+        let source = format!("json(\"[{tail}\")");
+        let e = run(&source);
+        assert!(e.contains("json_text(..)") && e.len() < 250, "{e}");
+    }
+}

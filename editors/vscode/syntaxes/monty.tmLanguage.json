@@ -22,6 +22,9 @@
       "include": "#hook"
     },
     {
+      "include": "#raw-string"
+    },
+    {
       "include": "#string"
     },
     {
@@ -131,6 +134,11 @@
       "name": "variable.other.monty",
       "match": "\\b[a-z_][A-Za-z0-9_]*\\b"
     },
+    "raw-string": {
+      "name": "string.quoted.triple.monty",
+      "begin": "\"\"\"",
+      "end": "\"\"\"(?!\")"
+    },
     "string": {
       "name": "string.quoted.double.monty",
       "begin": "\"",
@@ -156,6 +164,9 @@
             }
           },
           "patterns": [
+            {
+              "include": "#raw-string"
+            },
             {
               "include": "#string"
             },

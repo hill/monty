@@ -29,6 +29,12 @@ impl Object for Dna {
     fn present(&self) -> String {
         self.0.letters(DNA_LETTERS)
     }
+    fn places(&self) -> Option<usize> {
+        Some(self.0.len())
+    }
+    fn part(&self, a: usize, b: usize) -> Option<Value> {
+        Some(put_dna(self.0.slice(a, b)))
+    }
     fn equals(&self, other: &dyn Object) -> bool {
         other.as_any().downcast_ref::<Dna>().is_some_and(|o| o.0 == self.0)
     }
@@ -43,6 +49,12 @@ impl Object for Rna {
     }
     fn present(&self) -> String {
         self.0.letters(RNA_LETTERS)
+    }
+    fn places(&self) -> Option<usize> {
+        Some(self.0.len())
+    }
+    fn part(&self, a: usize, b: usize) -> Option<Value> {
+        Some(put_rna(self.0.slice(a, b)))
     }
     fn equals(&self, other: &dyn Object) -> bool {
         other.as_any().downcast_ref::<Rna>().is_some_and(|o| o.0 == self.0)
@@ -59,6 +71,12 @@ impl Object for Protein {
     fn present(&self) -> String {
         self.text()
     }
+    fn places(&self) -> Option<usize> {
+        Some(self.len())
+    }
+    fn part(&self, a: usize, b: usize) -> Option<Value> {
+        Some(Value::object(self.slice(a, b)))
+    }
     fn equals(&self, other: &dyn Object) -> bool {
         other.as_any().downcast_ref::<Protein>().is_some_and(|o| o.letters() == self.letters())
     }
@@ -73,6 +91,12 @@ impl Object for Quality {
     }
     fn present(&self) -> String {
         self.text()
+    }
+    fn places(&self) -> Option<usize> {
+        Some(self.0.len())
+    }
+    fn part(&self, a: usize, b: usize) -> Option<Value> {
+        Some(Value::object(Quality(self.0[a..b].into())))
     }
     fn equals(&self, other: &dyn Object) -> bool {
         other.as_any().downcast_ref::<Quality>().is_some_and(|o| o.0 == self.0)
