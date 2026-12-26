@@ -70,6 +70,17 @@ No hardware is needed, and the data is synthetic.
 | [slow_policy](robots/slow_policy.mt) | Rehearses what a slow or stuck policy does to a plan |
 | [stiffness](robots/stiffness.mt) | Fits how stiff a gel is from two sensors with separate clocks |
 
+## Elucidation
+
+Each asks a question of some evidence and compares the explanations.
+
+| Program | What it does |
+|---|---|
+| [enzyme](elucidation/enzyme.mt) | Finds what puromycin changes in an enzyme, from rates published in 1974 |
+| [outbreak](elucidation/outbreak.mt) | Tests the textbook story of a 1978 flu outbreak, which fits the curve and not the total |
+| [stones](elucidation/stones.mt) | Works through Simpson's paradox with a graph of causes |
+| [decay](elucidation/decay.mt) | Shows two half-lives that one counter cannot put in order, and a second that can |
+
 ## Apps
 
 | Program | What it does |
