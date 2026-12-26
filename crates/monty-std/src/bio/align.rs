@@ -4,7 +4,7 @@
 //! EMBOSS and Biopython.
 
 use super::seq::{A, C, G, T};
-use monty_vm::{Error, Result};
+use monty_vm::{check_interrupt, Error, Result};
 
 /// Substitution scores over symbols numbered from 0.
 pub struct Matrix {
@@ -158,94 +158,98 @@ const ACROSS_ON: u8 = 4;
 const DOWN_ON: u8 = 8;
 const NEVER: f32 = -1e30;
 
-/// Aligns `gaps_a.len()` symbols with `gaps_b.len()`. `fill` writes the
-/// scores of symbol i against every symbol of the second.
-pub fn path(
-    gaps_a: &[Gap],
-    gaps_b: &[Gap],
-    mode: Mode,
-    band: Band,
-    mut fill: impl FnMut(usize, &mut [f32]),
-) -> Result<Path> {
-    let (n, m) = (gaps_a.len(), gaps_b.len());
-    let (low, high) = band.map_or((-(n as i64), m as i64), |(l, h)| (l.max(-(n as i64)), h.min(m as i64)));
-    let span = |i: usize| {
-        let from = (i as i64 + low).clamp(0, m as i64 + 1) as usize;
-        let to = (i as i64 + high + 1).clamp(0, m as i64 + 1) as usize;
-        (from, to.max(from))
-    };
-    let width = (high - low + 1).max(0) as usize;
-    let cells = (n + 1).saturating_mul(width.min(m + 1));
-    if cells > 1 << 33 {
-        return Err(Error::new(format!("aligning {n} with {m} symbols needs {} GB", cells >> 30), 0)
-            .hint("pass band: 500 to look only near the diagonal"));
-    }
-    let local = mode == Mode::Local;
-    let free_b = mode != Mode::Global;
-    let free_a = matches!(mode, Mode::Local | Mode::SemiGlobal);
-    let stride = width.min(m + 1);
-    let mut trace = vec![STOP; (n + 1) * stride];
-    let mut best = vec![NEVER; m + 1];
-    let mut down = vec![NEVER; m + 1];
-    let mut row = vec![0.0; m];
-    let mut end = (NEVER, 0usize, 0usize);
+/// The most an alignment may hold in memory, in bytes.
+const MOST: usize = 1 << 30;
+/// Below this the whole trace is kept, which saves going over it twice.
+const SMALL: usize = 1 << 28;
 
-    let (from, to) = span(0);
-    let mut edge = 0.0;
-    for j in 0..to {
-        if j > 0 {
-            edge -= if j == 1 { gaps_b[0].open } else { gaps_b[j - 1].extend };
-        }
-        if j >= from {
-            best[j] = if free_b { 0.0 } else { edge };
-            if j > 0 && !free_b {
-                trace[j - from] = ACROSS | if j > 1 { ACROSS_ON } else { 0 };
+/// The scores the next row is worked out from.
+#[derive(Clone)]
+struct Scores {
+    best: Vec<f32>,
+    down: Vec<f32>,
+    /// What a gap from the top left corner down to here costs.
+    edge: f32,
+}
+
+/// The highest score so far, and the cell it is in.
+type End = (f32, usize, usize);
+
+struct Grid<'a> {
+    gaps_a: &'a [Gap],
+    gaps_b: &'a [Gap],
+    mode: Mode,
+    low: i64,
+    high: i64,
+}
+
+impl Grid<'_> {
+    fn free_a(&self) -> bool {
+        matches!(self.mode, Mode::Local | Mode::SemiGlobal)
+    }
+
+    /// The columns of row i that lie in the band.
+    fn span(&self, i: usize) -> (usize, usize) {
+        let m = self.gaps_b.len() as i64;
+        let from = (i as i64 + self.low).clamp(0, m + 1) as usize;
+        let to = (i as i64 + self.high + 1).clamp(0, m + 1) as usize;
+        (from, to.max(from))
+    }
+
+    /// The row before the first symbol of `a`.
+    fn top(&self, steps: &mut [u8]) -> Scores {
+        let m = self.gaps_b.len();
+        let free_b = self.mode != Mode::Global;
+        let mut scores = Scores { best: vec![NEVER; m + 1], down: vec![NEVER; m + 1], edge: 0.0 };
+        let (from, to) = self.span(0);
+        let mut edge = 0.0;
+        for j in 0..to {
+            if j > 0 {
+                edge -= if j == 1 { self.gaps_b[0].open } else { self.gaps_b[j - 1].extend };
+            }
+            if j >= from {
+                scores.best[j] = if free_b { 0.0 } else { edge };
+                if j > 0 && !free_b {
+                    steps[j - from] = ACROSS | if j > 1 { ACROSS_ON } else { 0 };
+                }
             }
         }
-    }
-    if n == 0 || local {
-        end = (0.0, 0, 0);
-    }
-    if free_a && to == m + 1 {
-        end = (0.0, 0, m);
-    }
-    if n == 0 && mode == Mode::Global {
-        end = (best[m], 0, m);
+        scores
     }
 
-    let mut left_edge = 0.0;
-    for i in 1..=n {
-        fill(i - 1, &mut row);
-        let gap_a = gaps_a[i - 1];
-        left_edge -= if i == 1 { gap_a.open } else { gap_a.extend };
-        let (from, to) = span(i);
-        let steps = &mut trace[i * stride..][..stride];
+    /// Works out row i from the one above it. `row` holds the scores of
+    /// symbol i, and `steps` takes the way into each cell.
+    fn next(&self, i: usize, scores: &mut Scores, row: &[f32], steps: &mut [u8], end: &mut End) {
+        let m = self.gaps_b.len();
+        let (local, free_a) = (self.mode == Mode::Local, self.free_a());
+        let Scores { best, down, edge } = scores;
+        let gap_a = self.gaps_a[i - 1];
+        *edge -= if i == 1 { gap_a.open } else { gap_a.extend };
+        let (from, to) = self.span(i);
         // What the row above holds left of the band is out of reach.
         let mut diagonal = if from > 0 { best[from - 1] } else { NEVER };
         if from > 0 {
             best[from - 1] = NEVER;
         }
-        if high < m as i64 && to > 0 {
-            // The band's right edge moves on by one, onto a cell no row has
-            // written.
-            if (i as i64 + high) <= m as i64 {
-                best[to - 1] = NEVER;
-                down[to - 1] = NEVER;
-            }
+        // The band's right edge moves on by one, onto a cell no row has
+        // written.
+        if self.high < m as i64 && to > 0 && i as i64 + self.high <= m as i64 {
+            best[to - 1] = NEVER;
+            down[to - 1] = NEVER;
         }
         let mut across = NEVER;
         let mut here = NEVER;
         for j in from..to {
             if j == 0 {
                 diagonal = best[0];
-                here = if free_a { 0.0 } else { left_edge };
+                here = if free_a { 0.0 } else { *edge };
                 best[0] = here;
                 down[0] = here;
                 steps[0] = if free_a { STOP } else { DOWN | if i > 1 { DOWN_ON } else { 0 } };
                 continue;
             }
             let mut step = 0;
-            let gap_b = gaps_b[j - 1];
+            let gap_b = self.gaps_b[j - 1];
             let (opened, extended) = (here - gap_b.open, across - gap_b.extend);
             across = if extended > opened {
                 step |= ACROSS_ON;
@@ -276,9 +280,92 @@ pub fn path(
             here = score;
             steps[j - from] = step | source;
             if local && score > end.0 {
-                end = (score, i, j);
+                *end = (score, i, j);
             }
         }
+    }
+}
+
+/// How many rows lie between two kept rows of scores, and the bytes that
+/// takes. The way back needs the trace of one such block at a time, worked out
+/// again from the scores above it, so memory grows with the square root of the
+/// number of rows and the path is the one a full trace gives.
+fn blocks(n: usize, stride: usize, m: usize, small: usize) -> (usize, usize) {
+    let whole = (n + 1).saturating_mul(stride);
+    if whole <= small {
+        return (n.max(1), whole);
+    }
+    let kept = (m + 1).saturating_mul(8);
+    let ratio = kept as f64 / stride as f64;
+    let rows = ((n as f64 * ratio).sqrt().ceil() as usize).clamp(1, n.max(1));
+    (rows, rows.saturating_mul(stride).saturating_add(n.div_ceil(rows).saturating_mul(kept)))
+}
+
+/// Aligns `gaps_a.len()` symbols with `gaps_b.len()`. `fill` writes the
+/// scores of symbol i against every symbol of the second, and may be asked for
+/// the same symbol twice.
+pub fn path(
+    gaps_a: &[Gap],
+    gaps_b: &[Gap],
+    mode: Mode,
+    band: Band,
+    fill: impl FnMut(usize, &mut [f32]),
+) -> Result<Path> {
+    path_within(gaps_a, gaps_b, mode, band, SMALL, fill)
+}
+
+fn path_within(
+    gaps_a: &[Gap],
+    gaps_b: &[Gap],
+    mode: Mode,
+    band: Band,
+    small: usize,
+    mut fill: impl FnMut(usize, &mut [f32]),
+) -> Result<Path> {
+    let (n, m) = (gaps_a.len(), gaps_b.len());
+    let (low, high) = band.map_or((-(n as i64), m as i64), |(l, h)| (l.max(-(n as i64)), h.min(m as i64)));
+    let stride = ((high - low + 1).max(0) as usize).min(m + 1);
+    let grid = Grid { gaps_a, gaps_b, mode, low, high };
+    let (block, bytes) = blocks(n, stride, m, small);
+    if bytes > MOST {
+        return Err(Error::new(format!("aligning {n} with {m} symbols needs more than 1 GB"), 0)
+            .hint("pass band: 500 to look only near the diagonal"));
+    }
+    let local = mode == Mode::Local;
+    let free_b = mode != Mode::Global;
+    let free_a = grid.free_a();
+    let whole = block >= n;
+    let mut row = vec![0.0; m];
+    let mut end = (NEVER, 0usize, 0usize);
+
+    let mut top = vec![STOP; stride];
+    let mut scores = grid.top(&mut top);
+    let (_, to) = grid.span(0);
+    if n == 0 || local {
+        end = (0.0, 0, 0);
+    }
+    if free_a && to == m + 1 {
+        end = (0.0, 0, m);
+    }
+    if n == 0 && mode == Mode::Global {
+        end = (scores.best[m], 0, m);
+    }
+
+    let mut kept = vec![];
+    // With one block its trace is written on the way down.
+    let mut trace = vec![STOP; if whole { n * stride } else { stride }];
+    for i in 1..=n {
+        if i % 64 == 0 {
+            check_interrupt()?;
+        }
+        if !whole && (i - 1) % block == 0 {
+            kept.push(scores.clone());
+        }
+        fill(i - 1, &mut row);
+        let at = if whole { (i - 1) * stride } else { 0 };
+        grid.next(i, &mut scores, &row, &mut trace[at..][..stride], &mut end);
+        let (from, to) = grid.span(i);
+        let best = &scores.best;
         if free_a && !local && to == m + 1 && best[m] > end.0 {
             end = (best[m], i, m);
         }
@@ -304,25 +391,48 @@ pub fn path(
         Some((last, n)) if *last == op => *n += 1,
         _ => ops.push((op, 1)),
     };
-    let at = |i: usize, j: usize| trace[i * stride + j - span(i).0];
-    let mut state = at(i, j) & 3;
+    let mut held = whole.then_some(0);
+    let mut at = |i: usize, j: usize| -> Result<u8> {
+        let column = j - grid.span(i).0;
+        if i == 0 {
+            return Ok(top[column]);
+        }
+        let (own, inside) = ((i - 1) / block, (i - 1) % block);
+        if held != Some(own) {
+            let mut scores = kept[own].clone();
+            trace.clear();
+            trace.resize(block * stride, STOP);
+            // No row under this one is on the way back.
+            for k in own * block + 1..=i {
+                if k % 64 == 0 {
+                    check_interrupt()?;
+                }
+                fill(k - 1, &mut row);
+                let at = (k - 1 - own * block) * stride;
+                grid.next(k, &mut scores, &row, &mut trace[at..][..stride], &mut (0.0, 0, 0));
+            }
+            held = Some(own);
+        }
+        Ok(trace[inside * stride + column])
+    };
+    let mut state = at(i, j)? & 3;
     while state != STOP {
-        let step = at(i, j);
+        let step = at(i, j)?;
         match state {
             DIAGONAL => {
                 push(b'M');
                 (i, j) = (i - 1, j - 1);
-                state = at(i, j) & 3;
+                state = at(i, j)? & 3;
             }
             ACROSS => {
                 push(b'D');
                 j -= 1;
-                state = if step & ACROSS_ON != 0 { ACROSS } else { at(i, j) & 3 };
+                state = if step & ACROSS_ON != 0 { ACROSS } else { at(i, j)? & 3 };
             }
             _ => {
                 push(b'I');
                 i -= 1;
-                state = if step & DOWN_ON != 0 { DOWN } else { at(i, j) & 3 };
+                state = if step & DOWN_ON != 0 { DOWN } else { at(i, j)? & 3 };
             }
         }
     }
@@ -484,6 +594,47 @@ pub mod tests {
             assert_eq!((near.score, near.a, near.b), (full.score, full.a, full.b));
             assert_eq!(rescore(&near, &a, &b, &m, EMBOSS), full.score);
         }
+    }
+
+    #[test]
+    fn a_block_at_a_time_gives_the_path_of_the_whole_trace() {
+        let mut seed = 7u64;
+        let mut roll = |n: u64| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) % n
+        };
+        let m = Matrix::bases(5.0, -4.0);
+        for round in 0..600 {
+            let a: Vec<u8> = (0..roll(60)).map(|_| 1 << roll(4)).collect();
+            let mut b = a.clone();
+            b.truncate(roll(60) as usize);
+            (0..roll(20)).for_each(|_| b.insert(roll(b.len() as u64 + 1) as usize, 1 << roll(4)));
+            let gap = Gap { open: roll(12) as f32, extend: roll(4) as f32 / 2.0 };
+            let band = if roll(2) == 0 { None } else { around_corners(a.len(), b.len(), roll(9) as usize) };
+            let mode = [Mode::Global, Mode::Local, Mode::SemiGlobal, Mode::Fit][round % 4];
+            let within = |small| {
+                let fill = |i: usize, row: &mut [f32]| (0..b.len()).for_each(|j| row[j] = m.score(a[i], b[j]));
+                path_within(&vec![gap; a.len()], &vec![gap; b.len()], mode, band, small, fill)
+                    .map(|p| (p.score, p.a, p.b, p.ops))
+                    .map_err(|e| e.message)
+            };
+            assert_eq!(within(0), within(usize::MAX), "round {round}");
+        }
+    }
+
+    #[test]
+    fn long_sequences_align_in_little_memory() {
+        // A whole trace would be 100 GB.
+        assert!(blocks(320_000, 320_001, 320_000, SMALL).1 <= MOST);
+        assert!(blocks(400_000, 400_001, 400_000, SMALL).1 > MOST);
+        let a: Vec<u8> = (0..12_000u32).map(|i| 1 << (i.wrapping_mul(2654435761) >> 30)).collect();
+        let mut b = a.clone();
+        b.drain(3000..3010);
+        b.splice(9000..9000, [A, C, G]);
+        let m = Matrix::bases(5.0, -4.0);
+        let p = align(&a, &b, &m, EMBOSS, Mode::Global, None).unwrap();
+        assert_eq!(p.score, 11_990.0 * 5.0 - 14.5 - 11.0);
+        assert_eq!(rescore(&p, &a, &b, &m, EMBOSS), p.score);
     }
 
     #[test]
