@@ -87,7 +87,13 @@ button.icon svg[fill=none] { fill:none; }
 .printed { color:var(--muted); }
 .count { margin:4px 0 0; font-size:14px; color:var(--muted); }
 
-.table { width:max-content; max-width:calc(150% + 40px); max-height:480px; overflow:auto; }
+.table { width:max-content; max-width:calc(150% + 40px); max-height:480px; overflow:auto; padding-right:14px;
+  /* The two covers move with the rows and hide the shadow at the end they
+     reach, so a shadow means there are more rows that way. */
+  background:linear-gradient(var(--bg) 40%,transparent) top/100% 36px local no-repeat,
+    linear-gradient(transparent,var(--bg) 60%) bottom/100% 36px local no-repeat,
+    linear-gradient(var(--line),transparent) top/100% 12px scroll no-repeat,
+    linear-gradient(transparent,var(--line)) bottom/100% 12px scroll no-repeat; }
 table { border-collapse:collapse; font-size:15px; line-height:1.4; font-variant-numeric:tabular-nums lining-nums; }
 th,td { padding:4px 20px 4px 0; text-align:left; vertical-align:top; max-width:44ch; overflow-wrap:break-word; }
 th:last-child,td:last-child { padding-right:2px; }
@@ -95,7 +101,7 @@ th { position:sticky; top:0; font-weight:600; background:var(--bg); box-shadow:i
 tbody tr + tr td { border-top:1px solid var(--line); }
 th.n,td.n { text-align:right; white-space:nowrap; }
 .gone { color:var(--muted); font-style:italic; }
-.exported .table { max-height:none; }
+.exported .table { max-height:none; background:none; }
 
 .chart svg { display:block; width:100%; height:auto; }
 .fields { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:4px 20px; margin:0; font-size:15px; }
