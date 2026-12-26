@@ -3,11 +3,14 @@
 //! `{"code": ..., "session": ..., "reset": ...}` asks, and
 //! `{"ok": ..., "value": ..., "printed": ...}` answers. Bindings last as long
 //! as their session does. `"timeout"` is the seconds an entry may take.
+//! `{"test": {"path": ..., "source": ..., "filter": ...}}` runs a file's tests
+//! apart from every session.
 
 use crate::engine::{Engine, Stop};
 use crate::interrupt;
 use crate::mcp::follow_owner;
 use crate::out::reason;
+use crate::test;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs::File;
@@ -96,6 +99,13 @@ fn answer(sessions: &mut HashMap<String, Engine>, request: &Value) -> Value {
             None => return failed("timeout is a number of seconds above 0".to_string(), String::new()),
         },
     };
+    if let Some(tests) = request.get("test").and_then(Value::as_object) {
+        let field = |name: &str| tests.get(name).and_then(Value::as_str);
+        return match test::outcome(field("path").unwrap_or("main.mt"), field("source"), field("filter"), limit) {
+            Ok(outcome) => json!({"ok": true, "tests": outcome}),
+            Err(why) => failed(why, String::new()),
+        };
+    }
     let engine = sessions.entry(name).or_insert_with(Engine::entry);
     let code = text(request.get("code"), "");
     engine.limit(limit);

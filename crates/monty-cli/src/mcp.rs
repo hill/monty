@@ -49,8 +49,8 @@ const LAST_CALLS: Duration = Duration::from_secs(5);
 
 const INSTRUCTIONS: &str = "Monty is a small typed language for scientific work. \
 Read monty_docs before writing any. Write a program with ? where you are unsure, give it to monty_check, \
-and ask monty_ask what fits each hole. A guess is a Dist and has to be decided with @ before it is a bool. \
-monty_eval runs code on this machine with the user's own access to files and the network.";
+ask monty_ask what fits each hole, and run its tests with monty_test. A guess is a Dist and has to be decided with @ before it is a bool. \
+monty_eval and monty_test run code on this machine with the user's own access to files and the network.";
 
 fn server_info() -> Value {
     json!({"name": "monty", "title": "Monty", "version": env!("CARGO_PKG_VERSION")})

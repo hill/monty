@@ -30,7 +30,7 @@ const STACK: usize = 64 << 20;
 /// What a file is called when only its text was given.
 const SNIPPET: &str = "snippet.mt";
 
-const NAMES: &[&str] = &["monty_ask", "monty_check", "monty_docs", "monty_eval", "monty_reset"];
+const NAMES: &[&str] = &["monty_ask", "monty_check", "monty_docs", "monty_eval", "monty_reset", "monty_test"];
 
 pub fn known(name: &str) -> bool {
     NAMES.contains(&name)
@@ -124,6 +124,23 @@ pub fn list() -> Value {
             &[],
             json!({"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}),
         ),
+        tool(
+            "monty_test",
+            "Run a file's tests",
+            format!(
+                "Run the test blocks and doc examples of a file or of source text, apart from every session. \
+                 They run with the user's own access, as monty_eval does. The whole run stops after {PATIENCE} seconds \
+                 unless timeout says otherwise."
+            ),
+            json!({
+                "path": {"type": "string", "description": "A file in the project. Imports are found from here."},
+                "source": {"type": "string", "description": "Text to test in place of the file's own."},
+                "filter": {"type": "string", "description": "Run only the tests whose names hold this."},
+                "timeout": {"type": "number", "exclusiveMinimum": 0, "maximum": MOST_PATIENCE},
+            }),
+            &[],
+            json!({"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": true}),
+        ),
     ])
 }
 
@@ -188,6 +205,7 @@ enum Plan {
     Docs(String),
     Analyse(Value, fn(Value) -> Answer),
     Run { session: String, code: String, seconds: f64 },
+    Test { request: Value, seconds: f64 },
     Reset(String),
 }
 
@@ -239,6 +257,15 @@ impl Tools {
                     done: Box::new(move |outcome| done(ran(outcome, seconds))),
                 });
             }
+            Plan::Test { request, seconds } => {
+                // A child of its own, which ends when this one job does.
+                Worker::new(&["session"], self.root.clone(), false).send(Job {
+                    request,
+                    limit: Duration::from_secs_f64(seconds),
+                    cancelled,
+                    done: Box::new(move |outcome| done(tested(outcome, seconds))),
+                });
+            }
             Plan::Reset(session) => match self.sessions.remove(&session) {
                 None => done(Some(Answer::told("()"))),
                 Some(worker) => {
@@ -279,20 +306,33 @@ fn plan(name: &str, given: &Map<String, Value>) -> Result<Plan, Answer> {
             }
             Plan::Analyse(request, checked)
         }
+        "monty_test" => {
+            let given = Given::new(given, &["path", "source", "filter", "timeout"])?;
+            let (path, source) = (given.text("path")?, given.text("source")?);
+            if path.is_none() && source.is_none() {
+                return Err(Answer::failed("give a path or some source"));
+            }
+            let seconds = patience(&given)?;
+            let test = json!({"path": path.unwrap_or(SNIPPET), "source": source, "filter": given.text("filter")?});
+            Plan::Test { request: json!({"test": test, "timeout": seconds}), seconds }
+        }
         "monty_docs" => Plan::Docs(Given::new(given, &["topic"])?.text("topic")?.unwrap_or_default().to_string()),
         "monty_reset" => Plan::Reset(session(&Given::new(given, &["session"])?)?),
         _ => {
             let given = Given::new(given, &["code", "session", "timeout"])?;
             let Some(code) = given.text("code")? else { return Err(Answer::failed("code must be a string")) };
-            let seconds = match given.0.get("timeout") {
-                None | Some(Value::Null) => PATIENCE,
-                Some(t) => t.as_f64().filter(|t| *t > 0.0 && *t <= MOST_PATIENCE).ok_or_else(|| {
-                    Answer::failed(format!("timeout is a number of seconds above 0 and up to {MOST_PATIENCE}"))
-                })?,
-            };
-            Plan::Run { session: session(&given)?, code: code.to_string(), seconds }
+            Plan::Run { session: session(&given)?, code: code.to_string(), seconds: patience(&given)? }
         }
     })
+}
+
+fn patience(given: &Given) -> Result<f64, Answer> {
+    match given.0.get("timeout") {
+        None | Some(Value::Null) => Ok(PATIENCE),
+        Some(t) => t.as_f64().filter(|t| *t > 0.0 && *t <= MOST_PATIENCE).ok_or_else(|| {
+            Answer::failed(format!("timeout is a number of seconds above 0 and up to {MOST_PATIENCE}"))
+        }),
+    }
 }
 
 fn session(given: &Given) -> Result<String, Answer> {
@@ -365,6 +405,35 @@ fn ran(outcome: Outcome, seconds: f64) -> Option<Answer> {
         .collect();
     let text = if parts.is_empty() { "()".to_string() } else { parts.join("\n") };
     Some(Answer { text, data: Some(data), failed: reply["ok"] != true })
+}
+
+fn tested(outcome: Outcome, seconds: f64) -> Option<Answer> {
+    let reply = match outcome {
+        Outcome::Cancelled => return None,
+        Outcome::Late(_) | Outcome::Killed => return Some(Answer::failed(format!("the tests took longer than {seconds}s"))),
+        Outcome::Died(why) => return Some(Answer::failed(format!("a test ended the program: {why}"))),
+        Outcome::Reply(reply) => reply,
+    };
+    if reply["ok"] != true {
+        return Some(Answer::failed(reply["error"].as_str().unwrap_or("the tests did not run")));
+    }
+    let data = &reply["tests"];
+    let failures = data["failures"].as_array().map_or(&[][..], Vec::as_slice);
+    let passed = data["passed"].as_u64().unwrap_or(0);
+    let mut lines = Vec::new();
+    for f in failures {
+        let part = |key: &str| f[key].as_str().unwrap_or_default();
+        lines.push(format!("failed: {}", part("name")));
+        lines.extend(part("message").lines().map(|l| format!("  {l}")));
+        lines.extend(part("printed").lines().map(|l| format!("  | {l}")));
+    }
+    lines.push(match (passed, failures.len()) {
+        (0, 0) => "no tests found".to_string(),
+        (_, 0) => format!("{passed} passed"),
+        (_, failed) => format!("{passed} passed, {failed} failed"),
+    });
+    let text = shortened(&lines.join("\n"));
+    Some(Answer { text, data: Some(data.clone()), failed: !failures.is_empty() })
 }
 
 fn docs(topic: &str) -> Result<String, String> {

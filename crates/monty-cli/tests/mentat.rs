@@ -221,6 +221,24 @@ fn a_unit_is_part_of_what_fits() {
 }
 
 #[test]
+fn arithmetic_is_offered_where_the_units_work_out() {
+    let source = "type Run = {far: num[m] where it > 0, took: num[s]}\nfn f(r: Run) -> num[m/s] { return ? }\n\
+                  fn g(k: num[1/s]) -> num[s] { return ? }\nfn h(a: num, b: num) -> num { return ? }\n";
+    let p = Project::new(&[("main.mt", source)]);
+    let fits = |at: &str| expressions(&p.ask(json!({"ask": "fits", "at": at})), "candidates");
+    assert_eq!(fits("f"), ["r.far / r.took"]);
+    assert_eq!(fits("g"), ["1 / k"]);
+    assert_eq!(fits("h"), ["a", "b"]);
+}
+
+#[test]
+fn a_hole_for_a_condition_wants_a_bool() {
+    let source = "fn f(x: num) -> num {\n  if ? { return 1 }\n  return x\n}\n";
+    let reply = Project::new(&[("main.mt", source)]).ask(json!({"ask": "type-at"}));
+    assert_eq!(reply["required"], "bool");
+}
+
+#[test]
 fn a_hole_names_what_is_in_scope() {
     let source = "let top = 1\nfn f(x: num) -> num {\n  let y = \"a\"\n  return ?\n}\n";
     let reply = Project::new(&[("main.mt", source)]).ask(json!({"ask": "type-at"}));

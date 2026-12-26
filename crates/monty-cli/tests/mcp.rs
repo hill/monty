@@ -154,7 +154,7 @@ fn a_current_client_needs_no_handshake() {
     assert_eq!(result["_meta"]["io.modelcontextprotocol/serverInfo"]["name"], "monty");
     let listed = c.ask("tools/list", modern(json!({})));
     let names: Vec<&str> = listed["result"]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
-    assert_eq!(names, ["monty_ask", "monty_check", "monty_docs", "monty_eval", "monty_reset"]);
+    assert_eq!(names, ["monty_ask", "monty_check", "monty_docs", "monty_eval", "monty_reset", "monty_test"]);
     assert!(listed["result"]["ttlMs"].is_u64());
     assert_eq!(c.ask("ping", modern(json!({})))["error"]["code"], -32601);
 }
@@ -165,7 +165,7 @@ fn an_older_client_is_answered_in_its_own_revision() {
         let mut c = Client::legacy(version);
         assert_eq!(c.ask("ping", json!({}))["result"], json!({}));
         let listed = c.ask("tools/list", json!({}));
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 5);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 6);
         assert!(listed["result"].get("resultType").is_none());
         let reply = c.ask("tools/call", json!({"name": "monty_eval", "arguments": {"code": "1 + 2"}}));
         assert_eq!(read(&reply), ok("3"));
@@ -342,6 +342,18 @@ fn a_check_gives_every_mistake_and_hole() {
     let (_, text) = c.tool("monty_check", json!({"source": "fn ("}));
     assert!(text.starts_with("snippet.mt:1: error: "), "{text}");
     assert!(!c.tool("monty_check", json!({"path": "../x.mt"})).0);
+}
+
+#[test]
+fn tests_run_from_text_that_is_not_saved() {
+    let mut c = Client::new(&[("lib.mt", "fn two() -> num { return 2 }\n")]);
+    let source = "use \"./lib\"\ntest \"yes\" { assert lib.two() == 2 }\ntest \"no\" {\n  print(\"seen\")\n  assert lib.two() == 3\n}\n";
+    let (passed, text) = c.tool("monty_test", json!({"source": source}));
+    assert!(!passed && text.contains("failed: no") && text.contains("| seen") && text.ends_with("1 passed, 1 failed"), "{text}");
+    assert_eq!(c.tool("monty_test", json!({"source": source, "filter": "yes"})), ok("1 passed"));
+    let spin = format!("test \"long\" {{\n{SPIN}\n}}\n");
+    let (passed, text) = c.tool("monty_test", json!({"source": spin, "timeout": 0.5}));
+    assert!(!passed && text.contains("longer than 0.5s"), "{text}");
 }
 
 #[test]

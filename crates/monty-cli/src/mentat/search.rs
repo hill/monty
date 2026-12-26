@@ -25,6 +25,8 @@ pub struct Candidate {
     pub kind: &'static str,
     pub rank: u32,
     pub reason: String,
+    /// Whether it has the type wanted, and not one that turns into it.
+    exact: bool,
 }
 
 impl Candidate {
@@ -94,8 +96,9 @@ fn fields(ty: &Ty) -> Vec<(Name, Ty, &'static str)> {
 }
 
 /// A call whose arguments all come from what is at hand, or None when
-/// something it wants is missing.
-fn call(callee: &str, f: &FnType, required: &Ty, given: &[Given]) -> Option<(String, Ty)> {
+/// something it wants is missing. One value given twice over is seldom what
+/// a function from a package is for, so only the program's own may have it.
+fn call(callee: &str, f: &FnType, required: &Ty, given: &[Given], again: bool) -> Option<(String, Ty)> {
     let (params, ret) = opened(f);
     let mut subst = Subst::default();
     // A result that is any type at all fits everywhere and says nothing.
@@ -119,7 +122,9 @@ fn call(callee: &str, f: &FnType, required: &Ty, given: &[Given]) -> Option<(Str
             }
             ok
         })?;
-        used.insert(&found.expression);
+        if !used.insert(&found.expression) && !again {
+            return None;
+        }
         arguments.push(found.expression.clone());
     }
     let ret = subst.resolve(&ret);
@@ -182,7 +187,8 @@ pub fn candidates(read: &Read, hole: &HoleFact, inside: Option<&str>) -> (Vec<Ca
     let mut out: Vec<Candidate> = Vec::new();
     let mut offer = |expression: String, ty: &Ty, kind, rank, reason: String| {
         if out.iter().all(|c| c.expression != expression) {
-            out.push(Candidate { expression, ty: a.pretty(ty), kind, rank, reason });
+            let exact = algebra::widen(ty) == algebra::widen(required);
+            out.push(Candidate { expression, ty: a.pretty(ty), kind, rank, reason, exact });
         }
     };
 
@@ -214,7 +220,7 @@ pub fn candidates(read: &Read, hole: &HoleFact, inside: Option<&str>) -> (Vec<Ca
     if !anything {
         for (name, ty) in names.iter().filter(|(n, _)| Some(&**n) != inside) {
             let Type::Fn(f) = &**ty else { continue };
-            let Some((text, ret)) = call(name, f, required, &given) else { continue };
+            let Some((text, ret)) = call(name, f, required, &given, true) else { continue };
             match f.required() {
                 0 => offer(text, &ret, "call", 2, "call with no required arguments".to_string()),
                 _ => offer(text, &ret, "call", 3, "call from values in scope".to_string()),
@@ -245,14 +251,17 @@ pub fn candidates(read: &Read, hole: &HoleFact, inside: Option<&str>) -> (Vec<Ca
         }
         for (service, op, ty) in operations(a) {
             let Type::Fn(f) = &*ty else { continue };
-            if let Some((text, ret)) = call(&format!("{service}.{op}"), f, required, &given) {
+            if let Some((text, ret)) = call(&format!("{service}.{op}"), f, required, &given, true) {
                 offer(text, &ret, "operation", 4, format!("operation of the service {service}"));
             }
+        }
+        for (text, ty) in dimensions(required, &given) {
+            offer(text, &ty, "arithmetic", 5, "the units work out".to_string());
         }
         for g in &given {
             if matches!(*g.ty, Type::Json) && !matches!(**required, Type::Json) && !contains_param(required) {
                 let text = format!("({} as {})", g.expression, a.pretty(required));
-                offer(text, required, "conversion", 5, format!("{} checked as it is read", g.expression));
+                offer(text, required, "conversion", 6, format!("{} checked as it is read", g.expression));
             }
         }
         for (alias, module) in a.modules() {
@@ -260,12 +269,12 @@ pub fn candidates(read: &Read, hole: &HoleFact, inside: Option<&str>) -> (Vec<Ca
                 let place = format!("{alias}.{name}");
                 match &*b.ty {
                     Type::Fn(f) => {
-                        if let Some((text, ret)) = call(&place, f, required, &given) {
-                            offer(text, &ret, "call", 6, format!("function of {alias}"));
+                        if let Some((text, ret)) = call(&place, f, required, &given, false) {
+                            offer(text, &ret, "call", 7, format!("function of {alias}"));
                         }
                     }
                     _ if is_value(&b.ty) && fits(&b.ty, required) => {
-                        offer(place, &b.ty, "value", 6, format!("value of {alias}"));
+                        offer(place, &b.ty, "value", 7, format!("value of {alias}"));
                     }
                     _ => {}
                 }
@@ -276,12 +285,12 @@ pub fn candidates(read: &Read, hole: &HoleFact, inside: Option<&str>) -> (Vec<Ca
                 let bare = m.call.as_ref().is_none_or(|c| c.params.iter().all(|(_, text)| text.contains("?:")));
                 if bare && returns(&m.text, required) {
                     let reason = format!("method of {}", g.expression);
-                    offer(format!("{}.{}()", g.expression, m.name), required, "method", 7, reason);
+                    offer(format!("{}.{}()", g.expression, m.name), required, "method", 8, reason);
                 }
             }
         }
     }
-    out.sort_by(|a, b| (a.rank, &a.expression).cmp(&(b.rank, &b.expression)));
+    out.sort_by(|a, b| (a.rank, !a.exact, &a.expression).cmp(&(b.rank, !b.exact, &b.expression)));
     let mut trial = Trial::new(read, hole);
     let mut complete = true;
     out.retain(|c| match trial.passes(&c.expression) {
@@ -292,6 +301,41 @@ pub fn candidates(read: &Read, hole: &HoleFact, inside: Option<&str>) -> (Vec<Ca
         }
     });
     (out, complete)
+}
+
+/// One step of arithmetic that has the unit wanted. A plain number has too
+/// many of these for the answer to mean anything.
+fn dimensions(required: &Ty, given: &[Given]) -> Vec<(String, Ty)> {
+    let bare = |t: &Ty| match &**t {
+        Type::Refined(r) => algebra::widen(&r.base),
+        _ => algebra::widen(t),
+    };
+    let wanted = bare(required);
+    if !matches!(*wanted, Type::Quantity(_)) {
+        return vec![];
+    }
+    let numbers: Vec<(&str, Ty)> =
+        given.iter().map(|g| (g.expression.as_str(), bare(&g.ty))).filter(|(_, t)| algebra::numeric(t)).collect();
+    let mut out = Vec::new();
+    for (i, (a, x)) in numbers.iter().enumerate() {
+        if algebra::multiply(&algebra::num(), x, -1) == wanted {
+            out.push(format!("1 / {a}"));
+        }
+        for (j, (b, y)) in numbers.iter().enumerate().filter(|(j, _)| *j != i) {
+            // A plain number leaves every unit as it was.
+            let both = [x, y].iter().all(|t| matches!(***t, Type::Quantity(_)));
+            if both && i < j && algebra::multiply(x, y, 1) == wanted {
+                out.push(format!("{a} * {b}"));
+            }
+            if both && algebra::multiply(x, y, -1) == wanted {
+                out.push(format!("{a} / {b}"));
+            }
+            if both && *x == wanted && *y == wanted {
+                out.push(format!("{a} - {b}"));
+            }
+        }
+    }
+    out.into_iter().map(|text| (text, wanted.clone())).collect()
 }
 
 /// Every operation of every service the program names, with the name it uses.
