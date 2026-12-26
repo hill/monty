@@ -2,12 +2,12 @@
 
 use crate::sys::{make_parent, path_of};
 use crate::wire::{brief, entries, fail, json, to_json, Base, Kind};
+use monty_vm::disk::File;
 use monty_vm::native::{Host, Package};
 use monty_vm::value::{Json, Object};
 use monty_vm::{Error, Result, Value};
 use std::any::Any;
 use std::cell::RefCell;
-use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::Path;
 

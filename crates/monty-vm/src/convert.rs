@@ -98,7 +98,14 @@ impl Machine {
                     let path = if i.path.is_empty() { "$" } else { &i.path };
                     text.push_str(&format!("\n  {path}: {}", i.message));
                 }
-                Err(Error::new(text, 0))
+                let e = Error::new(text, 0);
+                let sheet = [".csv\")", ".tsv\")"].iter().any(|end| site.source.ends_with(end));
+                Err(if site.source.starts_with("read(") && sheet {
+                    let path = &site.source["read(".len()..site.source.len() - 1];
+                    e.hint(format!("use \"csv\", then csv.typed({path}, {{ph: \"num?\"}}) as {}", site.shown))
+                } else {
+                    e
+                })
             }
         }
     }

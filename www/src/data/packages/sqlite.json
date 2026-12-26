@@ -1,0 +1,221 @@
+{
+  "name": "sqlite",
+  "path": "crates/monty-std/packages/sqlite.mt",
+  "summary": "SQLite, with rows that arrive as Json and convert at the call site.",
+  "description": "A value only ever reaches a statement as a bound parameter, by the name of a field. Interpolating one into the SQL is the mistake this shape exists to prevent. `@derive(Row)` writes the statements for a type.",
+  "example": "use \"sqlite\"\nlet db = sqlite.open(\"shop.db\")\nlet orders = db.all(\"select * from orders\") as Order[]\ndb.query(\"select * from orders where total > :min\", {min: 100}) as Order[]",
+  "files": [
+    "sqlite.mt"
+  ],
+  "entries": [
+    {
+      "name": "Db",
+      "kind": "native type",
+      "signature": "native type Db",
+      "doc": "An open database.",
+      "doctests": [],
+      "file": "sqlite.mt",
+      "line": 13
+    },
+    {
+      "name": "Column",
+      "kind": "type",
+      "signature": "type Column = {name: str, required: bool, type: str}",
+      "doc": "A column of a table, as the database describes it.",
+      "doctests": [],
+      "file": "sqlite.mt",
+      "line": 18
+    },
+    {
+      "name": "Migration",
+      "kind": "type",
+      "signature": "type Migration = {up: str where len(it) >= 1, version: num where it >= 1}",
+      "doc": "One step of a schema, applied once and remembered.",
+      "doctests": [],
+      "file": "sqlite.mt",
+      "line": 25
+    },
+    {
+      "name": "version",
+      "kind": "native fn",
+      "signature": "fn version() -> str",
+      "doc": "The version of SQLite in this binary.",
+      "doctests": [],
+      "file": "sqlite.mt",
+      "line": 31
+    },
+    {
+      "name": "open",
+      "kind": "native fn",
+      "signature": "fn open(path: str) -> Db needs { Fs }",
+      "doc": "Open a database file, creating it if it is not there. Foreign keys are\nenforced, and a write waits five seconds for another program's to finish.",
+      "doctests": [],
+      "file": "sqlite.mt",
+      "line": 35
+    },
+    {
+      "name": "memory",
+      "kind": "native fn",
+      "signature": "fn memory() -> Db",
+      "doc": "A database that lives only as long as the program. It cannot attach a\nfile, so it reaches nothing outside.",
+      "doctests": [],
+      "file": "sqlite.mt",
+      "line": 39
+    },
+    {
+      "name": "close",
+      "kind": "native fn",
+      "signature": "fn close(db: Db) -> nil",
+      "doc": "Close a database. Using it afterwards is an error.",
+      "doctests": [],
+      "file": "sqlite.mt",
+      "line": 42
+    },
+    {
+      "name": "query",
+      "kind": "native fn",
+      "signature": "fn query[P](db: Db, sql: str, params: P) -> Json",
+      "doc": "Every row of a query, with `:name` parameters bound from the fields of a\nrecord. A column declared `boolean` comes back as a bool and one declared\n`json` as the value inside it.",
+      "doctests": [],
+      "file": "sqlite.mt",
+      "line": 47
+    },
+    {
+      "name": "one",
+      "kind": "native fn",
+      "signature": "fn one[P](db: Db, sql: str, params: P) -> Json?",
+      "doc": "The first row of a query, or missing when there is none.",
+      "doctests": [],
+      "file": "sqlite.mt",
+      "line": 50
+    },
+    {
+      "name": "execute",
+      "kind": "native fn",
+      "signature": "fn execute[P](db: Db, sql: str, params: P) -> num",
+      "doc": "Run a statement, returning how many rows it changed.",
+      "doctests": [],
+      "file": "sqlite.mt",
+      "line": 53
+    },
+    {
+      "name": "script",
+      "kind": "native fn",
+      "signature": "fn script(db: Db, sql: str) -> nil",
+      "doc": "Run every statement in a block of SQL.",
+      "doctests": [],
+      "file": "sqlite.mt",
+      "line": 56
+    },
+    {
+      "name": "rows",
+      "kind": "fn",
+      "signature": "fn rows[P](db: Db, sql: str, params: P) -> Stream[Json]",
+      "doc": "The rows of a query as they are read, so a large table is never held whole.",
+      "doctests": [],
+      "file": "sqlite.mt",
+      "line": 63
+    },
+    {
+      "name": "all",
+      "kind": "fn",
+      "signature": "fn all(db: Db, sql: str) -> Json",
+      "doc": "Every row of a query that takes no parameters.",
+      "doctests": [],
+      "file": "sqlite.mt",
+      "line": 76
+    },
+    {
+      "name": "first",
+      "kind": "fn",
+      "signature": "fn first(db: Db, sql: str) -> Json?",
+      "doc": "The first row of a query that takes no parameters, or missing.",
+      "doctests": [],
+      "file": "sqlite.mt",
+      "line": 81
+    },
+    {
+      "name": "run",
+      "kind": "fn",
+      "signature": "fn run(db: Db, sql: str) -> num",
+      "doc": "Run a statement that takes no parameters.",
+      "doctests": [],
+      "file": "sqlite.mt",
+      "line": 86
+    },
+    {
+      "name": "insert",
+      "kind": "native fn",
+      "signature": "fn insert[R](db: Db, table: str, row: R) -> num",
+      "doc": "Insert one record, returning how many rows were written. A list or a\nrecord inside it is stored as JSON.",
+      "doctests": [],
+      "file": "sqlite.mt",
+      "line": 92
+    },
+    {
+      "name": "insert_all",
+      "kind": "native fn",
+      "signature": "fn insert_all[R](db: Db, table: str, batch: R[]) -> num",
+      "doc": "Insert many records. Either all of them land or none do.",
+      "doctests": [],
+      "file": "sqlite.mt",
+      "line": 95
+    },
+    {
+      "name": "count",
+      "kind": "native fn",
+      "signature": "fn count(db: Db, table: str) -> num",
+      "doc": "How many rows a table holds.",
+      "doctests": [],
+      "file": "sqlite.mt",
+      "line": 98
+    },
+    {
+      "name": "tables",
+      "kind": "fn",
+      "signature": "fn tables(db: Db) -> str[]",
+      "doc": "Every table in the database, in name order.",
+      "doctests": [],
+      "file": "sqlite.mt",
+      "line": 101
+    },
+    {
+      "name": "schema",
+      "kind": "fn",
+      "signature": "fn schema(db: Db, table: str) -> Column[]",
+      "doc": "The columns of a table, in declaration order.",
+      "doctests": [],
+      "file": "sqlite.mt",
+      "line": 109
+    },
+    {
+      "name": "has_table",
+      "kind": "fn",
+      "signature": "fn has_table(db: Db, table: str) -> bool",
+      "doc": "Whether a table exists.",
+      "doctests": [],
+      "file": "sqlite.mt",
+      "line": 114
+    },
+    {
+      "name": "transaction",
+      "kind": "native fn",
+      "signature": "fn transaction[T](db: Db, body: fn() -> T) -> T",
+      "doc": "Run a body so that all of its work lands or none of it does, and give back\nwhat it returns. When the body fails its work is undone and the failure\ncarries on. One inside another undoes only its own part.\n\n    db.transaction(fn() => transfer(from, to))",
+      "doctests": [],
+      "file": "sqlite.mt",
+      "line": 123
+    },
+    {
+      "name": "migrate",
+      "kind": "native fn",
+      "signature": "fn migrate(db: Db, migrations: Migration[]) -> num",
+      "doc": "Bring a database up to date, applying in order only what it has not seen,\nand return how many steps that was. A step that fails leaves no trace.",
+      "doctests": [],
+      "file": "sqlite.mt",
+      "line": 127
+    }
+  ],
+  "uses": [],
+  "native": true
+}

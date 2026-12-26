@@ -1,5 +1,6 @@
 //! The functions every program has.
 
+use crate::average;
 use crate::code::CallSite;
 use crate::foreign::{Pointer, Slot};
 use crate::host::{self, stdin, tail, watch};
@@ -78,8 +79,8 @@ fn given(v: &Value) -> Option<&Value> {
 
 /// A chosen presentation of a value, still a value.
 pub struct View {
-    kind: &'static str,
-    value: Value,
+    pub(crate) kind: &'static str,
+    pub(crate) value: Value,
 }
 
 impl Object for View {
@@ -134,6 +135,23 @@ impl Machine {
             }
         }
     }
+}
+
+/// The numbers of a list or a column, or None for anything else.
+pub(crate) fn data(v: &Value, name: &str, least: usize) -> Result<Option<Vec<f64>>> {
+    let xs = match v {
+        Value::List(l) => l.borrow().to_values().iter().map(Value::as_num).collect::<Result<Vec<f64>>>()?,
+        Value::Col(c) => match &**c {
+            Col::Num(v) => v.to_vec(),
+            c => c.iter().map(|x| x.as_num()).collect::<Result<_>>()?,
+        },
+        _ => return Ok(None),
+    };
+    if xs.len() < least {
+        let s = if least == 1 { "" } else { "s" };
+        return err(format!("{name} wants at least {least} value{s}, got {}", xs.len()));
+    }
+    Ok(Some(xs))
 }
 
 static BUILTINS: &[Builtin] = &[
@@ -280,10 +298,16 @@ static BUILTINS: &[Builtin] = &[
         m.sample(&d)
     }),
     Builtin::new("mean", "d", |m, a| {
+        if let Some(xs) = data(&a[0], "mean", 1)? {
+            return Ok(Value::Num(average::mean(&xs)));
+        }
         let d = m.a_dist(&a[0], "mean")?;
         m.mean(&d).map(Value::Num)
     }),
     Builtin::new("sd", "d", |m, a| {
+        if let Some(xs) = data(&a[0], "sd", 2)? {
+            return Ok(Value::Num(average::sd(&xs)));
+        }
         let d = m.a_dist(&a[0], "sd")?;
         m.sd(&d).map(Value::Num)
     }),
@@ -305,8 +329,9 @@ static BUILTINS: &[Builtin] = &[
     }),
     Builtin::new("boxplot", "d", |_, a| view("boxplot", &a[0])),
     Builtin::new("density", "d", |_, a| view("density", &a[0])),
-    // Outside a notebook nobody can move a slider, so it is its value.
-    Builtin::new("slider", "minimum maximum value? step? label?", |_, a| {
+    // Outside a notebook nobody can move a slider, so it is its value. A
+    // notebook passes the name the slider is bound to.
+    Builtin::new("slider", "minimum maximum value? step? label? binding?", |m, a| {
         let (low, high) = (a[0].as_num()?, a[1].as_num()?);
         let value = given(&a[2]).map_or(Ok(low), Value::as_num)?;
         if high < low {
@@ -318,6 +343,19 @@ static BUILTINS: &[Builtin] = &[
         if given(&a[3]).map(Value::as_num).transpose()?.is_some_and(|s| s <= 0.0) {
             return err("slider step must be positive");
         }
+        let Some(binding) = given(&a[5]) else { return Ok(Value::Num(value)) };
+        let binding = binding.as_str()?.to_string();
+        let default = value;
+        let value = m.moved.get(&binding).map_or(default, |v| v.clamp(low, high));
+        m.sliders.push(crate::Slider {
+            binding,
+            minimum: low,
+            maximum: high,
+            value,
+            default,
+            step: given(&a[3]).map(Value::as_num).transpose()?,
+            label: given(&a[4]).map(|l| l.as_str().map(str::to_string)).transpose()?,
+        });
         Ok(Value::Num(value))
     }),
     Builtin::new("seed", "n", |m, a| {
@@ -339,9 +377,18 @@ static BUILTINS: &[Builtin] = &[
         m.each(&a[0], &|x| text::round(x, places), "round")
     }),
     Builtin::new("floor", "value", |m, a| m.each(&a[0], &f64::floor, "floor")),
-    Builtin::new("str", "value", |m, a| match &a[0] {
+    Builtin::new("str", "value places?", |m, a| match (&a[0], given(&a[1])) {
+        (Value::Num(n), Some(places)) => match places {
+            Value::Num(p) if p.fract() == 0.0 && (0.0..=300.0).contains(p) => Ok(Value::str(text::fixed(*n, *p as usize))),
+            v => {
+                let shown = m.pretty(v);
+                err(format!("str wants a whole number of places from 0 to 300, got {shown}"))
+            }
+        },
+        (v, _) => match v {
         Value::Str(_) => Ok(a[0].clone()),
-        v => Ok(Value::str(m.pretty(v))),
+            v => Ok(Value::str(m.pretty(v))),
+        },
     }),
     Builtin::new("num", "value", |m, a| {
         let n = match &a[0] {
@@ -371,7 +418,7 @@ static BUILTINS: &[Builtin] = &[
     Builtin::new("MemFs", "files", |m, a| {
         // Shared, so a program can look at the files afterwards.
         let files = if let Value::Map(_) = &a[0] { a[0].clone() } else { make_map(m, a)? };
-        let module = m.inner_module("std:host", host::SOURCE)?;
+        let module = m.inner_module("std:host", crate::memfs::SOURCE)?;
         let layer = module.globals.lookup("MemFs").unwrap_or(Value::Nil);
         Ok(layer.downcast::<Layer>()?.with([files].into_iter().collect()))
     }),

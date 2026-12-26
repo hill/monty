@@ -1,0 +1,18 @@
+[package]
+name = "monty-wasm"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+# Only for the browser, so that a build of the whole workspace neither builds
+# the machine a second time nor turns features on for this copy of it.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+monty-syntax.workspace = true
+monty-check.workspace = true
+monty-derive.workspace = true
+monty-std.workspace = true
+monty-vm.workspace = true
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"

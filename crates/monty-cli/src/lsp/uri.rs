@@ -17,7 +17,7 @@ pub fn uri_of(path: &Path) -> String {
 /// document has none.
 pub fn path_of(uri: &str) -> Option<PathBuf> {
     let rest = uri.strip_prefix("file://")?;
-    let raw = rest[rest.find('/')?..].as_bytes();
+    let raw = &rest.as_bytes()[rest.find('/')?..];
     let mut bytes = Vec::with_capacity(raw.len());
     let mut i = 0;
     while i < raw.len() {

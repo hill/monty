@@ -1,8 +1,13 @@
 T[].map(f: fn(T) -> U) -> U[]                       | each element through a function
 T[].filter(keep: fn(T) -> bool) -> T[]              | the elements a test keeps
 T[].reduce(f: fn(U, T) -> U, start: U) -> U         | fold the list down to one value
+T[].scan(f: fn(U, T) -> U, start: U) -> U[]          | every value reduce would pass through, one for each element
 str[].join(separator: str) -> str                   | one string, the inverse of split
 T[].tally() -> {count: num, value: T}[]             | how many of each value, commonest first, ties in first-seen order
+T[].group_by(key: fn(T) -> K) -> Map[K, T[]]        | a list per key, in the order the keys first appear
+T[].zip(other: U[]) -> (T, U)[]                     | each element beside the one at its place in a list of the same length
+T[].enumerate() -> {at: num, value: T}[]            | each element with its position, counting from zero
+T[].shuffle() -> T[]                                | the elements in a random order, the same one each run once seeded
 T[].sort(*, by?: fn(T) -> K, desc?: bool) -> T[]    | stable, ascending unless desc, by a key where the elements have no order
 T[].stream() -> Stream[T]                           | the elements one at a time, for a function that reads a stream
 T[].reverse() -> T[]                                | back to front
@@ -25,6 +30,10 @@ T[].stride(step: num) -> T[]                        | every nth element, countin
 T[].take(count: num) -> T[]                         | the first n, clamped to the length
 T[].drop(count: num) -> T[]                         | all but the first n, clamped to the length
 num[].sum() -> num                                  | added up, 0 when empty
+num[].cumsum() -> num[]                              | the running total after each element
+num[].mean() -> num                                 | the average, an error when empty
+num[].sd() -> num                                   | the sample standard deviation, an error under two values
+num[].median() -> num                               | the middle value, or the average of the middle two, an error when empty
 T[].sum_by(key: fn(T) -> num) -> num                | a number off each element, added up, 0 when empty
 T[].min() -> T?                                     | the smallest, missing when empty
 T[].max() -> T?                                     | the largest, missing when empty
@@ -60,15 +69,21 @@ Map[K, V].has(key: K) -> bool                       | whether a key is present
 Map[K, V].remove(key: K) -> bool                    | drops a key, true when there was one
 Map[K, V].keys() -> K[]                             | every key, in the order they were first written
 Map[K, V].values() -> V[]                           | every value, in the order of the keys
+Map[K, V].items() -> (K, V)[]                           | every key with its value, in the order the keys were first written
 Set[T].add(item: T) -> bool                         | adds an element, true when it was not there
 Set[T].has(item: T) -> bool                         | whether an element is present
 Set[T].remove(item: T) -> bool                      | drops an element, true when there was one
 Set[T].items() -> T[]                               | every element, in the order they were added
+Set[T].union(other: Set[T]) -> Set[T]                | what is in either set
+Set[T].intersect(other: Set[T]) -> Set[T]            | what is in both sets
+Set[T].difference(other: Set[T]) -> Set[T]           | what is in this set and not in the other
 Table[T].rows() -> T[]                              | the table as a list of records
 Table[T].push(row: T) -> nil                        | adds a row to the end, in place
 Table[T].map(f: fn(T) -> U) -> Column[U]            | a column worked out from each row
 Table[T].filter(keep: fn(T) -> bool) -> Table[T]    | the rows a test keeps
 Table[T].with() -> Table[T]                         | a new table with columns added or replaced, each written name: column
+Table[T].join(other: Table[U], *, on: str) -> Table[T] | the rows of both tables that share a key, with the columns of both
+Table[T].left_join(other: Table[U], *, on: str) -> Table[T] | the same, keeping a row with no match and leaving its new columns missing
 Table[T].sort(*, by: fn(T) -> K, desc?: bool) -> Table[T] | the rows in order of a key, stable
 Table[T].group_by(key: fn(T) -> K) -> Map[K, Table[T]] | a table per key, in the order the keys first appear
 Table[T].take(count: num) -> Table[T]               | the first n rows, clamped to the length
@@ -80,11 +95,16 @@ Column[T].map(f: fn(T) -> U) -> Column[U]           | each value through a funct
 Column[num].sum() -> num                            | added up, 0 when empty
 Column[num].mean() -> num                           | the average, an error when empty
 Column[num].sd() -> num                             | the sample standard deviation, an error under two values
+Column[num].median() -> num                          | the middle value, or the average of the middle two, an error when empty
+Column[num].cumsum() -> Column[num]                  | the running total after each value
 Column[T].min() -> T?                               | the smallest, missing when empty
 Column[T].max() -> T?                               | the largest, missing when empty
 Column[bool].any() -> bool                          | whether at least one is true
 Column[bool].all() -> bool                          | whether every one is true
 Column[bool].count() -> num                         | how many are true
+Dist[T].map(f: fn(T) -> U) -> Dist[U]                | a function of every sample, still paired with the distribution it came from
+Dist[num].mean() -> num                              | the average, weighted by the evidence
+Dist[num].sd() -> num                                | the standard deviation, weighted by the evidence
 Dist[num].quantile(p: num) -> num                   | the value a share p of the weight lies below
 Dist[num].median() -> num                           | the value half the weight lies below
 Dist[num].interval(level?: num) -> {low: num, high: num} | the middle share of the weight, 0.9 of it unless level says
@@ -106,6 +126,7 @@ Image.count(query: str) -> Dist[num]                | how many, as a distributio
 Image.describe() -> str                             | a written description, by the local model
 Image.ask(question: str) -> str                     | an answer, or a record type to pull fields out
 Image.pixels() -> Colour[]                          | every pixel of the view, row major
+Image.save(path: str) -> nil                        | writes the view to a PNG file
 Audio.text() -> Transcript                          | the speech as a transcript
 Audio.find(query: str) -> dur[]                     | the times a phrase is said
 Audio.describe() -> str                             | a written description, by the local model

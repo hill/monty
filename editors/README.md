@@ -23,9 +23,9 @@ after a grammar edit followed by `just helix` is enough to see the change.
 Then copy `helix/languages.toml` into `~/.config/helix/languages.toml`. Check
 it with `hx --health monty`, which should report a parser and three query sets.
 
-`monty-lsp` comes from `just install` at the repo root. Drop the
-`language-servers` line and the `[language-server.monty-lsp]` block if you do
-not want diagnostics.
+The language server is `monty lsp`, and `just rust-install` puts `monty` on your
+PATH. Drop the `language-servers` line and the `[language-server.monty]` block if
+you do not want diagnostics.
 
 The `[[grammar]]` entry in that file points at GitHub, which is what a machine
 without this checkout needs. `just helix` overwrites whatever it builds, so
@@ -74,7 +74,11 @@ wrote it, so the elisp is balanced and read but never loaded.
 `vscode/` is a full extension, built with `bun`. The TextMate grammar in
 `vscode/syntaxes/` is independent of the tree-sitter one, so both need editing
 when the language gains syntax. `bun test` in `vscode/` checks that the TextMate
-grammar loads and that it knows each form.
+grammar loads and that it knows each form. It also draws each kind of notebook
+output with `renderer.js` and round-trips cells through `serializer.js`.
+
+A notebook's cells run through `monty kernel`. [Notebooks](../docs/notebook.md)
+has the messages.
 
 ## The grammar
 
@@ -112,14 +116,13 @@ the builtins one by one. Four files therefore carry a copy of monty's
 vocabulary, between `>>> generated` and `<<< generated` markers.
 
 ```
-uv run python scripts/build_editor_words.py
+just editor-words
 ```
 
-That rewrites every marked region from `monty/lexer.py`, `monty/parser.py`,
-`monty/check.py`, `monty/ffi.py` and `monty/signatures.py`.
-`tests/test_editors.py` fails when a file and the script disagree, so a new
-builtin cannot reach the language without reaching the editors.
+That rewrites every marked region from the lexer, the parser, the names of the
+builtins and the table of methods. `crates/monty-cli/tests/editors.rs` holds the
+lists, and fails when a file and the language disagree. A new builtin therefore
+cannot reach the language without reaching the editors.
 
 The words that depend on their position, such as `service` and `needs`, sit
-outside the markers. So do `Table` and `Column`, which the Python does not
-define.
+outside the markers.

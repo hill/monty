@@ -71,9 +71,9 @@ The follow-on pieces landed with this note.
 
 - `monty session` holds one interpreter per named session and speaks JSON
   lines over stdio, so a probe builds on the last one. `monty mcp` serves
-  the same store as an MCP tool, `monty_eval(code, session)`, installed
-  with `uv sync --extra mcp` and registered with
-  `claude mcp add monty -- monty mcp`.
+  the same store as an MCP tool, `monty_eval(code, session)`, registered
+  with `claude mcp add monty -- monty mcp`. The Rust binary has it built in,
+  and the Python toolchain needs `uv sync --extra mcp`.
 - The `sys` package reads the machine, `sys.env("HOME") ?? "/root"`,
   `sys.cwd()`, `sys.write(path, text)` and `sys.sh("git status")`
   returning `{out, err, code}`. All of it counts as effectful in a

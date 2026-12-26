@@ -1,7 +1,7 @@
 /**
  * Inline code in prose that names something the site knows becomes a link.
  *
- * `monty/check.py:836` links to the source, pinned to a commit rather than
+ * `crates/monty-check/src/checker.rs:411` links to the source, pinned to a commit rather than
  * to main, because a line number against a moving branch rots inside a
  * week. `packages.md` links to the sibling page. A type such as `Dist[T]`
  * or a builtin such as `mean` links to the page that explains it, with its
@@ -12,9 +12,9 @@
  */
 import { visit } from "unist-util-visit";
 
-const REF = /^([\w./-]+\.(?:py|mt|js|json|toml))(?::(\d+)(?:-(\d+))?)?$/;
+const REF = /^([\w./-]+\.(?:rs|mt|js|json|toml))(?::(\d+)(?:-(\d+))?)?$/;
 
-export default function rehypeSourceRefs({ repo, commit, noteSlugs = [], types = {}, builtins = { entries: [] } }) {
+export default function rehypeSourceRefs({ repo, commit, noteSlugs = [], typeHint = () => null, builtins = { entries: [] } }) {
   const notes = new Set(noteSlugs);
   const builtin = new Map(builtins.entries.map((e) => [e.name, e]));
   const known = (text) => {
@@ -24,7 +24,7 @@ export default function rehypeSourceRefs({ repo, commit, noteSlugs = [], types =
       return { href: `/docs/builtins#${text}`, hint: summary ? `${entry.signature}\n${summary}` : entry.signature };
     }
     const bare = text.replace(/\[.*$/, "").replace(/\?$/, "").replace(/\[\]$/, "");
-    const type = types[bare];
+    const type = typeHint(bare);
     if (type && /^[A-Za-z]\w*(\[[\w, ]+\])?(\[\])?\??$/.test(text)) return type;
     return null;
   };

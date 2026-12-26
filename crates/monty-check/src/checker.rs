@@ -12,6 +12,7 @@ use crate::pred::{literal_misfit, Const};
 use crate::print;
 use crate::recursion::{ties, Tie};
 use crate::services::{prelude, Prelude};
+use crate::shares::Use;
 use crate::types::*;
 use crate::writes::{Ended, Facts, Ran, Site, Writes};
 use crate::{Built, Callee, Checked, Diag, HoleFact, Occ, OccKind};
@@ -48,6 +49,9 @@ pub struct Binding {
     pub(crate) writes: Option<Rc<Writes>>,
     /// The function this is a parameter of.
     pub(crate) param: Option<DefId>,
+    /// What the function does to each value it is handed, see `shares`. None
+    /// when nobody can see into it.
+    pub(crate) uses: Option<Rc<[Use]>>,
 }
 
 impl Binding {
@@ -64,6 +68,7 @@ impl Binding {
             inferred: false,
             writes: None,
             param: None,
+            uses: None,
         }
     }
 }
@@ -100,6 +105,11 @@ impl TypeDefs {
                 self.defs.push(def);
             }
         }
+    }
+
+    fn retain(&mut self, keep: impl Fn(&str) -> bool) {
+        self.defs.retain(|d| keep(&d.name));
+        self.index = self.defs.iter().enumerate().map(|(i, d)| (d.name.clone(), i)).collect();
     }
 }
 
@@ -160,6 +170,8 @@ pub(crate) struct Walk {
     /// because its unit is out of sight in the signature, which is where
     /// degrees get passed for radians.
     pub beside: bool,
+    /// Judging an argument, which may lose a constraint on one of its parts.
+    pub lending: bool,
     pub effects: Effects,
     /// The layer behind each default this program declares.
     pub default_defs: Vec<(Name, DefId)>,
@@ -196,6 +208,10 @@ pub(crate) struct Walk {
     pub solved: Option<Rc<Facts>>,
     /// What still holds after the right side of each `and` and `or` has run.
     pub survived: FxHashMap<NodeId, Scope>,
+    /// The type of the slot each value went into.
+    pub slots: FxHashMap<NodeId, Ty>,
+    /// The type of the function behind each call, as that call sees it.
+    pub applied: FxHashMap<NodeId, Ty>,
     hooks: Vec<(bool, Block)>,
     tests: FxHashSet<String>,
 }
@@ -214,6 +230,7 @@ impl Walk {
             rows: None,
             tyvars: vec![],
             beside: false,
+            lending: false,
             effects: Effects::new(),
             default_defs: vec![],
             quiet: None,
@@ -232,6 +249,8 @@ impl Walk {
             facts: None,
             solved: None,
             survived: FxHashMap::default(),
+            slots: FxHashMap::default(),
+            applied: FxHashMap::default(),
             hooks: vec![],
             tests: FxHashSet::default(),
         }
@@ -261,6 +280,8 @@ pub struct Checker {
     ties: FxHashMap<Name, Tie>,
     /// Inside a constraint, where only the pure builtins exist.
     pub(crate) pure: bool,
+    /// More entries are coming, and any of them may declare a layer.
+    pub(crate) session: bool,
     pub(crate) w: Walk,
 }
 
@@ -304,6 +325,9 @@ fn public(name: &str, b: &Binding) -> bool {
     !name.starts_with('_') && !matches!(*b.ty, Type::Module(_))
 }
 
+/// What a session has declared so far.
+pub struct Snapshot(Saved);
+
 type Saved = (Scope, TypeDefs, Vec<(Name, Rc<Module>)>, Vec<(Name, Vec<Name>)>, Vec<Derived>);
 
 impl Checker {
@@ -341,8 +365,14 @@ impl Checker {
             preds: FxHashMap::default(),
             ties: FxHashMap::default(),
             pure: false,
+            session: false,
             w: Walk::new(),
         }
+    }
+
+    /// A checker for entries that come one after another.
+    pub fn session(path: Option<PathBuf>, loader: Rc<Loader>) -> Self {
+        Checker { session: true, ..Self::new(path, loader) }
     }
 
     pub fn path(&self) -> Option<&Path> {
@@ -357,6 +387,8 @@ impl Checker {
     pub fn check(&mut self, stmts: &[Stmt]) -> Checked {
         let saved = self.save();
         let mut out = self.walk(stmts);
+        out.names = self.scopes[0].iter().map(|(n, b)| (n.clone(), b.ty.clone(), b.needs.clone())).collect();
+        out.names.sort_by(|a, b| a.0.cmp(&b.0));
         if out.diags.is_empty() {
             for t in out.types.values_mut().chain(out.targets.values_mut()).chain(out.coercions.values_mut()) {
                 *t = erase(&self.w.subst.resolve(t));
@@ -377,6 +409,26 @@ impl Checker {
         self.scopes[0].values_mut().chain(derived).for_each(|b| b.def = None);
         self.w = Walk::new();
         out
+    }
+
+    /// Takes back what these names were declared as, so that a later entry
+    /// which mentions one is told that nothing declares it.
+    pub fn forget(&mut self, names: &[String]) {
+        let gone = |n: &str| names.iter().any(|g| g == n);
+        let ids: Vec<Name> = names.iter().flat_map(|n| [self.identity(n), self.service_identity(n)]).collect();
+        self.scopes[0].retain(|n, _| !gone(n));
+        self.types.retain(|n| !gone(n));
+        self.modules.retain(|(n, _)| !gone(n));
+        self.defaults.retain(|(id, _)| !ids.contains(id));
+        self.derived.retain(|d| !ids.contains(&d.id));
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        Snapshot(self.save())
+    }
+
+    pub fn go_back(&mut self, to: Snapshot) {
+        self.restore(to.0);
     }
 
     fn save(&self) -> Saved {
@@ -443,6 +495,9 @@ impl Checker {
         self.w.effects.solve();
         let before = self.w.out.diags.len();
         self.report_effects();
+        if self.w.out.diags.is_empty() {
+            self.check_shares(stmts);
+        }
         if self.w.out.diags.len() > before {
             self.w.out.diags.sort_by_key(|d| d.line);
         }
@@ -508,14 +563,19 @@ impl Checker {
         }
     }
 
+    /// What the module of derived functions behind a declaration is known by.
+    pub(crate) fn derived_id(&self, name: &str) -> Name {
+        match self.scopes[0].get(name).map(|b| &*b.ty) {
+            Some(Type::Service(s)) => s.name.clone(),
+            _ => self.identity(name),
+        }
+    }
+
     /// Checks what the derives above a declaration wrote, or only declares it.
     /// It sees the file's own names. What it uses and declares stays inside,
     /// apart from the public names, which the declaration's name leads to.
     fn derived_module(&mut self, at: Pos, name: &str, body: &[Stmt], check: bool) {
-        let id = match self.scopes[0].get(name).map(|b| &*b.ty) {
-            Some(Type::Service(s)) => s.name.clone(),
-            _ => self.identity(name),
-        };
+        let id = self.derived_id(name);
         let known = self.derived.iter().position(|d| d.id == id).map(|i| self.derived.remove(i));
         let (types, modules) = (self.types.clone(), self.modules.clone());
         self.w.inside = Some((name.into(), at.into()));
@@ -565,9 +625,12 @@ impl Checker {
         values.sort_by_key(|(_, b)| (b.line, b.col));
         for (_, b) in &mut values {
             b.def = None;
-            // Another file can assign none of this one's variables.
-            if let Some(w) = b.writes.as_mut().filter(|w| !w.vars.is_empty()) {
-                Rc::make_mut(w).vars.clear();
+            // Another file can assign none of this one's variables, and knows
+            // which layers answer there.
+            if let Some(w) = b.writes.as_mut().filter(|w| w.asks || !w.vars.is_empty()) {
+                let w = Rc::make_mut(w);
+                w.vars.clear();
+                w.asks = false;
             }
         }
         values.retain(|(n, _)| !n.starts_with('_'));
@@ -601,7 +664,17 @@ impl Checker {
             // A type that holds itself goes by its name whether or not anything
             // has stepped into it.
             let is = |d: &Ty| *d == *t || matches!(&**d, Type::Rec(..)) && algebra::open(d) == *t;
-            self.types.defs.iter().find(|d| d.tyvars.is_empty() && is(&d.ty)).map(|d| d.name.to_string())
+            if let Some(d) = self.types.defs.iter().find(|d| d.tyvars.is_empty() && is(&d.ty)) {
+                return Some(d.name.to_string());
+            }
+            // Nothing sits under a record in brackets but what the parameters
+            // stand for, so naming them ends.
+            let Type::Record(_) = &**t else { return None };
+            self.types.defs.iter().filter(|d| !d.tyvars.is_empty()).find_map(|d| {
+                let found = algebra::instance(&d.ty, &d.tyvars, t)?;
+                let args: Vec<_> = d.tyvars.iter().map(|v| self.pretty(&found[v])).collect();
+                Some(format!("{}[{}]", d.name, args.join(", ")))
+            })
         };
         algebra::pretty(&self.w.subst.fill(ty), &named)
     }
@@ -710,15 +783,13 @@ impl Checker {
     pub(crate) fn mention(&mut self, name: &str, needs: &[Name], def: Option<DefId>, at: Span) {
         let at = self.place(at);
         let frame = self.w.frames.last().expect("the top level is always there");
-        match def {
-            Some(def) => self.w.effects.reach_def(frame.def, def, &frame.provided, at),
-            None => {
-                for need in needs {
-                    self.w.effects.reach_service(frame.def, need.clone(), Some(name.into()), &frame.provided, at);
-                    self.w.heard.push(Ran::Service(need.clone()));
-                }
-            }
+        if let Some(def) = def {
+            return self.w.effects.reach_def(frame.def, def, &frame.provided, at);
         }
+        for need in needs {
+            self.w.effects.reach_service(frame.def, need.clone(), Some(name.into()), &frame.provided, at);
+        }
+        needs.iter().for_each(|need| self.runs_service(need));
     }
 
     /// Charges the function being checked with a direct use of a service.
@@ -726,7 +797,7 @@ impl Checker {
         let at = self.place(at);
         let frame = self.w.frames.last().expect("the top level is always there");
         self.w.effects.reach_service(frame.def, service.into(), None, &frame.provided, at);
-        self.w.heard.push(Ran::Service(service.into()));
+        self.runs_service(service);
     }
 
     // ── fitting a value to a slot ──────────────────────────────────────
@@ -736,6 +807,14 @@ impl Checker {
     /// hold the value and see it change type.
     pub(crate) fn expect(&mut self, node: &Expr, src: &Ty, dst: &Ty, what: &str) {
         self.expect_at(node.into(), node, src, dst, what);
+    }
+
+    /// The same for an argument, which may lose a constraint on one of its
+    /// parts. `check_shares` then refuses a function that could change it.
+    pub(crate) fn expect_lent(&mut self, node: &Expr, src: &Ty, dst: &Ty, what: &str) {
+        self.w.lending = true;
+        self.expect(node, src, dst, what);
+        self.w.lending = false;
     }
 
     /// The same, for a value whose type is written beside it.
@@ -773,7 +852,8 @@ impl Checker {
             return;
         }
         let message = format!("{what} wants {}, got {}", self.pretty(&want), self.pretty(src));
-        let hint = self.absent_hint(src, &want).or_else(|| self.leaning_hint(node, &want)).or_else(|| self.annotate_hint(node, src, &want));
+        let hint = self.absent_hint(src, &want).or_else(|| self.leaning_hint(node, &want)).or_else(|| self.annotate_hint(node, src, &want))
+            .or_else(|| self.claim_hint(node, src, &want));
         self.report(at, message, hint);
     }
 
@@ -814,6 +894,42 @@ impl Checker {
             _ => false,
         };
         (holds || self.w.subst.assignable(src, &wide)).then(|| format!("let {name}: {} = ...", self.pretty(want)))
+    }
+
+    /// For a value that would fit but for a constraint nobody has shown, or a
+    /// unit it never had. One with the wrong unit gets no such advice.
+    fn claim_hint(&mut self, node: &Expr, src: &Ty, want: &Ty) -> Option<String> {
+        if contains_param(want) || !matches!(**want, Type::Refined(_) | Type::Quantity(_) | Type::Record(_) | Type::List(_)) {
+            return None;
+        }
+        let (have, wide) = (self.resolve(src), algebra::widen_all(want));
+        if matches!(*have, Type::Var(_)) || self.refuted(node, want) {
+            return None;
+        }
+        let bare = if erase(&have) == have { erase(&wide) } else { wide };
+        let mark = self.w.subst.mark();
+        // Part of a record may have been shown already, as when only one field
+        // of a new one was worked out.
+        let fits = self.w.subst.assignable(&have, &bare) || self.w.subst.lends(&have, &bare);
+        self.w.subst.rollback(mark);
+        let shown = match print::expr(node) {
+            long if long.len() > 40 => "...".to_string(),
+            text if matches!(node.kind, ExprKind::Binary(..)) => format!("({text})"),
+            text => text,
+        };
+        fits.then(|| format!("{shown} as {}", self.pretty(want)))
+    }
+
+    /// Whether a number or a word written here can be seen not to belong.
+    fn refuted(&self, node: &Expr, want: &Ty) -> bool {
+        match (&node.kind, &**want) {
+            (ExprKind::List(items), Type::List(t)) => items.iter().any(|x| self.refuted(x, t)),
+            (ExprKind::Record(items), Type::Record(r)) => items.iter().any(|i| match i {
+                RecordItem::Field(n, v) => r.get(n).is_some_and(|f| self.refuted(v, &f.ty)),
+                RecordItem::Spread(_) => false,
+            }),
+            _ => literal_value(node).is_some_and(|v| literal_misfit(&v, want).is_some()),
+        }
     }
 
     /// None when the node is no literal, or the slot takes any value of its
@@ -935,7 +1051,11 @@ impl Checker {
                 })
             }
             (ExprKind::Call(..), Type::Table(row)) if self.table_source(node).is_some() => {
-                self.fits_table(node, &have, row)
+                // The new table may be changed, and shares the lists in its rows.
+                let lending = std::mem::replace(&mut self.w.lending, false);
+                let fits = self.fits_table(node, &have, row);
+                self.w.lending = lending;
+                fits
             }
             (ExprKind::Call(_, args), Type::Col(elem)) if self.written_column(node) => {
                 let slot = list(elem.clone());
@@ -947,15 +1067,19 @@ impl Checker {
                 let have = self.given_away(node).unwrap_or(have);
                 self.w.subst.assignable(&have, &want)
                     || self.declared(node).is_some_and(|t| self.w.subst.assignable(&t, &want))
+                    || self.w.lending && self.w.subst.lends(&have, &want)
             }
         };
         if !fits {
             self.w.subst.rollback(mark);
-        } else if self.table_source(node).is_some() {
+            return false;
+        }
+        self.w.slots.insert(node.id, want.clone());
+        if self.table_source(node).is_some() {
             // The declared row says what each column holds and in what order.
             self.w.out.types.insert(node.id, want);
         }
-        fits
+        true
     }
 
     /// Zero of anything is zero, so it needs no unit. Any other number needs
@@ -1387,7 +1511,7 @@ impl Checker {
             None => (nil(), self.w.subst.assignable(&nil(), &want)),
         };
         if !fits {
-            let hint = self.absent_hint(&have, &want);
+            let hint = self.absent_hint(&have, &want).or_else(|| self.claim_hint(value?, &have, &want));
             let (want, have) = (self.pretty(&want), self.pretty(&have));
             self.report(s.pos.into(), format!("return type mismatch, this function returns {want}, got {have}"), hint);
         }
@@ -1404,7 +1528,12 @@ impl Checker {
             Type::Var(_) => var(),
             _ => {
                 let shown = self.pretty(&t);
-                self.error(at, format!("cannot loop over {shown}"))
+                let message = format!("cannot loop over {shown}");
+                match &*t {
+                    Type::Record(_) => self.error_try(at, message, "let m: Map[str, num] = {a: 1}, then for (k, v) in m.items()"),
+                    Type::Num => self.error_try(at, message, "for i in range(n)"),
+                    _ => self.error(at, message),
+                }
             }
         }
     }
@@ -1628,6 +1757,10 @@ impl Checker {
     }
 
     pub(crate) fn condition(&mut self, node: &Expr) {
+        if matches!(node.kind, ExprKind::Hole) {
+            self.expect_type(node, Some(&algebra::boolean()));
+            return;
+        }
         let t = self.expr(node);
         self.check_condition(node.into(), &t);
     }

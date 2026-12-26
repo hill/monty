@@ -10,12 +10,14 @@ mod server;
 mod show;
 mod temp;
 mod timed;
+#[cfg_attr(not(feature = "native"), path = "media/worker_absent.rs")]
 mod worker;
 
 pub use models::{Event, Status};
 pub(crate) use models::OPS;
 pub(crate) use perceive::{is_media, Wanted};
 pub use server::reachable;
+pub(crate) use show::pictured;
 pub use show::{encoded, media, Encoded, Evidence, Kind, Media, Word};
 pub(crate) use timed::{audio, video};
 pub use worker::{abandon, installed, runtime, SCRIPT};
@@ -45,7 +47,7 @@ fn err<T>(message: impl Into<String>) -> Result<T> {
 
 /// Red, green, blue and alpha.
 #[derive(Clone, Copy, PartialEq)]
-struct Colour([u8; 4]);
+pub(crate) struct Colour(pub(crate) [u8; 4]);
 
 impl Colour {
     fn hex(&self) -> String {
@@ -118,6 +120,15 @@ pub fn pixels(v: &Value) -> Result<Option<Pixels>> {
     let Ok(image) = v.downcast::<Image>() else { return Ok(None) };
     let (width, height) = image.size();
     Ok(Some(Pixels { width, height, rgba: image.all()?.into_iter().map(|c| c.0).collect() }))
+}
+
+/// An image a package made, under a name that `print` shows.
+pub fn picture(name: &str, p: Pixels) -> Result<Value> {
+    if p.width.checked_mul(p.height) != Some(p.rgba.len()) || p.rgba.is_empty() {
+        return err(format!("{} pixels do not make an image of {}x{}", p.rgba.len(), p.width, p.height));
+    }
+    let pixels = p.rgba.into_iter().map(Colour).collect();
+    Ok(Value::object(Image::whole(Picture::new(name.into(), p.width, p.height, pixels))))
 }
 
 pub fn rgb(m: &mut Machine, a: &[Value]) -> Result<Value> {
@@ -244,7 +255,7 @@ pub fn stills(folder: PathBuf) -> Result<Vec<Value>> {
 
 /// A picture, or a rectangle of one. Taking a rectangle copies nothing.
 #[derive(Clone)]
-struct Image {
+pub(crate) struct Image {
     of: Rc<Picture>,
     /// Left, top, right and bottom in the picture.
     area: Option<[usize; 4]>,
@@ -302,6 +313,10 @@ impl Image {
             let mime = if file.starts_with(&[0xff, 0xd8]) { "image/jpeg" } else { "image/png" };
             return Ok(Encoded { mime, bytes: file.clone() });
         }
+        Ok(Encoded { mime: "image/png", bytes: self.png()? })
+    }
+
+    fn png(&self) -> Result<Vec<u8>> {
         let (w, h) = self.size();
         let broken = |e: png::EncodingError| Error::new(format!("cannot write a PNG of {}: {e}", self.of.name), 0);
         let mut bytes = vec![];
@@ -311,8 +326,28 @@ impl Image {
         let mut writer = encoder.write_header().map_err(broken)?;
         let data: Vec<u8> = self.all()?.iter().flat_map(|c| c.0).collect();
         writer.write_image_data(&data).and_then(|()| writer.finish()).map_err(broken)?;
-        Ok(Encoded { mime: "image/png", bytes })
+        Ok(bytes)
     }
+
+    /// `Fs` writes text, so an image goes to the real disk or nowhere.
+    fn save(&self, host: &dyn Host, path: &str) -> Result<Value> {
+        if !path.to_lowercase().ends_with(".png") {
+            return Err(Error::new(format!("an image saves as PNG, and '{path}' does not end in .png"), 0));
+        }
+        if cfg!(not(feature = "native")) {
+            return err(format!("could not write {path}: a browser has no disk to save an image on"));
+        }
+        if host.provided("Fs") {
+            return err("save writes to the real disk, and a layer answers Fs here");
+        }
+        let at = crate::host::expand(path);
+        let made = at.parent().map_or(Ok(()), std::fs::create_dir_all);
+        let bytes = self.png()?;
+        made.and_then(|()| std::fs::write(&at, bytes))
+            .map_err(|e| Error::new(format!("could not write {path}: {}", crate::host::reason(&e)), 0))?;
+        Ok(Value::Nil)
+    }
+
     fn area(&self) -> [usize; 4] {
         self.area.unwrap_or([0, 0, self.of.width, self.of.height])
     }
@@ -367,8 +402,9 @@ impl Object for Image {
         Some(Value::Num(n as f64))
     }
 
-    fn method(&self, _: &mut dyn Host, name: &str, args: &[Value]) -> Result<Value> {
+    fn method(&self, host: &mut dyn Host, name: &str, args: &[Value]) -> Result<Value> {
         match (name, args) {
+            ("save", [path]) => self.save(host, path.as_str()?),
             ("pixels", []) => Ok(Value::list(self.all()?.into_iter().map(Value::object).collect())),
             ("near", [other, within]) => {
                 let (other, within) = (other.downcast::<Image>()?, within.as_num()?);

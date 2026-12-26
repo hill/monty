@@ -9,11 +9,12 @@ file-types = ["mt"]
 roots = ["pyproject.toml", ".git"]
 comment-tokens = ["#", "##"]
 indent = { tab-width = 2, unit = "  " }
-language-servers = ["monty-lsp"]
+language-servers = ["monty"]
 auto-format = false
 
-[language-server.monty-lsp]
-command = "monty-lsp"
+[language-server.monty]
+command = "monty"
+args = ["lsp"]
 
 [[grammar]]
 name = "monty"

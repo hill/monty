@@ -22,6 +22,17 @@ test "a summary" {
 }
 ```
 
+`mean`, `sd`, `group_by`, `zip` and `shuffle` need no package.
+
+```monty
+test "lists of numbers" {
+  assert mean(treated) > mean(control)
+  assert control.sd() < 0.5
+  let gaps = treated.zip(control).map(fn(pair) => pair[0] - pair[1])
+  assert gaps.median() near 1 within 0.01
+}
+```
+
 A model takes the outcome and a record or table of columns. A column of text becomes a set of indicators.
 
 ```monty

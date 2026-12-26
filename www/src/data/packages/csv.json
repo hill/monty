@@ -1,0 +1,113 @@
+{
+  "name": "csv",
+  "path": "crates/monty-std/packages/csv.mt",
+  "summary": "Tables as text, one row at a time.",
+  "description": "A file of text holds no types, so a column says how it reads and `as` checks the row it lands in. `@derive(Csv)` writes both from a type. The rules are RFC 4180's. Quotes hold separators, line breaks and other quotes, and a `.tsv` file is separated by tabs without being told.",
+  "example": "use \"csv\"\ncsv.typed(\"orders.csv\", {total: \"num\"}) as Order[]\ncsv.write(\"orders.csv\", orders)",
+  "files": [
+    "csv.mt"
+  ],
+  "entries": [
+    {
+      "name": "Writer",
+      "kind": "native type",
+      "signature": "native type Writer",
+      "doc": "A file being written a row at a time, from [writer].",
+      "doctests": [],
+      "file": "csv.mt",
+      "line": 16
+    },
+    {
+      "name": "read",
+      "kind": "fn",
+      "signature": "fn read(path: str, separator: str = \"\", header: bool = true) -> Json",
+      "doc": "Every row of a file as text. A file without a header gives lists in\nplace of records.",
+      "doctests": [],
+      "file": "csv.mt",
+      "line": 26
+    },
+    {
+      "name": "typed",
+      "kind": "fn",
+      "signature": "fn typed[K](path: str, kinds: K, separator: str = \"\") -> Json",
+      "doc": "Every row of a file, with the columns in [kinds] read as str, num, bool,\ndur or json. A `?` after the kind makes an empty cell missing. A cell that\ndoes not read as its kind stays text, so `as` reports it with its row.\n\n    csv.typed(\"orders.csv\", {paid: \"bool\", total: \"num?\"}) as Order[]",
+      "doctests": [],
+      "file": "csv.mt",
+      "line": 35
+    },
+    {
+      "name": "rows",
+      "kind": "fn",
+      "signature": "fn rows(path: str, separator: str = \"\", header: bool = true) -> Stream[Json]",
+      "doc": "The rows of a file as they are read, so a file larger than memory is only\na longer loop.",
+      "doctests": [],
+      "file": "csv.mt",
+      "line": 52
+    },
+    {
+      "name": "typed_rows",
+      "kind": "fn",
+      "signature": "fn typed_rows[K](path: str, kinds: K, separator: str = \"\") -> Stream[Json]",
+      "doc": "The rows of a file as they are read, with [kinds] as in [typed].",
+      "doctests": [],
+      "file": "csv.mt",
+      "line": 57
+    },
+    {
+      "name": "parse",
+      "kind": "native fn",
+      "signature": "fn parse(text: str, separator: str = \",\", header: bool = true) -> Json",
+      "doc": "Every row in a piece of text.",
+      "doctests": [],
+      "file": "csv.mt",
+      "line": 62
+    },
+    {
+      "name": "format",
+      "kind": "native fn",
+      "signature": "fn format[R](rows: R[], separator: str = \",\") -> str",
+      "doc": "Records as text, with their field names for a header. A missing value is\nan empty cell, and a list or a record is written as JSON.",
+      "doctests": [],
+      "file": "csv.mt",
+      "line": 66
+    },
+    {
+      "name": "write",
+      "kind": "native fn",
+      "signature": "fn write[R](path: str, rows: R[], separator: str = \"\") -> num needs { Fs }",
+      "doc": "Write records to a file, replacing it, and return how many there were.",
+      "doctests": [],
+      "file": "csv.mt",
+      "line": 69
+    },
+    {
+      "name": "writer",
+      "kind": "native fn",
+      "signature": "fn writer(path: str, separator: str = \"\") -> Writer needs { Fs }",
+      "doc": "Open a file to write one row at a time with [add]. Nothing is certain to\nbe on disk until [finish].",
+      "doctests": [],
+      "file": "csv.mt",
+      "line": 73
+    },
+    {
+      "name": "add",
+      "kind": "native fn",
+      "signature": "fn add[R](writer: Writer, row: R) -> nil",
+      "doc": "Write one record. The first one names the columns.",
+      "doctests": [],
+      "file": "csv.mt",
+      "line": 76
+    },
+    {
+      "name": "finish",
+      "kind": "native fn",
+      "signature": "fn finish(writer: Writer) -> num needs { Fs }",
+      "doc": "Close the file, returning how many rows went into it.",
+      "doctests": [],
+      "file": "csv.mt",
+      "line": 79
+    }
+  ],
+  "uses": [],
+  "native": true
+}

@@ -336,10 +336,20 @@ impl Checker {
             self.defaults.iter_mut().filter(|(n, _)| *n == service).for_each(|d| d.1 = needs.clone());
         }
         for unmet in self.w.effects.unmet() {
+            if self.is_host(&unmet.service) {
+                self.w.out.reached.push(unmet.service);
+                continue;
+            }
             // A default layer runs where its service was called, so it finds
             // whatever is provided there.
-            let answer = self.unanswered(&unmet.service, &mut unmet.provided.clone());
-            let Some(beyond) = answer else { continue };
+            let mut seen = unmet.provided.clone();
+            let answer = self.unanswered(&unmet.service, &mut seen);
+            let Some(beyond) = answer else {
+                let through = self.defaults.iter().filter(|(n, _)| seen[unmet.provided.len()..].contains(n));
+                let hosts: Vec<Name> = through.flat_map(|(_, needs)| needs).filter(|n| self.is_host(n)).cloned().collect();
+                self.w.out.reached.extend(hosts);
+                continue;
+            };
             let mut path = unmet.path;
             let service = beyond.last().map_or_else(|| short(&unmet.service).to_string(), |s| s.clone());
             if let Some((_, through)) = beyond.split_last() {
@@ -353,6 +363,8 @@ impl Checker {
                 format!("provide a layer around it, or declare service {service} default SomeLayer"),
             );
         }
+        self.w.out.reached.sort();
+        self.w.out.reached.dedup();
     }
 
     /// None when a service has an answer among `seen`, from the host or by

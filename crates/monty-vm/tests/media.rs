@@ -1,6 +1,6 @@
 //! What a front end can learn of a picture, a recording or a film.
 
-use monty_vm::{encoded, media, Evidence, Kind, Program, Status, Value};
+use monty_vm::{encoded, media, Evidence, Kind, Medium, Program, Rich, Status, Value};
 use std::path::Path;
 
 fn value(p: &mut Program, source: &str) -> Value {
@@ -58,5 +58,20 @@ fn a_front_end_can_show_what_a_program_holds() {
     value(&mut p, "image(\"examples/bus.jpg\").find(\"person\")");
     let again = p.take_events();
     assert_eq!((again.len(), again[0].status, again[0].input.len()), (1, Status::Cached, 12));
+    // Boxes on one picture are drawn on it together.
+    let hits = value(&mut p, "let bus = image(\"examples/bus.jpg\")\nbus.find(\"person\") + bus.find(\"person\")");
+    let Some(Rich::Image(drawn)) = p.machine().show(&hits).rich else { panic!("no picture") };
+    assert_eq!((drawn.width, drawn.height, drawn.mime), (810, 1080, "image/jpeg"));
+    assert_eq!(drawn.regions[0].area, [10.0, 20.0, 110.0, 220.0]);
+    assert!(drawn.regions.len() >= 2);
+    let cut = value(&mut p, "[bus[0:4, 0:3], bus[0:2, 0:2]]");
+    let Some(Rich::Gallery(cut)) = p.machine().show(&cut).rich else { panic!("no gallery") };
+    assert_eq!((cut[0].width, cut[0].height, cut[0].mime), (4, 3, "image/png"));
+    let clips = value(&mut p, "video(\"examples/street.mp4\").find(\"bus\")");
+    let Some(Rich::Player(film)) = p.machine().show(&clips).rich else { panic!("no film") };
+    assert!(film.medium == Medium::Video && !film.clips.is_empty() && film.path.ends_with("street.mp4"));
+    let call = value(&mut p, "audio(\"examples/call.m4a\")[1s:3s].text()");
+    let Some(Rich::Player(call)) = p.machine().show(&call).rich else { panic!("no player") };
+    assert_eq!((call.medium, call.start, call.end, call.words[1].label.as_str()), (Medium::Audio, 1.0, Some(3.0), "world"));
     let _ = std::fs::remove_dir_all(&cache);
 }

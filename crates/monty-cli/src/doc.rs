@@ -1,8 +1,11 @@
 //! `monty doc`, and the doc examples that `monty test` runs.
 
 use crate::facts;
+use crate::lsp::words::BUILTINS;
+use monty_check::nearest::nearest;
 use crate::out::{complain, say};
 use crate::project;
+use monty_check::services::PRELUDE_SOURCE;
 use monty_syntax::ast::*;
 use monty_syntax::format::{signature, type_source};
 use serde_json::{json, Value};
@@ -27,7 +30,11 @@ struct Entry {
 
 pub fn run(target: &str, as_json: bool) -> i32 {
     let path = Path::new(target);
-    let result = if path.is_file() { file(path) } else { facts::package(target).and_then(package) };
+    let result = match target {
+        _ if path.is_file() => file(path),
+        "builtins" => builtins(),
+        _ => facts::package(target).and_then(package),
+    };
     match result {
         Err(message) => {
             complain!("{target}: {message}");
@@ -38,18 +45,32 @@ pub fn run(target: &str, as_json: bool) -> i32 {
             0
         }
         Ok((_, entries)) => {
-            for (i, entry) in entries.iter().enumerate() {
-                if i > 0 {
-                    say!("");
-                }
-                say!("{}", entry.signature);
-                for line in entry.doc.iter().flat_map(|d| d.text.split('\n')) {
-                    say!("{}", if line.is_empty() { String::new() } else { format!("  {line}") });
-                }
-            }
+            crate::out::print(&entries.iter().map(Entry::text).collect::<Vec<_>>().join("\n"));
             0
         }
     }
+}
+
+/// A shipped package as an agent reads it, or one of its names. What it says
+/// about itself comes first.
+pub fn shipped(name: &str, only: Option<&str>) -> Result<String, String> {
+    let (page, entries) = package(facts::shipped(name)?)?;
+    if let Some(only) = only {
+        let found = entries.iter().find(|e| e.name == only).map(Entry::text);
+        return found.ok_or_else(|| {
+            let close = nearest(only, entries.iter().map(|e| e.name.as_str()));
+            let hint = close.map(|c| format!("\n  try: {name}.{c}")).unwrap_or_default();
+            format!("{name} has no '{only}'{hint}")
+        });
+    }
+    let about = ["summary", "description", "example"].iter().filter_map(|k| page[*k].as_str()).filter(|t| !t.is_empty());
+    let entries = entries.iter().map(Entry::text);
+    Ok(about.map(|t| format!("{t}\n")).chain(entries).collect::<Vec<_>>().join("\n"))
+}
+
+/// The first line of what a package says about itself.
+pub fn summary(source: &str) -> String {
+    banner(source).0
 }
 
 type Page = (Value, Vec<Entry>);
@@ -67,6 +88,25 @@ fn file(path: &Path) -> Result<Page, String> {
         "native": false,
     });
     Ok((page, entries))
+}
+
+/// The names a program has without a `use`. The source of the builtins puts
+/// them under headings, and the services come after.
+fn builtins() -> Result<Page, String> {
+    let mut all = entries(BUILTINS, "builtins.mt", &HashMap::new())?;
+    let heads = BUILTINS.lines().zip(1..).filter_map(|(l, at)| Some((l.strip_prefix("# ---- ")?.trim_end_matches(['-', ' ']), at)));
+    let heads: Vec<(&str, u32)> = heads.collect();
+    let mut groups = Vec::new();
+    for (i, (title, from)) in heads.iter().enumerate() {
+        let to = heads.get(i + 1).map_or(u32::MAX, |(_, at)| *at);
+        let names: Vec<&str> = all.iter().filter(|e| (*from..to).contains(&e.line)).map(|e| e.name.as_str()).collect();
+        groups.push(json!({"title": title, "names": names}));
+    }
+    let services = entries(PRELUDE_SOURCE, "prelude.mt", &HashMap::new())?;
+    groups.push(json!({"title": "services", "names": services.iter().map(|e| &e.name).collect::<Vec<_>>()}));
+    all.extend(services);
+    let page = json!({"groups": groups, "entries": all.iter().map(Entry::json).collect::<Vec<_>>()});
+    Ok((page, all))
 }
 
 fn package(found: facts::Package) -> Result<Page, String> {
@@ -101,6 +141,14 @@ fn package(found: facts::Package) -> Result<Page, String> {
 }
 
 impl Entry {
+    fn text(&self) -> String {
+        let mut out = format!("{}\n", self.signature);
+        for line in self.doc.iter().flat_map(|d| d.text.split('\n')) {
+            out += &if line.is_empty() { "\n".to_string() } else { format!("  {line}\n") };
+        }
+        out
+    }
+
     fn json(&self) -> Value {
         let doctests: Vec<Value> = examples(self.doc.as_ref())
             .into_iter()

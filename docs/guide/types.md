@@ -42,10 +42,6 @@ example.org:443
 
 A constraint may read other fields of the same record.
 
-Avoid naming a type after a builtin one. `Clip`, `Region`, `Image`, `Json` and
-the rest are already types, and a declaration that reuses the name resolves to
-the builtin instead of yours.
-
 ```monty
 type Span = {start: dur, end: dur where it > start}
 

@@ -38,6 +38,7 @@ rust-demo:
 
 lint:
     uv run ruff check monty tests
+    cargo clippy --workspace --all-targets -- -D warnings
 
 # The tree-sitter CLI that `just sync` installs beside the grammar, so the
 # grammar recipes need no network once synced. Before a sync, bunx fetches
@@ -126,30 +127,32 @@ rust-test: rust-build
     rm -r "$logs"
     exit $fail
 
+# Write the language's words into the editors' grammars.
+editor-words:
+    MONTY_WRITE_EDITORS=1 cargo test -q -p monty-cli --test editors
+
 # ── website ────────────────────────────────────────────────────────────────
 
-# Everything the site reads out of the Python source. Committed, so a changed
-# doc comment shows up as a reviewable diff.
-site-data:
-    uv run python scripts/build_site_data.py www/src/data
+# What the site shows of the language, from the binary itself. Committed, so a
+# changed doc comment shows up as a reviewable diff.
+site-data: rust-build
+    bun scripts/site-data.mjs
 
-# The interpreter the browser playground unpacks, laid out like the checkout
-# so `use "sys"` resolves by the ordinary search path.
-site-runtime:
-    uv run python scripts/build_runtime.py www/public/monty-runtime.tar.gz
-
-# Pyodide's wasm, staged out of node_modules. 12MB, so it is never committed.
-site-pyodide:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    cd www && mkdir -p public/pyodide
-    cp node_modules/pyodide/{pyodide.asm.mjs,pyodide.asm.wasm,pyodide.mjs,python_stdlib.zip,pyodide-lock.json} public/pyodide/
+# Monty for the browser, which the playground runs. Never committed.
+site-wasm:
+    cargo build --profile wasm -p monty-wasm --target wasm32-unknown-unknown
+    mkdir -p www/src/wasm
+    cp target/wasm32-unknown-unknown/wasm/monty_wasm.wasm www/src/wasm/monty.wasm
 
 site-deps:
     cd www && bun install
 
-site-dev: site-data site-runtime site-pyodide
+# Every example in the playground, run by the module the browser runs.
+site-test: site-data site-wasm
+    cd www && bun test
+
+site-dev: site-data site-wasm
     cd www && bun run dev
 
-site-build: site-data site-runtime site-pyodide
+site-build: site-data site-wasm
     cd www && bun run build

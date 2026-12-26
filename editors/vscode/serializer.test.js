@@ -56,6 +56,19 @@ describe("serializeCells", () => {
     expect(serializeCells(moved)).toBe("# %% two\na\n# %%\nlet a = 1\n");
   });
 
+  test("keeps the blank lines an author left between cells", () => {
+    const text = "# %% a\nlet x = 1\n\n# %% [markdown]\n# hi\n# %% b\nx\n\n\n# %%\n1\n";
+    expect(roundTrip(text)).toBe(text);
+    expect(parseCells(text).cells.map((cell) => cell.gap)).toEqual([1, 0, 2, undefined]);
+  });
+
+  test("round trips the notebooks in demos", () => {
+    for (const name of ["boiling_point", "expression"]) {
+      const text = readFileSync(`${import.meta.dir}/../../demos/notebooks/${name}.mt`, "utf8");
+      expect(roundTrip(text)).toBe(text);
+    }
+  });
+
   test("preserves CRLF line endings", () => {
     const text = "# %% one\r\nlet x = 1\r\n# %% [markdown]\r\n# hi\r\n\r\n";
     expect(roundTrip(text)).toBe(text);

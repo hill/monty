@@ -19,8 +19,9 @@
 # bgzip.
 #
 # DNA, RNA and protein are three types, so one cannot stand in for another.
-# A function named after DNA alone has a partner that starts with rna_ or
-# protein_ where the other two need one.
+# A function on RNA or protein starts with rna_ or protein_ where DNA has one of
+# the same name. Called as a method it needs no prefix, so seq.text() works on
+# all three.
 
 # ---- sequences ------------------------------------------------------
 
@@ -576,7 +577,9 @@ type Alignment = {
 ## Align two DNA sequences. A gap of n bases costs [open] and then [extend]
 ## for each after the first. A [band] above 0 looks only that many diagonals
 ## either side of the one that joins the corners, which is far faster for long
-## sequences that are alike, and can miss a better path outside it.
+## sequences that are alike, and can miss a better path outside it. It never
+## uses more than 1 GB, which holds two sequences of 300,000 bases. Past 16,000
+## it works through the pair twice to save memory.
 native fn align(a: Dna, b: Dna, mode: AlignMode = "global", reward: num = 5, penalty: num = -4, open: num = 10, extend: num = 0.5, band: num = 0) -> Alignment
 
 ## Align two proteins. The defaults are those of EMBOSS needle and water.
@@ -1075,4 +1078,13 @@ test "genotype counts far from random mating" {
 
 test "false discovery rate" {
   assert benjamini_hochberg([0.01, 0.02, 0.03, 0.04]).all(fn(q) => q near 0.04)
+}
+
+test "one method name serves DNA, RNA and protein" {
+  let seq = dna("ATGGCC")
+  let message = seq.transcribe()
+  assert [seq.text(), message.text(), message.translate().text()] == ["ATGGCC", "AUGGCC", "MA"]
+  assert [seq.size(), message.size(), message.translate().size()] == [6, 6, 2]
+  assert message.slice(0, 3).rna_text() == "AUG"
+  assert message.reverse_complement().text() == "GGCCAU"
 }

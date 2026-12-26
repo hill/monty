@@ -1,0 +1,2538 @@
+[
+ {
+  "name": "describe",
+  "files": {},
+  "request": {
+   "ask": "describe"
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "describe",
+   "complete": true,
+   "queries": {
+    "describe": {
+     "description": "Describe this protocol and its query families.",
+     "runs_code": false
+    },
+    "holes": {
+     "description": "List typed holes and their stable addresses.",
+     "runs_code": false
+    },
+    "type-at": {
+     "description": "Return the required type at one typed hole.",
+     "runs_code": false
+    },
+    "fits": {
+     "description": "Rank expressions which satisfy one typed hole.",
+     "runs_code": false
+    },
+    "path": {
+     "description": "Find short call compositions which satisfy one typed hole.",
+     "runs_code": false
+    },
+    "surface": {
+     "description": "List public definitions and checked types.",
+     "runs_code": false
+    },
+    "hash": {
+     "description": "Return one definition's source, structure, interface and closure hashes.",
+     "runs_code": false
+    },
+    "dependents": {
+     "description": "Return definitions which depend on one definition.",
+     "runs_code": false
+    },
+    "changed-since": {
+     "description": "Compare two source snapshots by checked definition.",
+     "runs_code": false
+    },
+    "impact": {
+     "description": "Check an unsaved source replacement and report new failures.",
+     "runs_code": false
+    }
+   }
+  }
+ },
+ {
+  "name": "holes in one function",
+  "files": {
+   "main.mt": "type Order = {total: num, tax: num}\n\nfn owed(order: Order) -> num {\n  return order.total + ?\n}\n"
+  },
+  "request": {
+   "ask": "holes",
+   "path": "main.mt"
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "holes",
+   "complete": true,
+   "holes": [
+    {
+     "address": "owed/body/0/value/right",
+     "definition": "owed",
+     "inferred": "num",
+     "location": {
+      "line": 4,
+      "col": 24
+     },
+     "required": "num",
+     "type_data": {
+      "display": "num",
+      "kind": "primitive",
+      "name": "num"
+     }
+    }
+   ],
+   "source": {
+    "path": "main.mt",
+    "hash": "454c29bd80aeff22cfb011293aa817c85ad452cdf52d74fdd7be27b4c3e931c4"
+   }
+  }
+ },
+ {
+  "name": "holes in every place",
+  "files": {
+   "main.mt": "type Dose = {mg: num, name: str}\n\nfn mean_dose(doses: Dose[], scale: num) -> num {\n  let total = 0\n  for d in doses {\n    total = total + d.mg * ?\n  }\n  if scale > 1 {\n    return ?\n  } else if scale > 2 {\n    return total / ?\n  } else {\n    total = ?\n  }\n  while total > ? {\n    total = total - 1\n  }\n  let label: str = if total > 1 { ? } else { \"low\" }\n  let pair: (num, str) = (?, ?)\n  let xs: num[] = [1, ?, 3]\n  let rec: Dose = {mg: ?, name: ?}\n  let f = fn(x: num) => x + ?\n  let said = \"mean ${?} of ${total}\"\n  let level: num = match total {\n    0 => ?\n    n if n > ? => 2\n    _ => { return ? }\n  }\n  let near_it = total near ? within ?\n  let part = xs[?:2]\n  let one = xs[?]\n  let got = xs.map(fn(v: num) => v * ?)\n  let neg = -?\n  assert total > ?\n  print(label, ?)\n  return max(xs) |> mean_dose_of(?)\n}\n\nfn mean_dose_of(x: num, y: num = 1) -> num { return x + y }\n\ntest \"a test name\" {\n  assert mean_dose_of(?) == 1\n}\n\ntest \"cases\" for c in [1, ?] {\n  assert c == ?\n}\n\nlet threshold: num = ?\n"
+  },
+  "request": {
+   "ask": "holes",
+   "path": "main.mt"
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "holes",
+   "complete": true,
+   "holes": [
+    {
+     "address": "mean_dose/body/1/body/0/value/right/right",
+     "definition": "mean_dose",
+     "inferred": "num",
+     "location": {
+      "line": 6,
+      "col": 28
+     },
+     "required": "num",
+     "type_data": {
+      "display": "num",
+      "kind": "primitive",
+      "name": "num"
+     }
+    },
+    {
+     "address": "mean_dose/body/2/then/0/value",
+     "definition": "mean_dose",
+     "inferred": "num",
+     "location": {
+      "line": 9,
+      "col": 12
+     },
+     "required": "num",
+     "type_data": {
+      "display": "num",
+      "kind": "primitive",
+      "name": "num"
+     }
+    },
+    {
+     "address": "mean_dose/body/2/other/0/then/0/value/right",
+     "definition": "mean_dose",
+     "inferred": "num",
+     "location": {
+      "line": 11,
+      "col": 20
+     },
+     "required": "num",
+     "type_data": {
+      "display": "num",
+      "kind": "primitive",
+      "name": "num"
+     }
+    },
+    {
+     "address": "mean_dose/body/2/other/0/other/0/value",
+     "definition": "mean_dose",
+     "inferred": "num",
+     "location": {
+      "line": 13,
+      "col": 13
+     },
+     "required": "num",
+     "type_data": {
+      "display": "num",
+      "kind": "primitive",
+      "name": "num"
+     }
+    },
+    {
+     "address": "mean_dose/body/3/cond/right",
+     "definition": "mean_dose",
+     "inferred": "num",
+     "location": {
+      "line": 15,
+      "col": 17
+     },
+     "required": "num",
+     "type_data": {
+      "display": "num",
+      "kind": "primitive",
+      "name": "num"
+     }
+    },
+    {
+     "address": "mean_dose/body/4/value/then",
+     "definition": "mean_dose",
+     "inferred": "str",
+     "location": {
+      "line": 18,
+      "col": 35
+     },
+     "required": "str",
+     "type_data": {
+      "display": "str",
+      "kind": "primitive",
+      "name": "str"
+     }
+    },
+    {
+     "address": "mean_dose/body/5/value/items/0",
+     "definition": "mean_dose",
+     "inferred": "num",
+     "location": {
+      "line": 19,
+      "col": 27
+     },
+     "required": "num",
+     "type_data": {
+      "display": "num",
+      "kind": "primitive",
+      "name": "num"
+     }
+    },
+    {
+     "address": "mean_dose/body/5/value/items/1",
+     "definition": "mean_dose",
+     "inferred": "str",
+     "location": {
+      "line": 19,
+      "col": 30
+     },
+     "required": "str",
+     "type_data": {
+      "display": "str",
+      "kind": "primitive",
+      "name": "str"
+     }
+    },
+    {
+     "address": "mean_dose/body/6/value/items/1",
+     "definition": "mean_dose",
+     "inferred": "num",
+     "location": {
+      "line": 20,
+      "col": 23
+     },
+     "required": "num",
+     "type_data": {
+      "display": "num",
+      "kind": "primitive",
+      "name": "num"
+     }
+    },
+    {
+     "address": "mean_dose/body/7/value/fields/0/1",
+     "definition": "mean_dose",
+     "inferred": "num",
+     "location": {
+      "line": 21,
+      "col": 24
+     },
+     "required": "num",
+     "type_data": {
+      "display": "num",
+      "kind": "primitive",
+      "name": "num"
+     }
+    },
+    {
+     "address": "mean_dose/body/7/value/fields/1/1",
+     "definition": "mean_dose",
+     "inferred": "str",
+     "location": {
+      "line": 21,
+      "col": 33
+     },
+     "required": "str",
+     "type_data": {
+      "display": "str",
+      "kind": "primitive",
+      "name": "str"
+     }
+    },
+    {
+     "address": "mean_dose/body/8/value/body/0/value/right",
+     "definition": "mean_dose",
+     "inferred": "num",
+     "location": {
+      "line": 22,
+      "col": 29
+     },
+     "required": "num",
+     "type_data": {
+      "display": "num",
+      "kind": "primitive",
+      "name": "num"
+     }
+    },
+    {
+     "address": "mean_dose/body/9/value/parts/1/1",
+     "definition": "mean_dose",
+     "inferred": "?",
+     "location": {
+      "line": 23,
+      "col": 22
+     },
+     "required": "?",
+     "type_data": {
+      "display": "?",
+      "kind": "variable"
+     }
+    },
+    {
+     "address": "mean_dose/body/10/value/arms/0/body",
+     "definition": "mean_dose",
+     "inferred": "num",
+     "location": {
+      "line": 25,
+      "col": 10
+     },
+     "required": "num",
+     "type_data": {
+      "display": "num",
+      "kind": "primitive",
+      "name": "num"
+     }
+    },
+    {
+     "address": "mean_dose/body/10/value/arms/1/guard/right",
+     "definition": "mean_dose",
+     "inferred": "num",
+     "location": {
+      "line": 26,
+      "col": 14
+     },
+     "required": "num",
+     "type_data": {
+      "display": "num",
+      "kind": "primitive",
+      "name": "num"
+     }
+    },
+    {
+     "address": "mean_dose/body/10/value/arms/2/body/0/value",
+     "definition": "mean_dose",
+     "inferred": "num",
+     "location": {
+      "line": 27,
+      "col": 19
+     },
+     "required": "num",
+     "type_data": {
+      "display": "num",
+      "kind": "primitive",
+      "name": "num"
+     }
+    },
+    {
+     "address": "mean_dose/body/11/value/right",
+     "definition": "mean_dose",
+     "inferred": "?",
+     "location": {
+      "line": 29,
+      "col": 28
+     },
+     "required": "?",
+     "type_data": {
+      "display": "?",
+      "kind": "variable"
+     }
+    },
+    {
+     "address": "mean_dose/body/11/value/within",
+     "definition": "mean_dose",
+     "inferred": "?",
+     "location": {
+      "line": 29,
+      "col": 37
+     },
+     "required": "?",
+     "type_data": {
+      "display": "?",
+      "kind": "variable"
+     }
+    },
+    {
+     "address": "mean_dose/body/12/value/start",
+     "definition": "mean_dose",
+     "inferred": "num",
+     "location": {
+      "line": 30,
+      "col": 17
+     },
+     "required": "num",
+     "type_data": {
+      "display": "num",
+      "kind": "primitive",
+      "name": "num"
+     }
+    },
+    {
+     "address": "mean_dose/body/13/value/index",
+     "definition": "mean_dose",
+     "inferred": "num",
+     "location": {
+      "line": 31,
+      "col": 16
+     },
+     "required": "num",
+     "type_data": {
+      "display": "num",
+      "kind": "primitive",
+      "name": "num"
+     }
+    },
+    {
+     "address": "mean_dose/body/14/value/args/0/body/0/value/right",
+     "definition": "mean_dose",
+     "inferred": "num",
+     "location": {
+      "line": 32,
+      "col": 38
+     },
+     "required": "num",
+     "type_data": {
+      "display": "num",
+      "kind": "primitive",
+      "name": "num"
+     }
+    },
+    {
+     "address": "mean_dose/body/15/value/operand",
+     "definition": "mean_dose",
+     "inferred": "?",
+     "location": {
+      "line": 33,
+      "col": 14
+     },
+     "required": "?",
+     "type_data": {
+      "display": "?",
+      "kind": "variable"
+     }
+    },
+    {
+     "address": "mean_dose/body/16/expr/right",
+     "definition": "mean_dose",
+     "inferred": "num",
+     "location": {
+      "line": 34,
+      "col": 18
+     },
+     "required": "num",
+     "type_data": {
+      "display": "num",
+      "kind": "primitive",
+      "name": "num"
+     }
+    },
+    {
+     "address": "mean_dose/body/17/expr/args/1",
+     "definition": "mean_dose",
+     "inferred": "?",
+     "location": {
+      "line": 35,
+      "col": 16
+     },
+     "required": "?",
+     "type_data": {
+      "display": "?",
+      "kind": "variable"
+     }
+    },
+    {
+     "address": "mean_dose/body/18/value/args/1",
+     "definition": "mean_dose",
+     "inferred": "num",
+     "location": {
+      "line": 36,
+      "col": 34
+     },
+     "required": "num",
+     "type_data": {
+      "display": "num",
+      "kind": "primitive",
+      "name": "num"
+     }
+    },
+    {
+     "address": "a test name/body/0/expr/left/args/0",
+     "definition": "a test name",
+     "inferred": "num",
+     "location": {
+      "line": 42,
+      "col": 23
+     },
+     "required": "num",
+     "type_data": {
+      "display": "num",
+      "kind": "primitive",
+      "name": "num"
+     }
+    },
+    {
+     "address": "cases/cases/items/1",
+     "definition": "cases",
+     "inferred": "num",
+     "location": {
+      "line": 45,
+      "col": 27
+     },
+     "required": "num",
+     "type_data": {
+      "display": "num",
+      "kind": "primitive",
+      "name": "num"
+     }
+    },
+    {
+     "address": "cases/body/0/expr/right",
+     "definition": "cases",
+     "inferred": "num",
+     "location": {
+      "line": 46,
+      "col": 15
+     },
+     "required": "num",
+     "type_data": {
+      "display": "num",
+      "kind": "primitive",
+      "name": "num"
+     }
+    },
+    {
+     "address": "threshold/value",
+     "definition": "threshold",
+     "inferred": "num",
+     "location": {
+      "line": 49,
+      "col": 22
+     },
+     "required": "num",
+     "type_data": {
+      "display": "num",
+      "kind": "primitive",
+      "name": "num"
+     }
+    }
+   ],
+   "source": {
+    "path": "main.mt",
+    "hash": "106e736baf5a1f4cd859bcbaed9fed1c428123da1a8714814450c0393e9256f3"
+   }
+  }
+ },
+ {
+  "name": "type at a hole",
+  "files": {
+   "main.mt": "type Order = {total: num, tax: num}\n\nfn owed(order: Order) -> num {\n  return order.total + ?\n}\n"
+  },
+  "request": {
+   "ask": "type-at",
+   "path": "main.mt",
+   "at": "owed/body/0/value/right"
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "type-at",
+   "complete": true,
+   "at": "owed/body/0/value/right",
+   "required": "num",
+   "type_data": {
+    "display": "num",
+    "kind": "primitive",
+    "name": "num"
+   },
+   "source": {
+    "path": "main.mt",
+    "hash": "454c29bd80aeff22cfb011293aa817c85ad452cdf52d74fdd7be27b4c3e931c4"
+   }
+  }
+ },
+ {
+  "name": "type at the only hole",
+  "files": {
+   "main.mt": "type Order = {total: num, tax: num}\n\nfn owed(order: Order) -> num {\n  return order.total + ?\n}\n"
+  },
+  "request": {
+   "ask": "type-at",
+   "path": "main.mt"
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "type-at",
+   "complete": true,
+   "at": "owed/body/0/value/right",
+   "required": "num",
+   "type_data": {
+    "display": "num",
+    "kind": "primitive",
+    "name": "num"
+   },
+   "source": {
+    "path": "main.mt",
+    "hash": "454c29bd80aeff22cfb011293aa817c85ad452cdf52d74fdd7be27b4c3e931c4"
+   }
+  }
+ },
+ {
+  "name": "type at an address above",
+  "files": {
+   "main.mt": "type Order = {total: num, tax: num}\n\nfn owed(order: Order) -> num {\n  return order.total + ?\n}\n"
+  },
+  "request": {
+   "ask": "type-at",
+   "path": "main.mt",
+   "at": "owed/body"
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "type-at",
+   "complete": true,
+   "at": "owed/body/0/value/right",
+   "required": "num",
+   "type_data": {
+    "display": "num",
+    "kind": "primitive",
+    "name": "num"
+   },
+   "source": {
+    "path": "main.mt",
+    "hash": "454c29bd80aeff22cfb011293aa817c85ad452cdf52d74fdd7be27b4c3e931c4"
+   }
+  }
+ },
+ {
+  "name": "an unknown hole",
+  "files": {
+   "main.mt": "type Order = {total: num, tax: num}\n\nfn owed(order: Order) -> num {\n  return order.total + ?\n}\n"
+  },
+  "request": {
+   "ask": "type-at",
+   "path": "main.mt",
+   "at": "owed/nope"
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": false,
+   "complete": true,
+   "error": {
+    "code": "unknown-hole",
+    "message": "expected one hole at 'owed/nope', found 0",
+    "details": {
+     "holes": [
+      "owed/body/0/value/right"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "fits a sum",
+  "files": {
+   "main.mt": "type Order = {total: num, tax: num}\n\nfn owed(order: Order) -> num {\n  return order.total + ?\n}\n"
+  },
+  "request": {
+   "ask": "fits",
+   "path": "main.mt"
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "fits",
+   "complete": true,
+   "at": "owed/body/0/value/right",
+   "required": "num",
+   "type_data": {
+    "display": "num",
+    "kind": "primitive",
+    "name": "num"
+   },
+   "source": {
+    "path": "main.mt",
+    "hash": "454c29bd80aeff22cfb011293aa817c85ad452cdf52d74fdd7be27b4c3e931c4"
+   },
+   "candidates": [
+    {
+     "expression": "order.tax",
+     "type": "num",
+     "kind": "field",
+     "rank": 1,
+     "reason": "field of order",
+     "edit": {
+      "at": "owed/body/0/value/right",
+      "kind": "replace-expression",
+      "text": "order.tax"
+     }
+    },
+    {
+     "expression": "order.total",
+     "type": "num",
+     "kind": "field",
+     "rank": 1,
+     "reason": "field of order",
+     "edit": {
+      "at": "owed/body/0/value/right",
+      "kind": "replace-expression",
+      "text": "order.total"
+     }
+    },
+    {
+     "expression": "owed(order)",
+     "type": "num",
+     "kind": "call",
+     "rank": 3,
+     "reason": "call from values in scope",
+     "edit": {
+      "at": "owed/body/0/value/right",
+      "kind": "replace-expression",
+      "text": "owed(order)"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "fits a number",
+  "files": {
+   "main.mt": "type Order = {total: num, tax: num, note: str?}\nlet rate = 0.2\nfn zero() -> num { return 0 }\nfn scale(x: num, by: num) -> num { return x * by }\nfn words() -> str { return \"a\" }\nfn owed(order: Order, n: num, s: str, t: Table[Order]) -> num {\n  let extra = n + 1\n  return ?\n}\nfn says(order: Order) -> str? { return ? }\nfn col(t: Table[Order]) -> Column[num] { return ? }\n"
+  },
+  "request": {
+   "ask": "fits",
+   "path": "main.mt",
+   "at": "owed/body"
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "fits",
+   "complete": true,
+   "at": "owed/body/1/value",
+   "required": "num",
+   "type_data": {
+    "display": "num",
+    "kind": "primitive",
+    "name": "num"
+   },
+   "source": {
+    "path": "main.mt",
+    "hash": "819c77903ea8ddcd360cf142a63083a9e2c4601e7ad2e22e729f3c8e41189357"
+   },
+   "candidates": [
+    {
+     "expression": "extra",
+     "type": "num",
+     "kind": "local",
+     "rank": 0,
+     "reason": "exact value in scope",
+     "edit": {
+      "at": "owed/body/1/value",
+      "kind": "replace-expression",
+      "text": "extra"
+     }
+    },
+    {
+     "expression": "n",
+     "type": "num",
+     "kind": "local",
+     "rank": 0,
+     "reason": "exact value in scope",
+     "edit": {
+      "at": "owed/body/1/value",
+      "kind": "replace-expression",
+      "text": "n"
+     }
+    },
+    {
+     "expression": "rate",
+     "type": "num",
+     "kind": "local",
+     "rank": 0,
+     "reason": "exact value in scope",
+     "edit": {
+      "at": "owed/body/1/value",
+      "kind": "replace-expression",
+      "text": "rate"
+     }
+    },
+    {
+     "expression": "order.tax",
+     "type": "num",
+     "kind": "field",
+     "rank": 1,
+     "reason": "field of order",
+     "edit": {
+      "at": "owed/body/1/value",
+      "kind": "replace-expression",
+      "text": "order.tax"
+     }
+    },
+    {
+     "expression": "order.total",
+     "type": "num",
+     "kind": "field",
+     "rank": 1,
+     "reason": "field of order",
+     "edit": {
+      "at": "owed/body/1/value",
+      "kind": "replace-expression",
+      "text": "order.total"
+     }
+    },
+    {
+     "expression": "zero()",
+     "type": "num",
+     "kind": "call",
+     "rank": 2,
+     "reason": "call with no required arguments",
+     "edit": {
+      "at": "owed/body/1/value",
+      "kind": "replace-expression",
+      "text": "zero()"
+     }
+    },
+    {
+     "expression": "owed(order, rate, s, t)",
+     "type": "num",
+     "kind": "call",
+     "rank": 3,
+     "reason": "call from values in scope",
+     "edit": {
+      "at": "owed/body/1/value",
+      "kind": "replace-expression",
+      "text": "owed(order, rate, s, t)"
+     }
+    },
+    {
+     "expression": "scale(rate, rate)",
+     "type": "num",
+     "kind": "call",
+     "rank": 3,
+     "reason": "call from values in scope",
+     "edit": {
+      "at": "owed/body/1/value",
+      "kind": "replace-expression",
+      "text": "scale(rate, rate)"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "fits an optional",
+  "files": {
+   "main.mt": "type Order = {total: num, tax: num, note: str?}\nlet rate = 0.2\nfn zero() -> num { return 0 }\nfn scale(x: num, by: num) -> num { return x * by }\nfn words() -> str { return \"a\" }\nfn owed(order: Order, n: num, s: str, t: Table[Order]) -> num {\n  let extra = n + 1\n  return ?\n}\nfn says(order: Order) -> str? { return ? }\nfn col(t: Table[Order]) -> Column[num] { return ? }\n"
+  },
+  "request": {
+   "ask": "fits",
+   "path": "main.mt",
+   "at": "says/body"
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "fits",
+   "complete": true,
+   "at": "says/body/0/value",
+   "required": "str?",
+   "type_data": {
+    "display": "str?",
+    "kind": "optional",
+    "inner": {
+     "display": "str",
+     "kind": "primitive",
+     "name": "str"
+    }
+   },
+   "source": {
+    "path": "main.mt",
+    "hash": "819c77903ea8ddcd360cf142a63083a9e2c4601e7ad2e22e729f3c8e41189357"
+   },
+   "candidates": [
+    {
+     "expression": "order.note",
+     "type": "str?",
+     "kind": "field",
+     "rank": 1,
+     "reason": "field of order",
+     "edit": {
+      "at": "says/body/0/value",
+      "kind": "replace-expression",
+      "text": "order.note"
+     }
+    },
+    {
+     "expression": "words()",
+     "type": "str",
+     "kind": "call",
+     "rank": 2,
+     "reason": "call with no required arguments",
+     "edit": {
+      "at": "says/body/0/value",
+      "kind": "replace-expression",
+      "text": "words()"
+     }
+    },
+    {
+     "expression": "says(order)",
+     "type": "str?",
+     "kind": "call",
+     "rank": 3,
+     "reason": "call from values in scope",
+     "edit": {
+      "at": "says/body/0/value",
+      "kind": "replace-expression",
+      "text": "says(order)"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "fits a column",
+  "files": {
+   "main.mt": "type Order = {total: num, tax: num, note: str?}\nlet rate = 0.2\nfn zero() -> num { return 0 }\nfn scale(x: num, by: num) -> num { return x * by }\nfn words() -> str { return \"a\" }\nfn owed(order: Order, n: num, s: str, t: Table[Order]) -> num {\n  let extra = n + 1\n  return ?\n}\nfn says(order: Order) -> str? { return ? }\nfn col(t: Table[Order]) -> Column[num] { return ? }\n"
+  },
+  "request": {
+   "ask": "fits",
+   "path": "main.mt",
+   "at": "col/body"
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "fits",
+   "complete": true,
+   "at": "col/body/0/value",
+   "required": "Column[num]",
+   "type_data": {
+    "display": "Column[num]",
+    "kind": "column",
+    "element": {
+     "display": "num",
+     "kind": "primitive",
+     "name": "num"
+    }
+   },
+   "source": {
+    "path": "main.mt",
+    "hash": "819c77903ea8ddcd360cf142a63083a9e2c4601e7ad2e22e729f3c8e41189357"
+   },
+   "candidates": [
+    {
+     "expression": "t.tax",
+     "type": "Column[num]",
+     "kind": "field",
+     "rank": 1,
+     "reason": "column of t",
+     "edit": {
+      "at": "col/body/0/value",
+      "kind": "replace-expression",
+      "text": "t.tax"
+     }
+    },
+    {
+     "expression": "t.total",
+     "type": "Column[num]",
+     "kind": "field",
+     "rank": 1,
+     "reason": "column of t",
+     "edit": {
+      "at": "col/body/0/value",
+      "kind": "replace-expression",
+      "text": "t.total"
+     }
+    },
+    {
+     "expression": "col(t)",
+     "type": "Column[num]",
+     "kind": "call",
+     "rank": 3,
+     "reason": "call from values in scope",
+     "edit": {
+      "at": "col/body/0/value",
+      "kind": "replace-expression",
+      "text": "col(t)"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "a path",
+  "files": {
+   "main.mt": "type Order = {total: num}\nfn decode(raw: Json) -> Order { return raw as Order }\nfn total(order: Order) -> num { return order.total }\nfn report(raw: Json) -> num { return ? }\n"
+  },
+  "request": {
+   "ask": "path",
+   "path": "main.mt"
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "path",
+   "complete": true,
+   "at": "report/body/0/value",
+   "required": "num",
+   "type_data": {
+    "display": "num",
+    "kind": "primitive",
+    "name": "num"
+   },
+   "source": {
+    "path": "main.mt",
+    "hash": "23c11948d092f289795b299a510736042c208c1fc4f786cf60125d05e04ab52e"
+   },
+   "paths": [
+    {
+     "expression": "total(decode(raw))",
+     "type": "num",
+     "steps": 2,
+     "edit": {
+      "at": "report/body/0/value",
+      "kind": "replace-expression",
+      "text": "total(decode(raw))"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "a short path",
+  "files": {
+   "main.mt": "type Order = {total: num}\nfn decode(raw: Json) -> Order { return raw as Order }\nfn total(order: Order) -> num { return order.total }\nfn report(raw: Json) -> num { return ? }\n"
+  },
+  "request": {
+   "ask": "path",
+   "path": "main.mt",
+   "depth": 1
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "path",
+   "complete": true,
+   "at": "report/body/0/value",
+   "required": "num",
+   "type_data": {
+    "display": "num",
+    "kind": "primitive",
+    "name": "num"
+   },
+   "source": {
+    "path": "main.mt",
+    "hash": "23c11948d092f289795b299a510736042c208c1fc4f786cf60125d05e04ab52e"
+   },
+   "paths": []
+  }
+ },
+ {
+  "name": "a bad depth",
+  "files": {
+   "main.mt": "type Order = {total: num}\nfn decode(raw: Json) -> Order { return raw as Order }\nfn total(order: Order) -> num { return order.total }\nfn report(raw: Json) -> num { return ? }\n"
+  },
+  "request": {
+   "ask": "path",
+   "path": "main.mt",
+   "depth": 9
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": false,
+   "complete": true,
+   "error": {
+    "code": "bad-depth",
+    "message": "depth must be a whole number from 0 to 6"
+   }
+  }
+ },
+ {
+  "name": "surface",
+  "files": {
+   "main.mt": "type Level = \"low\" or \"high\"\ntype Age = num where it > 0\ntype Reading = {\n  age: Age,\n  level: Level = \"low\",\n  value: Dist[num],\n  tags: Set[str],\n  by: Map[str, num[]],\n  pos: (num, bool),\n  note: str?,\n}\nlet limit = 3\nlet name: str = \"a\"\nfn pick[T](xs: T[], f: fn(T) -> bool, n: num = 1) -> T? { return xs[0] }\nfn first[T: ord](xs: T[]) -> T { return xs[0] }\nfn use_table(t: Table[Reading], v: num[m/s]) -> Column[num] { return Column([1]) }\nfn _hidden() -> num { return 1 }\n"
+  },
+  "request": {
+   "ask": "surface",
+   "path": "main.mt"
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "surface",
+   "complete": true,
+   "definitions": [
+    {
+     "kind": "type",
+     "name": "Level",
+     "type": "\"low\" or \"high\"",
+     "type_data": {
+      "display": "Level",
+      "kind": "union",
+      "members": [
+       {
+        "display": "\"low\"",
+        "kind": "literal",
+        "value": "low"
+       },
+       {
+        "display": "\"high\"",
+        "kind": "literal",
+        "value": "high"
+       }
+      ]
+     }
+    },
+    {
+     "kind": "type",
+     "name": "Age",
+     "type": "num where it > 0",
+     "type_data": {
+      "display": "Age",
+      "kind": "refinement",
+      "base": {
+       "display": "num",
+       "kind": "primitive",
+       "name": "num"
+      }
+     }
+    },
+    {
+     "kind": "type",
+     "name": "Reading",
+     "type": "{age: num where it > 0, by: Map[str, num[]], level: \"low\" or \"high\" = \"low\", note: str?, pos: (num, bool), tags: Set[str], value: Dist[num]}",
+     "type_data": {
+      "display": "Reading",
+      "kind": "record",
+      "fields": [
+       {
+        "name": "age",
+        "type": {
+         "display": "Age",
+         "kind": "refinement",
+         "base": {
+          "display": "num",
+          "kind": "primitive",
+          "name": "num"
+         }
+        }
+       },
+       {
+        "name": "by",
+        "type": {
+         "display": "Map[str, num[]]",
+         "kind": "map",
+         "key": {
+          "display": "str",
+          "kind": "primitive",
+          "name": "str"
+         },
+         "value": {
+          "display": "num[]",
+          "kind": "list",
+          "element": {
+           "display": "num",
+           "kind": "primitive",
+           "name": "num"
+          }
+         }
+        }
+       },
+       {
+        "name": "level",
+        "type": {
+         "display": "Level",
+         "kind": "union",
+         "members": [
+          {
+           "display": "\"low\"",
+           "kind": "literal",
+           "value": "low"
+          },
+          {
+           "display": "\"high\"",
+           "kind": "literal",
+           "value": "high"
+          }
+         ]
+        }
+       },
+       {
+        "name": "note",
+        "type": {
+         "display": "str?",
+         "kind": "optional",
+         "inner": {
+          "display": "str",
+          "kind": "primitive",
+          "name": "str"
+         }
+        }
+       },
+       {
+        "name": "pos",
+        "type": {
+         "display": "(num, bool)",
+         "kind": "tuple",
+         "parts": [
+          {
+           "display": "num",
+           "kind": "primitive",
+           "name": "num"
+          },
+          {
+           "display": "bool",
+           "kind": "primitive",
+           "name": "bool"
+          }
+         ]
+        }
+       },
+       {
+        "name": "tags",
+        "type": {
+         "display": "Set[str]",
+         "kind": "set",
+         "element": {
+          "display": "str",
+          "kind": "primitive",
+          "name": "str"
+         }
+        }
+       },
+       {
+        "name": "value",
+        "type": {
+         "display": "Dist[num]",
+         "kind": "distribution",
+         "payload": {
+          "display": "num",
+          "kind": "primitive",
+          "name": "num"
+         }
+        }
+       }
+      ],
+      "name": "Reading"
+     }
+    },
+    {
+     "kind": "value",
+     "name": "limit",
+     "type": "num",
+     "type_data": {
+      "display": "num",
+      "kind": "primitive",
+      "name": "num"
+     }
+    },
+    {
+     "kind": "value",
+     "name": "name",
+     "type": "str",
+     "type_data": {
+      "display": "str",
+      "kind": "primitive",
+      "name": "str"
+     }
+    },
+    {
+     "kind": "function",
+     "name": "pick",
+     "type": "fn[T](xs: T[], f: fn(T) -> bool, n: num = ...) -> T?",
+     "type_data": {
+      "display": "fn[T](xs: T[], f: fn(T) -> bool, n: num = ...) -> T?",
+      "kind": "function",
+      "parameters": [
+       {
+        "name": "xs",
+        "required": true,
+        "type": {
+         "display": "T[]",
+         "kind": "list",
+         "element": {
+          "display": "T",
+          "kind": "variable"
+         }
+        }
+       },
+       {
+        "name": "f",
+        "required": true,
+        "type": {
+         "display": "fn(T) -> bool",
+         "kind": "function",
+         "parameters": [
+          {
+           "name": null,
+           "required": true,
+           "type": {
+            "display": "T",
+            "kind": "variable"
+           }
+          }
+         ],
+         "returns": {
+          "display": "bool",
+          "kind": "primitive",
+          "name": "bool"
+         }
+        }
+       },
+       {
+        "name": "n",
+        "required": false,
+        "type": {
+         "display": "num",
+         "kind": "primitive",
+         "name": "num"
+        }
+       }
+      ],
+      "returns": {
+       "display": "T?",
+       "kind": "optional",
+       "inner": {
+        "display": "T",
+        "kind": "variable"
+       }
+      }
+     }
+    },
+    {
+     "kind": "function",
+     "name": "first",
+     "type": "fn[T: ord](xs: T[]) -> T",
+     "type_data": {
+      "display": "fn[T: ord](xs: T[]) -> T",
+      "kind": "function",
+      "parameters": [
+       {
+        "name": "xs",
+        "required": true,
+        "type": {
+         "display": "T[]",
+         "kind": "list",
+         "element": {
+          "display": "T",
+          "kind": "variable"
+         }
+        }
+       }
+      ],
+      "returns": {
+       "display": "T",
+       "kind": "variable"
+      }
+     }
+    },
+    {
+     "kind": "function",
+     "name": "use_table",
+     "type": "fn(t: Table[Reading], v: num[m/s]) -> Column[num]",
+     "type_data": {
+      "display": "fn(t: Table[Reading], v: num[m/s]) -> Column[num]",
+      "kind": "function",
+      "parameters": [
+       {
+        "name": "t",
+        "required": true,
+        "type": {
+         "display": "Table[Reading]",
+         "kind": "table",
+         "row": {
+          "display": "Reading",
+          "kind": "record",
+          "fields": [
+           {
+            "name": "age",
+            "type": {
+             "display": "Age",
+             "kind": "refinement",
+             "base": {
+              "display": "num",
+              "kind": "primitive",
+              "name": "num"
+             }
+            }
+           },
+           {
+            "name": "by",
+            "type": {
+             "display": "Map[str, num[]]",
+             "kind": "map",
+             "key": {
+              "display": "str",
+              "kind": "primitive",
+              "name": "str"
+             },
+             "value": {
+              "display": "num[]",
+              "kind": "list",
+              "element": {
+               "display": "num",
+               "kind": "primitive",
+               "name": "num"
+              }
+             }
+            }
+           },
+           {
+            "name": "level",
+            "type": {
+             "display": "Level",
+             "kind": "union",
+             "members": [
+              {
+               "display": "\"low\"",
+               "kind": "literal",
+               "value": "low"
+              },
+              {
+               "display": "\"high\"",
+               "kind": "literal",
+               "value": "high"
+              }
+             ]
+            }
+           },
+           {
+            "name": "note",
+            "type": {
+             "display": "str?",
+             "kind": "optional",
+             "inner": {
+              "display": "str",
+              "kind": "primitive",
+              "name": "str"
+             }
+            }
+           },
+           {
+            "name": "pos",
+            "type": {
+             "display": "(num, bool)",
+             "kind": "tuple",
+             "parts": [
+              {
+               "display": "num",
+               "kind": "primitive",
+               "name": "num"
+              },
+              {
+               "display": "bool",
+               "kind": "primitive",
+               "name": "bool"
+              }
+             ]
+            }
+           },
+           {
+            "name": "tags",
+            "type": {
+             "display": "Set[str]",
+             "kind": "set",
+             "element": {
+              "display": "str",
+              "kind": "primitive",
+              "name": "str"
+             }
+            }
+           },
+           {
+            "name": "value",
+            "type": {
+             "display": "Dist[num]",
+             "kind": "distribution",
+             "payload": {
+              "display": "num",
+              "kind": "primitive",
+              "name": "num"
+             }
+            }
+           }
+          ],
+          "name": "Reading"
+         }
+        }
+       },
+       {
+        "name": "v",
+        "required": true,
+        "type": {
+         "display": "num[m/s]",
+         "kind": "quantity",
+         "unit": "m/s"
+        }
+       }
+      ],
+      "returns": {
+       "display": "Column[num]",
+       "kind": "column",
+       "element": {
+        "display": "num",
+        "kind": "primitive",
+        "name": "num"
+       }
+      }
+     }
+    }
+   ],
+   "source": {
+    "path": "main.mt",
+    "hash": "88fbfe41d69487a5aec84d62e9ae81115fad2f6ee4a90a03d7731e48daedfb23"
+   }
+  }
+ },
+ {
+  "name": "surface of an order",
+  "files": {
+   "main.mt": "type Order = {total: num}\nfn decode(raw: Json) -> Order { return raw as Order }\nfn total(order: Order) -> num { return order.total }\nfn report(raw: Json) -> num { return ? }\n"
+  },
+  "request": {
+   "ask": "surface",
+   "path": "main.mt"
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "surface",
+   "complete": true,
+   "definitions": [
+    {
+     "kind": "type",
+     "name": "Order",
+     "type": "{total: num}",
+     "type_data": {
+      "display": "Order",
+      "kind": "record",
+      "fields": [
+       {
+        "name": "total",
+        "type": {
+         "display": "num",
+         "kind": "primitive",
+         "name": "num"
+        }
+       }
+      ],
+      "name": "Order"
+     }
+    },
+    {
+     "kind": "function",
+     "name": "decode",
+     "type": "fn(raw: Json) -> Order",
+     "type_data": {
+      "display": "fn(raw: Json) -> Order",
+      "kind": "function",
+      "parameters": [
+       {
+        "name": "raw",
+        "required": true,
+        "type": {
+         "display": "Json",
+         "kind": "primitive",
+         "name": "Json"
+        }
+       }
+      ],
+      "returns": {
+       "display": "Order",
+       "kind": "record",
+       "fields": [
+        {
+         "name": "total",
+         "type": {
+          "display": "num",
+          "kind": "primitive",
+          "name": "num"
+         }
+        }
+       ],
+       "name": "Order"
+      }
+     }
+    },
+    {
+     "kind": "function",
+     "name": "total",
+     "type": "fn(order: Order) -> num",
+     "type_data": {
+      "display": "fn(order: Order) -> num",
+      "kind": "function",
+      "parameters": [
+       {
+        "name": "order",
+        "required": true,
+        "type": {
+         "display": "Order",
+         "kind": "record",
+         "fields": [
+          {
+           "name": "total",
+           "type": {
+            "display": "num",
+            "kind": "primitive",
+            "name": "num"
+           }
+          }
+         ],
+         "name": "Order"
+        }
+       }
+      ],
+      "returns": {
+       "display": "num",
+       "kind": "primitive",
+       "name": "num"
+      }
+     }
+    },
+    {
+     "kind": "function",
+     "name": "report",
+     "type": "fn(raw: Json) -> num",
+     "type_data": {
+      "display": "fn(raw: Json) -> num",
+      "kind": "function",
+      "parameters": [
+       {
+        "name": "raw",
+        "required": true,
+        "type": {
+         "display": "Json",
+         "kind": "primitive",
+         "name": "Json"
+        }
+       }
+      ],
+      "returns": {
+       "display": "num",
+       "kind": "primitive",
+       "name": "num"
+      }
+     }
+    }
+   ],
+   "source": {
+    "path": "main.mt",
+    "hash": "23c11948d092f289795b299a510736042c208c1fc4f786cf60125d05e04ab52e"
+   }
+  }
+ },
+ {
+  "name": "hash",
+  "files": {
+   "main.mt": "fn base(x: num) -> num { return x * 2 }\nfn middle(x: num) -> num { return base(x) }\nfn top(x: num) -> num { return middle(x) }\nfn unrelated() -> num { return 0 }\n"
+  },
+  "request": {
+   "ask": "hash",
+   "path": "main.mt",
+   "of": "middle"
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "hash",
+   "complete": true,
+   "definition": "middle",
+   "hashes": {
+    "source": "041240e99c2f418c46df0a0358f415cab3c3123e5e6a947fa096015cb9cdf1a7",
+    "structure": "a4c46a6a244b4ea81dca1cc83bca1579493112cdb6dfdca15580745736621417",
+    "interface": "ee4d894f6d8740f42bf8656bee08e10c6dc3c480a44692fab47039c819481add",
+    "closure": "8c2b60060d7a07d90757745fea168979b2d8d4990fb877c6651ca5e643a6d7e2"
+   },
+   "source": {
+    "path": "main.mt",
+    "hash": "79fb64a922f1a06b30fdb595d514397b1fb6b1905091761c07c02103bd1d3078"
+   }
+  }
+ },
+ {
+  "name": "hash of nothing",
+  "files": {
+   "main.mt": "fn base(x: num) -> num { return x * 2 }\nfn middle(x: num) -> num { return base(x) }\nfn top(x: num) -> num { return middle(x) }\nfn unrelated() -> num { return 0 }\n"
+  },
+  "request": {
+   "ask": "hash",
+   "path": "main.mt",
+   "of": "nope"
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": false,
+   "complete": true,
+   "error": {
+    "code": "unknown-definition",
+    "message": "unknown definition 'nope'"
+   }
+  }
+ },
+ {
+  "name": "direct dependents",
+  "files": {
+   "main.mt": "fn base(x: num) -> num { return x * 2 }\nfn middle(x: num) -> num { return base(x) }\nfn top(x: num) -> num { return middle(x) }\nfn unrelated() -> num { return 0 }\n"
+  },
+  "request": {
+   "ask": "dependents",
+   "path": "main.mt",
+   "of": "base"
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "dependents",
+   "complete": true,
+   "definition": "base",
+   "dependents": [
+    "middle"
+   ],
+   "sites": [
+    {
+     "path": "main.mt",
+     "definition": "middle"
+    }
+   ],
+   "source": {
+    "path": "main.mt",
+    "hash": "79fb64a922f1a06b30fdb595d514397b1fb6b1905091761c07c02103bd1d3078"
+   }
+  }
+ },
+ {
+  "name": "all dependents",
+  "files": {
+   "main.mt": "fn base(x: num) -> num { return x * 2 }\nfn middle(x: num) -> num { return base(x) }\nfn top(x: num) -> num { return middle(x) }\nfn unrelated() -> num { return 0 }\n"
+  },
+  "request": {
+   "ask": "dependents",
+   "path": "main.mt",
+   "of": "base",
+   "transitive": true
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "dependents",
+   "complete": true,
+   "definition": "base",
+   "dependents": [
+    "middle",
+    "top"
+   ],
+   "sites": [
+    {
+     "path": "main.mt",
+     "definition": "middle"
+    },
+    {
+     "path": "main.mt",
+     "definition": "top"
+    }
+   ],
+   "source": {
+    "path": "main.mt",
+    "hash": "79fb64a922f1a06b30fdb595d514397b1fb6b1905091761c07c02103bd1d3078"
+   }
+  }
+ },
+ {
+  "name": "dependents across files",
+  "files": {
+   "fees.mt": "fn fee(total: num) -> num { return total * 0.1 }\n",
+   "main.mt": "use \"./fees\"\nfn invoice(total: num) -> num { return fees.fee(total) }\nfn report(total: num) -> num { return invoice(total) }\n"
+  },
+  "request": {
+   "ask": "dependents",
+   "path": "fees.mt",
+   "of": "fee",
+   "transitive": true
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "dependents",
+   "complete": true,
+   "definition": "fee",
+   "dependents": [
+    "main.mt::invoice",
+    "main.mt::report"
+   ],
+   "sites": [
+    {
+     "path": "main.mt",
+     "definition": "invoice"
+    },
+    {
+     "path": "main.mt",
+     "definition": "report"
+    }
+   ],
+   "source": {
+    "path": "fees.mt",
+    "hash": "8d2dc40454876355acd225e99749c0b2ae3663d6ddaf63d83e4fe464c8208e7a"
+   }
+  }
+ },
+ {
+  "name": "spelling",
+  "files": {},
+  "request": {
+   "ask": "changed-since",
+   "before": {
+    "path": "main.mt",
+    "source": "fn fee(total: num) -> num { return total * 0.1 }\n"
+   },
+   "after": {
+    "path": "main.mt",
+    "source": "# note\nfn fee(value: num) -> num { return value * 0.1 }\n"
+   }
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "changed-since",
+   "complete": true,
+   "definitions": [
+    {
+     "before": "fee",
+     "after": "fee",
+     "change": "spelling",
+     "hashes": {
+      "before": {
+       "source": "8d2dc40454876355acd225e99749c0b2ae3663d6ddaf63d83e4fe464c8208e7a",
+       "structure": "765dfff2e5d61b230d1339a2d9ae4255aad82493fe18ab3547fc1e4fae224a23",
+       "interface": "5a10a0a645294b6f0f8089648eff8db99d3b70f1dc8ae030d935f600b6a0443b",
+       "closure": "149ff4a8cd87364c028976534022ee8d055ec430356c997d565960e986e10cf7"
+      },
+      "after": {
+       "source": "7a9912dda8654ea60fff921d81660d59cc8ffa545aa05cb7a80f6650d2cd4bbe",
+       "structure": "765dfff2e5d61b230d1339a2d9ae4255aad82493fe18ab3547fc1e4fae224a23",
+       "interface": "5a10a0a645294b6f0f8089648eff8db99d3b70f1dc8ae030d935f600b6a0443b",
+       "closure": "149ff4a8cd87364c028976534022ee8d055ec430356c997d565960e986e10cf7"
+      }
+     }
+    }
+   ],
+   "before_hash": "8d2dc40454876355acd225e99749c0b2ae3663d6ddaf63d83e4fe464c8208e7a",
+   "after_hash": "7a9912dda8654ea60fff921d81660d59cc8ffa545aa05cb7a80f6650d2cd4bbe"
+  }
+ },
+ {
+  "name": "implementation",
+  "files": {},
+  "request": {
+   "ask": "changed-since",
+   "before": {
+    "path": "main.mt",
+    "source": "fn fee(total: num) -> num { return total * 0.1 }\n"
+   },
+   "after": {
+    "path": "main.mt",
+    "source": "fn fee(total: num) -> num { return total * 0.2 }\n"
+   }
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "changed-since",
+   "complete": true,
+   "definitions": [
+    {
+     "before": "fee",
+     "after": "fee",
+     "change": "implementation",
+     "hashes": {
+      "before": {
+       "source": "8d2dc40454876355acd225e99749c0b2ae3663d6ddaf63d83e4fe464c8208e7a",
+       "structure": "765dfff2e5d61b230d1339a2d9ae4255aad82493fe18ab3547fc1e4fae224a23",
+       "interface": "5a10a0a645294b6f0f8089648eff8db99d3b70f1dc8ae030d935f600b6a0443b",
+       "closure": "149ff4a8cd87364c028976534022ee8d055ec430356c997d565960e986e10cf7"
+      },
+      "after": {
+       "source": "fd21a3dad11b289094596334dbeecbe0cd1cc00e3db972426388849729037617",
+       "structure": "a0c716d4ad07f5ef28e668ed5ffc2fbc91011975ac1a783f067315bed3f6fcd1",
+       "interface": "5a10a0a645294b6f0f8089648eff8db99d3b70f1dc8ae030d935f600b6a0443b",
+       "closure": "545b83d7216768ee18fecebf8dd13eb17d509fcda8cb8702b868672b11283734"
+      }
+     }
+    }
+   ],
+   "before_hash": "8d2dc40454876355acd225e99749c0b2ae3663d6ddaf63d83e4fe464c8208e7a",
+   "after_hash": "fd21a3dad11b289094596334dbeecbe0cd1cc00e3db972426388849729037617"
+  }
+ },
+ {
+  "name": "interface",
+  "files": {},
+  "request": {
+   "ask": "changed-since",
+   "before": {
+    "path": "main.mt",
+    "source": "fn fee(total: num) -> num { return total * 0.1 }\n"
+   },
+   "after": {
+    "path": "main.mt",
+    "source": "fn fee(total: str) -> num { return 0 }\n"
+   }
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "changed-since",
+   "complete": true,
+   "definitions": [
+    {
+     "before": "fee",
+     "after": "fee",
+     "change": "interface",
+     "hashes": {
+      "before": {
+       "source": "8d2dc40454876355acd225e99749c0b2ae3663d6ddaf63d83e4fe464c8208e7a",
+       "structure": "765dfff2e5d61b230d1339a2d9ae4255aad82493fe18ab3547fc1e4fae224a23",
+       "interface": "5a10a0a645294b6f0f8089648eff8db99d3b70f1dc8ae030d935f600b6a0443b",
+       "closure": "149ff4a8cd87364c028976534022ee8d055ec430356c997d565960e986e10cf7"
+      },
+      "after": {
+       "source": "4166c4d9b6670d2a1a16bfcfc5a605f59b534fc711a24efe7c992e544e91b065",
+       "structure": "0df65cd1daca1743b26b2d2a2725de57b1a0b8bc2beb34f5b1f7607527fa1eec",
+       "interface": "a62bb68acfcb0158dca956cf629527dffb2aa218868e01dd340eca3d41c09b6b",
+       "closure": "5f4d967a81b2f7132c49343e02ebfde63e8c4684b2a43f055b755ee82a3aba99"
+      }
+     }
+    }
+   ],
+   "before_hash": "8d2dc40454876355acd225e99749c0b2ae3663d6ddaf63d83e4fe464c8208e7a",
+   "after_hash": "4166c4d9b6670d2a1a16bfcfc5a605f59b534fc711a24efe7c992e544e91b065"
+  }
+ },
+ {
+  "name": "dependency",
+  "files": {},
+  "request": {
+   "ask": "changed-since",
+   "before": {
+    "path": "main.mt",
+    "source": "fn rate() -> num { return 0.1 }\nfn fee(total: num) -> num { return total * rate() }\n"
+   },
+   "after": {
+    "path": "main.mt",
+    "source": "fn rate() -> num { return 0.2 }\nfn fee(total: num) -> num { return total * rate() }\n"
+   }
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "changed-since",
+   "complete": true,
+   "definitions": [
+    {
+     "before": "fee",
+     "after": "fee",
+     "change": "dependency",
+     "hashes": {
+      "before": {
+       "source": "ef2547166ef350e14f626b41d814d634ae3126d73e38f6f5d178586a0a3d934d",
+       "structure": "04fbd3989a437af19ffb9a035dbb6667768df8ace2ee74aca0969e36effb9e5f",
+       "interface": "5a10a0a645294b6f0f8089648eff8db99d3b70f1dc8ae030d935f600b6a0443b",
+       "closure": "0eb8175208d6be17cb037546e340e62d9f46123b2602fc8f820850711038179c"
+      },
+      "after": {
+       "source": "ef2547166ef350e14f626b41d814d634ae3126d73e38f6f5d178586a0a3d934d",
+       "structure": "04fbd3989a437af19ffb9a035dbb6667768df8ace2ee74aca0969e36effb9e5f",
+       "interface": "5a10a0a645294b6f0f8089648eff8db99d3b70f1dc8ae030d935f600b6a0443b",
+       "closure": "17dd50380c8ef1561f65aa1bd38b4badb5831fed4fac1324a2bc4c356358e7e8"
+      }
+     }
+    },
+    {
+     "before": "rate",
+     "after": "rate",
+     "change": "implementation",
+     "hashes": {
+      "before": {
+       "source": "da1a9c81f450f52f2a6ddfb385da5de40ec1fa5d245fd1dd7f2d010344c8cfba",
+       "structure": "d7b7b6d4f69c209199331404c90443775586d865e6167051a6d2c7b2c34e3126",
+       "interface": "3dbece52e6ea3acddbb6ee256422eead681fd622ac7fe92289ff82766c45c788",
+       "closure": "59f38d96be1f9bed61a88790d373f00def57b7eb71bf60701ee4088d5b0d2eb4"
+      },
+      "after": {
+       "source": "f9ceed9866c56af819edbb059daac723425c3d5fde34eaa326f7466bb631cd37",
+       "structure": "5b8710bbc3b2e276cf13dcb643a2b15fe81eded6762bdece93d8020d3d3a47be",
+       "interface": "3dbece52e6ea3acddbb6ee256422eead681fd622ac7fe92289ff82766c45c788",
+       "closure": "ef73b1f81eeb792de6bbdd12a0339941c4eb8f1e4da6dd93247ab7f6dc5e1b3d"
+      }
+     }
+    }
+   ],
+   "before_hash": "22f6b09ace8be55a73bedac7350963ccc5d0a4bdcd5fa7954eba000023f35f21",
+   "after_hash": "cac75b001a12751ed8bd06dcd0b55822faeb2520f5db2cdb8ffb5df98e371276"
+  }
+ },
+ {
+  "name": "renamed",
+  "files": {},
+  "request": {
+   "ask": "changed-since",
+   "before": {
+    "path": "main.mt",
+    "source": "fn fee(total: num) -> num { return total * 0.1 }\n"
+   },
+   "after": {
+    "path": "main.mt",
+    "source": "fn charge(total: num) -> num { return total * 0.1 }\n"
+   }
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "changed-since",
+   "complete": true,
+   "definitions": [
+    {
+     "before": "fee",
+     "after": "charge",
+     "change": "renamed",
+     "hashes": {
+      "before": {
+       "source": "8d2dc40454876355acd225e99749c0b2ae3663d6ddaf63d83e4fe464c8208e7a",
+       "structure": "765dfff2e5d61b230d1339a2d9ae4255aad82493fe18ab3547fc1e4fae224a23",
+       "interface": "5a10a0a645294b6f0f8089648eff8db99d3b70f1dc8ae030d935f600b6a0443b",
+       "closure": "149ff4a8cd87364c028976534022ee8d055ec430356c997d565960e986e10cf7"
+      },
+      "after": {
+       "source": "885afe5cc9d5369e8d999df2ae5ea0e635ee07f1e06b8f917cd7376f75895fc0",
+       "structure": "765dfff2e5d61b230d1339a2d9ae4255aad82493fe18ab3547fc1e4fae224a23",
+       "interface": "44b56909dbcabf3f2c4f9c4f228f9beaa157413e889bbcf47802ec3906721a3d",
+       "closure": "149ff4a8cd87364c028976534022ee8d055ec430356c997d565960e986e10cf7"
+      }
+     }
+    }
+   ],
+   "before_hash": "8d2dc40454876355acd225e99749c0b2ae3663d6ddaf63d83e4fe464c8208e7a",
+   "after_hash": "885afe5cc9d5369e8d999df2ae5ea0e635ee07f1e06b8f917cd7376f75895fc0"
+  }
+ },
+ {
+  "name": "added and removed",
+  "files": {},
+  "request": {
+   "ask": "changed-since",
+   "before": {
+    "path": "main.mt",
+    "source": "fn fee(total: num) -> num { return total * 0.1 }\n"
+   },
+   "after": {
+    "path": "main.mt",
+    "source": "fn other() -> str { return \"a\" }\n"
+   }
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "changed-since",
+   "complete": true,
+   "definitions": [
+    {
+     "before": "fee",
+     "after": null,
+     "change": "removed",
+     "hashes": {
+      "before": {
+       "source": "8d2dc40454876355acd225e99749c0b2ae3663d6ddaf63d83e4fe464c8208e7a",
+       "structure": "765dfff2e5d61b230d1339a2d9ae4255aad82493fe18ab3547fc1e4fae224a23",
+       "interface": "5a10a0a645294b6f0f8089648eff8db99d3b70f1dc8ae030d935f600b6a0443b",
+       "closure": "149ff4a8cd87364c028976534022ee8d055ec430356c997d565960e986e10cf7"
+      }
+     }
+    },
+    {
+     "before": null,
+     "after": "other",
+     "change": "added",
+     "hashes": {
+      "after": {
+       "source": "a94486c7bc71b2d90f58f9c8aebe1f5bf85e553f9af59932f396682e68d1c8fd",
+       "structure": "80038c2197343fcd5ff3a88f83f3255878bfb57d30d45c5567dfa1841835bdde",
+       "interface": "ba61b6ba9fd1d4950faf71e7fe4359487fae6d6535cc3f0581d4b40d8b1f984f",
+       "closure": "b0a2e8dc8266df3a8e3ca46de5b00a29111980b09710af3b74041b1170e46bca"
+      }
+     }
+    }
+   ],
+   "before_hash": "8d2dc40454876355acd225e99749c0b2ae3663d6ddaf63d83e4fe464c8208e7a",
+   "after_hash": "a94486c7bc71b2d90f58f9c8aebe1f5bf85e553f9af59932f396682e68d1c8fd"
+  }
+ },
+ {
+  "name": "no change",
+  "files": {},
+  "request": {
+   "ask": "changed-since",
+   "before": {
+    "path": "main.mt",
+    "source": "fn fee(total: num) -> num { return total * 0.1 }\n"
+   },
+   "after": {
+    "path": "main.mt",
+    "source": "fn fee(total: num) -> num { return total * 0.1 }\n"
+   }
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "changed-since",
+   "complete": true,
+   "definitions": [],
+   "before_hash": "8d2dc40454876355acd225e99749c0b2ae3663d6ddaf63d83e4fe464c8208e7a",
+   "after_hash": "8d2dc40454876355acd225e99749c0b2ae3663d6ddaf63d83e4fe464c8208e7a"
+  }
+ },
+ {
+  "name": "a changed type",
+  "files": {},
+  "request": {
+   "ask": "changed-since",
+   "before": {
+    "path": "main.mt",
+    "source": "type A = {x: num}\n"
+   },
+   "after": {
+    "path": "main.mt",
+    "source": "type A = {x: str}\n"
+   }
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "changed-since",
+   "complete": true,
+   "definitions": [
+    {
+     "before": "A",
+     "after": "A",
+     "change": "implementation",
+     "hashes": {
+      "before": {
+       "source": "0ff85714ffc123b89edafefa259979e0d3bcdafc164e8c6eee1fd6b9c39ba34f",
+       "structure": "e5eef6c8027f1dc9145f4929d2199594e82d3f61e410cd5d96035d6fcdc077e5",
+       "interface": "4341d99d9fd8568ef6e2965cbcbc88f45a8aef9f5cda447f96505470defd32fe",
+       "closure": "355c87b5c977300e8747485fede614b0e8cdb09598c73ed1e41a45a5085d889a"
+      },
+      "after": {
+       "source": "53a293c7afd68a6a8168ee31bc97975c41080a08d5a945b08a4ad64c9c6f457d",
+       "structure": "e478025d225a23c05812c458bd153024a642cee741d69bd5df0134b2e472ace5",
+       "interface": "4341d99d9fd8568ef6e2965cbcbc88f45a8aef9f5cda447f96505470defd32fe",
+       "closure": "8444179c733c872666bc0f4587d396b593f872ebc3ce30db93eaa2895e53759a"
+      }
+     }
+    }
+   ],
+   "before_hash": "0ff85714ffc123b89edafefa259979e0d3bcdafc164e8c6eee1fd6b9c39ba34f",
+   "after_hash": "53a293c7afd68a6a8168ee31bc97975c41080a08d5a945b08a4ad64c9c6f457d"
+  }
+ },
+ {
+  "name": "a changed name",
+  "files": {},
+  "request": {
+   "ask": "changed-since",
+   "before": {
+    "path": "main.mt",
+    "source": "fn a() -> num { return 1 }\nfn b() -> num { return 1 }\nfn c() -> num { return a() }\n"
+   },
+   "after": {
+    "path": "main.mt",
+    "source": "fn a() -> num { return 1 }\nfn b() -> num { return 1 }\nfn c() -> num { return b() }\n"
+   }
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "changed-since",
+   "complete": true,
+   "definitions": [
+    {
+     "before": "c",
+     "after": "c",
+     "change": "spelling",
+     "hashes": {
+      "before": {
+       "source": "8e8dd6d053cb5968d668e09369e70c67e425810e1a122fa3591acba18d6b5295",
+       "structure": "d778d06a78a44a06b1464666263d3aadd34737ac11f49c4363f0575a9dbabd54",
+       "interface": "9daed6c906b41a79bf3c0177917bd15906e780c54a9b170ecdb13ef92cc8bec2",
+       "closure": "0dc5ac4daf4f96f20988d57f39292255dfe8d33751cf9b96ca11428c4afb520b"
+      },
+      "after": {
+       "source": "19a807036ad466ab90a64f558626293ca89fc9a877813559a88ea21e25d2c7cf",
+       "structure": "d778d06a78a44a06b1464666263d3aadd34737ac11f49c4363f0575a9dbabd54",
+       "interface": "9daed6c906b41a79bf3c0177917bd15906e780c54a9b170ecdb13ef92cc8bec2",
+       "closure": "0dc5ac4daf4f96f20988d57f39292255dfe8d33751cf9b96ca11428c4afb520b"
+      }
+     }
+    }
+   ],
+   "before_hash": "f05ad190d223487e493c4a5d683e7b4c661d6e71d3fd88cb44cded49641836f2",
+   "after_hash": "364acc45465dac48430e8f077e849b017728d85ff3338dfd3600bce494b763a8"
+  }
+ },
+ {
+  "name": "a swap",
+  "files": {},
+  "request": {
+   "ask": "changed-since",
+   "before": {
+    "path": "main.mt",
+    "source": "fn a() -> num { return 1 }\nfn b() -> num { return 2 }\nfn c() -> num { return a() - b() }\n"
+   },
+   "after": {
+    "path": "main.mt",
+    "source": "fn a() -> num { return 1 }\nfn b() -> num { return 2 }\nfn c() -> num { return b() - a() }\n"
+   }
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "changed-since",
+   "complete": true,
+   "definitions": [
+    {
+     "before": "c",
+     "after": "c",
+     "change": "spelling",
+     "hashes": {
+      "before": {
+       "source": "4f41eb3fd760d10c8300205228483697f77f03e045565d71e12a726dc2e3a830",
+       "structure": "49a8787476ced6adb32cf1aa8599e46a208ff1b8d1b7d2535c695f024c1e00ae",
+       "interface": "9daed6c906b41a79bf3c0177917bd15906e780c54a9b170ecdb13ef92cc8bec2",
+       "closure": "8d9773faf70389cca52efb28e21fad53ed26e52648367b403e60c52fd89ef367"
+      },
+      "after": {
+       "source": "7f324e9866772751359368fde9ed107140c534dac69a731a46cb65de7c84c88a",
+       "structure": "49a8787476ced6adb32cf1aa8599e46a208ff1b8d1b7d2535c695f024c1e00ae",
+       "interface": "9daed6c906b41a79bf3c0177917bd15906e780c54a9b170ecdb13ef92cc8bec2",
+       "closure": "8d9773faf70389cca52efb28e21fad53ed26e52648367b403e60c52fd89ef367"
+      }
+     }
+    }
+   ],
+   "before_hash": "ead78dd85a8fc3c2c392e2135d4cfdbc335fe892f0a0f43254e8e36a7cae726b",
+   "after_hash": "b0203383477d17a4851def2307cc50ff5d2ec68cef86baa80031d18cee7dcab3"
+  }
+ },
+ {
+  "name": "impact in one file",
+  "files": {
+   "main.mt": "fn fee(total: num) -> num { return total * 0.1 }\nfn invoice(total: num) -> num { return fee(total) }\n"
+  },
+  "request": {
+   "ask": "impact",
+   "path": "main.mt",
+   "source": "fn fee(total: str) -> num { return 0 }\nfn invoice(total: num) -> num { return fee(total) }\n"
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "impact",
+   "complete": true,
+   "interface_changes": [
+    "fee"
+   ],
+   "diagnostics": [
+    {
+     "line": 2,
+     "col": 44,
+     "end": 49,
+     "message": "argument wants str, got num",
+     "hint": null,
+     "path": "main.mt",
+     "definition": "invoice"
+    }
+   ],
+   "diff": [
+    {
+     "before": "fee",
+     "after": "fee",
+     "change": "interface",
+     "hashes": {
+      "before": {
+       "source": "8d2dc40454876355acd225e99749c0b2ae3663d6ddaf63d83e4fe464c8208e7a",
+       "structure": "765dfff2e5d61b230d1339a2d9ae4255aad82493fe18ab3547fc1e4fae224a23",
+       "interface": "5a10a0a645294b6f0f8089648eff8db99d3b70f1dc8ae030d935f600b6a0443b",
+       "closure": "149ff4a8cd87364c028976534022ee8d055ec430356c997d565960e986e10cf7"
+      },
+      "after": {
+       "source": "4166c4d9b6670d2a1a16bfcfc5a605f59b534fc711a24efe7c992e544e91b065",
+       "structure": "0df65cd1daca1743b26b2d2a2725de57b1a0b8bc2beb34f5b1f7607527fa1eec",
+       "interface": "a62bb68acfcb0158dca956cf629527dffb2aa218868e01dd340eca3d41c09b6b",
+       "closure": "5f4d967a81b2f7132c49343e02ebfde63e8c4684b2a43f055b755ee82a3aba99"
+      }
+     }
+    },
+    {
+     "before": "invoice",
+     "after": "invoice",
+     "change": "implementation",
+     "hashes": {
+      "before": {
+       "source": "3bd0ae20376cfaab65b401a64f7ba2585c1b030fe4b0ca3475507906194a2e65",
+       "structure": "a3872cd8785d234f86aa89b2107c9bd79f7c0749a09e4047ba8d57feae0680d0",
+       "interface": "231353bf1a4f862382c0e756884a73b2ff6bd5c88b43575cf37f917335135ca7",
+       "closure": "e3688c20dd2083a5be8a2f637f71d5de97f9a9cd77cd5d8de3f223965de6d63b"
+      },
+      "after": {
+       "source": "3bd0ae20376cfaab65b401a64f7ba2585c1b030fe4b0ca3475507906194a2e65",
+       "structure": "4e12828c2a0e8bb5d98168a8db60adee5a9930c16255dff9d9df74c57233275f",
+       "interface": "231353bf1a4f862382c0e756884a73b2ff6bd5c88b43575cf37f917335135ca7",
+       "closure": "8f6c22930026a8cac3cb3566e134ef65a41dd4e90443c4ad0093930e193e794b"
+      }
+     }
+    }
+   ],
+   "before_hash": "29b8c23fcb5723f58cd9bef9bd65b4b5e45aa9552cd2a53af7e977ee03f2f9b0",
+   "after_hash": "76dce4a7d7511d264b3b53e6ec0769e6bdb8af526b9af1bf333acaa091d5ac48"
+  }
+ },
+ {
+  "name": "impact across files",
+  "files": {
+   "fees.mt": "fn fee(total: num) -> num { return total * 0.1 }\n",
+   "main.mt": "use \"./fees\"\nfn invoice(total: num) -> num { return fees.fee(total) }\nfn report(total: num) -> num { return invoice(total) }\n"
+  },
+  "request": {
+   "ask": "impact",
+   "path": "fees.mt",
+   "source": "fn fee(total: str) -> num { return 0 }\n"
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "impact",
+   "complete": true,
+   "interface_changes": [
+    "fee"
+   ],
+   "diagnostics": [
+    {
+     "line": 2,
+     "col": 49,
+     "end": 54,
+     "message": "argument wants str, got num",
+     "hint": null,
+     "path": "main.mt",
+     "definition": "invoice"
+    }
+   ],
+   "diff": [
+    {
+     "before": "fee",
+     "after": "fee",
+     "change": "interface",
+     "hashes": {
+      "before": {
+       "source": "8d2dc40454876355acd225e99749c0b2ae3663d6ddaf63d83e4fe464c8208e7a",
+       "structure": "765dfff2e5d61b230d1339a2d9ae4255aad82493fe18ab3547fc1e4fae224a23",
+       "interface": "5a10a0a645294b6f0f8089648eff8db99d3b70f1dc8ae030d935f600b6a0443b",
+       "closure": "149ff4a8cd87364c028976534022ee8d055ec430356c997d565960e986e10cf7"
+      },
+      "after": {
+       "source": "4166c4d9b6670d2a1a16bfcfc5a605f59b534fc711a24efe7c992e544e91b065",
+       "structure": "0df65cd1daca1743b26b2d2a2725de57b1a0b8bc2beb34f5b1f7607527fa1eec",
+       "interface": "a62bb68acfcb0158dca956cf629527dffb2aa218868e01dd340eca3d41c09b6b",
+       "closure": "5f4d967a81b2f7132c49343e02ebfde63e8c4684b2a43f055b755ee82a3aba99"
+      }
+     }
+    }
+   ],
+   "before_hash": "8d2dc40454876355acd225e99749c0b2ae3663d6ddaf63d83e4fe464c8208e7a",
+   "after_hash": "4166c4d9b6670d2a1a16bfcfc5a605f59b534fc711a24efe7c992e544e91b065"
+  }
+ },
+ {
+  "name": "an unknown query",
+  "files": {},
+  "request": {
+   "ask": "guess"
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": false,
+   "complete": true,
+   "error": {
+    "code": "unknown-query",
+    "message": "unknown Mentat query 'guess'",
+    "details": {
+     "queries": [
+      "describe",
+      "holes",
+      "type-at",
+      "fits",
+      "path",
+      "surface",
+      "hash",
+      "dependents",
+      "changed-since",
+      "impact"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "a request that is no object",
+  "files": {},
+  "request": "bad",
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": false,
+   "complete": true,
+   "error": {
+    "code": "bad-request",
+    "message": "a request is a JSON object"
+   }
+  }
+ },
+ {
+  "name": "a source that is no text",
+  "files": {},
+  "request": {
+   "ask": "holes",
+   "path": "main.mt",
+   "source": 3
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": false,
+   "complete": true,
+   "error": {
+    "code": "bad-source",
+    "message": "source must be a string"
+   }
+  }
+ },
+ {
+  "name": "outside the root",
+  "files": {},
+  "request": {
+   "ask": "holes",
+   "path": "../x.mt"
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": false,
+   "complete": true,
+   "error": {
+    "code": "outside-root",
+    "message": "path '../x.mt' leaves the project root"
+   }
+  }
+ },
+ {
+  "name": "source that does not parse",
+  "files": {},
+  "request": {
+   "ask": "holes",
+   "path": "main.mt",
+   "source": "fn ("
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": false,
+   "complete": true,
+   "error": {
+    "code": "parse-error",
+    "message": "expected a function name",
+    "details": {
+     "line": 1,
+     "hint": null
+    }
+   }
+  }
+ },
+ {
+  "name": "a bad snapshot",
+  "files": {},
+  "request": {
+   "ask": "changed-since",
+   "before": 1,
+   "after": 2
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": false,
+   "complete": true,
+   "error": {
+    "code": "bad-snapshot",
+    "message": "before and after must be objects"
+   }
+  }
+ },
+ {
+  "name": "a bad budget",
+  "files": {
+   "main.mt": "type Order = {total: num, tax: num}\n\nfn owed(order: Order) -> num {\n  return order.total + ?\n}\n"
+  },
+  "request": {
+   "ask": "fits",
+   "path": "main.mt",
+   "budget": 3
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": false,
+   "complete": true,
+   "error": {
+    "code": "bad-budget",
+    "message": "budget must be a whole number of at least 64 bytes"
+   }
+  }
+ },
+ {
+  "name": "a small budget",
+  "files": {
+   "main.mt": "type Order = {total: num, tax: num}\n\nfn owed(order: Order) -> num {\n  return order.total + ?\n}\n"
+  },
+  "request": {
+   "ask": "fits",
+   "path": "main.mt",
+   "at": "owed/body/0/value/right",
+   "budget": 170
+  },
+  "answer": {
+   "protocol": "monty-mentat/1",
+   "ok": true,
+   "ask": "fits",
+   "complete": false,
+   "at": "owed/body/0/value/right",
+   "required": "num",
+   "source": {
+    "hash": "454c29bd80aeff22cfb011293aa817c85ad452cdf52d74fdd7be27b4c3e931c4"
+   },
+   "candidates": []
+  }
+ }
+]

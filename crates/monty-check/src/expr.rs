@@ -5,11 +5,13 @@ use crate::algebra::{
     any_inner, boolean, contains_param, dist, dur, list, multiply, num, numeric, opaque, open as open_type, opt, orderable, raise, short,
     text, var, widen,
 };
+use crate::calls::absent;
 use crate::checker::{literal_value, span_of, Checker, Head, Scope, JSON_HINT};
 use crate::effects::Span;
 use crate::pred::Const;
 use crate::print;
 use crate::services::builtin_need;
+use crate::spelling;
 use crate::types::*;
 use crate::writes::Ran;
 use crate::{Callee, OccKind};
@@ -59,7 +61,7 @@ fn is_evidence(t: &Ty) -> bool {
 
 /// The constraint on a list, the one constrained type whose values can change
 /// in place.
-fn list_rule(t: &Ty) -> Option<&Refinement> {
+pub(crate) fn list_rule(t: &Ty) -> Option<&Refinement> {
     let Type::Refined(r) = &**t else { return None };
     matches!(*widen(t), Type::List(_)).then_some(r)
 }
@@ -290,7 +292,15 @@ impl Checker {
             if let Some(line) = self.further_down(name, node.pos.line) {
                 return self.error_try(node, message, format!("{name} is declared further down, on line {line}"));
             }
-            return self.error(node, message);
+            let near = || {
+                let known = self.scopes.iter().flat_map(|s| s.keys().map(|k| &**k));
+                spelling::slip(name, known.chain(crate::builtins::NAMES.iter().copied())).map(String::from)
+            };
+            let package = || self.loader.ships(name).then(|| format!("use \"{name}\" at the top of the file"));
+            return match package().or_else(|| spelling::name(name)).or_else(near) {
+                Some(hint) => self.error_try(node, message, hint),
+                None => self.error(node, message),
+            };
         };
         if b.line > 0 && self.scopes.iter().any(|s| s.contains_key(name)) {
             self.occurs(node.into(), name, &b.ty, Span { line: b.line, col: b.col, end: b.end }, OccKind::Value);
@@ -525,7 +535,11 @@ impl Checker {
             Type::Module(m) => {
                 let Some(t) = self.module_value(node, m, name) else {
                     let shown = self.pretty(&ot);
-                    return self.error(node, format!("{shown} has no '{name}'"));
+                    let message = format!("{shown} has no '{name}'");
+                    return match self.meant(&ot, name) {
+                        Some(close) => self.error_try(node, message, close),
+                        None => self.error(node, message),
+                    };
                 };
                 self.instantiate_value(&t)
             }
@@ -572,7 +586,14 @@ impl Checker {
 
     fn no_field(&mut self, node: &Expr, ot: &Ty, name: &str) -> Ty {
         let shown = self.pretty(ot);
-        self.error(node, format!("{shown} has no field '{name}'"))
+        let message = format!("{shown} has no field '{name}'");
+        if let Type::Opt(inner) = &**ot {
+            if matches!(&*crate::algebra::open(&self.resolve(inner)), Type::Record(r) if r.get(name).is_some()) {
+                let of = if let ExprKind::Attr(obj, _) = &node.kind { print::expr(obj) } else { "x".into() };
+                return self.error_try(node, message, absent(&of, name, ""));
+            }
+        }
+        self.error(node, message)
     }
 
     pub(crate) fn no_op(&mut self, node: &Expr, s: &ServiceType, name: &str) -> Ty {
@@ -582,6 +603,13 @@ impl Checker {
     }
 
     /// One of a module's values, charged with whatever it reaches.
+    /// What a package calls the thing a wrong name was after.
+    pub(crate) fn meant(&self, module: &Ty, name: &str) -> Option<String> {
+        let Type::Module(m) = &**module else { return None };
+        let known = m.values.iter().map(|(n, _)| &**n).filter(|n| !n.starts_with('_'));
+        spelling::member(name, known).map(|close| format!("{}.{close}", self.pretty(module)))
+    }
+
     pub(crate) fn module_value(&mut self, node: &Expr, m: &ModuleType, name: &str) -> Option<Ty> {
         if let Some(d) = self.derived.iter().find(|d| d.id == m.name) {
             let b = d.get(name)?.clone();
@@ -645,6 +673,10 @@ impl Checker {
                     return self.picked(node, &ot, obj, index);
                 }
                 let what = if matches!(*ot, Type::Table(_)) { "table index" } else { "column index" };
+                if let (ExprKind::Str(field), Type::Table(_)) = (&index.kind, &*ot) {
+                    let of = if let ExprKind::Name(n) = &obj.kind { n } else { "t" };
+                    return self.error_try(node, "a table's column is a field of it", format!("{of}.{field}"));
+                }
                 self.expect(index, &it, &num(), what);
                 x.clone()
             }
@@ -720,7 +752,12 @@ impl Checker {
             }
             _ => {
                 let shown = self.pretty(&ot);
-                self.error(node, format!("cannot slice {shown}"))
+                let message = format!("cannot slice {shown}");
+                if self.package_method(node, &ot, "slice").is_none() {
+                    return self.error(node, message);
+                }
+                let of = if let ExprKind::Name(n) = &obj.kind { n } else { "x" };
+                self.error_try(node, message, format!("{of}.slice(start, end)"))
             }
         }
     }
@@ -962,6 +999,14 @@ impl Checker {
         if op == Coalesce {
             return self.coalesce(node, lt, rt);
         }
+        if let (BitXor, ExprKind::Binary(_, a, b)) = (op, &node.kind) {
+            // Read as a power by most of those who write it, and the answer
+            // would be a wrong number and no complaint.
+            if matches!(a.kind, ExprKind::Num(_)) || matches!(b.kind, ExprKind::Num(_)) {
+                let hint = format!("{} ** {} for a power, or name both numbers for exclusive or", print::expr(a), print::expr(b));
+                return self.error_try(node, "^ is exclusive or, and a power is **", hint);
+            }
+        }
         let (lt, rt) = (&widen(lt), &widen(rt));
         if matches!(**lt, Type::Col(_)) || matches!(**rt, Type::Col(_)) {
             return self.column_binary(node, op, lt, rt);
@@ -1142,7 +1187,16 @@ impl Checker {
             Type::Opt(inner) => inner,
             _ => {
                 let shown = self.pretty(lt);
-                return self.error(node, format!("the left side of ?? can never be missing, it is {shown}"));
+                let message = format!("the left side of ?? can never be missing, it is {shown}");
+                if let ExprKind::Binary(_, left, _) = &node.kind {
+                    if let ExprKind::Index(map, key) = &left.kind {
+                        if matches!(*widen(&self.resolve(&self.type_at(map))), Type::Map(..)) {
+                            let hint = format!("{}.get({}) ?? ...", print::expr(map), print::expr(key));
+                            return self.error_try(node, message, hint);
+                        }
+                    }
+                }
+                return self.error(node, message);
             }
         };
         match &**rt {
@@ -1202,6 +1256,18 @@ impl Checker {
         let timed = **lt == Type::Dur && numeric(rt) || **rt == Type::Dur && numeric(lt);
         if timed {
             return self.error_try(node, message, "d / 1s is a duration as a plain number of seconds");
+        }
+        if let ExprKind::Binary(_, a, _) = &node.kind {
+            let of = if let ExprKind::Name(n) = &a.kind { n } else { "xs" };
+            match (op, &**lt, &**rt) {
+                (Mul, Type::Str, Type::Num) => return self.error_try(node, message, "\"-\".repeat(3)"),
+                (Add, Type::Str, Type::Num) => return self.error_try(node, message, "text + str(n), or \"${n}\" in one"),
+                (Add | Sub | Mul | Div | Pow, Type::List(x), _) if numeric(&self.resolve(x)) && (numeric(rt) || lt == rt) => {
+                    let hint = format!("Column({of}) {} ... works on every element, and .list() turns it back", op.source());
+                    return self.error_try(node, message, hint);
+                }
+                _ => {}
+            }
         }
         self.error(node, message)
     }
@@ -1340,7 +1406,11 @@ impl Checker {
         }
         let (a, b) = (self.pretty(lt), self.pretty(rt));
         if lt != rt || !matches!(**lt, Type::Tuple(_) | Type::Str | Type::Dur | Type::Param(..)) {
-            return self.error(node, format!("cannot compare {a} and {b}"));
+            let message = format!("cannot compare {a} and {b}");
+            if matches!(**lt, Type::Bool) && is_num(rt) {
+                return self.error_try(node, message, "a < b and b < c");
+            }
+            return self.error(node, message);
         }
         if orderable(lt) {
             return boolean();

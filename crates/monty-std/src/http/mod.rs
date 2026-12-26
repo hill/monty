@@ -1,9 +1,10 @@
 //! HTTP, from the socket to the page.
 
+#[cfg(feature = "native")]
 mod client;
-mod files;
+pub mod files;
 mod html;
-mod message;
+pub mod message;
 mod route;
 mod server;
 
@@ -52,11 +53,17 @@ pub static PACKAGE: Package = Package {
         ("_pairs", parse_pairs),
         ("encode", encode_value),
         ("search", search),
+        #[cfg(feature = "native")]
         ("_send", client::send),
+        #[cfg(feature = "native")]
         ("call", client::call),
+        #[cfg(feature = "native")]
         ("_open", client::open),
+        #[cfg(feature = "native")]
         ("_line", client::line),
+        #[cfg(feature = "native")]
         ("_event", client::event),
+        #[cfg(feature = "native")]
         ("download", client::download),
     ],
 };

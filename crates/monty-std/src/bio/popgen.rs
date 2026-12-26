@@ -129,7 +129,7 @@ pub fn coding_change(cds: &Nuc, start: usize, reference: &Nuc, alternative: &Nuc
     };
 
     let (old, new) = (protein_of(&codes, code), protein_of(&mutant, code));
-    let shift = codes.len().abs_diff(mutant.len()) % 3 != 0;
+    let shift = !codes.len().abs_diff(mutant.len()).is_multiple_of(3);
     let (p, p_end, p_new) = difference(&old, &new);
     let one = |a: &[u8]| a.iter().map(|b| *b as char).collect::<String>();
     let change = |kind, residue: usize, before: &[u8], after: &[u8], protein: String| Change {

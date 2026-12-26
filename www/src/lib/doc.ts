@@ -1,7 +1,7 @@
 /**
  * Doc comments are Markdown, but a deliberately small subset of it: a summary
  * line, paragraphs, indented examples, inline `code`, and [name] references
- * that the checker has already proved resolve (monty/check.py check_doc). So
+ * that the checker has already proved resolve. So
  * this renders that subset rather than pulling in a full Markdown engine.
  */
 
@@ -50,7 +50,7 @@ export function renderDoc(doc: string | null, names: Set<string> = new Set()): s
     const isCode = /^\s{2,}\S/.test(raw);
     if (isCode) {
       flushPara();
-      code.push(raw.replace(/^\s{2}/, ""));
+      code.push(raw.replace(/^ {4}|^ {2}/, ""));
     } else if (!raw.trim()) {
       flushPara();
       flushCode();

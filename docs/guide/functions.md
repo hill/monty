@@ -22,8 +22,6 @@ print(double(21))
 
 A caller may name any argument, which removes the boolean-flag problem.
 
-There is no ternary. An `if` with a `return` says the same thing.
-
 ```monty
 fn greet(who: str, greeting: str = "hello", loud: bool = false) -> str {
   let line = "${greeting}, ${who}"
@@ -42,6 +40,20 @@ print(greet("tom", loud: true))
 hello, tom
 hi, tom
 HELLO, TOM
+```
+
+## One expression
+
+`=>` gives a body that is a single expression. An `if` with both branches is one.
+
+```monty
+fn size(n: num) -> str => if n > 100 { "large" } else { "small" }
+
+print(size(250), size(3))
+```
+
+```text
+large small
 ```
 
 ## Functions are values

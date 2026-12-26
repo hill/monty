@@ -44,11 +44,11 @@ fn main() {
   for c in found {
     let hits = exons.overlaps(c.chrom, c.start, c.end)
     let gene = if len(hits) > 0 { known[hits[0]].attributes["Parent"] } else { "unknown" }
-    let mass = round(c.protein.protein_mass() / 1000, 1)
+    let mass = round(c.protein.mass() / 1000, 1)
     let pi = round(c.protein.isoelectric_point(), 1)
-    let size = c.protein.protein_size()
+    let size = c.protein.size()
     print("${c.name} ${c.strand}  ${size} aa, ${mass} kDa, pI ${pi}  ${gene}")
-    print("  ${c.protein.protein_text()[0:50]}...")
+    print("  ${c.protein.text()[0:50]}...")
   }
   for t in bio.transcripts(known) {
     if len(t.coding) > 1 {

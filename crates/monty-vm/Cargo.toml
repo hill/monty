@@ -3,6 +3,11 @@ name = "monty-vm"
 version.workspace = true
 edition.workspace = true
 
+[features]
+default = ["native"]
+# What a browser cannot do: C libraries, TLS, processes and a stack that grows.
+native = ["dep:libc", "dep:libffi", "dep:rustls", "dep:stacker", "dep:webpki-roots"]
+
 [dependencies]
 monty-syntax.workspace = true
 monty-check.workspace = true
@@ -13,14 +18,14 @@ serde_json = { version = "1", features = ["preserve_order"] }
 fancy-regex = "0.14"
 smallvec = "1"
 sha2 = "0.10"
-stacker = "0.1"
+stacker = { version = "0.1", optional = true }
 glob = "0.3"
-libc = "0.2"
-libffi = "5.3"
-rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "aws_lc_rs"] }
-webpki-roots = "1"
+libc = { version = "0.2", optional = true }
+libffi = { version = "5.3", optional = true }
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "aws_lc_rs"], optional = true }
+webpki-roots = { version = "1", optional = true }
 png = "0.18"
 zune-jpeg = "0.5"
 
 [dev-dependencies]
-monty-std.workspace = true
+monty-std = { workspace = true, features = ["native"] }

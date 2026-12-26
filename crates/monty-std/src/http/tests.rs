@@ -324,3 +324,31 @@ fn a_segment_cannot_climb_the_path() {
         assert!(encode_value(&mut TestHost::new(), &[text(bad)]).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn a_crowd_of_idle_visitors_shuts_nobody_out() {
+    let (app, server) = (&mut host(), begin("127.0.0.1", 100));
+    let at = server.downcast::<Handle>().unwrap().0.url().replace("http://", "");
+    // Some say nothing and some never finish what they say. Each is let go in
+    // turn, the silent ones first, and the last to arrive are still there.
+    let crowd = server::while_serving(app, move || {
+        let knock = |i: usize| {
+            let mut s = TcpStream::connect(&at).unwrap();
+            if i.is_multiple_of(2) {
+                s.write_all(b"GET /echo HT").unwrap();
+            }
+            s
+        };
+        (0..400).map(knock).collect::<Vec<_>>()
+    })
+    .unwrap();
+    for _ in 0..3 {
+        let out = raw(app, &server, b"GET /echo HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+        assert!(out.starts_with("HTTP/1.1 200 OK"), "{out}");
+    }
+    let mut last = crowd.last().unwrap();
+    last.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+    assert!(last.read(&mut [0]).is_err(), "it was let go");
+    drop(crowd);
+    stop(app, &[server]).unwrap();
+}

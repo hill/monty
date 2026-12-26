@@ -1,62 +1,27 @@
 ---
-import "../styles/app.css";
 /**
  * The command-line repl, in a page. You type at a prompt inside the transcript,
  * return submits once the entry closes and opens a line while it is still
- * open, and the interpreter is monty's own driven through monty/session.py.
+ * open, and a worker runs Monty compiled to WebAssembly.
  */
+import "../styles/app.css";
+import "../../../crates/monty-cli/src/notebook/values.css";
+import grammar from "../../../editors/vscode/syntaxes/monty.tmLanguage.json";
+
+const sources = import.meta.glob("../examples/*.mt", { query: "?raw", import: "default", eager: true });
 const EXAMPLES = [
-  { id: "dice", label: "distributions", code: `let die = choice([1, 2, 3, 4, 5, 6])
-let two = die + die
+  ["kettle", "find a bad reading"],
+  ["quartet", "look before you fit"],
+  ["remission", "test a treatment"],
+  ["screening", "weigh a positive test"],
+  ["genotype", "call a genotype"],
+  ["planets", "work in columns"],
+  ["instrument", "stand in for an instrument"],
+  ["error_branch", "a program that is refused"],
+].map(([id, label]) => ({ id, label, code: sources[`../examples/${id}.mt`].trimEnd() }));
 
-print("mean:", mean(two))
-print("p(>= 10):", p(two >= 10))
-hist(two)` },
-  { id: "correlate", label: "correlated samples", code: `# Samples pair by index, so a value minus itself is exactly zero.
-let d = gauss(100, 15)
-print("sd of d:", sd(d))
-print("sd of d - d:", sd(d - d))` },
-  { id: "guardrail", label: "confidence", code: `let cars = 1 to 4
-
-# Dist[bool] cannot collapse to a branch on its own.
-if cars > 2 { print("busy") }` },
-  { id: "schema", label: "schemas", code: `type Order = {
-  sku: str where len(it) >= 1,
-  qty: num where it >= 1,
-  currency: str in ["USD", "AUD", "EUR"] = "AUD",
-}
-
-let good = json_text("{\\"sku\\": \\"A-11\\", \\"qty\\": 3}")
-print(good as Order)
-
-let bad = json_text("{\\"sku\\": \\"\\", \\"qty\\": 0}")
-let none, issues = bad as Order
-for i in issues { print(i.path, "-", i.message) }` },
-  { id: "match", label: "pattern matching", code: `let order = {vendor: "ACME", total: 340, tax: missing}
-
-print(match order {
-  {tax: missing, total: t} if t > 300 => "review"
-  {vendor: "ACME"} => "acme"
-  _ => "auto"
-})` },
-  { id: "streams", label: "streams", code: `fn counting(from: num) -> Stream[num] {
-  let n = from
-  while true {
-    yield n
-    n = n + 1
-  }
-}
-print(counting(1).filter(fn(n: num) => n % 2 == 0).take(5).collect())
-print([3, 1, 3, 2, 1].unique())` },
-  { id: "estimates", label: "estimates", code: `# A 90% interval, written down.
-let cost = 20 to 40
-let units = 900 to 1100
-
-let total = cost * units
-print("mean:", mean(total))
-print("p(over 40k):", p(total > 40000))
-hist(total)` },
-];
+const { keyword, constant } = grammar.repository;
+const KEYWORDS = [...keyword.patterns, constant].flatMap((p) => p.match.match(/\((.*)\)/)[1].split("|"));
 ---
 
 <!doctype html>
@@ -65,7 +30,7 @@ hist(total)` },
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Repl | monty</title>
-    <meta name="description" content="Run monty in the browser. The real interpreter, compiled to WebAssembly." />
+    <meta name="description" content="Run monty in the browser. The interpreter itself, compiled to WebAssembly." />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="preload" href="/fonts/LibertinusSerif-Regular.woff2" as="font" type="font/woff2" crossorigin />
   </head>
@@ -81,6 +46,7 @@ hist(total)` },
               autocapitalize="off" rows="1" aria-label="monty input"></textarea>
           </div>
         </div>
+        <button class="button" id="stop" type="button" hidden>Stop</button>
       </section>
 
       <aside class="sidebar">
@@ -97,14 +63,14 @@ hist(total)` },
         </section>
 
         <section class="card">
-          <div class="status" id="status">The interpreter loads on the first run.</div>
+          <div class="status" id="status" role="status">The interpreter loads on the first run.</div>
         </section>
 
         <section class="card">
           <div class="links">
             <a href="/docs">docs</a>
             <a href="/docs/builtins">builtins</a>
-            <a href="/packages/sys">sys</a>
+            <a href="/packages/stats">stats</a>
             <a href="/packages">packages</a>
             <a href="https://github.com/hill/monty">source</a>
           </div>
@@ -112,9 +78,10 @@ hist(total)` },
       </aside>
     </main>
 
-    <script is:inline set:html={`window.__EX__ = ${JSON.stringify(
-      Object.fromEntries(EXAMPLES.map((e) => [e.id, e.code]))
-    )};`} />
+    <script is:inline type="application/json" id="given" set:html={JSON.stringify({
+      keywords: KEYWORDS,
+      examples: Object.fromEntries(EXAMPLES.map((e) => [e.id, e.code])),
+    }).replaceAll("<", "\\u003c")} />
   </body>
 </html>
 
@@ -141,7 +108,14 @@ hist(total)` },
     margin: 2px 0 0; white-space: pre-wrap; word-break: break-word; color: var(--muted);
   }
   .entry-block .out.value { color: var(--text); }
+  .entry-block .out.rich {
+    max-width: 760px; margin: 8px 0 20px; white-space: normal; color: var(--text);
+    font-family: var(--serif); font-size: 17px; line-height: 1.55;
+  }
+  .rich pre { margin: 0; font-family: var(--mono); font-size: 14px; white-space: pre-wrap; }
   .entry-block .out.error { color: var(--danger); }
+  .error .hint { color: var(--muted); }
+  .wrong { text-decoration: underline wavy var(--danger); text-underline-offset: 4px; }
 
   /* The input line lives in the transcript. A transparent textarea sits over
      a highlighted copy of the same text, so the colouring matches the command
@@ -174,6 +148,7 @@ hist(total)` },
     height: 36px; border-radius: 4px; padding: 0 10px;
     background: var(--bg); border: 1px solid var(--line);
   }
+  #stop { font-family: var(--serif); font-size: 15px; }
   .status { font-size: 15px; color: var(--muted); font-style: italic; }
   .links { display: grid; gap: 4px; }
   .links a { color: var(--muted); text-decoration: none; }
@@ -183,14 +158,16 @@ hist(total)` },
     body { overflow: auto; }
     .shell { grid-template-columns: 1fr; height: auto; }
     .stage { height: 70dvh; padding: 20px; }
+    #entry, .ghost { font-size: 16px; }
   }
 </style>
 
 <script>
-  const KEYWORDS = new Set(
-    ("let fn if else for while in return break true false missing and or not " +
-     "type as where yield test assert use native foreign to match near within").split(" ")
-  );
+  type Trouble = { message: string; line?: number; col?: number; hint?: string };
+  type Answer = { text?: string; html?: string; errors?: Trouble[]; lost?: boolean };
+
+  const { keywords, examples: given } = JSON.parse(document.getElementById("given")!.textContent!);
+  const KEYWORDS = new Set<string>(keywords);
   const esc = (s: string) =>
     s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -209,8 +186,8 @@ hist(total)` },
     return out;
   }
 
-  /** monty/repl.py _unclosed, ported. An entry keeps going while a bracket or
-   *  a string is open, and a comment runs to the end of its line. */
+  /** An entry keeps going while a bracket or a string is open, and a comment
+   *  runs to the end of its line. */
   function unclosed(src: string): boolean {
     let depth = 0, inStr = false, i = 0;
     while (i < src.length) {
@@ -234,36 +211,42 @@ hist(total)` },
   const ghost = document.getElementById("ghost")!;
   const entry = document.getElementById("entry") as HTMLTextAreaElement;
   const status = document.getElementById("status")!;
+  const stop = document.getElementById("stop") as HTMLButtonElement;
   const examples = document.getElementById("examples") as HTMLSelectElement;
-  const EX = (window as any).__EX__ ?? {};
-
 
   let worker: Worker | null = null;
   let seq = 0;
-  const pending = new Map<number, (v: any) => void>();
+  let running: { id: number; print: (text: string) => void; done: (a: Answer) => void } | null = null;
   const entered: string[] = [];
   let cursor = -1;
-  let busy = false;
+
+  /** Ends the worker and answers for the entry it was running. */
+  function abandon(message: string) {
+    worker?.terminate();
+    worker = null;
+    running?.done({ errors: [{ message }], lost: true });
+  }
 
   function ensureWorker(): Worker {
     if (worker) return worker;
-    status.textContent = "starting interpreter";
-    worker = new Worker("/monty.worker.mjs", { type: "module" });
-    worker.onmessage = (e) => {
-      const m = e.data;
-      if (m.type === "progress") status.textContent = `loading ${m.stage}`;
-      else if (m.type === "ready") status.textContent = `ready, python ${m.version}`;
-      else if (m.type === "fatal") status.textContent = `failed: ${m.error}`;
-      else if (m.id != null && pending.has(m.id)) { pending.get(m.id)!(m); pending.delete(m.id); }
+    status.textContent = "loading the interpreter";
+    worker = new Worker(new URL("../lib/monty.worker.mjs", import.meta.url), { type: "module" });
+    worker.onerror = () => abandon("the interpreter did not load");
+    worker.onmessage = ({ data }) => {
+      if (data.type === "ready") status.textContent = "running";
+      else if (data.type === "failed") abandon(`the interpreter did not load: ${data.message}`);
+      else if (data.id !== running?.id) return;
+      else if (data.type === "print") running!.print(data.text);
+      else if (data.type === "done") running!.done(data);
     };
     return worker;
   }
 
-  const send = (msg: any) =>
-    new Promise<any>((resolve) => {
+  const send = (code: string, print: (text: string) => void) =>
+    new Promise<Answer>((done) => {
       const id = ++seq;
-      pending.set(id, resolve);
-      ensureWorker().postMessage({ ...msg, id });
+      running = { id, print, done };
+      ensureWorker().postMessage({ id, code });
     });
 
   function resize() {
@@ -277,40 +260,87 @@ hist(total)` },
     stage.scrollTop = stage.scrollHeight;
   }
 
-  function record(code: string, result: any) {
+  /** The source again, with the place each error names underlined. */
+  function marked(code: string, errors: Trouble[]) {
+    return code.split("\n").map((text, i) => {
+      const at = errors.find((e) => e.line === i + 1 && e.col)?.col;
+      if (!at) return paint(text);
+      const word = /^(\w+|"[^"]*"|\S)/.exec(text.slice(at - 1))?.[0] ?? " ";
+      const end = at - 1 + word.length;
+      return `${paint(text.slice(0, at - 1))}<span class="wrong">${paint(word)}</span>${paint(text.slice(end))}`;
+    }).join("\n");
+  }
+
+  const place = (e: Trouble) =>
+    !e.line ? "" : e.col ? `line ${e.line}, column ${e.col}: ` : `line ${e.line}: `;
+
+  /** Puts an entry in the transcript and gives back what fills in its answer. */
+  function record(code: string) {
     const block = document.createElement("div");
     block.className = "entry-block";
-    const printed = (result.printed ?? "").replace(/\n$/, "");
-    const parts = [
-      `<div class="src"><span class="prompt">monty&gt;</span><pre>${paint(code)}</pre></div>`,
-    ];
-    if (printed) parts.push(`<div class="out">${esc(printed)}</div>`);
-    if (result.error) parts.push(`<div class="out error">${esc(result.error)}</div>`);
-    else if (result.value) parts.push(`<div class="out value">${esc(result.value)}</div>`);
-    block.innerHTML = parts.join("");
+    block.innerHTML = `<div class="src"><span class="prompt">monty&gt;</span><pre>${paint(code)}</pre></div>`;
     history.appendChild(block);
+
+    const add = (kind: string, tag = "div") => {
+      const el = document.createElement(tag);
+      el.className = `out ${kind}`;
+      block.appendChild(el);
+      return el;
+    };
+    let printed: HTMLElement | null = null;
+    return {
+      print(text: string) {
+        printed ??= add("");
+        printed.append(text);
+        toBottom();
+      },
+      finish({ text, html, errors, lost }: Answer) {
+        // A block keeps the line break that ends it, which a reader would see
+        // as an empty line.
+        if (printed) printed.textContent = printed.textContent!.replace(/\n$/, "");
+        if (errors) {
+          block.querySelector(".src pre")!.innerHTML = marked(code, errors);
+          add("error").innerHTML = errors
+            .map((e) => esc(place(e) + e.message) + (e.hint ? `\n<span class="hint">try: ${esc(e.hint)}</span>` : ""))
+            .join("\n") + (lost ? `\n<span class="hint">earlier names are gone</span>` : "");
+        } else if (html) {
+          // A form of its own keeps one chart's choices apart from another's.
+          add("rich", "form").innerHTML = html;
+        } else if (text) add("value").textContent = text;
+      },
+    };
   }
 
   async function submit() {
     const code = entry.value.replace(/\s+$/, "");
-    if (!code.trim() || busy) return;
-    busy = true;
+    if (!code.trim() || running) return;
     entry.value = "";
     resize();
-    line.style.visibility = "hidden";
+    line.hidden = true;
+    stop.hidden = false;
+    const block = record(code);
     toBottom();
 
+    status.textContent = "running";
     const t0 = performance.now();
-    const result = await send({ type: "eval", code });
-    record(code, result);
+    block.finish(await send(code, block.print));
+    running = null;
     entered.push(code);
     cursor = -1;
     status.textContent = `${Math.round(performance.now() - t0)} ms`;
-    line.style.visibility = "visible";
-    busy = false;
+    line.hidden = false;
+    stop.hidden = true;
     entry.focus();
     toBottom();
   }
+
+  stop.addEventListener("click", () => abandon("stopped"));
+  document.addEventListener("keydown", (e) => {
+    if (running && e.ctrlKey && e.key === "c") {
+      e.preventDefault();
+      abandon("stopped");
+    }
+  });
 
   entry.addEventListener("input", () => { resize(); toBottom(); });
 
@@ -365,8 +395,8 @@ hist(total)` },
   });
 
   examples.addEventListener("change", () => {
-    const code = EX[examples.value];
-    if (code) { entry.value = code; resize(); entry.focus(); toBottom(); }
+    const code = given[examples.value];
+    if (code && !running) { entry.value = code; resize(); entry.focus(); toBottom(); }
     examples.selectedIndex = 0;
   });
 
