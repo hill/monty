@@ -9,3 +9,6 @@ crate-type = ["cdylib"]
 
 [profile.release]
 opt-level = 3
+
+# Built on its own, so cargo does not look for a workspace above it.
+[workspace]
