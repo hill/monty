@@ -83,11 +83,14 @@ pub(crate) fn reader<'a>(r: &'a RecordType, name: &str) -> Option<(&'a Field, bo
     found.iter().find(|(_, len)| !len).or(found.first()).copied()
 }
 
-/// The field of `a` whose constraint reads one that `b` has, where `b` lacks
-/// the constraint.
-pub(crate) fn lost<'a>(a: &'a RecordType, b: &RecordType) -> Option<&'a Field> {
+/// The constrained fields of `a` that `b` holds without the constraint, or
+/// holds a field they read. Each comes with the fields that must not change
+/// for it to stay true.
+pub(crate) fn lost<'a>(a: &'a RecordType, b: &RecordType) -> Vec<(&'a Field, Vec<&'a str>)> {
     let ruled = |f: &Field| b.get(&f.name).is_some_and(|g| matches!(*g.ty, Type::Refined(_)));
-    a.fields.iter().find(|f| !ruled(f) && read_by(a, f).iter().any(|(n, _)| b.get(n).is_some()))
+    let fields = a.fields.iter().filter(|f| matches!(*f.ty, Type::Refined(_)) && !ruled(f));
+    let read = |f: &'a Field| std::iter::once(&*f.name).chain(read_by(a, f).into_iter().map(|(n, _)| n));
+    fields.map(|f| (f, read(f).filter(|n| b.get(n).is_some()).collect::<Vec<_>>())).filter(|(_, on)| !on.is_empty()).collect()
 }
 
 /// A field's type once it is out of its record, where a constraint on the

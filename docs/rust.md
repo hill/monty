@@ -316,8 +316,16 @@ test "the top has no boss" {
     `{lo: num, hi: num where it > lo}`, neither field can be assigned by itself.
     Build the record again with `s = {...s, lo: 2} as Span`, which judges it.
     Out of the record `hi` is a plain `num`. A second name that would forget the
-    rule is refused, and a call follows rule 13. A list, a map or a row taken out
-    of the record, by a pattern, a loop or a spread, is still part of it.
+    rule is refused. A list, a map or a row taken out of the record, by a
+    pattern, a loop or a spread, is still part of it.
+
+    A call may lend the record to a parameter without the rule, such as
+    `{lo: num, hi: num}`, and so may a record that holds a constrained list or
+    number, and a list of such records. The function may read all of it and
+    change the fields no rule speaks of. One that changes `lo` or `hi`, keeps the
+    record or gives it back is refused as in rule 13, and the hint is to pass
+    `{...s}`. The checker knows which field is written only on the record that
+    was passed. Inside a list of records, a write to any field counts.
 15. A spread copies the fields its type lists and no others, so a record's extra
     fields never replace the ones beside it. A type parameter cannot be spread.
     Where the type is unknown, every field is copied.

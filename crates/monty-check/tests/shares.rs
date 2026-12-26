@@ -146,3 +146,63 @@ fn what_a_module_does_is_known_where_it_is_used() {
     assert_eq!(said("let b = {xs: s}\nshop.fill({xs: s})").len(), 1);
     assert!(said("shop.n(s)\nshop.grow(s[:])").is_empty());
 }
+
+const SPAN: &str = "type Span = {lo: num, hi: num where it > lo, name: str}\nlet s = {lo: 1, hi: 3, name: \"a\"} as Span\ntype Plain = {lo: num, hi: num, name: str}\n";
+const BOX: &str = "type Small = num[] where len(it) < 3\ntype Box = {xs: Small, log: str[]}\nlet b = {xs: [1], log: []} as Box\ntype Open = {xs: num[], log: str[]}\n";
+
+#[test]
+fn a_function_that_reads_takes_a_record_with_a_rule() {
+    passes(&format!("{SPAN}fn width(r: {{lo: num, hi: num}}) -> num => r.hi - r.lo\nlet w: num = width(s) + width(r: s)"));
+    passes(&format!("{SPAN}fn width({{lo, hi}}: {{lo: num, hi: num}}) -> num => hi - lo\nwidth(s)"));
+    passes(&format!("{BOX}fn total(r: {{xs: num[]}}) -> num => r.xs.sum()\ntotal(b)"));
+    passes("fn half(r: {n: num}) -> num => r.n / 2\nlet r = {n: 2} as {n: num where it > 0}\nhalf(r)");
+    // The rule says nothing about the name or the log.
+    passes(&format!("{SPAN}fn call(r: Plain) {{ r.name = \"b\" }}\ncall(s)"));
+    passes(&format!("{SPAN}fn a(r: Plain) {{ b(r) }}\nfn b(r: Plain) {{ r.name = \"b\" }}\na(s)"));
+    passes(&format!("{BOX}fn note(r: Open) {{ r.log.push(\"x\") }}\nnote(b)"));
+    passes(&format!("{SPAN}fn wide(rs: Plain[]) -> num => rs.map(fn(r) => r.hi - r.lo).sum()\nwide([s])\nlet all: Span[] = [s]\nwide(all)"));
+    passes(&format!("{SPAN}fn width(r: Plain) -> num => r.hi - r.lo\nlet all: Span[] = [s]\nall.map(width)\ns.width()"));
+    passes(&format!("{SPAN}fn deep(o: {{at: Plain}}) -> num => o.at.hi\nlet o: {{at: Span}} = {{at: s}}\ndeep(o)\ndeep({{at: s}})"));
+}
+
+#[test]
+fn a_function_that_writes_what_a_rule_reads_refuses_the_record() {
+    let (message, hint) = refused(&format!("{SPAN}fn move(r: Plain) {{ r.lo = 9 }}\nmove(s)"));
+    assert_eq!(message, "move can change s, and nothing would check that hi is num where it > lo again");
+    assert_eq!(hint, "copy it, {...s}");
+    passes(&format!("{SPAN}fn move(r: Plain) {{ r.lo = 9 }}\nmove({{...s}})"));
+    refused(&format!("{SPAN}fn move(r: Plain) {{ r.hi = 0 }}\nmove(s)"));
+    refused(&format!("{SPAN}fn a(r: Plain) {{ b(r) }}\nfn b(r: Plain) {{ r.lo = 9 }}\na(s)"));
+    refused(&format!("{SPAN}fn a(r: Plain) {{ let q = r\n q.lo = 9 }}\na(s)"));
+    refused(&format!("{SPAN}fn same(r: Plain) -> Plain => r\nsame(s)"));
+    refused(&format!("{SPAN}let held: Plain[] = []\nfn hold(r: Plain) {{ held.push(r) }}\nhold(s)"));
+    refused(&format!("{SPAN}fn move(r: Plain) {{ r.lo = 9 }}\ns.move()"));
+    refused(&format!("{SPAN}fn move(rs: Plain[]) {{ for r in rs {{ r.lo = 9 }} }}\nmove([s])"));
+    refused(&format!("{SPAN}fn more(rs: Plain[]) {{ rs.push({{lo: 2, hi: 1, name: \"\"}}) }}\nlet all: Span[] = [s]\nmore(all)"));
+    refused(&format!("{SPAN}fn move(r: Plain) {{ r.lo = 9 }}\nlet all: Span[] = [s]\nall.map(move)"));
+    refused(&format!("{SPAN}fn deep(o: {{at: Plain}}) {{ o.at.lo = 9 }}\ndeep({{at: s}})"));
+    refused(&format!("{SPAN}let held = [fn(r: Plain) {{ }}]\nheld[0](s)"));
+    refused("fn zero(r: {n: num}) { r.n = 0 }\nlet r = {n: 2} as {n: num where it > 0}\nzero(r)");
+    let grow = format!("{BOX}fn grow(r: Open) {{ r.xs.push(1) }}\n");
+    let (_, hint) = refused(&format!("{grow}grow(b)"));
+    assert_eq!(hint, "copy it, {...b, xs: b.xs[:]}");
+    passes(&format!("{grow}grow({{...b, xs: b.xs[:]}})"));
+}
+
+#[test]
+fn a_plain_name_or_field_still_refuses_a_record_with_a_rule() {
+    for line in ["let p: Plain = s", "let all: Plain[] = []\nall.push(s)", "let t: Table[Plain] = Table()\nlet u: Span[] = [s]\nlet v: Plain[] = u"] {
+        assert!(!errors(&format!("{SPAN}{line}")).is_empty(), "{line}");
+    }
+    assert!(!errors(&format!("{SPAN}fn f() -> Plain => s")).is_empty());
+    // A choice is no rule, so a wider one is a different type as before.
+    assert!(!errors("fn f(r: {a: str}) { }\nlet r = {a: \"x\"} as {a: \"x\" or \"y\"}\nf(r)").is_empty());
+}
+
+#[test]
+fn a_module_says_which_fields_it_writes() {
+    let shop = "type P = {lo: num, hi: num, name: str}\nfn call(p: P) { p.name = \"b\" }\nfn move(p: P) { p.lo = 9 }";
+    let said = |line: &str| check_with(Loader::new([("shop", shop)]), None, &format!("use \"shop\"\n{SPAN}{line}")).0.diags;
+    assert!(said("shop.call(s)").is_empty(), "{:?}", said("shop.call(s)"));
+    assert_eq!(said("shop.move(s)").len(), 1);
+}

@@ -147,7 +147,7 @@ impl Checker {
         if let (Some(b), false) = (builtin, matches!(*ft, Type::Fn(_) | Type::Var(_))) {
             if let Type::Module(m) = &*ft {
                 let own = m.values.iter().any(|(n, _)| **n == *b);
-                let hint = if own { format!("{b}.{b}(...)") } else { format!("use \"...\" as another name") };
+                let hint = if own { format!("{b}.{b}(...)") } else { "use \"...\" as another name".to_string() };
                 return self.error_try(node, format!("'{b}' is a module here, and hides the builtin '{b}'"), hint);
             }
             let message = format!("'{b}' is a {} here, shadowing the builtin '{b}'", self.pretty(&ft));
@@ -239,7 +239,7 @@ impl Checker {
             }
         }
         if let Some((obj, t)) = receiver {
-            self.expect(obj, t, &f.params[0], "argument");
+            self.expect_lent(obj, t, &f.params[0], "argument");
         }
         // A function that leaves its parameters open learns them from the
         // other arguments, so it goes last.
@@ -257,7 +257,8 @@ impl Checker {
                             continue;
                         }
                     }
-                    self.wants(a, &slot, "argument");
+                    let have = self.expect_type(a, Some(&slot));
+                    self.expect_lent(a, &have, &slot, "argument");
                 }
             }
         }
@@ -412,7 +413,7 @@ impl Checker {
         let open = self.instantiate(&f);
         let Type::Fn(o) = &*open else { return None };
         let mark = self.w.subst.mark();
-        let fits = self.w.subst.assignable(raw, &o.params[0]);
+        let fits = self.w.subst.lends(raw, &o.params[0]);
         self.w.subst.rollback(mark);
         fits.then(|| open.clone())
     }
@@ -468,7 +469,13 @@ impl Checker {
                 let want = to_type(&p.ty, &mut binding);
                 let only = positional.len() == 1 && p.name == positional[0].name;
                 let what = if only { name.to_string() } else { format!("{name}'s {}", p.name) };
-                self.wants(arg, &want, &what);
+                let have = self.expect_type(arg, Some(&want));
+                // A function is handed the elements, and may only read them.
+                if matches!(*want, Type::Fn(_)) {
+                    self.expect_lent(arg, &have, &want, &what);
+                } else {
+                    self.expect(arg, &have, &want, &what);
+                }
             }
         }
         if let Some(refused) = self.side_condition(node, ot, sig, &mut binding, &|n| find(n).is_some()) {

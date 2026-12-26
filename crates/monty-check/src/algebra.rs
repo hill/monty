@@ -127,7 +127,7 @@ pub fn raise(a: &Ty, power: f64) -> Option<Ty> {
         let p = f64::from(*p) * power;
         (p.fract() == 0.0 && p.abs() < 100.0).then(|| (u.clone(), p as i32))
     });
-    Some(quantity(raised.collect::<Option<Vec<_>>>()?.into_iter()))
+    Some(quantity(raised.collect::<Option<Vec<_>>>()?))
 }
 
 /// The same type with every unit taken off, which is all a running program
@@ -179,6 +179,12 @@ pub fn widen(t: &Ty) -> Ty {
 /// A type with every literal, choice and constraint in it gone.
 pub fn widen_all(t: &Ty) -> Ty {
     map_inner(&widen(t), &mut |x| widen_all(x))
+}
+
+/// A type with every constraint in it gone, and its literals and choices left.
+fn unruled(t: &Ty) -> Ty {
+    let t = if let Type::Refined(r) = &**t { &r.base } else { t };
+    map_inner(t, &mut |x| unruled(x))
 }
 
 /// Rebuilds a type with `f` applied to each type it holds, or gives back the
@@ -362,6 +368,8 @@ pub struct Subst {
     /// itself. Meeting one again on the way down settles it, because whatever
     /// could tell the two apart is found before then.
     around: Vec<(Ty, Ty)>,
+    /// Set while a value is only being lent.
+    lending: bool,
 }
 
 impl Subst {
@@ -534,7 +542,17 @@ impl Subst {
 
     /// A mutable position has to let values flow both ways.
     fn invariant(&mut self, a: &Ty, b: &Ty) -> bool {
-        self.assignable(a, b) && self.assignable(b, a)
+        self.assignable(a, b) && (self.assignable(b, a) || self.lending && self.assignable(b, &unruled(a)))
+    }
+
+    /// Whether a value could be lent to a slot of this type, by whoever only
+    /// reads it there. A part that can change may then lack a constraint, which
+    /// is safe for as long as nothing changes it.
+    pub fn lends(&mut self, src: &Ty, dst: &Ty) -> bool {
+        self.lending = true;
+        let fits = self.assignable(src, dst);
+        self.lending = false;
+        fits
     }
 
     /// Whether a value of either type fits the other's slot.

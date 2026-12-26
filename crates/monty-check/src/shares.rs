@@ -33,6 +33,46 @@ const GROW: u8 = 4;
 const KEEP: u8 = 8;
 const ANYTHING: u8 = SET | DEEP | GROW | KEEP;
 
+/// What is done to one value. What is done to a field of it, or inside one, is
+/// kept apart where the field is known by name.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Use {
+    whole: u8,
+    fields: Vec<(Name, u8)>,
+}
+
+impl Use {
+    fn add(&mut self, field: Option<&Name>, bits: u8) -> bool {
+        if bits == 0 {
+            return false;
+        }
+        let held = match field {
+            None => &mut self.whole,
+            Some(name) => match self.fields.iter().position(|(n, _)| n == name) {
+                Some(i) => &mut self.fields[i].1,
+                None => {
+                    self.fields.push((name.clone(), 0));
+                    &mut self.fields.last_mut().expect("it was just pushed").1
+                }
+            },
+        };
+        let before = std::mem::replace(held, *held | bits);
+        *held != before
+    }
+
+    /// All that is done to it, or only what may touch the fields in `on`.
+    fn to(&self, on: Option<&[Name]>) -> u8 {
+        let counts = |name: &Name| on.is_none_or(|on| on.contains(name));
+        self.fields.iter().filter(|(n, _)| counts(n)).fold(self.whole, |all, (_, bits)| all | bits)
+    }
+}
+
+impl From<u8> for Use {
+    fn from(whole: u8) -> Use {
+        Use { whole, fields: vec![] }
+    }
+}
+
 /// A parameter of some function in the file.
 type Slot = usize;
 
@@ -99,6 +139,9 @@ struct Judged {
     ty: Ty,
     /// The constraint is part of its type, so a slot of that type keeps it.
     typed: bool,
+    /// The fields of a record that its constraints speak of, where the others
+    /// are free to change.
+    on: Option<Vec<Name>>,
 }
 
 #[derive(Debug, Clone)]
@@ -110,7 +153,15 @@ enum Owner {
 #[derive(Debug, Clone)]
 struct Origin {
     owner: Owner,
+    /// The field of the owner that it is, or came out of.
+    field: Option<Name>,
     reach: Reach,
+}
+
+impl Origin {
+    fn whole(owner: Owner) -> Origins {
+        vec![Origin { owner, field: None, reach: Reach::Whole }]
+    }
 }
 
 type Origins = Vec<Origin>;
@@ -121,7 +172,7 @@ enum Seen {
     /// Its parameters start here.
     Here(Slot),
     /// From another module, with what it does already worked out.
-    Elsewhere(Rc<[u8]>),
+    Elsewhere(Rc<[Use]>),
     #[default]
     No,
 }
@@ -132,9 +183,9 @@ struct Local {
     calls: Seen,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 enum Does {
-    Now(u8),
+    Now(Use),
     /// Whatever the function does to that parameter.
     Passes(Slot),
 }
@@ -142,6 +193,7 @@ enum Does {
 /// Something done to a judged value, looked at once every function is known.
 struct Case {
     judged: Rc<Judged>,
+    field: Option<Name>,
     reach: Reach,
     does: Does,
     at: Span,
@@ -155,8 +207,8 @@ struct Shares<'c> {
     scopes: Vec<FxHashMap<Name, Local>>,
     /// Functions a derive wrote, by the module they are reached through.
     derived: FxHashMap<Name, FxHashMap<Name, Seen>>,
-    bits: Vec<u8>,
-    passes: Vec<(Slot, Reach, Slot)>,
+    bits: Vec<Use>,
+    passes: Vec<(Slot, Option<Name>, Reach, Slot)>,
     cases: Vec<Case>,
     /// The parameters of the functions that calls between them could reach
     /// before their bodies are walked.
@@ -199,17 +251,27 @@ fn elements_change(t: &Ty) -> bool {
 }
 
 /// Whether a value of type `have` loses a constraint in a slot of type `want`.
-fn forgets(have: &Ty, want: &Ty, depth: usize) -> bool {
+/// A plain number or string is copied, so its own constraint is lost only
+/// where it is `held` by something that can change.
+fn forgets(have: &Ty, want: &Ty, held: bool, depth: usize) -> bool {
     if depth > 16 || have == want {
         return false;
     }
     let (have, want) = (present(have), present(want));
+    let inner = |a: &Ty, b: &Ty, held: bool| forgets(a, b, held, depth + 1);
     match (&*have, &*want) {
         (_, Type::Refined(_) | Type::Var(_) | Type::Param(..)) => false,
-        (Type::Refined(_), _) => list_rule(&have).is_some(),
-        (Type::Tuple(a), Type::Tuple(b)) => a.iter().zip(b).any(|(a, b)| forgets(a, b, depth + 1)),
-        (Type::Stream(a), Type::Stream(b)) | (Type::Dist(a), Type::Dist(b)) => forgets(a, b, depth + 1),
-        (Type::Record(a), Type::Record(b)) => lost(a, b).is_some(),
+        (Type::Refined(_), _) => held || list_rule(&have).is_some(),
+        (Type::Tuple(a), Type::Tuple(b)) => a.iter().zip(b).any(|(a, b)| inner(a, b, held)),
+        (Type::Stream(a), Type::Stream(b)) | (Type::Dist(a), Type::Dist(b)) => inner(a, b, false),
+        (Type::List(a), Type::List(b)) | (Type::Set(a), Type::Set(b)) | (Type::Table(a), Type::Table(b)) => {
+            inner(a, b, true)
+        }
+        (Type::Col(a), Type::Col(b)) => inner(a, b, true),
+        (Type::Map(k, v), Type::Map(l, w)) => inner(k, l, true) || inner(v, w, true),
+        (Type::Record(a), Type::Record(b)) => {
+            !lost(a, b).is_empty() || a.fields.iter().any(|f| b.get(&f.name).is_some_and(|g| inner(&f.ty, &g.ty, true)))
+        }
         _ => false,
     }
 }
@@ -222,6 +284,16 @@ fn block_value(body: &[Stmt]) -> Option<(&[Stmt], &Expr)> {
 fn merge(mut a: Origins, b: Origins) -> Origins {
     a.extend(b);
     a
+}
+
+/// The same values, each noted as the field of its owner that it is about to be
+/// taken out of.
+fn field(from: Origins, name: &str) -> Origins {
+    let named = |o: Origin| match o.field {
+        None if o.reach == Reach::Whole => Origin { field: Some(name.into()), ..o },
+        _ => o,
+    };
+    from.into_iter().map(named).collect()
 }
 
 fn each(from: Origins, f: fn(Reach) -> Reach) -> Origins {
@@ -260,10 +332,15 @@ impl Shares<'_> {
     fn settle(&mut self) {
         loop {
             let mut grew = false;
-            for (from, reach, to) in &self.passes {
-                let all = self.bits[*from] | reach.through(self.bits[*to]);
-                grew |= all != self.bits[*from];
-                self.bits[*from] = all;
+            for (from, field, reach, to) in &self.passes {
+                let to = self.bits[*to].clone();
+                let from = &mut self.bits[*from];
+                if field.is_none() && *reach == Reach::Whole {
+                    grew |= from.add(None, to.whole);
+                    to.fields.iter().for_each(|(name, bits)| grew |= from.add(Some(name), *bits));
+                } else {
+                    grew |= from.add(field.as_ref(), reach.through(to.to(None)));
+                }
             }
             if !grew {
                 return;
@@ -274,12 +351,17 @@ impl Shares<'_> {
     fn finish(mut self) {
         let mut said = FxHashSet::default();
         for case in std::mem::take(&mut self.cases) {
-            let bits = match case.does {
-                Does::Now(bits) => bits,
-                Does::Passes(slot) => self.bits[slot],
-            };
             let j = &case.judged;
-            let harm = case.reach.through(bits) & j.harm;
+            let does = match &case.does {
+                Does::Now(does) => does,
+                Does::Passes(slot) => &self.bits[*slot],
+            };
+            let bits = match (&case.field, &j.on) {
+                (Some(field), Some(on)) if !on.contains(field) => 0,
+                (None, on) if case.reach == Reach::Whole => does.to(on.as_deref()),
+                _ => case.reach.through(does.to(None)),
+            };
+            let harm = bits & j.harm;
             if harm == 0 || !said.insert((case.at.line, case.at.col, j.path.clone())) {
                 continue;
             }
@@ -293,11 +375,19 @@ impl Shares<'_> {
                 None => format!("this would change {path} in place, and nothing would check {rule} again"),
             };
             let copy = match &*present(&widen(&present(&j.ty))) {
-                Type::List(x) if harm == DEEP && matches!(*open(x), Type::Record(_)) => {
+                Type::List(x)
+                    if matches!(*open(x), Type::Record(_)) && (harm == DEEP || list_rule(&present(&j.ty)).is_none()) =>
+                {
                     format!("copy the rows as well, {path}.map(fn(x) => {{...x}})")
                 }
                 Type::List(_) => format!("copy it, {path}[:]"),
-                Type::Record(_) => format!("copy it, {{...{path}}}"),
+                Type::Record(r) => {
+                    // A spread shares the lists, so each needs a copy too.
+                    let on = |f: &&Field| j.on.as_ref().is_none_or(|on| on.contains(&f.name));
+                    let lists = r.fields.iter().filter(|f| matches!(*present(&widen(&present(&f.ty))), Type::List(_)));
+                    let lists: String = lists.filter(on).map(|f| format!(", {0}: {path}.{0}[:]", f.name)).collect();
+                    format!("copy it, {{...{path}{lists}}}")
+                }
                 _ => "copy it first".into(),
             };
             let within = std::mem::replace(&mut self.c.w.inside, case.inside);
@@ -346,7 +436,7 @@ impl Shares<'_> {
         let first = self.bits.len();
         let slot = *self.ahead.entry(self.written_at(pos)).or_insert(first);
         if slot == first {
-            self.bits.resize(first + count, 0);
+            self.bits.resize(first + count, Use::default());
         }
         slot
     }
@@ -409,13 +499,16 @@ impl Shares<'_> {
 
     fn does(&mut self, from: &Origins, does: Does, at: Span, by: Option<&str>) {
         for o in from {
-            match (&o.owner, does) {
-                (Owner::Given(slot), Does::Now(bits)) => self.bits[*slot] |= o.reach.through(bits),
-                (Owner::Given(slot), Does::Passes(to)) => self.passes.push((*slot, o.reach, to)),
+            match (&o.owner, &does) {
+                (Owner::Given(slot), Does::Now(done)) => {
+                    self.bits[*slot].add(o.field.as_ref(), o.reach.through(done.to(None)));
+                }
+                (Owner::Given(slot), Does::Passes(to)) => self.passes.push((*slot, o.field.clone(), o.reach, *to)),
                 (Owner::Judged(j), _) => self.cases.push(Case {
                     judged: j.clone(),
+                    field: o.field.clone(),
                     reach: o.reach,
-                    does,
+                    does: does.clone(),
                     at,
                     by: by.map(String::from),
                     inside: self.c.w.inside.clone(),
@@ -427,15 +520,15 @@ impl Shares<'_> {
     fn hand(&mut self, from: &Origins, to: &Seen, i: usize, at: Span, by: &str) {
         let does = match to {
             Seen::Here(first) => Does::Passes(first + i),
-            Seen::Elsewhere(bits) => Does::Now(bits.get(i).copied().unwrap_or(0)),
-            Seen::No => Does::Now(ANYTHING),
+            Seen::Elsewhere(bits) => Does::Now(bits.get(i).cloned().unwrap_or_default()),
+            Seen::No => Does::Now(ANYTHING.into()),
         };
         self.does(from, does, at, Some(by));
     }
 
     fn keep(&mut self, value: &Expr, want: Option<&Ty>) {
         let from = self.value(value, want);
-        self.does(&from, Does::Now(KEEP), value.into(), None);
+        self.does(&from, Does::Now(KEEP.into()), value.into(), None);
     }
 
     fn type_of(&self, e: &Expr) -> Ty {
@@ -455,7 +548,7 @@ impl Shares<'_> {
             let deep = if elements_change(&ty) { DEEP } else { 0 };
             let harm = if only_length(r) { GROW | KEEP } else { SET | GROW | KEEP | deep };
             let rule = self.c.pretty(&present(&ty));
-            return Some(Judged { path, rule, harm, ty, typed: true });
+            return Some(Judged { path, rule, harm, ty, typed: true, on: None });
         }
         if !matches!(e.kind, ExprKind::Attr(..) | ExprKind::Index(..)) {
             return None;
@@ -463,7 +556,7 @@ impl Shares<'_> {
         let (.., rule, _) = self.c.beside(e, true)?;
         let inner = self.c.beside(e, false).is_some();
         let harm = if inner { ANYTHING & !if elements_change(&ty) { 0 } else { DEEP } } else { GROW | KEEP };
-        Some(Judged { path, rule: format!("that {rule}"), harm, ty, typed: false })
+        Some(Judged { path, rule: format!("that {rule}"), harm, ty, typed: false, on: None })
     }
 
     /// Where a value came from, when it is used in place.
@@ -478,7 +571,7 @@ impl Shares<'_> {
             _ => false,
         };
         if let Some(j) = self.judged(e).filter(|_| named) {
-            from.push(Origin { owner: Owner::Judged(Rc::new(j)), reach: Reach::Whole });
+            from.push(Origin { owner: Owner::Judged(Rc::new(j)), field: None, reach: Reach::Whole });
         }
         from
     }
@@ -507,28 +600,43 @@ impl Shares<'_> {
         }
         let have = self.type_of(e);
         let mut from = self.place(e);
-        let forgotten = forgets(&have, &want, 0);
+        let forgotten = forgets(&have, &want, false, 0);
         let own = |o: &Origin| matches!(&o.owner, Owner::Judged(j) if j.typed) && o.reach == Reach::Whole;
         // A name with a plain type may still stand for a judged value, and only
         // a type that says so carries the constraint on.
         let carried = !forgotten && list_rule(&present(&have)).is_some();
         from.retain(|o| !carried || !own(o));
         if forgotten && !from.iter().any(own) {
-            let rule = match (&*present(&have), &*present(&want)) {
-                (Type::Record(a), Type::Record(b)) => {
-                    lost(a, b).map(|f| format!("that {} is {}", f.name, self.c.pretty(&f.ty)))
-                }
-                _ => None,
-            };
-            let rule = rule.unwrap_or_else(|| self.c.pretty(&have));
-            let deep = if elements_change(&have) { DEEP } else { 0 };
-            let j = Judged { path: print::expr(e), rule, harm: SET | GROW | KEEP | deep, ty: have.clone(), typed: true };
-            from.push(Origin { owner: Owner::Judged(Rc::new(j)), reach: Reach::Whole });
+            from.extend(Origin::whole(self.losing(print::expr(e), &have, &want)));
         }
         if let (Type::Fn(have), Type::Fn(want)) = (&*have, &*want) {
             self.fits_function(e, have, want);
         }
         from
+    }
+
+    /// A value whose type says more than the slot it goes into.
+    fn losing(&self, path: String, have: &Ty, want: &Ty) -> Owner {
+        let ty = present(have);
+        let deep = if elements_change(have) { DEEP } else { 0 };
+        let mut harm = SET | GROW | KEEP | deep;
+        let mut rule = self.c.pretty(have);
+        let mut on = None;
+        match (&*ty, &*present(want)) {
+            (Type::Record(a), Type::Record(b)) => {
+                let lost = lost(a, b);
+                let inner = |f: &&Field| b.get(&f.name).is_some_and(|g| forgets(&f.ty, &g.ty, true, 0));
+                let first = lost.first().map(|(f, _)| *f).or_else(|| a.fields.iter().find(inner));
+                if let Some(f) = first {
+                    rule = format!("that {} is {}", f.name, self.c.pretty(&f.ty));
+                }
+                let read = lost.iter().flat_map(|(_, on)| on.iter().map(|n| Name::from(*n)));
+                on = Some(read.chain(a.fields.iter().filter(inner).map(|f| f.name.clone())).collect());
+            }
+            _ if list_rule(&ty).is_some_and(only_length) => harm = GROW | KEEP,
+            _ => {}
+        }
+        Owner::Judged(Rc::new(Judged { path, rule, harm, ty: have.clone(), typed: true, on }))
     }
 
     /// A function stands in for one that will be handed judged values, so what
@@ -539,26 +647,19 @@ impl Shares<'_> {
         let by = if matches!(e.kind, ExprKind::Fn(_)) { "this function" } else { &shown };
         for (i, (given, takes)) in want.params.iter().zip(&have.params).enumerate() {
             let (given, takes) = (self.c.resolve(given), self.c.resolve(takes));
-            if !forgets(&given, &takes, 0) {
+            if !forgets(&given, &takes, false, 0) {
                 continue;
             }
-            let deep = if elements_change(&given) { DEEP } else { 0 };
-            let harm = match list_rule(&present(&given)) {
-                Some(r) if only_length(r) => GROW | KEEP,
-                _ => SET | GROW | KEEP | deep,
-            };
-            let rule = self.c.pretty(&given);
             let path = have.meta.names.get(i).filter(|n| !n.is_empty()).map_or("its argument".into(), |n| n.to_string());
-            let j = Judged { path, rule, harm, ty: given, typed: true };
-            let from = vec![Origin { owner: Owner::Judged(Rc::new(j)), reach: Reach::Whole }];
+            let from = Origin::whole(self.losing(path, &given, &takes));
             self.hand(&from, &seen, i, e.into(), by);
         }
         let (gives, wanted) = (self.c.resolve(&have.ret), self.c.resolve(&want.ret));
-        if forgets(&gives, &wanted, 0) {
+        if forgets(&gives, &wanted, false, 0) {
             let rule = self.c.pretty(&gives);
-            let j = Judged { path: "what it gives back".into(), rule, harm: ANYTHING, ty: gives, typed: true };
-            let from = vec![Origin { owner: Owner::Judged(Rc::new(j)), reach: Reach::Whole }];
-            self.does(&from, Does::Now(ANYTHING), e.into(), Some("whoever calls this"));
+            let j = Judged { path: "what it gives back".into(), rule, harm: ANYTHING, ty: gives, typed: true, on: None };
+            let from = Origin::whole(Owner::Judged(Rc::new(j)));
+            self.does(&from, Does::Now(ANYTHING.into()), e.into(), Some("whoever calls this"));
         }
     }
 
@@ -581,10 +682,16 @@ impl Shares<'_> {
                     Type::Map(_, v) => Some(v.clone()),
                     _ => None,
                 };
-                for item in items {
+                for (i, item) in items.iter().enumerate() {
                     match item {
                         RecordItem::Field(name, v) => from.extend(self.value(v, slot(name).as_ref())),
-                        RecordItem::Spread(v) => from.extend(self.spread(v, &whole)),
+                        RecordItem::Spread(v) => {
+                            // A field written after the spread takes the place of its own.
+                            let replaced = |name: &str| {
+                                items[i + 1..].iter().any(|i| matches!(i, RecordItem::Field(n, _) if n == name))
+                            };
+                            from.extend(self.spread(v, &whole, &replaced));
+                        }
                     }
                 }
             }
@@ -595,7 +702,7 @@ impl Shares<'_> {
 
     /// A spread shares each field that can change, and the record it goes into
     /// may lack the constraint that field was judged by.
-    fn spread(&mut self, v: &Expr, into: &Ty) -> Origins {
+    fn spread(&mut self, v: &Expr, into: &Ty, replaced: &dyn Fn(&str) -> bool) -> Origins {
         let place = self.place(v);
         let Type::Record(r) = &*present(&widen(&self.type_of(v))) else { return each(place, Reach::element) };
         if !r.fields.iter().any(|f| changes(&f.ty)) {
@@ -609,7 +716,7 @@ impl Shares<'_> {
             }
             _ => false,
         };
-        for f in r.fields.iter().filter(|f| changes(&f.ty)) {
+        for f in r.fields.iter().filter(|f| changes(&f.ty) && !replaced(&f.name)) {
             let own = list_rule(&f.ty).filter(|_| !ruled(&f.name)).map(|rule| (f, only_length(rule)));
             let beside = reader(r, &f.name).filter(|(by, _)| !ruled(&by.name));
             let Some((by, length)) = own.or(beside) else { continue };
@@ -620,8 +727,9 @@ impl Shares<'_> {
                 harm: if length { GROW | KEEP } else { SET | GROW | KEEP | deep },
                 ty: f.ty.clone(),
                 typed: false,
+                on: None,
             };
-            from.push(Origin { owner: Owner::Judged(Rc::new(j)), reach: Reach::Whole });
+            from.push(Origin { owner: Owner::Judged(Rc::new(j)), field: None, reach: Reach::Whole });
         }
         from
     }
@@ -631,10 +739,11 @@ impl Shares<'_> {
     fn reached(&mut self, e: &Expr) -> Origins {
         match &e.kind {
             ExprKind::Name(n) => self.local(n).map(|l| l.from.clone()).unwrap_or_default(),
-            ExprKind::Attr(x, _) | ExprKind::Maybe(x) => {
+            ExprKind::Attr(x, name) => {
                 let from = self.place(x);
-                if matches!(e.kind, ExprKind::Maybe(_)) { from } else { each(from, Reach::element) }
+                each(field(from, name), Reach::element)
             }
+            ExprKind::Maybe(x) => self.place(x),
             ExprKind::Index(x, i) => {
                 self.place(i);
                 let from = self.place(x);
@@ -749,7 +858,7 @@ impl Shares<'_> {
             PatternKind::Or(options) => options.iter().for_each(|p| self.pattern(p, &ty, from)),
             PatternKind::Record(fields, rest) => {
                 for (name, p) in fields {
-                    let mut from = inner(Reach::element);
+                    let mut from = each(field(from.clone(), name), Reach::element);
                     let mut held = ty.clone();
                     if let Type::Record(r) = &*ty {
                         held = r.get(name).map_or(held, |f| f.ty.clone());
@@ -761,8 +870,9 @@ impl Shares<'_> {
                                 harm: if length { GROW | KEEP } else { SET | GROW | KEEP | deep },
                                 ty: held.clone(),
                                 typed: false,
+                                on: None,
                             };
-                            from.push(Origin { owner: Owner::Judged(Rc::new(j)), reach: Reach::Whole });
+                            from.push(Origin { owner: Owner::Judged(Rc::new(j)), field: None, reach: Reach::Whole });
                         }
                     }
                     self.pattern(p, &held, &from);
@@ -807,7 +917,7 @@ impl Shares<'_> {
             p.default.iter().for_each(|d| {
                 self.place(d);
             });
-            let from = vec![Origin { owner: Owner::Given(first + i), reach: Reach::Whole }];
+            let from = Origin::whole(Owner::Given(first + i));
             match &p.pattern {
                 // What a pattern takes apart was typed as it was bound.
                 Some(pattern) => pattern.names().into_iter().for_each(|n| {
@@ -874,7 +984,7 @@ impl Shares<'_> {
             (Some(Callee::Op { .. }), _) => {
                 for a in all {
                     let from = self.value(a, None);
-                    self.does(&from, Does::Now(ANYTHING), a.into(), Some(&format!("a layer behind {shown}")));
+                    self.does(&from, Does::Now(ANYTHING.into()), a.into(), Some(&format!("a layer behind {shown}")));
                 }
                 return vec![];
             }
@@ -936,7 +1046,7 @@ impl Shares<'_> {
         let sig: Option<&'static Sig> = self.c.core_method(&of, name);
         let grows = sig.is_some_and(|s| CHANGES.contains(&(s.key, s.name)));
         if grows {
-            self.does(&from, Does::Now(GROW), e.into(), Some(name));
+            self.does(&from, Does::Now(GROW.into()), e.into(), Some(name));
         }
         let mut back = if table { each(from.clone(), Reach::copied) } else { from.clone() };
         for a in args.positional.iter().chain(args.named.iter().map(|(_, v)| v)) {
@@ -952,7 +1062,7 @@ impl Shares<'_> {
                 }
             } else if grows {
                 let given = if table { each(given, Reach::copied) } else { given };
-                self.does(&given, Does::Now(KEEP), a.into(), None);
+                self.does(&given, Does::Now(KEEP.into()), a.into(), None);
             } else if name == "reduce" {
                 back = given;
             }
@@ -1069,10 +1179,10 @@ impl Shares<'_> {
     fn assign(&mut self, target: &Expr, value: &Expr) {
         let mut copies = false;
         match &target.kind {
-            ExprKind::Attr(obj, _) => {
-                let from = self.place(obj);
+            ExprKind::Attr(obj, name) => {
+                let from = field(self.place(obj), name);
                 copies = matches!(*present(&self.type_of(obj)), Type::Table(_));
-                self.does(&from, Does::Now(SET), target.into(), None);
+                self.does(&from, Does::Now(SET.into()), target.into(), None);
             }
             ExprKind::Index(obj, index) => {
                 self.place(index);
@@ -1081,7 +1191,7 @@ impl Shares<'_> {
                 copies = matches!(*of, Type::Table(_) | Type::Col(_));
                 // A key that is new to a map makes it longer.
                 let bits = if matches!(*of, Type::Map(..)) { SET | GROW } else { SET };
-                self.does(&from, Does::Now(bits), target.into(), None);
+                self.does(&from, Does::Now(bits.into()), target.into(), None);
             }
             ExprKind::Name(name) => {
                 let found = self.scopes.iter_mut().rev().find_map(|s| s.get_mut(name.as_str()));
@@ -1091,7 +1201,7 @@ impl Shares<'_> {
         }
         let from = self.value(value, None);
         let from = if copies { each(from, Reach::copied) } else { from };
-        self.does(&from, Does::Now(KEEP), value.into(), None);
+        self.does(&from, Does::Now(KEEP.into()), value.into(), None);
     }
 }
 

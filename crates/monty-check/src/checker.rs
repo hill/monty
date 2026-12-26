@@ -12,6 +12,7 @@ use crate::pred::{literal_misfit, Const};
 use crate::print;
 use crate::recursion::{ties, Tie};
 use crate::services::{prelude, Prelude};
+use crate::shares::Use;
 use crate::types::*;
 use crate::writes::{Ended, Facts, Ran, Site, Writes};
 use crate::{Built, Callee, Checked, Diag, HoleFact, Occ, OccKind};
@@ -50,7 +51,7 @@ pub struct Binding {
     pub(crate) param: Option<DefId>,
     /// What the function does to each value it is handed, see `shares`. None
     /// when nobody can see into it.
-    pub(crate) uses: Option<Rc<[u8]>>,
+    pub(crate) uses: Option<Rc<[Use]>>,
 }
 
 impl Binding {
@@ -155,6 +156,8 @@ pub(crate) struct Walk {
     /// because its unit is out of sight in the signature, which is where
     /// degrees get passed for radians.
     pub beside: bool,
+    /// Judging an argument, which may lose a constraint on one of its parts.
+    pub lending: bool,
     pub effects: Effects,
     /// The layer behind each default this program declares.
     pub default_defs: Vec<(Name, DefId)>,
@@ -210,6 +213,7 @@ impl Walk {
             nums: FxHashMap::default(),
             tyvars: vec![],
             beside: false,
+            lending: false,
             effects: Effects::new(),
             default_defs: vec![],
             quiet: None,
@@ -753,6 +757,14 @@ impl Checker {
         self.expect_at(node.into(), node, src, dst, what);
     }
 
+    /// The same for an argument, which may lose a constraint on one of its
+    /// parts. `check_shares` then refuses a function that could change it.
+    pub(crate) fn expect_lent(&mut self, node: &Expr, src: &Ty, dst: &Ty, what: &str) {
+        self.w.lending = true;
+        self.expect(node, src, dst, what);
+        self.w.lending = false;
+    }
+
     /// The same, for a value whose type is written beside it.
     fn expect_beside(&mut self, node: &Expr, src: &Ty, dst: &Ty, what: &str) {
         self.w.beside = true;
@@ -937,7 +949,11 @@ impl Checker {
                 })
             }
             (ExprKind::Call(..), Type::Table(row)) if self.table_source(node).is_some() => {
-                self.fits_table(node, &have, row)
+                // The new table may be changed, and shares the lists in its rows.
+                let lending = std::mem::replace(&mut self.w.lending, false);
+                let fits = self.fits_table(node, &have, row);
+                self.w.lending = lending;
+                fits
             }
             (ExprKind::Call(_, args), Type::Col(elem)) if self.written_column(node) => {
                 let slot = list(elem.clone());
@@ -949,6 +965,7 @@ impl Checker {
                 let have = self.given_away(node).unwrap_or(have);
                 self.w.subst.assignable(&have, &want)
                     || self.declared(node).is_some_and(|t| self.w.subst.assignable(&t, &want))
+                    || self.w.lending && self.w.subst.lends(&have, &want)
             }
         };
         if !fits {
