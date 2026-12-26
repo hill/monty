@@ -13,6 +13,7 @@ pub const CARDS: &[(&str, &str)] = &[
     ("testing", include_str!("guide/testing.md")),
     ("stats", include_str!("guide/stats.md")),
     ("bio", include_str!("guide/bio.md")),
+    ("imaging", include_str!("guide/imaging.md")),
     ("http", include_str!("guide/http.md")),
     ("sqlite", include_str!("guide/sqlite.md")),
 ];

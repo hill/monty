@@ -10,13 +10,14 @@ use monty_vm::value::Object;
 use monty_vm::{check_interrupt, Error, Result, Value};
 use std::any::Any;
 use std::cell::RefCell;
+use std::cmp::Ordering;
 use std::io::{self, BufWriter, Write};
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 const CONNECTIONS: usize = 256;
@@ -41,9 +42,29 @@ struct Job {
     reply: SyncSender<Answer>,
 }
 
+/// How far a visitor has got.
+#[derive(Clone, Copy, PartialEq, PartialOrd)]
+enum Stage {
+    /// Connected, or between two requests, with nothing sent yet.
+    Idle,
+    /// Part of the way through sending a request.
+    Sending,
+    /// Waiting for an answer, or reading one.
+    Answered,
+}
+
+struct Visitor {
+    id: usize,
+    stream: Arc<TcpStream>,
+    stage: Stage,
+    since: Instant,
+}
+
 struct Shared {
     stopping: AtomicBool,
+    /// Threads that have not finished.
     open: AtomicUsize,
+    visitors: Mutex<Vec<Visitor>>,
     body_limit: usize,
     /// The names it answers to, or None when it answers to any. Only a server
     /// other machines cannot reach has a reason to ask. A page elsewhere may
@@ -53,6 +74,42 @@ struct Shared {
 }
 
 impl Shared {
+    fn visitors(&self) -> MutexGuard<'_, Vec<Visitor>> {
+        self.visitors.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Hangs up on whoever has been idle longest, or failing that on whoever
+    /// has taken longest over sending a request. Nobody who is being answered
+    /// is cut off. False when there is no one to let go.
+    fn shed(&self, visitors: &mut Vec<Visitor>) -> bool {
+        let waiting = visitors.iter().enumerate().filter(|(_, v)| v.stage < Stage::Answered);
+        let order = |(_, a): &(usize, &Visitor), (_, b): &(usize, &Visitor)| {
+            a.stage.partial_cmp(&b.stage).unwrap_or(Ordering::Equal).then(a.since.cmp(&b.since))
+        };
+        let Some((at, _)) = waiting.min_by(order) else { return false };
+        // The thread that reads from it wakes to a closed connection.
+        let _ = visitors.swap_remove(at).stream.shutdown(Shutdown::Both);
+        true
+    }
+
+    /// Finds room for one more. False when everybody is being answered.
+    fn admit(&self, id: usize, stream: &Arc<TcpStream>) -> bool {
+        let mut visitors = self.visitors();
+        if visitors.len() >= CONNECTIONS && !self.shed(&mut visitors) {
+            return false;
+        }
+        visitors.push(Visitor { id, stream: stream.clone(), stage: Stage::Idle, since: Instant::now() });
+        true
+    }
+
+    /// Notes how far a visitor has got. False once it has been let go.
+    fn reached(&self, id: usize, stage: Stage) -> bool {
+        let mut visitors = self.visitors();
+        let Some(v) = visitors.iter_mut().find(|v| v.id == id) else { return false };
+        (v.stage, v.since) = (stage, Instant::now());
+        true
+    }
+
     fn answers_to(&self, request: &Request) -> bool {
         let (Some(names), Some(asked)) = (&self.names, request.header("host")) else { return true };
         let name = match asked.strip_prefix('[').and_then(|a| a.split_once(']')) {
@@ -114,7 +171,7 @@ impl Server {
         })?;
         let addr = listener.local_addr().map_err(|e| Error::new(e.to_string(), 0))?;
         let names = addr.ip().is_loopback().then_some(names);
-        let shared = Arc::new(Shared { names, stopping: AtomicBool::new(false), open: AtomicUsize::new(0), body_limit });
+        let shared = Arc::new(Shared { names, stopping: AtomicBool::new(false), open: AtomicUsize::new(0), visitors: Mutex::default(), body_limit });
         let (queue, jobs) = sync_channel(WAITING);
         let ours = shared.clone();
         std::thread::spawn(move || accept(listener, ours, queue));
@@ -314,53 +371,63 @@ fn loggable(text: &str) -> String {
 }
 
 fn accept(listener: TcpListener, shared: Arc<Shared>, queue: SyncSender<Job>) {
-    for stream in listener.incoming() {
+    for (id, stream) in listener.incoming().enumerate() {
         if shared.stopping.load(SeqCst) {
             return;
         }
         let Ok(stream) = stream else {
-            // Out of file handles, most likely, and trying at once only spins.
+            // Out of file handles, most likely, so one has to be let go, and
+            // trying again at once only spins.
+            shared.shed(&mut shared.visitors());
             std::thread::sleep(Duration::from_millis(50));
             continue;
         };
         let _ = stream.set_write_timeout(Some(WRITE_TIME));
         let _ = stream.set_nodelay(true);
-        if shared.open.fetch_add(1, SeqCst) >= CONNECTIONS {
-            shared.open.fetch_sub(1, SeqCst);
+        let stream = Arc::new(stream);
+        if !shared.admit(id, &stream) {
             let _ = respond(&stream, &Request::default(), plain(503, "too many connections"), false, &shared);
             continue;
         }
-        let (ours, queue) = (Open(shared.clone()), queue.clone());
+        shared.open.fetch_add(1, SeqCst);
+        let (ours, queue) = (Open(shared.clone(), id), queue.clone());
         // A thread that cannot start drops its connection with it.
-        let _ = std::thread::Builder::new().spawn(move || converse(stream, &ours.0, &queue));
+        let _ = std::thread::Builder::new().spawn(move || converse(stream, &ours, &queue));
     }
 }
 
 /// Counts a connection for as long as it lives, however its thread ends.
-struct Open(Arc<Shared>);
+struct Open(Arc<Shared>, usize);
 
 impl Drop for Open {
     fn drop(&mut self) {
+        self.0.visitors().retain(|v| v.id != self.1);
         self.0.open.fetch_sub(1, SeqCst);
     }
 }
 
-fn converse(stream: TcpStream, shared: &Shared, queue: &SyncSender<Job>) {
+fn converse(stream: Arc<TcpStream>, Open(shared, id): &Open, queue: &SyncSender<Job>) {
     let mut peer = Peer::new(stream);
-    while peer.wait(IDLE, || shared.stopping.load(SeqCst)) {
+    while shared.reached(*id, Stage::Idle) && peer.wait(IDLE, || shared.stopping.load(SeqCst)) {
+        if !shared.reached(*id, Stage::Sending) {
+            return;
+        }
         let request = match peer.request(shared.body_limit) {
             Ok(request) => request,
             Err(Refusal::Gone) => return,
             Err(Refusal::Status(status, why)) => {
                 let _ = respond(&peer.stream, &Request::default(), plain(status, why), false, shared);
-                return linger(peer.stream);
+                return linger(&peer.stream);
             }
         };
+        if !shared.reached(*id, Stage::Answered) {
+            return;
+        }
         if !shared.answers_to(&request) {
             let name = request.header("host").unwrap_or_default();
             eprintln!("refused a request for {}, which is not in names", name.escape_debug());
             let _ = respond(&peer.stream, &request, plain(421, "this server does not answer to that name"), false, shared);
-            return linger(peer.stream);
+            return linger(&peer.stream);
         }
         let (reply, answer) = sync_channel(1);
         let keep = request.keep_alive;
@@ -377,8 +444,8 @@ fn converse(stream: TcpStream, shared: &Shared, queue: &SyncSender<Job>) {
 
 /// Reads off what is still arriving, briefly. Closing on unread bytes resets
 /// the connection, and the visitor would never see why it was refused.
-fn linger(mut stream: TcpStream) {
-    let _ = stream.shutdown(std::net::Shutdown::Write);
+fn linger(mut stream: &TcpStream) {
+    let _ = stream.shutdown(Shutdown::Write);
     let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
     let deadline = Instant::now() + Duration::from_secs(1);
     let mut sink = [0u8; 16 * 1024];

@@ -41,6 +41,8 @@ const MAX_CHAIN: u32 = 50_000;
 /// The names that carry on the expression before them.
 pub(crate) const INFIX_WORDS: &[&str] = &["to", "near", "within", "where"];
 
+const CHOICE: &str = "if ready { a } else { b }";
+
 fn show(tok: &Tok) -> String {
     match tok {
         Tok::Num(n) | Tok::Dur(n) => format!("{n:?}"),
@@ -161,7 +163,16 @@ impl Parser {
         }
         match &self.peek().tok {
             Tok::Eof => self.fail(format!("expected '{op}' before the end of the file")),
-            t => self.fail(format!("expected '{op}', found {}", show(t))),
+            t => {
+                let e = Error::new(format!("expected '{op}', found {}", show(t)), self.line());
+                Err(match (op, t) {
+                    ("{", Tok::Op(":")) => e.hint("braces round a block, if x > 0 { ... }"),
+                    ("{", Tok::Kw("else")) => e.hint(CHOICE),
+                    (",", Tok::Op("=>")) => e.hint("fn(x) => x + 1"),
+                    (",", Tok::Kw("for")) => e.hint("xs.map(fn(x) => x * 2), and xs.filter(fn(x) => x > 0) to choose"),
+                    _ => e,
+                })
+            }
         }
     }
 
@@ -382,7 +393,13 @@ impl Parser {
                 self.pos += 1;
                 let target = self.loop_target("a loop variable")?;
                 if !self.eat_kw("in") {
-                    return Err(Error::new("expected 'in' in for loop", target.pos.line));
+                    let e = Error::new("expected 'in' in for loop", target.pos.line);
+                    return Err(match (&target.kind, &self.peek().tok, &self.peek_at(1).tok) {
+                        (PatternKind::Bind(a), Tok::Op(","), Tok::Name(b)) => {
+                            e.hint(format!("for ({a}, {b}) in pairs, where xs.zip(ys) or map.items() gives the pairs"))
+                        }
+                        _ => e,
+                    });
                 }
                 let iter = self.expression()?;
                 pos.line = target.pos.line;
@@ -426,6 +443,9 @@ impl Parser {
             _ if self.at_soft_head("service") => return self.service(),
             _ if self.at_soft_head("layer") => return self.layer(),
             _ => {
+                if let Some(e) = self.borrowed_keyword() {
+                    return Err(e);
+                }
                 let expr = self.expression()?;
                 let assignable =
                     matches!(expr.kind, ExprKind::Name(_) | ExprKind::Index(..) | ExprKind::Attr(..));
@@ -1565,6 +1585,59 @@ impl Parser {
         Ok((args, named))
     }
 
+    /// An operator of another language, once the token that no expression
+    /// starts with has been read.
+    fn borrowed_operator(&self, line: u32) -> Option<Error> {
+        let back = |k: usize| self.pos.checked_sub(k).map(|i| &self.toks[i]);
+        let (last, before) = (back(1)?, back(2)?);
+        let (Tok::Op(b), Tok::Op(a)) = (&last.tok, &before.tok) else {
+            let ternary = last.tok == Tok::Op(":") && matches!(back(3).map(|t| &t.tok), Some(Tok::Op("?")));
+            return ternary.then(|| Error::new("there is no '? :'", line).hint(CHOICE));
+        };
+        if before.line != last.line || before.col + 1 != last.col {
+            return None;
+        }
+        let of = match back(3).map(|t| &t.tok) {
+            Some(Tok::Name(n)) => n.as_str(),
+            _ => "x",
+        };
+        let hint = match (*a, *b) {
+            ("+" | "-" | "*" | "/" | "%", "=") => format!("{of} = {of} {a} ..."),
+            ("+", "+") => format!("{of} = {of} + 1"),
+            ("&", "&") => "a and b".into(),
+            ("|", "|") => "a or b".into(),
+            ("(" | ",", "|") => return Some(Error::new("a function is written with fn", line).hint("fn(x) => x + 1")),
+            ("/", "/") => "floor(a / b)".into(),
+            _ => return None,
+        };
+        Some(Error::new(format!("there is no '{a}{b}'"), line).hint(hint))
+    }
+
+    /// A statement that opens with a keyword of another language, which here
+    /// is a name with another word straight after it.
+    fn borrowed_keyword(&self) -> Option<Error> {
+        let Tok::Name(word) = &self.peek().tok else { return None };
+        let next = self.peek_at(1);
+        let follows = match &next.tok {
+            Tok::Name(n) => !INFIX_WORDS.contains(&n.as_str()),
+            Tok::Str(_) | Tok::Num(_) => true,
+            Tok::Kw(k) => matches!(*k, "true" | "false" | "not" | "match" | "if"),
+            _ => false,
+        };
+        if !follows || next.line != self.line() {
+            return None;
+        }
+        let hint = match word.as_str() {
+            "def" | "function" | "func" => "fn double(x: num) -> num => x * 2",
+            "import" | "from" | "library" => "use \"stats\"",
+            "elif" | "elseif" | "elsif" => "else if",
+            "const" | "var" | "val" => "let x = 1",
+            "print" => "print(x)",
+            _ => return None,
+        };
+        Some(Error::new(format!("there is no '{word}'"), self.line()).hint(hint))
+    }
+
     fn primary(&mut self) -> Result<Expr> {
         let pos = self.here();
         if self.at_soft_head("provide") {
@@ -1656,7 +1729,11 @@ impl Parser {
                 self.pos += 1;
                 ExprKind::Record(fields)
             }
-            other => return Err(Error::new(format!("unexpected token {}", show(&other)), pos.line)),
+            other => {
+                return Err(self.borrowed_operator(pos.line).unwrap_or_else(|| {
+                    Error::new(format!("unexpected token {}", show(&other)), pos.line)
+                }));
+            }
         };
         Ok(self.mk(pos, kind))
     }
@@ -1685,7 +1762,8 @@ impl Parser {
         let mut sub = Parser { nested: self.nested, ..Parser::from_id(toks, self.next_id) };
         let expr = sub.expression()?;
         if sub.peek().tok != Tok::Eof {
-            return sub.fail(format!("unexpected {} in ${{}} interpolation", show(&sub.peek().tok)));
+            let e = Error::new(format!("unexpected {} in ${{}} interpolation", show(&sub.peek().tok)), sub.line());
+            return Err(if sub.at_op(":") { e.hint("${round(x, 2)}, and str(x).pad_start(8) for a width") } else { e });
         }
         self.next_id = sub.next_id;
         Ok(expr)

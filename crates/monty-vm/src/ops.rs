@@ -223,7 +223,8 @@ fn pow(x: f64, y: f64) -> Option<f64> {
     }
     let v = x.powf(y);
     let lost = v.is_nan() && !x.is_nan() && !y.is_nan();
-    (!lost && !(x == 0.0 && y < 0.0)).then_some(v)
+    let divides_by_nothing = x == 0.0 && y < 0.0;
+    (!lost && !divides_by_nothing).then_some(v)
 }
 
 fn is_arithmetic(op: BinOp) -> bool {

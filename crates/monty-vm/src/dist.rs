@@ -68,6 +68,23 @@ fn joint(parts: &[&Value]) -> (Factors, Option<Rc<str>>) {
     (factors, via)
 }
 
+/// An answer for every sample the evidence allows. The rest carry no weight,
+/// now or in anything made from them, so a logarithm of `d | d > 0` is never
+/// asked about a value below 0. Their places hold an answer already given.
+fn over_live(factors: &Factors, n: usize, f: &mut dyn FnMut(usize) -> Result<Value>) -> Result<Vec<Value>> {
+    let live = |i: usize| factors.iter().all(|(_, w)| w[i] > 0.0);
+    let Some(first) = (0..n).find(|i| live(*i)) else {
+        return err("the evidence has zero weight in the sample set");
+    };
+    let mut out = vec![f(first)?; n];
+    for (i, slot) in out.iter_mut().enumerate().skip(first + 1) {
+        if live(i) {
+            *slot = f(i)?;
+        }
+    }
+    Ok(out)
+}
+
 impl Machine {
     /// Every distribution takes two numbers, its own and the next one for
     /// the factor a condition on it makes.
@@ -106,9 +123,14 @@ impl Machine {
             let all = (0..n).map(|i| joined(shape.as_ref(), &parts, i)).collect();
             return later.done.get_or_init(|| DistSamples::Any(Rc::new(all))).clone();
         }
-        let (n, rng) = (self.samples, &mut self.rng);
+        let samples = self.draw_from(&later.sampler, self.samples);
+        later.done.get_or_init(|| samples).clone()
+    }
+
+    fn draw_from(&mut self, sampler: &Sampler, n: usize) -> DistSamples {
+        let rng = &mut self.rng;
         let nums = |v: Vec<f64>| DistSamples::Num(Rc::new(v));
-        let samples = match &later.sampler {
+        match sampler {
             Sampler::Gauss(mu, sigma) => nums((0..n).map(|_| rng.gauss(*mu, *sigma)).collect()),
             Sampler::LogNormal(mu, sigma) => nums((0..n).map(|_| rng.normal(*mu, *sigma).exp()).collect()),
             Sampler::Uniform(a, b) => nums((0..n).map(|_| a + (b - a) * rng.random()).collect()),
@@ -122,8 +144,7 @@ impl Machine {
             Sampler::Choice(options) => {
                 DistSamples::from((0..n).map(|_| options[rng.below(options.len())].clone()).collect::<Vec<_>>())
             }
-        };
-        later.done.get_or_init(|| samples).clone()
+        }
     }
 
     pub(crate) fn gauss(&mut self, mu: f64, sigma: f64) -> Result<Value> {
@@ -304,11 +325,20 @@ impl Machine {
         let x = self.side(a);
         let y = b.map_or(Side::One(Value::Nil), |b| self.side(b));
         let n = x.len().or(y.len()).unwrap_or(0);
-        let samples = (0..n).map(|i| f(self, &x.at(i), &y.at(i))).collect::<Result<Vec<_>>>()?;
         let (factors, via) = match b {
             Some(b) => joint(&[a, b]),
             None => joint(&[a]),
         };
+        let samples = over_live(&factors, n, &mut |i| f(self, &x.at(i), &y.at(i)))?;
+        Ok(self.dist(samples.into(), factors, None, via))
+    }
+
+    /// `d.map(f)`, which stays paired with whatever `d` is paired with.
+    pub(crate) fn dist_map(&mut self, v: &Value, f: &Value) -> Result<Value> {
+        let Value::Dist(_) = v else { return self.call_value(f, std::slice::from_ref(v)) };
+        let side = self.side(v);
+        let (factors, via) = joint(&[v]);
+        let samples = over_live(&factors, side.len().unwrap_or(0), &mut |i| self.call_value(f, &[side.at(i)]))?;
         Ok(self.dist(samples.into(), factors, None, via))
     }
 
@@ -377,6 +407,13 @@ impl Machine {
     pub(crate) fn sample(&mut self, d: &Dist) -> Result<Value> {
         if self.tracing.is_some() {
             spoil();
+        }
+        // One number paired with nothing needs one draw, where a simulation
+        // that asks a fresh distribution at every step would make thousands.
+        if let (DistSamples::Later(later), true) = (&d.samples, d.factors.is_empty()) {
+            if later.done.get().is_none() && !matches!(later.sampler, Sampler::Joint(..)) {
+                return Ok(buffer(self.draw_from(&later.sampler, 1)).at(0));
+            }
         }
         let s = buffer(self.drawn(d));
         let at = match weights(d) {

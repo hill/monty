@@ -12,7 +12,6 @@ mod lint;
 mod lsp;
 mod mcp;
 mod mentat;
-mod nearest;
 mod new;
 mod notebook;
 mod out;

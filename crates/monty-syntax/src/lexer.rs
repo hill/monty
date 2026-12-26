@@ -95,6 +95,10 @@ impl Scanner {
             }
             ' ' | '\t' | '\r' => self.i += 1,
             '#' => self.comment(),
+            '"' if self.at(self.i + 1) == '"' && self.at(self.i + 2) == '"' => {
+                return Err(Error::new("a string opens with one quote", self.line)
+                    .hint("one pair of quotes can hold several lines, with \\\" for a quote inside"));
+            }
             '"' => self.string()?,
             _ if c.is_ascii_digit() || (c == '.' && self.at(self.i + 1).is_ascii_digit()) => {
                 self.number()?
@@ -198,7 +202,12 @@ impl Scanner {
                 return Ok(());
             }
         }
-        Err(Error::new(format!("unexpected character {:?}", self.at(self.i)), self.line))
+        let e = Error::new(format!("unexpected character {:?}", self.at(self.i)), self.line);
+        Err(match self.at(self.i) {
+            '!' => e.hint("not ready"),
+            '\'' | '`' => e.hint("text goes in double quotes, with \\\" for one inside"),
+            _ => e,
+        })
     }
 
     fn escape(&self, j: usize) -> Result<(char, usize)> {

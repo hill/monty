@@ -102,6 +102,10 @@ impl Loader {
         })
     }
 
+    pub fn ships(&self, name: &str) -> bool {
+        self.shipped.iter().any(|(n, _)| **n == *name)
+    }
+
     fn allows(&self, path: &Path, installed: &[PathBuf]) -> bool {
         let below = |root: &PathBuf| path.starts_with(real(root));
         self.within.as_ref().is_none_or(|root| path.starts_with(root) || installed.iter().any(below))

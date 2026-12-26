@@ -35,6 +35,10 @@ pub struct Writes {
     pub(crate) lent: FxHashSet<DefId>,
     /// Takes values from a stream, which runs the generator behind it.
     pub(crate) streams: bool,
+    /// Calls an operation that a layer in some other file may answer, which can
+    /// write any field that file can reach. The file that has the layer in
+    /// sight works out what it writes for itself.
+    pub(crate) asks: bool,
 }
 
 fn note<K: std::hash::Hash + Eq>(into: &mut FxHashMap<K, bool>, key: K, absent: bool) -> bool {
@@ -58,8 +62,9 @@ impl Writes {
 
     /// Adds what `from` writes, and says whether any of it was new.
     pub(crate) fn merge(&mut self, from: &Writes) -> bool {
-        let mut grew = from.unknown && !self.unknown || from.streams && !self.streams;
+        let mut grew = from.unknown && !self.unknown || from.streams && !self.streams || from.asks && !self.asks;
         self.unknown |= from.unknown;
+        self.asks |= from.asks;
         self.streams |= from.streams;
         from.fields.iter().for_each(|(n, a)| grew |= note(&mut self.fields, n.clone(), *a));
         from.vars.iter().for_each(|(s, a)| grew |= note(&mut self.vars, s.clone(), *a));
@@ -79,7 +84,7 @@ impl Writes {
     }
 
     fn to_field(&self, name: &str) -> Option<bool> {
-        if self.unknown || !self.lent.is_empty() { Some(true) } else { self.fields.get(name).copied() }
+        if self.unknown || self.asks || !self.lent.is_empty() { Some(true) } else { self.fields.get(name).copied() }
     }
 }
 
@@ -91,6 +96,8 @@ pub(crate) enum Ran {
     Known(Rc<Writes>),
     /// An operation, answered by whichever layer is around it.
     Service(Name),
+    /// The same, where the layer may be in a file that is out of sight.
+    Asks,
     Stream,
     Unknown,
     /// Anything in the file, for a function that can run at any later time.
@@ -123,6 +130,7 @@ impl Facts {
                 Ran::Service(s) => {
                     self.services.get(s).map(|w| out.merge(w));
                 }
+                Ran::Asks => out.asks = true,
                 Ran::Stream => out.streams = true,
                 Ran::Unknown => out.unknown = true,
                 Ran::Later => {
@@ -133,7 +141,7 @@ impl Facts {
         if out.streams {
             out.merge(&self.streams);
         }
-        if out.unknown || !out.lent.is_empty() {
+        if out.unknown || out.asks || !out.lent.is_empty() {
             out.merge(&self.captured);
         }
         out
@@ -179,6 +187,20 @@ impl Checker {
             (Some(def), _) => self.w.heard.push(Ran::Def(def)),
             (None, Some(writes)) => self.runs_known(&writes.clone()),
             _ => {}
+        }
+    }
+
+    /// Notes a call to an operation. A function may be called where a layer
+    /// answers that this file cannot see, if the file is a module or an entry
+    /// of a session. What runs at the top level has its layers in sight.
+    pub(crate) fn runs_service(&mut self, service: &str) {
+        self.w.heard.push(Ran::Service(service.into()));
+        let abroad = self.session || !self.key.is_empty();
+        let frame = self.frame();
+        let (def, answered) = (frame.def, frame.provided.iter().any(|p| **p == *service));
+        if abroad && def != TOP && !answered {
+            self.w.effects.writes(def).asks = true;
+            self.w.heard.push(Ran::Asks);
         }
     }
 

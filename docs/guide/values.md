@@ -28,6 +28,20 @@ print(min(3, 1, 2), max(3, 1, 2), [1, 2, 3].sum())
 1 3 6
 ```
 
+`str(x, places)` writes a fixed number of decimals, for a report or a column of
+figures. `cumsum` keeps a running total, and `scan` keeps every step of a
+`reduce`.
+
+```monty
+print(str(2 / 3, 3), str(5, 2))
+print([1, 2, 3].cumsum(), [1, 2, 3, 4].scan(fn(total, x) => total * x, 1))
+```
+
+```text
+0.667 5.00
+[1, 3, 6] [1, 2, 6, 24]
+```
+
 ## Text
 
 ```monty

@@ -511,6 +511,7 @@ are ordinary monty packages, and `monty doc stats` prints what one offers.
 |---|---|
 | `stats` | Summaries, distributions, tests, regression, survival, resampling, clustering |
 | `bio` | Sequences, the files that hold them, alignment, intervals and variants |
+| `imaging` | Micrographs and gels as numbers, with objects counted and measured in real units |
 | `linalg` | Matrices, and what they factor into |
 | `math` | Powers, roots, logs and trigonometry |
 | `plot` | Charts, as SVG or as text in a terminal |

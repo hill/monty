@@ -5,7 +5,7 @@ use crate::doc::describe;
 use monty_check::algebra::{self, Subst};
 use monty_check::services::PRELUDE_SOURCE;
 use monty_check::signatures::{by_name, table, Sig};
-use monty_check::{Loader, Module, Target, Ty, Type};
+use monty_check::{own_name, Loader, Module, Target, Ty, Type};
 use monty_syntax::ast::*;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -173,7 +173,11 @@ fn functions_taking(a: &Analysis, ty: &Ty) -> Vec<Member> {
     }
     let own = |name: &str| a.checked.occs.iter().any(|o| &*o.name == name && first_takes(&o.ty));
     out.extend(declarations(&a.tree, None, &HashMap::new()).into_iter().filter(|m| m.kind == Kind::Function && own(&m.name)));
+    let mark = own_name(ty, "");
     for m in &mut out {
+        if let Some(short) = mark.as_deref().and_then(|mark| m.name.strip_prefix(mark)) {
+            m.name = short.to_string();
+        }
         // The receiver is already written.
         if let Some(call) = &mut m.call {
             if !call.params.is_empty() {

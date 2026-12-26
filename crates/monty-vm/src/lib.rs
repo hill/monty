@@ -1,5 +1,10 @@
 //! Values, and the machine that runs a checked program.
 
+// `!(x > 0.0)` refuses NaN as well as what is too small, and `x <= 0.0` would
+// let it through.
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
+
+pub mod average;
 mod builtins;
 mod code;
 mod compile;
@@ -32,7 +37,7 @@ mod verify;
 pub use host::{Cut, Socket, Wire};
 pub use machine::{check_interrupt, interrupt, Machine};
 pub use media::{
-    abandon, encoded, installed, media, pixels, reachable, runtime, stills, Encoded, Event, Evidence, Kind, Media, Pixels, Status, Word, SCRIPT,
+    abandon, encoded, installed, media, picture, pixels, reachable, runtime, stills, Encoded, Event, Evidence, Kind, Media, Pixels, Status, Word, SCRIPT,
 };
 pub use program::{Cases, Program, Snapshot, Stop, Test};
 pub use rich::{Cell, Dist, Domain, Image, Medium, Player, Region, Rich, Shown, Slider, Span, Summary, Table};

@@ -39,6 +39,8 @@ The reads and the genome are synthetic, and live in `examples/data/bio`.
 | [trial](science/trial.mt) | Survival in a leukaemia trial, with Kaplan-Meier, log-rank and Cox |
 | [ab_test](science/ab_test.mt) | Asks how likely a new page is to be better before it says to ship |
 | [epidemic](science/epidemic.mt) | Fits a made-up outbreak of flu in a boarding school |
+| [village](science/village.mt) | Simulates an outbreak one event at a time, where chance can end it early |
+| [magnet](science/magnet.mt) | Samples the Ising model and checks it against the exact answer |
 | [boiling_point](science/boiling_point.mt) | A regression whose residuals find one bad reading |
 | [pendulum](science/pendulum.mt) | Measures gravity with checked units and followed uncertainty |
 | [law_school](science/law_school.mt) | The first example of the bootstrap |
@@ -46,6 +48,17 @@ The reads and the genome are synthetic, and live in `examples/data/bio`.
 | [power](science/power.mt) | How many people a study needs |
 | [screening](science/screening.mt) | What a positive test means |
 | [planets](science/planets.mt) | Tables and whole-column arithmetic |
+
+## Imaging
+
+Each picture is synthetic. The demo draws it, so its answer is known, and the
+tests compare the two.
+
+| Program | What it does |
+|---|---|
+| [cells](imaging/cells.mt) | Counts and sizes cells that touch, and shows how the count moves with the threshold |
+| [gel](imaging/gel.mt) | Reads sizes and amounts of DNA off a gel against its ladder |
+| [overlap](imaging/overlap.mt) | Finds how much of one protein sits with another, before and after the background is taken off |
 
 ## Robots
 

@@ -331,7 +331,7 @@ fn axis(low: f64, high: f64) -> String {
     let first = (low / step).ceil();
     for i in 0..12 {
         let at = (first + f64::from(i)) * step;
-        if !(at <= high) || !step.is_normal() {
+        if at.is_nan() || at > high || !step.is_normal() {
             break;
         }
         let x = (at - low) / (high - low) * WIDE;
@@ -502,11 +502,11 @@ pub fn markdown(source: &str) -> String {
         let heading = (1..=3).contains(&level).then(|| line[level..].strip_prefix(' ')).flatten();
         let bullet = line.strip_prefix("- ").or(line.strip_prefix("* "));
         let number = line.split_once(". ").filter(|(n, _)| !n.is_empty() && n.len() < 4 && n.bytes().all(|b| b.is_ascii_digit()));
-        if line.starts_with("```") {
+        if let Some(language) = line.strip_prefix("```") {
             flush(&mut out, &mut paragraph, &mut list);
             let code: Vec<&str> = lines.by_ref().take_while(|l| !l.starts_with("```")).collect();
             let code = code.join("\n");
-            let monty = matches!(line[3..].trim(), "" | "monty" | "mt");
+            let monty = matches!(language.trim(), "" | "monty" | "mt");
             let _ = write!(out, "<pre class=\"code\">{}</pre>", if monty { highlight(&code) } else { escape(&code) });
         } else if let Some(text) = heading {
             flush(&mut out, &mut paragraph, &mut list);

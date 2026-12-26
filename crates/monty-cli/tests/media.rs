@@ -227,6 +227,37 @@ fn needs_tells_what_perception_reaches() {
 }
 
 #[test]
+fn a_saved_image_reads_back_the_same() {
+    let desk = Desk::new();
+    desk.prints(
+        "let a = image(\"a.ppm\")\na.save(\"new/all.png\")\na[2:5, 1:4].save(\"part.PNG\")\n\
+         let part = image(\"part.PNG\")\n\
+         print(image(\"new/all.png\") near a within 0, part near a[2:5, 1:4] within 0, part.width, part.height)",
+        "true true 3 3",
+    );
+    desk.fails("image(\"a.ppm\").save(\"a.jpg\")", "an image saves as PNG, and 'a.jpg' does not end in .png");
+    desk.fails("image(\"a.ppm\").save(\"a.ppm/b.png\")", "could not write a.ppm/b.png");
+    desk.fails(
+        "let a = image(\"a.ppm\")\nprovide MemFs({}) {\n  a.save(\"kept.png\")\n}",
+        "save writes to the real disk, and a layer answers Fs here",
+    );
+    assert!(!desk.dir.join("kept.png").exists());
+}
+
+#[test]
+fn a_measurement_file_is_not_written_past_a_layer() {
+    let desk = Desk::new();
+    desk.fails(
+        "use \"imaging\"\nprovide MemFs({}) {\n  imaging.blank(4, 4).save(\"kept.tif\")\n}",
+        "Fs",
+    );
+    assert!(!desk.dir.join("kept.tif").exists());
+    std::fs::write(desk.dir.join("bad.tif"), "II*\0 and then nothing").unwrap();
+    desk.fails("use \"imaging\"\nimaging.open(\"bad.tif\")", "bad.tif");
+    desk.fails("use \"imaging\"\nimaging.open(\"none.tif\")", "none.tif");
+}
+
+#[test]
 fn mistakes_with_media_are_told_plainly() {
     let desk = Desk::new().with("MONTY_FAKE", "1");
     std::fs::write(desk.dir.join("b.m4a"), "x").unwrap();

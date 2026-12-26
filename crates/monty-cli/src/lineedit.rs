@@ -151,13 +151,16 @@ pub enum Action {
     Interrupt,
 }
 
+/// The words that could end the one being typed.
+type Complete<'a> = Box<dyn Fn(&str, &str) -> Vec<String> + 'a>;
+
 /// The buffer and the cursor. Nothing here reads or writes a terminal.
 pub struct Editor<'a> {
     /// Whether enter submits. False means the entry is unfinished, and enter
     /// opens a line instead.
     pub accept: Box<dyn Fn(&str) -> bool + 'a>,
     /// Candidates for a word, given the line up to the cursor.
-    pub complete: Box<dyn Fn(&str, &str) -> Vec<String> + 'a>,
+    pub complete: Complete<'a>,
     pub spans: fn(&str) -> Vec<Span>,
     pub history: Vec<String>,
     /// Candidates an ambiguous tab could not narrow, for the caller to print.

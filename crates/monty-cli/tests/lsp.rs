@@ -518,7 +518,7 @@ fn completion_after_a_dot_goes_by_type() {
     offers(&format!("{SHOP}Order.§"), &["all", "create", "delete", "find", "insert", "insert_all", "update", "where"]);
     offers(&format!("{SHOP}let u = Users.find(1)\nif u != missing {{\n  print(u.§\n"), &["id", "name"]);
     assert!(offers(&format!("{SHOP}trips.§"), &[]).contains(&"route".to_string()));
-    let column = offers(&format!("{SHOP}trips.km.§"), &["list", "map", "max", "mean", "min", "sd", "sum"]);
+    let column = offers(&format!("{SHOP}trips.km.§"), &["cumsum", "list", "map", "max", "mean", "median", "min", "sd", "sum"]);
     assert!(!column.contains(&"any".to_string()));
     offers("use \"./lib\"\nlib.§", &["T", "one"]);
     offers("use \"./lib\"\nlet t: lib.§ = {a: 1}\n", &["T", "one"]);
@@ -527,7 +527,7 @@ fn completion_after_a_dot_goes_by_type() {
     offers("let s = \"${\"a\".§}\"", &["chars", "contains"]);
     offers("fn f(n: num) -> str => \"a\"\n(1 |> f()).§", &["chars", "contains"]);
     offers("fn f(n: num) -> str => \"a\"\n1 |> f().§", &["chars", "contains"]);
-    assert_eq!(offers("use \"bio\"\nlet g = bio.dna(\"A\")\ng.rev§", &[]).contains(&"reverse_complement".to_string()), true);
+    assert!(offers("use \"bio\"\nlet g = bio.dna(\"A\")\ng.rev§", &[]).contains(&"reverse_complement".to_string()));
     offers("for c in \"abc\".§\n\nfn f() -> num => 1\n", &["chars"]);
     assert!(offers("let n = 1.§", &[]).is_empty());
     assert!(offers("let n = \"a.§", &[]).is_empty());
@@ -538,7 +538,7 @@ fn completion_elsewhere_offers_what_is_in_scope() {
     let mut e = Editor::new(&[]);
     assert_eq!(e.complete(&format!("{SHOP}greet(§"))[..2], ["id:", "loud:"]);
     assert_eq!(e.complete(&format!("{SHOP}greet(1, §"))[0], "loud:");
-    assert_eq!(e.complete(&format!("{SHOP}greet(1, loud: tr§")).contains(&"loud:".to_string()), false);
+    assert!(!e.complete(&format!("{SHOP}greet(1, loud: tr§")).contains(&"loud:".to_string()));
     assert_eq!(e.complete("[1].sort(§")[..2], ["by:", "desc:"]);
     assert_eq!(e.complete("let a = \"x\"\nlet n = 1\nlet m: num = §\n")[0], "n");
     let inside = e.complete("fn f(inner: num) -> num {\n  let local = 1\n  return §\n}\n");

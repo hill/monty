@@ -1,4 +1,4 @@
-error (line 10, col 14): num[] has no method 'shuffle'
+error (line 10, col 14): num[] has no method 'scramble'
 error (line 11, col 14): cannot sort Order[], Order has no order
   try: xs.sort(by: fn(o) => o.total)
 error (line 12, col 14): flatten wants U[][], got num[]
@@ -29,6 +29,6 @@ error (line 31, col 14): max_by wants (key: fn(T) -> K)
 error (line 32, col 14): max_by's key returns Order, which has no order
 error (line 33, col 13): a set element must have an order, and Order has none
 error (line 34, col 12): a map key must have an order, and Order has none
-error (line 35, col 26): num? has no method 'shuffle'
+error (line 35, col 26): num? has no method 'scramble'
 error (line 38, col 13): cannot sort T[], T has no order
   try: declare it [T: ord]

@@ -63,6 +63,11 @@ has a type declared by a package, `x.f(a)` means `pkg.f(x, a)`. So
 `db.query(sql)` and `seq.translate()` read as they should with no method syntax
 to learn. A core type's own methods win.
 
+A package has one function of each name, so two native types cannot both have
+`text`. The second is written with its type's name in front, `rna_text(seq: Rna)`,
+and `x.text()` finds it when no `text` takes an `Rna`. There is no overloading to
+resolve, a function still has one signature, and `bio.rna_text(x)` still works.
+
 ## Programs
 
 A file runs from top to bottom. If it declares `fn main()`, `monty run` calls
@@ -118,6 +123,9 @@ still join under `+`.
 - Two columns of different lengths stop the program. So does a constructor,
   `with` or assignment that would leave a table's columns uneven.
 - `mean` of an empty column is an error, and `min` of one is `missing`.
+- `mean`, `sd` and `sum` refuse a column or a list that may hold a gap. Nothing
+  skips one by itself. `xs.compact()` is the list without them, and says in the
+  program that they were left out.
 - Column methods are `list`, `map`, `sum`, `mean`, `sd` (over n - 1), `min` and
   `max`, with `any`, `all` and `count` on a `Column[bool]`.
 - Table methods are `rows`, `push`, `map` (which gives a Column), `filter`,
@@ -337,6 +345,28 @@ A new kind of value is shown by adding a `Rich` in
 An interrupt ends the running cell between two instructions. A call that is
 waiting on a model or a process is told to give up.
 
+## Images that are measured
+
+`imaging` holds one `f64` for each pixel in a `Plane`, a mask as `Bits` and
+numbered objects as `Marks`. Each is a native value inside a record that also
+has the width, the height and `pixel`, the size of a pixel. That record is
+`Grey[U]`, where `U` is the type of a length. The checker therefore follows the
+unit through every filter and measurement, and the Rust half works in pixels
+throughout. `Grey[num]` has no scale.
+
+1. Every value of a `Plane` is finite. `Plane::new` refuses the rest, so nothing
+   after it has to ask.
+2. A length in pixels that comes out within 1e-9 of a whole number is that number,
+   so a radius of 0.3 over a pixel of 0.1 is 3.
+3. Results do not depend on how many threads there are.
+4. `crates/monty-std/src/imaging/testdata/make.py` writes what scipy and OpenCV
+   answer, and the tests compare with that.
+5. `Image.save` and `imaging.save` need the real disk, since `Fs` writes only
+   text. Under a provider of `Fs` they stop. Reading goes through `Fs.read_bytes`.
+
+A package makes an `Image` with `monty_vm::picture` and reads one with
+`monty_vm::pixels`.
+
 ## Types that follow the value
 
 1. A type may hold itself through `?`, a list, a map or a table, and two types
@@ -387,20 +417,35 @@ test "the top has no boss" {
     field leave every proof standing. A function value nobody can see ends them
     all. A write whose value is there ends no proof that one is there.
 11. An operation writes what the layers in sight can write, in this file and in
-    the modules it uses. A package cannot see the layers of a file that imports
-    it. So a proof in a package can outlive a write such a layer makes.
+    the modules it uses. A function in a package, or in a session, may be called
+    where a layer it cannot see answers. So an operation called there ends every
+    proof about a field, unless a `provide` around the call lays the layer.
 12. A function's body has only the proofs that nothing in the file ever undoes,
     since it runs later. A record whose field was tested has its declared type
     wherever it is passed or kept. `{...q}` is a copy that keeps what was found.
 13. A list under a `where` refuses `push`, and refuses a write to an item unless
     the constraint reads only `len(it)`. A name or a field with a plain list type
-    refuses the list too. An argument does not, so a function that takes `num[]`
-    can still push to a constrained list, and nothing judges the list again.
+    refuses the list too. A call takes it, as long as the function only reads.
+    The checker follows what each function does with a parameter, through other
+    names, loops, closures and the calls it makes. A function that changes the
+    list, keeps it or gives it back is refused, and the hint is to pass a copy,
+    `xs[:]`. So is one nobody can see into, which is a function held in a value
+    or passed as an argument, and any operation. A native function works on its
+    own copy.
 14. A constraint that reads the fields beside it belongs to the whole record. With
     `{lo: num, hi: num where it > lo}`, neither field can be assigned by itself.
     Build the record again with `s = {...s, lo: 2} as Span`, which judges it.
     Out of the record `hi` is a plain `num`. A second name that would forget the
-    rule is refused, and an argument is not, as with a list.
+    rule is refused. A list, a map or a row taken out of the record, by a
+    pattern, a loop or a spread, is still part of it.
+
+    A call may lend the record to a parameter without the rule, such as
+    `{lo: num, hi: num}`, and so may a record that holds a constrained list or
+    number, and a list of such records. The function may read all of it and
+    change the fields no rule speaks of. One that changes `lo` or `hi`, keeps the
+    record or gives it back is refused as in rule 13, and the hint is to pass
+    `{...s}`. The checker knows which field is written only on the record that
+    was passed. Inside a list of records, a write to any field counts.
 15. A spread copies the fields its type lists and no others, so a record's extra
     fields never replace the ones beside it. A type parameter cannot be spread.
     Where the type is unknown, every field is copied.
@@ -409,8 +454,9 @@ test "the top has no boss" {
 
 ## Lists and order
 
-1. A method that takes a function walks the elements there were when it began.
-   The function may push to the list, and those are left for the next call. It
+1. A method that takes a function walks the elements there were when it began,
+   and so does `for`. The function or the loop's body may push to the list or
+   the table, and those are left for the next time. It
    reads each element as it gets there, so it sees one that was replaced. No
    method shortens a list, and if a list were shorter the walk would end early.
 2. `Table(rows)` has the columns the type of `rows` names and no others, in the
@@ -419,7 +465,16 @@ test "the top has no boss" {
 3. A value that is not a number sorts after every number, and first with
    `desc`. `min`, `max`, `min_by` and `max_by` give it back wherever it stands,
    so a bad value is not lost.
-4. `a to b`, `uniform` and `gauss` refuse an end, a centre or a spread that is
+4. `xs.zip(ys)` and `m.items()` give pairs, for `for (x, y) in ...`. `zip`
+   refuses two lists of different lengths. `xs.enumerate()` gives `{at, value}`
+   as a stream's does.
+5. `mean` and `sd` take a list, a column or a distribution. For data `sd`
+   divides by n - 1, and both give the number `stats` gives, to the last bit.
+6. `d.map(f)` calls `f` on every sample of a distribution, and the answer stays
+   paired with `d`. A sample the evidence ruled out is never handed to `f`, so
+   `(d | d > 0).map(math.log)` works.
+7. A map key, a set element or a group's key has an order or is a `bool`.
+8. `a to b`, `uniform` and `gauss` refuse an end, a centre or a spread that is
    not finite, on the line that makes the distribution.
 
 ## Derives
@@ -470,6 +525,9 @@ has no spread, and `gauss(1, 0)` is the number 1.
 A number is an `f64`. Whole numbers are exact to 2^53, which covers any genomic
 position. Literals may carry an exponent, `1e-6`, or separators, `3_200_000_000`.
 
+`^` is exclusive or. Beside a number written out it is a check error, because
+most who write `x ^ 2` mean `x ** 2`. Two names still take it.
+
 ### Units
 
 `num[m/s^2]` is a number with a unit. `*` and `/` combine units, and `+`, `-`,
@@ -484,6 +542,10 @@ and `tests/units.mt` there is the shared test.
 A unit exists only in the checker. The types in `Checked` have units erased to
 `num`, so the compiler still sees one number type. Hovers and messages keep
 them.
+
+A message calls a record by the generic type it is an instance of, as in
+`Grey[num[um]]`. A package function whose first parameter is one instance, such as
+`Grey[num]`, is a method of that instance alone.
 
 A type parameter bounded `[F: lit]` keeps a string argument as its literal
 type. A package's generic type applies as `robot.Pose["base", "tool"]`.
@@ -508,5 +570,5 @@ the root it is given, apart from installed packages.
   error with a line, never a panic.
 - Comments say why the code has its shape. They never mention the Python
   version, a change, or a plan.
-- Every algorithm in `stats` and `bio` is tested against a value from a
+- Every algorithm in `stats`, `bio` and `imaging` is tested against a value from a
   published table or a reference implementation, named in the test.

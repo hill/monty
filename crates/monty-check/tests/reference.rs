@@ -122,7 +122,7 @@ fn a_mix_up_of_frames_or_units_is_caught() {
     let setup = "use \"robot\"\nlet a = robot.from_wxyz(\"base\", \"tool\", 1, 0, 0, 0)\n\
                  let x: num[m] = 1\nlet d: num[deg] = 90\n";
     for (line, message) in [
-        ("robot.then(a, a)", "from: \"tool\""),
+        ("robot.then(a, a)", "got robot.Rotation[\"base\", \"tool\"]"),
         ("robot.turn(a, {frame: \"base\", x: x, y: x, z: x})", "argument wants"),
         ("robot.from_axis_angle(\"a\", \"b\", {x: d, y: d, z: d})", "num[deg]"),
         (
