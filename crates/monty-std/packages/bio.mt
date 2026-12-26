@@ -580,7 +580,7 @@ type Alignment = {
 ## either side of the one that joins the corners, which is far faster for long
 ## sequences that are alike, and can miss a better path outside it. It never
 ## uses more than 1 GB, which holds two sequences of 300,000 bases. Past 16,000
-## it works through the pair twice to save memory.
+## it works part of the pair out twice, which keeps 80,000 under 300 MB.
 native fn align(a: Dna, b: Dna, mode: AlignMode = "global", reward: num = 5, penalty: num = -4, open: num = 10, extend: num = 0.5, band: num = 0) -> Alignment
 
 ## Align two proteins. The defaults are those of EMBOSS needle and water.
