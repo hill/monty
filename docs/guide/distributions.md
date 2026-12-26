@@ -126,6 +126,34 @@ print(ess(tall) > 100)
 true
 ```
 
+A bar says the same thing in the notation of probability. `p(a | b)` is the
+probability of `a` given `b`.
+
+```monty
+let d = gauss(10, 2)
+print(round(mean(d | d > 12)), round(p(d > 12 | d > 10), 1))
+```
+
+```text
+13 0.3
+```
+
+A measurement is softer evidence, since it has an error of its own. `observe`
+weighs each sample by how well it explains the reading.
+
+```monty
+let depth = gauss(10, 2)
+let after = depth | observe(depth, 13, sd: 1)
+print(round(mean(after)), sd(after) < sd(depth))
+```
+
+```text
+12 true
+```
+
+For evidence that leaves few samples behind, use
+[`infer`](/docs/mechanisms), which draws new ones.
+
 ## Seeing the shape
 
 `hist`, `boxplot` and `density` return a `View`, which renders in the repl, a

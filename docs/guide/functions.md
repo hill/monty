@@ -109,6 +109,34 @@ print(first_of([3, 1, 2]), first_of(["a", "b"]))
 3 a
 ```
 
+`ord` asks for a type that can be put in order. A caller with any other type is
+refused.
+
+```monty
+fn best[T: ord](items: T[]) -> T? => items.max()
+
+print(best(["pear", "fig"]), best([3, 9, 4]))
+```
+
+```text
+pear 9
+```
+
+## Chaining your own functions
+
+`x |> f(a)` calls `f(x, a)`. A dot finds a method and a pipe finds a function.
+
+```monty
+fn double(n: num) -> num => n * 2
+fn add(n: num, more: num) -> num => n + more
+
+print(3 |> double |> add(10))
+```
+
+```text
+16
+```
+
 ## Destructuring a parameter
 
 ```monty

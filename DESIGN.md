@@ -1,9 +1,10 @@
-# Monty: a media-native language
+# Media in Monty
 
 > Status: design direction, not a description of everything implemented today.
 
-Monty explores what a programming language should look like when images, audio,
-video, documents and streams are ordinary values rather than opaque files passed
+Monty is a language for finding out how something works from evidence. A lot of
+evidence is a picture, a recording or a document. This note asks what a language
+should look like when those are ordinary values rather than opaque files passed
 between libraries.
 
 The goal is not to put every AI model behind special syntax. The goal is to give

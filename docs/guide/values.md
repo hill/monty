@@ -42,6 +42,19 @@ print([1, 2, 3].cumsum(), [1, 2, 3, 4].scan(fn(total, x) => total * x, 1))
 [1, 3, 6] [1, 2, 6, 24]
 ```
 
+`&`, `|`, `^`, `<<`, `>>` and a leading `~` work on the bits of whole numbers. A
+fraction is refused. So is `^` beside a written-out number, because a power is `**`.
+
+```monty
+let flags = 5
+let mask = 3
+print(flags & mask, flags | mask, flags ^ mask, 1 << 3, ~flags)
+```
+
+```text
+1 7 6 8 -6
+```
+
 ## Text
 
 ```monty
@@ -101,6 +114,21 @@ print("plot 7".search("""\d+"""), """a "quoted" word""")
 The line breaks next to the quotes are not part of the text. The indentation of
 the closing quotes comes off every line, as far as the lines share it.
 
+`+` joins two strings and nothing else. A search takes a regular expression, and
+`count` and `replace` take plain text.
+
+```monty
+print("a1b22".find_all("[0-9]+"), "error: late".matches("^error"))
+print("banana".count("an"), "one two".words())
+print(ord("a"), chr(98))
+```
+
+```text
+["1", "22"] true
+2 ["one", "two"]
+97 b
+```
+
 ## Lists
 
 ```monty
@@ -120,6 +148,8 @@ print(["a", "b"].join("-"))
 8
 a-b
 ```
+
+[Collections](/docs/collections) has the rest, with tuples, maps and sets.
 
 ## Records
 
@@ -148,6 +178,17 @@ print(name, admin)
 
 ```text
 tom true
+```
+
+A list comes apart too, and `...` takes what is left.
+
+```monty
+let [first, ...rest] = [1, 2, 3]
+print(first, rest)
+```
+
+```text
+1 [2, 3]
 ```
 
 ## Durations

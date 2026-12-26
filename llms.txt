@@ -1,7 +1,7 @@
 # Monty guidance for language models
 
-Monty is a typed, probabilistic language for media and uncertain data. Source
-files use the `.mt` extension.
+Monty is a typed, probabilistic language for finding out how something works from
+evidence. Source files use the `.mt` extension.
 
 Use the Mentat static-analysis service before editing Monty source. It answers
 type, completion, dependency, identity, diff, and edit-impact questions

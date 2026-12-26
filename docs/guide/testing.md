@@ -35,6 +35,51 @@ test "grades" for {score, want} in [
 }
 ```
 
+## Expecting a failure
+
+`assert fails` passes when its block fails. A `before` or `after` block runs
+around every test, and goes above the first of them.
+
+```monty
+fn share(total: num, people: num) -> num {
+  if people == 0 { fail("nobody to share with") }
+  return total / people
+}
+
+before { let bill = 90 }
+
+test "a bill splits" {
+  assert share(bill, 3) == 30
+}
+
+test "nobody cannot pay" {
+  assert fails { share(bill, 0) }
+}
+```
+
+## Numbers that went through arithmetic
+
+`near` compares to one part in a million, or to whatever `within` says.
+
+```monty
+print(0.1 + 0.2 == 0.3, 0.1 + 0.2 near 0.3, 9.8 near 10 within 0.5)
+```
+
+```text
+false true true
+```
+
+Two pieces of text have no such default, so `near` refuses them.
+
+```monty-error
+print("cat" near "kitten")
+```
+
+```text
+error (line 1, col 13): meaning has no default tolerance, state one against the similarity
+  try: "cat" ~ "kitten" > 0.8
+```
+
 ## Testing something uncertain
 
 Distributions are seeded per test, so a probabilistic test is repeatable.

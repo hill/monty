@@ -23,6 +23,10 @@ each model downloads its weights the first time you use it. `describe` and `ask`
 want a model server on your machine, either Ollama or anything that speaks the
 OpenAI API. Videos and slices of sound need ffmpeg.
 
+Finding uses YOLO-World, reading uses Apple's Vision framework, likeness uses
+MobileCLIP and listening uses Whisper. Ollama and llama.cpp are found on their
+usual ports. `MONTY_VLM_URL` and `MONTY_VLM` name another server and its model.
+
 `MONTY_FAKE=1` answers for every model with something made up, so you can try a
 program with none of this installed.
 

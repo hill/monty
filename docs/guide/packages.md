@@ -65,6 +65,28 @@ Installing a package is putting it where monty looks. This one would then be
 git clone https://example.org/assays ~/.monty/monty_packages/assays
 ```
 
+## Calling a C library
+
+`foreign` declares what a library offers. The C types say how a value crosses,
+and the function you call takes ordinary Monty values.
+
+```monty
+foreign "m" {
+  fn hypot(x: f64, y: f64) -> f64
+}
+
+print(hypot(3, 4))
+```
+
+```text
+5
+```
+
+A `struct` crosses as a record, and a Monty function can be handed over as a
+callback. Checking a program never loads the library.
+[monty-sqlite](https://github.com/hill/monty-sqlite) is a whole driver written
+this way.
+
 ## The packages that ship
 
 | For | Packages |

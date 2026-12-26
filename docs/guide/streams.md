@@ -79,3 +79,60 @@ provide MemFs({"log.csv": "celsius\n10\n14\n"}) {
 ```text
 12
 ```
+
+## Things that keep arriving
+
+`stdin()` gives the lines piped in, `tail` follows a file as it grows, and `watch`
+gives each matching path once, starting with the files already there.
+
+```monty
+fn sort_photos() {
+  for path in watch("inbox/*.jpg") {
+    print(path)
+  }
+}
+```
+
+## The network
+
+`connect` opens a socket. `serve` answers one caller at a time, on your machine
+only.
+
+```monty
+fn greeting(host: str) -> str? {
+  let line = connect(host, 25, timeout: 5s).read_line()
+  return line
+}
+
+fn echo() {
+  for caller in serve(8000) {
+    for line in caller.lines(idle: 10s) {
+      caller.send("${line}\n")
+    }
+    caller.close()
+  }
+}
+```
+
+Add `tls: true` to `connect` for an encrypted one. The package `web` is built on
+these, with pages, server-sent events and websockets.
+
+```monty
+use "web"
+
+type Repo = {name: str, stars: num}
+
+fn stars(url: str) -> num {
+  let repo = web.json(url) as Repo
+  return repo.stars
+}
+
+fn follow(url: str) {
+  for event in web.events(url) {
+    print(event.data)
+  }
+}
+```
+
+A status such as 404 is a field of the reply and does not stop the program. To
+serve an API, see [derives](/docs/derives).

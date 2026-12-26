@@ -1,4 +1,5 @@
-//! Every program in docs/guide runs, and prints what the page says it does.
+//! Every program in docs/guide and the README runs, and prints what the page
+//! says it does.
 //!
 //! The guide is what the website publishes, so each ```monty block runs under
 //! a fixed seed and is held to the ```text block that follows it. A
@@ -39,9 +40,11 @@ fn fences(text: &str) -> Vec<(usize, &str, String, bool)> {
     out
 }
 
-fn blocks(dir: &Path) -> Vec<Block> {
-    let mut pages: Vec<PathBuf> = std::fs::read_dir(dir).expect("docs/guide is there").flatten().map(|e| e.path()).collect();
-    pages.retain(|p| p.extension().is_some_and(|e| e == "md"));
+fn blocks(root: &Path) -> Vec<Block> {
+    let guide = std::fs::read_dir(root.join("docs/guide")).expect("docs/guide is there");
+    let mut pages: Vec<PathBuf> = guide.flatten().map(|e| e.path()).collect();
+    pages.retain(|p| p.extension().is_some_and(|e| e == "md") && !p.ends_with("README.md"));
+    pages.push(root.join("README.md"));
     pages.sort();
     let mut out: Vec<Block> = Vec::new();
     for path in pages {
@@ -104,11 +107,11 @@ fn every_example_does_what_its_page_says() {
     // No page's example may start a model.
     std::env::set_var("MONTY_FAKE", "1");
     let only = std::env::var("MONTY_GUIDE").ok();
-    let all = blocks(&root.join("docs/guide"));
+    let all = blocks(&root);
     assert!(all.len() > 50, "only {} examples were found", all.len());
     let mut wrong = Vec::new();
     for b in all.iter().filter(|b| only.as_ref().is_none_or(|p| *p == b.page)) {
-        let at = format!("docs/guide/{}.md:{}", b.page, b.line);
+        let at = format!("{}.md:{}", b.page, b.line);
         let shown = b.shown.as_deref().map(str::trim);
         match (run(&b.code), b.refused) {
             (Err(e), false) => wrong.push(format!("{at} does not run\n{e}")),

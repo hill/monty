@@ -183,3 +183,17 @@ print(bad[0].path)
 1 1
 [1].qty
 ```
+
+When you do not know the shape, ask it. `kind` names what a value is, `names` and
+`at` walk an object, `items` walks an array, and `text` turns it back into JSON.
+
+```monty
+let raw = json_text("""{"site": "north", "ph": [6.5, 7]}""")
+print(raw.kind(), raw.names())
+print(raw.at("site") as? str, raw.at("ph")?.kind())
+```
+
+```text
+object ["site", "ph"]
+north array
+```

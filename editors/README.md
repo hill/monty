@@ -71,6 +71,17 @@ wrote it, so the elisp is balanced and read but never loaded.
 
 ## VS Code
 
+Link the folder into VS Code's extensions, then restart it.
+
+```sh
+ln -s "$PWD/editors/vscode" ~/.vscode/extensions/tomhill.monty-lang
+cd editors/vscode && bun install
+```
+
+A `.mt` file with `# %%` cells opens as a notebook. The extension runs `monty`, or
+the command that `monty.command` names, and in a checkout of this repository it
+finds `target/release/monty` by itself.
+
 `vscode/` is a full extension, built with `bun`. The TextMate grammar in
 `vscode/syntaxes/` is independent of the tree-sitter one, so both need editing
 when the language gains syntax. `bun test` in `vscode/` checks that the TextMate
