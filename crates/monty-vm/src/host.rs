@@ -437,10 +437,14 @@ fn serve(v: &Value) -> Result<Value> {
     let listener = TcpListener::bind(("127.0.0.1", port))
         .map_err(|e| Error::new(format!("could not serve on port {port}: {}", reason(&e)), 0))?;
     Ok(Value::object(Stream::new(format!("serve {port}"), move |_| {
-        ready(listener.as_raw_fd(), None)?;
-        match listener.accept() {
-            Ok((stream, from)) => Ok(Some(Socket::new(Wire::over(Link::Plain(stream), from.to_string())))),
-            Err(e) => err(format!("could not accept a connection: {}", reason(&e))),
+        loop {
+            ready(listener.as_raw_fd(), None)?;
+            match listener.accept() {
+                Ok((stream, from)) => return Ok(Some(Socket::new(Wire::over(Link::Plain(stream), from.to_string())))),
+                // Whoever knocked left before the door was open.
+                Err(e) if matches!(e.kind(), ErrorKind::ConnectionAborted | ErrorKind::Interrupted) => {}
+                Err(e) => return err(format!("could not accept a connection: {}", reason(&e))),
+            }
         }
     })))
 }

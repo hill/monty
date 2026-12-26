@@ -38,6 +38,7 @@ rust-demo:
 
 lint:
     uv run ruff check monty tests
+    cargo clippy --workspace --all-targets -- -D warnings
 
 # The tree-sitter CLI that `just sync` installs beside the grammar, so the
 # grammar recipes need no network once synced. Before a sync, bunx fetches

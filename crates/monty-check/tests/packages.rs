@@ -59,6 +59,17 @@ fn a_package_function_is_a_method_of_the_types_it_declares() {
 }
 
 #[test]
+fn a_native_type_has_the_functions_that_start_with_its_name() {
+    let pairs = "native type Dna\nnative type RnaSeq\nnative fn dna() -> Dna\nnative fn rna() -> RnaSeq\n\
+        native fn text(x: Dna) -> str\nnative fn rna_seq_text(x: RnaSeq) -> num\nnative fn rna_seq_only(x: RnaSeq) -> num\n";
+    let dir = folder("partners", &[("seqs.mt", pairs)]);
+    let with = |line: &str| errors_in(&dir, &format!("use \"./seqs\"\n{line}"));
+    assert_eq!(with("let a: str = seqs.dna().text()\nlet b: num = seqs.rna().text() + seqs.rna().rna_seq_text()"), Vec::<String>::new());
+    assert_eq!(with("seqs.dna().only()"), ["Dna has no method 'only'"]);
+    assert_eq!(with("let a: str = seqs.rna().text()").len(), 1);
+}
+
+#[test]
 fn a_function_of_one_instance_of_a_generic_type_is_a_method_of_it() {
     let picture = "type Picture[U] = {pixel: num[U]}\nfn scaled[U](p: Picture[num], pixel: num[U]) -> Picture[U] => {pixel: pixel}\n\
         fn blur[U](p: Picture[U], by: num[U]) -> Picture[U] => p\nlet raw: Picture[num] = {pixel: 1}\n\

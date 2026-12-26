@@ -12,6 +12,7 @@ use crate::pred::{literal_misfit, Const};
 use crate::print;
 use crate::recursion::{ties, Tie};
 use crate::services::{prelude, Prelude};
+use crate::shares::Use;
 use crate::types::*;
 use crate::writes::{Ended, Facts, Ran, Site, Writes};
 use crate::{Built, Callee, Checked, Diag, HoleFact, Occ, OccKind};
@@ -48,6 +49,9 @@ pub struct Binding {
     pub(crate) writes: Option<Rc<Writes>>,
     /// The function this is a parameter of.
     pub(crate) param: Option<DefId>,
+    /// What the function does to each value it is handed, see `shares`. None
+    /// when nobody can see into it.
+    pub(crate) uses: Option<Rc<[Use]>>,
 }
 
 impl Binding {
@@ -64,6 +68,7 @@ impl Binding {
             inferred: false,
             writes: None,
             param: None,
+            uses: None,
         }
     }
 }
@@ -156,6 +161,8 @@ pub(crate) struct Walk {
     /// because its unit is out of sight in the signature, which is where
     /// degrees get passed for radians.
     pub beside: bool,
+    /// Judging an argument, which may lose a constraint on one of its parts.
+    pub lending: bool,
     pub effects: Effects,
     /// The layer behind each default this program declares.
     pub default_defs: Vec<(Name, DefId)>,
@@ -192,6 +199,10 @@ pub(crate) struct Walk {
     pub solved: Option<Rc<Facts>>,
     /// What still holds after the right side of each `and` and `or` has run.
     pub survived: FxHashMap<NodeId, Scope>,
+    /// The type of the slot each value went into.
+    pub slots: FxHashMap<NodeId, Ty>,
+    /// The type of the function behind each call, as that call sees it.
+    pub applied: FxHashMap<NodeId, Ty>,
     hooks: Vec<(bool, Block)>,
     tests: FxHashSet<String>,
 }
@@ -207,6 +218,7 @@ impl Walk {
             nums: FxHashMap::default(),
             tyvars: vec![],
             beside: false,
+            lending: false,
             effects: Effects::new(),
             default_defs: vec![],
             quiet: None,
@@ -225,6 +237,8 @@ impl Walk {
             facts: None,
             solved: None,
             survived: FxHashMap::default(),
+            slots: FxHashMap::default(),
+            applied: FxHashMap::default(),
             hooks: vec![],
             tests: FxHashSet::default(),
         }
@@ -254,6 +268,8 @@ pub struct Checker {
     ties: FxHashMap<Name, Tie>,
     /// Inside a constraint, where only the pure builtins exist.
     pub(crate) pure: bool,
+    /// More entries are coming, and any of them may declare a layer.
+    pub(crate) session: bool,
     pub(crate) w: Walk,
 }
 
@@ -337,8 +353,14 @@ impl Checker {
             preds: FxHashMap::default(),
             ties: FxHashMap::default(),
             pure: false,
+            session: false,
             w: Walk::new(),
         }
+    }
+
+    /// A checker for entries that come one after another.
+    pub fn session(path: Option<PathBuf>, loader: Rc<Loader>) -> Self {
+        Checker { session: true, ..Self::new(path, loader) }
     }
 
     pub fn path(&self) -> Option<&Path> {
@@ -461,6 +483,9 @@ impl Checker {
         self.w.effects.solve();
         let before = self.w.out.diags.len();
         self.report_effects();
+        if self.w.out.diags.is_empty() {
+            self.check_shares(stmts);
+        }
         if self.w.out.diags.len() > before {
             self.w.out.diags.sort_by_key(|d| d.line);
         }
@@ -526,14 +551,19 @@ impl Checker {
         }
     }
 
+    /// What the module of derived functions behind a declaration is known by.
+    pub(crate) fn derived_id(&self, name: &str) -> Name {
+        match self.scopes[0].get(name).map(|b| &*b.ty) {
+            Some(Type::Service(s)) => s.name.clone(),
+            _ => self.identity(name),
+        }
+    }
+
     /// Checks what the derives above a declaration wrote, or only declares it.
     /// It sees the file's own names. What it uses and declares stays inside,
     /// apart from the public names, which the declaration's name leads to.
     fn derived_module(&mut self, at: Pos, name: &str, body: &[Stmt], check: bool) {
-        let id = match self.scopes[0].get(name).map(|b| &*b.ty) {
-            Some(Type::Service(s)) => s.name.clone(),
-            _ => self.identity(name),
-        };
+        let id = self.derived_id(name);
         let known = self.derived.iter().position(|d| d.id == id).map(|i| self.derived.remove(i));
         let (types, modules) = (self.types.clone(), self.modules.clone());
         self.w.inside = Some((name.into(), at.into()));
@@ -583,9 +613,12 @@ impl Checker {
         values.sort_by_key(|(_, b)| (b.line, b.col));
         for (_, b) in &mut values {
             b.def = None;
-            // Another file can assign none of this one's variables.
-            if let Some(w) = b.writes.as_mut().filter(|w| !w.vars.is_empty()) {
-                Rc::make_mut(w).vars.clear();
+            // Another file can assign none of this one's variables, and knows
+            // which layers answer there.
+            if let Some(w) = b.writes.as_mut().filter(|w| w.asks || !w.vars.is_empty()) {
+                let w = Rc::make_mut(w);
+                w.vars.clear();
+                w.asks = false;
             }
         }
         values.retain(|(n, _)| !n.starts_with('_'));
@@ -738,15 +771,13 @@ impl Checker {
     pub(crate) fn mention(&mut self, name: &str, needs: &[Name], def: Option<DefId>, at: Span) {
         let at = self.place(at);
         let frame = self.w.frames.last().expect("the top level is always there");
-        match def {
-            Some(def) => self.w.effects.reach_def(frame.def, def, &frame.provided, at),
-            None => {
-                for need in needs {
-                    self.w.effects.reach_service(frame.def, need.clone(), Some(name.into()), &frame.provided, at);
-                    self.w.heard.push(Ran::Service(need.clone()));
-                }
-            }
+        if let Some(def) = def {
+            return self.w.effects.reach_def(frame.def, def, &frame.provided, at);
         }
+        for need in needs {
+            self.w.effects.reach_service(frame.def, need.clone(), Some(name.into()), &frame.provided, at);
+        }
+        needs.iter().for_each(|need| self.runs_service(need));
     }
 
     /// Charges the function being checked with a direct use of a service.
@@ -754,7 +785,7 @@ impl Checker {
         let at = self.place(at);
         let frame = self.w.frames.last().expect("the top level is always there");
         self.w.effects.reach_service(frame.def, service.into(), None, &frame.provided, at);
-        self.w.heard.push(Ran::Service(service.into()));
+        self.runs_service(service);
     }
 
     // ── fitting a value to a slot ──────────────────────────────────────
@@ -764,6 +795,14 @@ impl Checker {
     /// hold the value and see it change type.
     pub(crate) fn expect(&mut self, node: &Expr, src: &Ty, dst: &Ty, what: &str) {
         self.expect_at(node.into(), node, src, dst, what);
+    }
+
+    /// The same for an argument, which may lose a constraint on one of its
+    /// parts. `check_shares` then refuses a function that could change it.
+    pub(crate) fn expect_lent(&mut self, node: &Expr, src: &Ty, dst: &Ty, what: &str) {
+        self.w.lending = true;
+        self.expect(node, src, dst, what);
+        self.w.lending = false;
     }
 
     /// The same, for a value whose type is written beside it.
@@ -844,7 +883,9 @@ impl Checker {
         }
         let bare = if erase(&have) == have { erase(&wide) } else { wide };
         let mark = self.w.subst.mark();
-        let fits = self.w.subst.assignable(&have, &bare);
+        // Part of a record may have been shown already, as when only one field
+        // of a new one was worked out.
+        let fits = self.w.subst.assignable(&have, &bare) || self.w.subst.lends(&have, &bare);
         self.w.subst.rollback(mark);
         let shown = match print::expr(node) {
             long if long.len() > 40 => "...".to_string(),
@@ -985,7 +1026,11 @@ impl Checker {
                 })
             }
             (ExprKind::Call(..), Type::Table(row)) if self.table_source(node).is_some() => {
-                self.fits_table(node, &have, row)
+                // The new table may be changed, and shares the lists in its rows.
+                let lending = std::mem::replace(&mut self.w.lending, false);
+                let fits = self.fits_table(node, &have, row);
+                self.w.lending = lending;
+                fits
             }
             (ExprKind::Call(_, args), Type::Col(elem)) if self.written_column(node) => {
                 let slot = list(elem.clone());
@@ -997,15 +1042,19 @@ impl Checker {
                 let have = self.given_away(node).unwrap_or(have);
                 self.w.subst.assignable(&have, &want)
                     || self.declared(node).is_some_and(|t| self.w.subst.assignable(&t, &want))
+                    || self.w.lending && self.w.subst.lends(&have, &want)
             }
         };
         if !fits {
             self.w.subst.rollback(mark);
-        } else if self.table_source(node).is_some() {
+            return false;
+        }
+        self.w.slots.insert(node.id, want.clone());
+        if self.table_source(node).is_some() {
             // The declared row says what each column holds and in what order.
             self.w.out.types.insert(node.id, want);
         }
-        fits
+        true
     }
 
     /// Zero of anything is zero, so it needs no unit. Any other number needs
@@ -1454,7 +1503,12 @@ impl Checker {
             Type::Var(_) => var(),
             _ => {
                 let shown = self.pretty(&t);
-                self.error(at, format!("cannot loop over {shown}"))
+                let message = format!("cannot loop over {shown}");
+                match &*t {
+                    Type::Record(_) => self.error_try(at, message, "let m: Map[str, num] = {a: 1}, then for (k, v) in m.items()"),
+                    Type::Num => self.error_try(at, message, "for i in range(n)"),
+                    _ => self.error(at, message),
+                }
             }
         }
     }

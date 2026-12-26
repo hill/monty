@@ -2,6 +2,7 @@
 
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub const HEAD_LIMIT: usize = 32 * 1024;
@@ -54,12 +55,12 @@ fn bad<T>(why: &'static str) -> Read1<T> {
 
 /// One connection, and whatever arrived on it beyond the last request.
 pub struct Peer {
-    pub stream: TcpStream,
+    pub stream: Arc<TcpStream>,
     held: Vec<u8>,
 }
 
 impl Peer {
-    pub fn new(stream: TcpStream) -> Self {
+    pub fn new(stream: Arc<TcpStream>) -> Self {
         Peer { stream, held: Vec::new() }
     }
 
@@ -87,7 +88,7 @@ impl Peer {
         }
         self.stream.set_read_timeout(Some(left)).map_err(Refusal::from)?;
         let mut chunk = [0u8; 16 * 1024];
-        match self.stream.read(&mut chunk) {
+        match (&*self.stream).read(&mut chunk) {
             Ok(0) => Err(Refusal::Gone),
             Ok(n) => {
                 self.held.extend_from_slice(&chunk[..n]);
@@ -151,7 +152,7 @@ impl Peer {
         }
         let waits = request.header("expect").is_some_and(|e| e.eq_ignore_ascii_case("100-continue"));
         if waits && !matches!(framing, Framing::Length(0)) {
-            self.stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").map_err(Refusal::from)?;
+            (&*self.stream).write_all(b"HTTP/1.1 100 Continue\r\n\r\n").map_err(Refusal::from)?;
         }
         let deadline = Instant::now() + BODY_TIME;
         let bytes = match framing {

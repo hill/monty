@@ -52,11 +52,39 @@ test "a total for each route" {
 }
 ```
 
+`join` pairs the rows that share a key. `left_join` keeps rows with no match and leaves their new columns `missing`.
+
+```monty
+test "a fact from another table" {
+  let airports = Table({route: ["LHR-JFK"], miles: [3451]})
+  assert flights.join(airports, on: "route").miles.list() == [3451, 3451]
+  assert flights.left_join(airports, on: "route").miles.list() == [3451, missing, 3451]
+}
+```
+
 `Column` makes a column from a list and `list` turns it back. Slices of a column line up, which is how to take a difference.
 
 ```monty
 test "differences between neighbours" {
   let height = Column([1, 4, 9, 16])
   assert (height[1:] - height[:-1]).list() == [3, 5, 7]
+}
+```
+
+`csv.typed` reads a file into a table, with the kind of each column that is not text. A `?` lets a cell be empty. Nothing skips a gap by itself, so `compact` says where one is left out.
+
+```monty
+use "csv"
+type Plot = {
+  site: str,
+  ph: num?,
+}
+
+test "a file with a gap" {
+  provide MemFs({"soil.csv": "site,ph\nnorth,6.8\nsouth,\neast,5.9\n"}) {
+    let soil = csv.typed("soil.csv", {ph: "num?"}) as Table[Plot]
+    assert len(soil) == 3
+    assert mean(soil.ph.list().compact()) near 6.35
+  }
 }
 ```

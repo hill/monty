@@ -80,17 +80,17 @@ impl Server {
     fn peer(&self, stream: TcpStream) {
         let _ = stream.set_nodelay(true);
         let _ = stream.set_write_timeout(Some(IDLE));
-        let mut peer = Peer::new(stream);
+        let mut peer = Peer::new(Arc::new(stream));
         while peer.wait(IDLE, || false) {
             let request = match peer.request(BODY) {
                 Ok(request) => request,
                 Err(Refusal::Gone) => return,
                 Err(Refusal::Status(status, why)) => {
-                    let _ = answer(&mut peer.stream, status, &json!({"error": why}), false);
+                    let _ = answer(&mut &*peer.stream, status, &json!({"error": why}), false);
                     return;
                 }
             };
-            if self.handle(&mut peer.stream, &request).is_err() || !request.keep_alive {
+            if self.handle(&mut &*peer.stream, &request).is_err() || !request.keep_alive {
                 return;
             }
         }
@@ -109,7 +109,7 @@ impl Server {
         !host || !origin || !same(given.unwrap_or_default(), &self.token)
     }
 
-    fn handle(&self, to: &mut TcpStream, request: &Request) -> io::Result<()> {
+    fn handle(&self, to: &mut &TcpStream, request: &Request) -> io::Result<()> {
         let keep = request.keep_alive;
         if self.stranger(request) {
             return answer(to, 403, &json!({"error": "open the address monty notebook printed"}), keep);
@@ -164,7 +164,7 @@ impl Server {
         }
     }
 
-    fn front(&self, to: &mut TcpStream, keep: bool) -> io::Result<()> {
+    fn front(&self, to: &mut &TcpStream, keep: bool) -> io::Result<()> {
         let mut raw = [0u8; 16];
         getrandom::fill(&mut raw).map_err(io::Error::other)?;
         let nonce = BASE64_URL_SAFE_NO_PAD.encode(raw);
@@ -273,7 +273,7 @@ impl Server {
         Ok(json!({"html": html, "error": error}))
     }
 
-    fn run(&self, to: &mut TcpStream, asked: &Value, keep: bool) -> io::Result<()> {
+    fn run(&self, to: &mut &TcpStream, asked: &Value, keep: bool) -> io::Result<()> {
         let cells = match &asked["cells"] {
             Value::Null => None,
             cells => Some(cells.as_array().into_iter().flatten().filter_map(Value::as_u64).map(|i| i as usize).collect()),
@@ -285,14 +285,14 @@ impl Server {
         self.stream(to, |events| Job::Run(cells, events), keep)
     }
 
-    fn slide(&self, to: &mut TcpStream, asked: &Value, keep: bool) -> io::Result<()> {
+    fn slide(&self, to: &mut &TcpStream, asked: &Value, keep: bool) -> io::Result<()> {
         let name = text(asked, "binding").to_string();
         let value = asked["value"].as_f64().unwrap_or(f64::NAN);
         self.stream(to, |events| Job::Slide(name, value, events), keep)
     }
 
     /// A line of JSON for each cell as it settles, then the whole notebook.
-    fn stream(&self, to: &mut TcpStream, job: impl FnOnce(std::sync::mpsc::Sender<Event>) -> Job, keep: bool) -> io::Result<()> {
+    fn stream(&self, to: &mut &TcpStream, job: impl FnOnce(std::sync::mpsc::Sender<Event>) -> Job, keep: bool) -> io::Result<()> {
         let headers = [
             ("content-type".to_string(), "application/x-ndjson".to_string()),
             ("cache-control".into(), "no-store".into()),
@@ -341,14 +341,14 @@ fn edits(asked: &Value) -> Result<Edits, String> {
         .collect()
 }
 
-fn answer(to: &mut TcpStream, status: u16, value: &Value, keep: bool) -> io::Result<()> {
+fn answer(to: &mut &TcpStream, status: u16, value: &Value, keep: bool) -> io::Result<()> {
     let body = value.to_string();
     let headers = [("content-type".to_string(), "application/json".to_string()), ("cache-control".into(), "no-store".into())];
     write_head(to, status, &headers, Length::Known(body.len() as u64), keep)?;
     to.write_all(body.as_bytes())
 }
 
-fn send(to: &mut TcpStream, request: &Request, artifact: Artifact) -> io::Result<()> {
+fn send(to: &mut &TcpStream, request: &Request, artifact: Artifact) -> io::Result<()> {
     let headers: Pairs = vec![
         ("content-type".into(), artifact.mime().into()),
         ("content-security-policy".into(), "default-src 'none'; sandbox".into()),

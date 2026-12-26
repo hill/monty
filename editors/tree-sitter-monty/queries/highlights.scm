@@ -51,17 +51,18 @@
   method: (identifier) @function.builtin
   (#any-of? @function.builtin
     "add" "all" "any" "ask" "at" "chars" "chunk" "close" "collect" "compact"
-    "contains" "count" "count_matches" "describe" "drop" "drop_while"
-    "duration" "ends_with" "enumerate" "filter" "find" "find_all" "first"
-    "flat_map" "flatten" "frames" "get" "group_by" "has" "index_of"
-    "interval" "items" "join" "keys" "kind" "last" "lines" "list" "lower"
-    "map" "matches" "max" "max_by" "mean" "median" "min" "min_by" "names"
-    "pad_end" "pad_start" "pairs" "pixels" "push" "quantile" "read"
-    "read_all" "read_line" "read_raw" "reduce" "remove" "repeat" "replace"
-    "reverse" "rows" "save" "sd" "search" "send" "send_raw" "sort" "split"
-    "starts_with" "stream" "stride" "sum" "sum_by" "take" "take_while"
-    "tally" "text" "title" "trim" "trim_end" "trim_start" "unique" "upper"
-    "values" "windows" "with" "words"))
+    "contains" "count" "count_matches" "cumsum" "describe" "difference"
+    "drop" "drop_while" "duration" "ends_with" "enumerate" "filter" "find"
+    "find_all" "first" "flat_map" "flatten" "frames" "get" "group_by" "has"
+    "index_of" "intersect" "interval" "items" "join" "keys" "kind" "last"
+    "left_join" "lines" "list" "lower" "map" "matches" "max" "max_by" "mean"
+    "median" "min" "min_by" "names" "pad_end" "pad_start" "pairs" "pixels"
+    "push" "quantile" "read" "read_all" "read_line" "read_raw" "reduce"
+    "remove" "repeat" "replace" "reverse" "rows" "save" "scan" "sd" "search"
+    "send" "send_raw" "shuffle" "sort" "split" "starts_with" "stream"
+    "stride" "sum" "sum_by" "take" "take_while" "tally" "text" "title"
+    "trim" "trim_end" "trim_start" "union" "unique" "upper" "values"
+    "windows" "with" "words" "zip"))
 ; <<< generated
 
 (method_call method: (identifier) @function.method)

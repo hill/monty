@@ -623,7 +623,7 @@ pub fn diff(old: &Definitions, new: &Definitions) -> Diff {
     for name in before.difference(&after) {
         let Some(gone) = old.get(name) else { continue };
         let same = |n: &&String| new.get(n).is_some_and(|d| d.hashes.structure == gone.hashes.structure && d.kind == gone.kind);
-        match added.iter().position(|n| same(&n)) {
+        match added.iter().position(same) {
             Some(i) => {
                 moved.insert(name, added.remove(i));
             }

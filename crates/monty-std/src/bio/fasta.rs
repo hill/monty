@@ -59,8 +59,7 @@ pub fn next_fasta(src: &mut Source, protein: bool) -> Result<Option<Entry>> {
         }
     };
     let mut symbols = Vec::new();
-    loop {
-        let Some(line) = src.next()? else { break };
+    while let Some(line) = src.next()? {
         if line.first() == Some(&b'>') {
             src.put_back();
             break;

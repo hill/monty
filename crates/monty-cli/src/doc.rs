@@ -2,7 +2,7 @@
 
 use crate::facts;
 use crate::lsp::words::BUILTINS;
-use crate::nearest::nearest;
+use monty_check::nearest::nearest;
 use crate::out::{complain, say};
 use crate::project;
 use monty_check::services::PRELUDE_SOURCE;

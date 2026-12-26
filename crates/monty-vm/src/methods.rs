@@ -1,5 +1,7 @@
 //! The methods of the core types.
 
+use crate::average;
+use crate::builtins::data;
 use crate::code::CallSite;
 use crate::machine::{put_column, row_values, table, Args, Machine};
 use crate::media::is_media;
@@ -110,6 +112,15 @@ fn option<'a>(named: &'a [(Rc<str>, Value)], name: &str) -> Option<&'a Value> {
     named.iter().find(|(k, _)| &**k == name).map(|(_, v)| v)
 }
 
+fn averaged(v: &Value, name: u16) -> Result<Value> {
+    let (word, least, f): (_, _, fn(&[f64]) -> f64) = match name {
+        sym::MEAN => ("mean", 1, average::mean),
+        sym::SD => ("sd", 2, average::sd),
+        _ => ("median", 1, average::median),
+    };
+    Ok(Value::Num(f(&data(v, word, least)?.unwrap_or_default())))
+}
+
 impl Machine {
     pub(crate) fn method(
         &mut self,
@@ -125,7 +136,7 @@ impl Machine {
             Value::Set(s) => self.set_method(s, name, &args)?,
             Value::Table(t) => self.table_method(t, name, &args, &named)?,
             Value::Col(c) => self.column_method(c, name, &args)?,
-            Value::Dist(_) | Value::Num(_) => self.dist_method(&target, name, &args, &named)?,
+            Value::Dist(_) | Value::Num(_) | Value::Bool(_) => self.dist_method(&target, name, &args, &named)?,
             Value::Json(_) => self.json_method(&target, name, &args)?,
             Value::Object(o) => {
                 if o.as_any().is::<Stream>() {
@@ -256,6 +267,20 @@ impl Machine {
         Ok(out)
     }
 
+    /// The spots of the elements under each key, in the order the keys appear.
+    fn grouped(
+        &mut self,
+        f: &Value,
+        len: usize,
+        at: &dyn Fn(usize) -> Option<Value>,
+    ) -> Result<IndexMap<Key, Vec<usize>, FxBuildHasher>> {
+        let mut groups: IndexMap<Key, Vec<usize>, FxBuildHasher> = Default::default();
+        for (i, k) in self.mapped(f, len, at)?.iter().enumerate() {
+            groups.entry(self.key(k)?).or_default().push(i);
+        }
+        Ok(groups)
+    }
+
     /// Where the smallest or largest of some keys is, the first of an equal
     /// run. A key that is not a number is both, so that the answer does not
     /// depend on the order and a bad value is not lost.
@@ -322,6 +347,19 @@ impl Machine {
                     acc = self.call_value(f, &[acc, v])?;
                 }
                 acc
+            }
+            (sym::SCAN, [f, start]) => {
+                let mut acc = start.clone();
+                let mut out = Vec::with_capacity(len);
+                for v in items {
+                    acc = self.call_value(f, &[acc, v])?;
+                    out.push(acc.clone());
+                }
+                Value::list(out)
+            }
+            (sym::CUMSUM, []) => {
+                let xs = data(&Value::List(l.clone()), "cumsum", 0)?.unwrap_or_default();
+                Value::nums(average::running(&xs))
             }
             (sym::JOIN, [sep]) => {
                 let sep = sep.as_str()?;
@@ -490,6 +528,32 @@ impl Machine {
                 let keys = self.mapped(f, len, &at)?;
                 Value::opt(self.extreme(&keys, name == sym::MIN_BY)?.and_then(at))
             }
+            (sym::MEAN | sym::SD | sym::MEDIAN, []) => averaged(&Value::List(l.clone()), name)?,
+            (sym::ZIP, [Value::List(other)]) => {
+                let others = other.borrow().to_values();
+                if others.len() != len {
+                    return err(format!("zip wants two lists of one length, got {len} and {}", others.len()));
+                }
+                let mine = l.borrow().to_values();
+                Value::list(mine.into_iter().zip(others).map(|(a, b)| Value::Tuple(Rc::new(vec![a, b]))).collect())
+            }
+            (sym::ENUMERATE, []) => {
+                let shape = Shape::new(&["at", "value"]);
+                let mine = l.borrow().to_values().into_iter().enumerate();
+                Value::list(mine.map(|(i, v)| Value::record(&shape, vec![Value::Num(i as f64), v])).collect())
+            }
+            (sym::GROUP_BY, [f]) => {
+                let groups = self.grouped(f, len, &at)?;
+                let groups: Map = groups.into_iter().map(|(k, spots)| (k, pick(&spots))).collect();
+                Value::Map(Rc::new(RefCell::new(groups)))
+            }
+            (sym::SHUFFLE, []) => {
+                let mut spots: Vec<usize> = (0..len).collect();
+                for i in (1..len).rev() {
+                    spots.swap(i, self.rng.below(i + 1));
+                }
+                pick(&spots)
+            }
             _ => return Ok(None),
         }))
     }
@@ -511,6 +575,10 @@ impl Machine {
             }
             (sym::KEYS, []) => Value::list(m.borrow().keys().map(|k| k.0.clone()).collect()),
             (sym::VALUES, []) => Value::list(m.borrow().values().cloned().collect()),
+            (sym::ITEMS, []) => {
+                let pair = |(k, v): (&Key, &Value)| Value::Tuple(Rc::new(vec![k.0.clone(), v.clone()]));
+                Value::list(m.borrow().iter().map(pair).collect())
+            }
             _ => return Ok(None),
         }))
     }
@@ -520,9 +588,57 @@ impl Machine {
             (sym::ADD, [v]) => Value::Bool(s.borrow_mut().insert(self.key(v)?)),
             (sym::HAS, [v]) => Value::Bool(s.borrow().contains(&self.key(v)?)),
             (sym::REMOVE, [v]) => Value::Bool(s.borrow_mut().shift_remove(&self.key(v)?)),
+            (sym::UNION | sym::INTERSECT | sym::DIFFERENCE, [Value::Set(other)]) => {
+                let (mine, other) = (s.borrow(), other.borrow());
+                let out: Set = match name {
+                    sym::UNION => mine.iter().chain(other.iter()).cloned().collect(),
+                    sym::INTERSECT => mine.iter().filter(|k| other.contains(*k)).cloned().collect(),
+                    _ => mine.iter().filter(|k| !other.contains(*k)).cloned().collect(),
+                };
+                Value::Set(Rc::new(RefCell::new(out)))
+            }
             (sym::ITEMS, []) => Value::list(s.borrow().iter().map(|k| k.0.clone()).collect()),
             _ => return Ok(None),
         }))
+    }
+
+    /// Every pair of rows with one key, in the order of the left table and then
+    /// of the right.
+    fn joined(&mut self, left: &Table, right: &Table, on: &str, keep: bool) -> Result<Value> {
+        // A table nothing was put in names its columns before it has any, and
+        // may not know even their names.
+        let filled = |t: &Table| match t.cols.is_empty() {
+            true => Table { shape: t.shape.clone(), cols: t.shape.names.iter().map(|_| Col::from(vec![])).collect() },
+            false => t.each_col(Col::clone),
+        };
+        let (left, right) = (&filled(left), &filled(right));
+        let (Some(a), Some(b)) = (left.shape.index(on), right.shape.index(on)) else {
+            let none = if keep { left.len() } else { 0 };
+            return if none == 0 { Ok(table(left.each_col(|c| c.range(0, 0)))) } else { err(format!("the table has no column '{on}'")) };
+        };
+        let mut spots: IndexMap<Key, Vec<usize>, FxBuildHasher> = Default::default();
+        for i in 0..right.len() {
+            spots.entry(self.key(&right.cols[b].at(i))?).or_default().push(i);
+        }
+        let mut pairs: Vec<(usize, Option<usize>)> = vec![];
+        for i in 0..left.len() {
+            match spots.get(&self.key(&left.cols[a].at(i))?) {
+                Some(found) => pairs.extend(found.iter().map(|j| (i, Some(*j)))),
+                None if keep => pairs.push((i, None)),
+                None => {}
+            }
+        }
+        let mine: Vec<usize> = pairs.iter().map(|(i, _)| *i).collect();
+        let mut out = left.each_col(|c| c.gather(&mine));
+        let mut names = out.shape.names.clone();
+        for (k, name) in right.shape.names.iter().enumerate().filter(|(k, _)| *k != b) {
+            let from = &right.cols[k];
+            let values: Vec<Value> = pairs.iter().map(|(_, j)| j.map_or(Value::Missing, |j| from.at(j))).collect();
+            names.push(name.clone());
+            out.cols.push(Col::from(values));
+        }
+        out.shape = Shape::new(&names);
+        Ok(table(out))
     }
 
     fn at_least(&mut self, v: &Value, name: u16, least: f64) -> Result<usize> {
@@ -573,9 +689,15 @@ impl Machine {
             (sym::WITH, []) => {
                 let mut out = t.borrow().each_col(Col::clone);
                 for (field, values) in named {
-                    put_column(&mut out, field, values, true)?;
+                    let one = !matches!(values, Value::Col(_) | Value::List(_));
+                    let whole = one.then(|| Value::list(vec![values.clone(); len]));
+                    put_column(&mut out, field, whole.as_ref().unwrap_or(values), true)?;
                 }
                 table(out)
+            }
+            (sym::JOIN | sym::LEFT_JOIN, [Value::Table(other)]) => {
+                let on = option(named, "on").map_or(Ok(""), Value::as_str)?;
+                self.joined(&t.borrow(), &other.borrow(), on, name == sym::LEFT_JOIN)?
             }
             (sym::SORT, []) if option(named, "by").is_some() => {
                 let desc = matches!(option(named, "desc"), Some(Value::Bool(true)));
@@ -583,10 +705,7 @@ impl Machine {
                 pick(&self.sorted(&keys, desc)?)
             }
             (sym::GROUP_BY, [f]) => {
-                let mut groups: IndexMap<Key, Vec<usize>, FxBuildHasher> = Default::default();
-                for (i, k) in self.mapped(f, len, &row)?.iter().enumerate() {
-                    groups.entry(self.key(k)?).or_default().push(i);
-                }
+                let groups = self.grouped(f, len, &row)?;
                 let groups: Map = groups.into_iter().map(|(k, spots)| (k, pick(&spots))).collect();
                 Value::Map(Rc::new(RefCell::new(groups)))
             }
@@ -612,6 +731,14 @@ impl Machine {
         args: &[Value],
         named: &[(Rc<str>, Value)],
     ) -> Result<Option<Value>> {
+        match (name, args) {
+            (sym::MAP, [f]) => return self.dist_map(v, f).map(Some),
+            (sym::MEAN | sym::SD, []) => {
+                let d = self.a_dist(v, &sym::name(name))?;
+                return Ok(Some(Value::Num(if name == sym::MEAN { self.mean(&d)? } else { self.sd(&d)? })));
+            }
+            _ => {}
+        }
         let level = args.first().or_else(|| option(named, "level"));
         let ps = match (name, args) {
             (sym::QUANTILE, [p]) => vec![p.as_num()?],
@@ -656,20 +783,8 @@ impl Machine {
                 Value::Col(Rc::new(Col::from(out)))
             }
             (sym::SUM, []) => Value::Num(sum(nums(c)?.iter().copied())),
-            (sym::MEAN, []) => {
-                if c.is_empty() {
-                    return err("an empty column has no mean");
-                }
-                Value::Num(sum(nums(c)?.iter().copied()) / c.len() as f64)
-            }
-            (sym::SD, []) => {
-                if c.len() < 2 {
-                    return err(format!("sd wants at least 2 values, got {}", c.len()));
-                }
-                let v = nums(c)?;
-                let centre = sum(v.iter().copied()) / v.len() as f64;
-                Value::Num((sum(v.iter().map(|x| (x - centre).powi(2))) / (v.len() - 1) as f64).sqrt())
-            }
+            (sym::MEAN | sym::SD | sym::MEDIAN, []) => averaged(&Value::Col(c.clone()), name)?,
+            (sym::CUMSUM, []) => Value::Col(Rc::new(Col::Num(Rc::new(average::running(&nums(c)?))))),
             (sym::MIN | sym::MAX, []) => self.extreme_of(&c.iter().collect::<Vec<_>>(), name == sym::MIN)?,
             (sym::ANY, []) => Value::Bool(bools(c)?.contains(&true)),
             (sym::ALL, []) => Value::Bool(!bools(c)?.contains(&false)),
