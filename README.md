@@ -246,6 +246,9 @@ for an explicit run. Distribution, image, region, audio, video, transcript, and
 gallery values have rich renderers. Exports embed their media and need no
 running Monty server.
 
+[`docs/notebook.md`](docs/notebook.md) has the rules, and `demos/notebooks` has
+two worked analyses.
+
 Media support is optional. `monty setup` creates a separate runtime for OCR,
 detection, similarity and transcription, and model weights download on
 first use. Video and Ollama-backed vision operations also need:
@@ -756,9 +759,9 @@ diagnostics with column ranges, and completion. The server checks notebook cells
 one program, so names defined in earlier cells resolve in later ones.
 
 Install by symlinking the folder into `~/.vscode/extensions/tomhill.monty-lang`
-and running `bun install` inside it. The notebook kernel runs the `monty`
-executable from `monty.command`, which expands `${workspaceFolder}`, so a
-checkout of this repo can point it at `${workspaceFolder}/.venv/bin/monty`.
+and running `bun install` inside it. The notebook kernel runs `monty` from
+`monty.command`. In a checkout of this repo it finds `target/release/monty` by
+itself.
 
 ## Single binary
 
