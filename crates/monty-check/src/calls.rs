@@ -242,6 +242,7 @@ impl Checker {
         }
         // A function that leaves its parameters open learns them from the
         // other arguments, so it goes last.
+        let numeric = self.numeric_args(f, &mut given);
         for last in [false, true] {
             for (i, a) in given.iter().enumerate() {
                 if let Some(a) = a.filter(|a| bare_lambda(a) == last) {
@@ -261,7 +262,51 @@ impl Checker {
             }
         }
         self.check_bounds(node, f);
-        f.ret.clone()
+        if numeric { self.resolve(&f.ret) } else { f.ret.clone() }
+    }
+
+    /// Settles the parameters bounded `numeric`, and takes their arguments off
+    /// the list. A lone number pairs with a distribution or a column, as it
+    /// does beside an operator, so they are judged together.
+    fn numeric_args(&mut self, f: &FnType, given: &mut [Option<&Expr>]) -> bool {
+        let mut met: Vec<(u32, Ty)> = vec![];
+        for (slot, arg) in f.params.iter().zip(given) {
+            let Type::Var(id) = **slot else { continue };
+            if !self.w.numeric.contains(&id) {
+                continue;
+            }
+            let Some(a) = arg.take() else { continue };
+            let have = self.plain(a);
+            let is_param = matches!(&*have, Type::Param(p, _) if self.w.tyvars.iter().any(|s| s.numeric.contains(p)));
+            let plain = match &*have {
+                Type::Dist(x) | Type::Col(x) => matches!(*widen(&self.resolve(x)), Type::Num | Type::Var(_)),
+                Type::Num => true,
+                _ => is_param,
+            };
+            let have = if plain {
+                match &*have {
+                    Type::Dist(_) => crate::algebra::dist(num()),
+                    Type::Col(_) => Rc::new(Type::Col(num())),
+                    _ => have,
+                }
+            } else {
+                self.expect(a, &have, &num(), "argument");
+                num()
+            };
+            match met.iter_mut().find(|(v, _)| *v == id) {
+                None => met.push((id, have)),
+                Some((_, so_far)) if **so_far == Type::Num => *so_far = have,
+                Some((_, so_far)) if *have != Type::Num && have != *so_far => {
+                    let want = so_far.clone();
+                    self.expect(a, &have, &want, "argument");
+                }
+                _ => {}
+            }
+        }
+        for (id, t) in &met {
+            self.w.subst.bind(*id, t.clone());
+        }
+        !met.is_empty()
     }
 
     /// The table's line for a method of a core type.
@@ -323,7 +368,8 @@ impl Checker {
                 let _ = self.unchanged(node.into(), name, obj, true) && self.apart_from(node.into(), obj, None);
             }
             let t = self.table_method(node, &ot, sig, args);
-            return self.resolve(&t);
+            let t = self.resolve(&t);
+            return if name == "filter" { self.sifted(node, &t, args) } else { t };
         }
         // A test on a field narrows the record, which is still what it was
         // declared to be.
@@ -356,6 +402,15 @@ impl Checker {
         }
         if *ot == Type::Json {
             return self.error_try(node, message, JSON_HINT);
+        }
+        if let Type::Col(x) = &*ot {
+            let of = if let ExprKind::Name(n) = &obj.kind { n } else { "t.x" };
+            if matches!(name, "median" | "quantile" | "variance") {
+                return self.error_try(node, message, format!("use \"stats\", then stats.{name}({of})"));
+            }
+            if self.core_method(&list(x.clone()), name).is_some() {
+                return self.error_try(node, message, format!("{of}.list().{name}(...)"));
+            }
         }
         self.error(node, message)
     }
@@ -422,7 +477,11 @@ impl Checker {
         if !bind_receiver(&sig.shape, ot, &mut binding) {
             self.drop_args(args);
             let shown = self.pretty(ot);
-            return self.error(node, format!("{name} wants {}, got {shown}", sig.recv));
+            let message = format!("{name} wants {}, got {shown}", sig.recv);
+            if matches!(&**ot, Type::Col(x) if matches!(*self.resolve(x), Type::Opt(_))) {
+                return self.error_try(node, message, "xs[xs != missing], or t[t.x != missing] to keep rows whole");
+            }
+            return self.error(node, message);
         }
         let hint = worked(sig.key, name);
         let positional: Vec<_> = sig.params.iter().filter(|p| !p.named_only).collect();

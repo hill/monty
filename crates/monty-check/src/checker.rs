@@ -132,6 +132,8 @@ pub(crate) struct TyScope {
     pub written: Vec<Name>,
     /// The ones that stand for a list or a column of numbers.
     pub nums: Vec<Name>,
+    /// The ones that stand for a number, or a distribution or a column of them.
+    pub numeric: Vec<Name>,
 }
 
 /// What one walk over a program builds, thrown away before the next.
@@ -145,6 +147,13 @@ pub(crate) struct Walk {
     pub written: FxHashMap<u32, Name>,
     /// And for one written `T: nums`.
     pub nums: FxHashMap<u32, Name>,
+    /// The type a filtered table, column or list had before its filter ruled
+    /// out what was missing, for a slot that wants that one.
+    pub before: FxHashMap<NodeId, Ty>,
+    /// What the slot a `Table(...)` is written into says its rows are.
+    pub rows: Option<Ty>,
+    /// And for one written `T: numeric`.
+    pub numeric: FxHashSet<u32>,
     pub tyvars: Vec<TyScope>,
     /// Judging a value whose type is written beside it, so a number written
     /// out there takes the unit it is annotated with. An argument does not,
@@ -200,6 +209,9 @@ impl Walk {
             frames: vec![Frame::top()],
             written: FxHashMap::default(),
             nums: FxHashMap::default(),
+            numeric: FxHashSet::default(),
+            before: FxHashMap::default(),
+            rows: None,
             tyvars: vec![],
             beside: false,
             effects: Effects::new(),
@@ -788,7 +800,20 @@ impl Checker {
             return None;
         }
         let wide = algebra::widen_all(want);
-        self.w.subst.assignable(src, &wide).then(|| format!("let {name}: {} = ...", self.pretty(want)))
+        // What may change in place fits only its own type. A filter can have
+        // proved more of the elements than the slot asks for.
+        let holds = match (&**src, &**want) {
+            (Type::Table(a), Type::Table(b)) => match (&*algebra::open(a), &*algebra::open(b)) {
+                (Type::Record(a), Type::Record(b)) => {
+                    a.fields.len() == b.fields.len()
+                        && b.fields.iter().all(|f| a.get(&f.name).is_some_and(|g| self.w.subst.assignable(&g.ty, &f.ty)))
+                }
+                _ => false,
+            },
+            (Type::List(a), Type::List(b)) => self.w.subst.assignable(a, b),
+            _ => false,
+        };
+        (holds || self.w.subst.assignable(src, &wide)).then(|| format!("let {name}: {} = ...", self.pretty(want)))
     }
 
     /// None when the node is no literal, or the slot takes any value of its
@@ -1436,8 +1461,8 @@ impl Checker {
             ret = stream(elem.clone());
             yields = Some(elem);
         }
-        let (tyvars, [ordered, written, nums]) = h.tyvars.map(tyvar_names).unwrap_or_default();
-        let ty = FnType { params: params.clone(), ret: ret.clone(), tyvars, ordered, written, nums, meta, needs: vec![] };
+        let (tyvars, [ordered, written, nums, numeric]) = h.tyvars.map(tyvar_names).unwrap_or_default();
+        let ty = FnType { params: params.clone(), ret: ret.clone(), tyvars, ordered, written, nums, numeric, meta, needs: vec![] };
         let ty = Rc::new(Type::Fn(ty));
         if let Some(name) = h.name {
             self.bind(name, &ty, h.at.line, h.at.col);
@@ -1536,17 +1561,17 @@ impl Checker {
         let meta = self.param_meta(&sig.params, &params);
         let ret = sig.ret.as_ref().map_or_else(nil, |t| self.annotation(t, sig.pos.into()));
         self.w.tyvars.pop();
-        let (tyvars, [ordered, written, nums]) = tyvar_names(&sig.tyvars);
-        Rc::new(Type::Fn(FnType { params, ret, tyvars, ordered, written, nums, meta, needs: vec![] }))
+        let (tyvars, [ordered, written, nums, numeric]) = tyvar_names(&sig.tyvars);
+        Rc::new(Type::Fn(FnType { params, ret, tyvars, ordered, written, nums, numeric, meta, needs: vec![] }))
     }
 
     fn push_tyvars(&mut self, tyvars: Option<&TyVars>) {
-        let (names, [ordered, written, nums]) = tyvars.map(tyvar_names).unwrap_or_default();
+        let (names, [ordered, written, nums, numeric]) = tyvars.map(tyvar_names).unwrap_or_default();
         let param = |v: Name| {
             let bounded = ordered.contains(&v);
             (v.clone(), Rc::new(Type::Param(v, bounded)))
         };
-        self.w.tyvars.push(TyScope { types: names.into_iter().map(param).collect(), written, nums });
+        self.w.tyvars.push(TyScope { types: names.into_iter().map(param).collect(), written, nums, numeric });
     }
 
     // ── flow ───────────────────────────────────────────────────────────
@@ -1774,11 +1799,11 @@ pub(crate) struct Head<'a> {
     pub def: DefId,
 }
 
-/// A declaration's type parameters, then the ones bounded `ord`, `lit` and
-/// `nums`.
-pub(crate) fn tyvar_names(t: &TyVars) -> (Vec<Name>, [Vec<Name>; 3]) {
+/// A declaration's type parameters, then the ones bounded `ord`, `lit`,
+/// `nums` and `numeric`.
+pub(crate) fn tyvar_names(t: &TyVars) -> (Vec<Name>, [Vec<Name>; 4]) {
     let bounded = |bound: &str| t.bounds.iter().filter(|(_, b)| b == bound).map(|(n, _)| n.as_str().into()).collect();
-    (t.names.iter().map(|n| n.as_str().into()).collect(), ["ord", "lit", "nums"].map(bounded))
+    (t.names.iter().map(|n| n.as_str().into()).collect(), ["ord", "lit", "nums", "numeric"].map(bounded))
 }
 
 /// The same type, saying what calling it reaches.

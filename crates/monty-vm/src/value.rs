@@ -363,7 +363,7 @@ impl Col {
             Col::Num(v) => Col::Num(Rc::new(v[a..b].to_vec())),
             Col::Bool(v) => Col::Bool(Rc::new(v[a..b].to_vec())),
             Col::Str(v) => Col::Str(Rc::new(v[a..b].to_vec())),
-            Col::Any(v) => Col::Any(Rc::new(v[a..b].to_vec())),
+            Col::Any(v) => Col::from(v[a..b].to_vec()),
         }
     }
 
@@ -372,7 +372,8 @@ impl Col {
             Col::Num(v) => Col::Num(Rc::new(spots.iter().map(|&i| v[i]).collect())),
             Col::Bool(v) => Col::Bool(Rc::new(spots.iter().map(|&i| v[i]).collect())),
             Col::Str(v) => Col::Str(Rc::new(spots.iter().map(|&i| v[i].clone()).collect())),
-            Col::Any(v) => Col::Any(Rc::new(spots.iter().map(|&i| v[i].clone()).collect())),
+            // The rows left may all be there, and then they pack.
+            Col::Any(v) => Col::from(spots.iter().map(|&i| v[i].clone()).collect::<Vec<_>>()),
         }
     }
 }
@@ -543,6 +544,7 @@ impl Value {
             },
             Value::Col(c) => match &**c {
                 Col::Num(v) => Ok(v.to_vec()),
+                Col::Any(v) => v.iter().map(Value::as_num).collect(),
                 _ => Err(Error::new("expected a column of numbers", 0)),
             },
             _ => Err(Error::new("expected a list of numbers", 0)),

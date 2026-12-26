@@ -55,14 +55,14 @@ fn is_num_dist(t: &Ty) -> bool {
 }
 
 /// A number, or a distribution or a column of them.
-fn numbers(t: &Ty) -> bool {
+pub(crate) fn numbers(t: &Ty) -> bool {
     match &**t {
         Type::Dist(x) | Type::Col(x) => numeric(&widen(x)),
         _ => numeric(t),
     }
 }
 
-fn is_var(t: &Ty) -> bool {
+pub(crate) fn is_var(t: &Ty) -> bool {
     matches!(**t, Type::Var(_))
 }
 
@@ -84,10 +84,11 @@ impl Checker {
             }
             return ret;
         }
+        let rows = self.w.rows.take().filter(|_| name == "Table");
         let types: Vec<Ty> = args
             .iter()
             .map(|a| {
-                let t = self.expr(a);
+                let t = self.expect_type(a, rows.as_ref());
                 self.resolve(&t)
             })
             .collect();

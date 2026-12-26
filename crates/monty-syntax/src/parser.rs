@@ -903,9 +903,9 @@ impl Parser {
             let (name, _) = self.name("a type parameter name")?;
             if self.eat_op(":") {
                 let (bound, pos) = self.name("a bound")?;
-                if !["ord", "lit", "nums"].contains(&bound.as_str()) {
+                if !["ord", "lit", "nums", "numeric"].contains(&bound.as_str()) {
                     return Err(Error::new(format!("'{bound}' is not a bound"), pos.line)
-                        .hint("'ord' is a type with an order, 'lit' one written-out string, 'nums' a num[] or Column[num]"));
+                        .hint("'ord' is a type with an order, 'lit' one written-out string, 'nums' a num[] or Column[num], 'numeric' a num, Dist[num] or Column[num]"));
                 }
                 out.bounds.push((name.clone(), bound));
             }

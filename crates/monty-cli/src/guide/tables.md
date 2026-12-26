@@ -52,7 +52,22 @@ test "a total for each route" {
 }
 ```
 
-`Column` makes a column from a list and `list` turns it back. Slices of a column line up, which is how to take a difference.
+Real data has gaps. A mask that asks for what is there takes the `?` off the type.
+
+```monty
+type Week = {
+  week: num,
+  co2: num?,
+}
+
+test "leave out the weeks with no reading" {
+  let weeks: Table[Week] = Table([{week: 1, co2: 316.1}, {week: 2, co2: missing}, {week: 3, co2: 317.3}])
+  let seen = weeks[weeks.co2 != missing]
+  assert seen.co2.mean() near 316.7
+}
+```
+
+`math` works on a whole column too, as in `math.log(t.mass)`. `Column` makes a column from a list and `list` turns it back. Slices of a column line up, which is how to take a difference.
 
 ```monty
 test "differences between neighbours" {

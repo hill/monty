@@ -67,6 +67,49 @@ impl Checker {
         }
     }
 
+    /// A table or a column after a mask, without the optionals the mask rules
+    /// out. `t[t.mass != missing]` has a mass in every row. The rows are new,
+    /// so nobody else can put a missing value back into them.
+    pub(crate) fn picked(&mut self, node: &Expr, whole: &Ty, obj: &Expr, mask: &Expr) -> Ty {
+        let Some(at) = access_path(obj) else { return whole.clone() };
+        self.w.before.insert(node.id, whole.clone());
+        self.present(whole, mask, &at)
+    }
+
+    /// The same for the rows or values a `filter` keeps. A list shares its
+    /// records with whoever else holds them, so only its bare values count.
+    pub(crate) fn sifted(&mut self, node: &Expr, whole: &Ty, args: &Args) -> Ty {
+        let Some(ExprKind::Fn(f)) = args.positional.first().map(|a| &a.kind) else { return whole.clone() };
+        let [Param { name, .. }] = &f.params[..] else { return whole.clone() };
+        let [Stmt { kind: StmtKind::Return(Some(test)), .. }] = &f.body[..] else { return whole.clone() };
+        self.w.before.insert(node.id, whole.clone());
+        self.present(whole, test, &[name])
+    }
+
+    fn present(&self, whole: &Ty, test: &Expr, at: &[&str]) -> Ty {
+        let path = match &test.kind {
+            ExprKind::Binary(BinOp::And, a, b) => {
+                let whole = self.present(whole, a, at);
+                return self.present(&whole, b, at);
+            }
+            ExprKind::Binary(BinOp::Ne, a, b) => match (&a.kind, &b.kind) {
+                (_, ExprKind::Missing) => access_path(a),
+                (ExprKind::Missing, _) => access_path(b),
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some(rest) = path.as_deref().and_then(|p| p.strip_prefix(at)) else { return whole.clone() };
+        let kept = |x: &Ty| self.narrow_path(x, rest, true);
+        let narrowed = match (&**whole, rest) {
+            (Type::Table(x), [_]) => kept(x).map(Type::Table),
+            (Type::Col(x), []) => kept(x).map(Type::Col),
+            (Type::List(x), []) => kept(x).map(Type::List),
+            _ => None,
+        };
+        narrowed.map_or_else(|| whole.clone(), Rc::new)
+    }
+
     /// A type once the optional at the end of a field path is known to be
     /// there, or known not to be. None when the path ends at no optional.
     fn narrow_path(&self, t: &Ty, fields: &[&str], present: bool) -> Option<Ty> {
