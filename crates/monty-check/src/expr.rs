@@ -91,8 +91,15 @@ fn open(e: &Expr) -> bool {
             ArmBody::Block(b) => open_block(b),
         }),
         ExprKind::Provide(_, body) => open_block(body),
-        _ => false,
+        _ => rows_written_out(e),
     }
+}
+
+/// `Table([...])`, whose rows are literals the slot can type.
+fn rows_written_out(e: &Expr) -> bool {
+    let ExprKind::Call(f, args) = &e.kind else { return false };
+    matches!(&f.kind, ExprKind::Name(n) if n == "Table")
+        && matches!(&args.positional[..], [Expr { kind: ExprKind::List(_), .. }])
 }
 
 fn open_block(body: &[Stmt]) -> bool {
@@ -106,6 +113,7 @@ impl Checker {
 
     /// Types an expression for a slot that wants `expected`.
     pub(crate) fn expect_type(&mut self, node: &Expr, expected: Option<&Ty>) -> Ty {
+        let slot = expected;
         let mut expected = expected.filter(|_| open(node)).map(|t| self.resolve(t));
         // A literal is present, so an optional slot asks it for what it holds.
         let literal = matches!(node.kind, ExprKind::List(_) | ExprKind::Tuple(_) | ExprKind::Record(_) | ExprKind::Fn(_));
@@ -113,6 +121,17 @@ impl Checker {
             expected = Some(self.resolve(inner));
         }
         let mut t = self.infer(node, expected.as_ref());
+        if let (Some(before), Some(want)) = (self.w.before.get(&node.id).cloned(), slot) {
+            let mut fits = |t: &Ty| {
+                let mark = self.w.subst.mark();
+                let fits = self.w.subst.assignable(t, want);
+                self.w.subst.rollback(mark);
+                fits
+            };
+            if !fits(&t) && fits(&before) {
+                t = before;
+            }
+        }
         self.w.out.types.insert(node.id, t.clone());
         self.read_after(node, &t);
         // A literal that leaves out a default, or stands for a map, is the
@@ -213,6 +232,9 @@ impl Checker {
             }
             ExprKind::Call(f, args) => {
                 let from = self.w.heard.len();
+                if let (true, Some(Type::Table(row))) = (rows_written_out(node), expected.map(|t| &**t)) {
+                    self.w.rows = Some(list(row.clone()));
+                }
                 let t = self.call(node, f, args);
                 self.ran(node, from);
                 t
@@ -326,6 +348,7 @@ impl Checker {
             Some(Type::List(x)) => x.clone(),
             _ => var(),
         };
+        let gaps = items.iter().any(|i| i.kind == ExprKind::Missing);
         let types: Vec<Ty> = items
             .iter()
             .map(|item| {
@@ -336,7 +359,10 @@ impl Checker {
         // Items short of what is wanted may still be literals that fit it,
         // which whoever wants the list judges one by one.
         let fits = types.iter().all(|t| self.w.subst.assignable(t, &wanted));
-        let elem = if fits { wanted } else { var() };
+        if let (false, Some(t)) = (fits, self.judged_apart(items, &types, &wanted)) {
+            return list(t);
+        }
+        let elem = if fits { wanted } else if gaps { opt(var()) } else { var() };
         for (item, t) in items.iter().zip(types) {
             if !self.w.subst.assignable(&t, &elem) {
                 let (have, want) = (self.pretty(&t), self.pretty(&elem));
@@ -344,6 +370,20 @@ impl Checker {
             }
         }
         list(elem)
+    }
+
+    /// The type of a list whose items fit what is wanted only as literals. A
+    /// 0 takes any unit and a 2 beside it does not, so rows holding the two
+    /// share no type until the slot judges them.
+    fn judged_apart(&mut self, items: &[Expr], types: &[Ty], wanted: &Ty) -> Option<Ty> {
+        if matches!(**wanted, Type::Var(_)) {
+            return None;
+        }
+        let beside = std::mem::replace(&mut self.w.beside, true);
+        let all = items.iter().zip(types).all(|(item, t)| self.fits(item, t, wanted));
+        self.w.beside = beside;
+        let odd = types.iter().find(|t| !self.w.subst.assignable(t, wanted));
+        odd.filter(|_| all).cloned()
     }
 
     fn record_expr(&mut self, items: &[RecordItem], expected: Option<&Ty>) -> Ty {
@@ -501,7 +541,7 @@ impl Checker {
                         None => self.error(node, message),
                     };
                 };
-                self.instantiate(&t)
+                self.instantiate_value(&t)
             }
             Type::Service(s) => {
                 let Some((_, t)) = s.ops.iter().find(|(n, _)| **n == *name) else {
@@ -630,7 +670,7 @@ impl Checker {
             Type::Table(x) | Type::Col(x) => {
                 let it = self.known(index);
                 if matches!(&*it, Type::Col(b) if matches!(**b, Type::Bool | Type::Num | Type::Var(_))) {
-                    return ot.clone();
+                    return self.picked(node, &ot, obj, index);
                 }
                 let what = if matches!(*ot, Type::Table(_)) { "table index" } else { "column index" };
                 if let (ExprKind::Str(field), Type::Table(_)) = (&index.kind, &*ot) {

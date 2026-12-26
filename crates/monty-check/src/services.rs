@@ -173,6 +173,7 @@ impl Checker {
                 ordered: vec![],
                 written: vec![],
                 nums: vec![],
+                numeric: vec![],
                 meta,
                 needs: vec![],
             }))
@@ -532,11 +533,40 @@ impl Checker {
             if f.nums.contains(v) {
                 self.w.nums.insert(id, v.clone());
             }
+            if f.numeric.contains(v) {
+                self.w.numeric.insert(id);
+            }
             mapping.insert(v.clone(), Rc::new(Type::Var(id)));
         }
-        let open = Rc::new(Type::Fn(FnType { tyvars: vec![], ordered: vec![], written: vec![], nums: vec![], ..f.clone() }));
-        crate::algebra::substitute(&open, &mapping)
+        crate::algebra::substitute(&closed(f), &mapping)
     }
+
+    /// The same for a function handed on as a value. Nobody will ask again
+    /// what a `numeric` parameter got, so there it takes a number.
+    pub(crate) fn instantiate_value(&mut self, t: &Ty) -> Ty {
+        let Type::Fn(f) = &**t else { return t.clone() };
+        if f.numeric.is_empty() {
+            return self.instantiate(t);
+        }
+        let mapping = f.numeric.iter().map(|v| (v.clone(), crate::algebra::num())).collect();
+        let tyvars = f.tyvars.iter().filter(|v| !f.numeric.contains(v)).cloned().collect();
+        let plain = Rc::new(Type::Fn(FnType { tyvars, numeric: vec![], ..f.clone() }));
+        let plain = crate::algebra::substitute(&plain, &mapping);
+        self.instantiate(&plain)
+    }
+}
+
+/// A generic function without its type parameters, ready for something to
+/// stand in for each.
+fn closed(f: &FnType) -> Ty {
+    Rc::new(Type::Fn(FnType {
+        tyvars: vec![],
+        ordered: vec![],
+        written: vec![],
+        nums: vec![],
+        numeric: vec![],
+        ..f.clone()
+    }))
 }
 
 /// The host service behind a builtin that touches the outside.

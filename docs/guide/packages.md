@@ -71,7 +71,7 @@ git clone https://example.org/assays ~/.monty/monty_packages/assays
 |---|---|
 | Evidence | [`stats`](/docs/statistics), [`plot`](/packages/plot), [`linalg`](/packages/linalg), [`math`](/packages/math) |
 | Biology and images | [`bio`](/docs/genomes), [`imaging`](/docs/imaging), [`chroma`](/docs/colour) |
-| Files and databases | [`csv`](/packages/csv), [`sqlite`](/packages/sqlite) |
+| Files and databases | [`csv`](/packages/csv), [`date`](/packages/date), [`sqlite`](/packages/sqlite) |
 | The web | [`http`](/packages/http), [`web`](/packages/web) |
 | Machines | [`sys`](/packages/sys), [`robot`](/docs/robots) |
 

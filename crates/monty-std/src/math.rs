@@ -2,7 +2,7 @@
 
 pub mod special;
 
-use monty_vm::native::{NativeFn, Package};
+use monty_vm::native::{Host, NativeFn, Package};
 use monty_vm::{Error, Result, Value};
 
 pub static PACKAGE: Package = Package {
@@ -10,36 +10,45 @@ pub static PACKAGE: Package = Package {
     source: include_str!("../packages/math.mt"),
     through: &[],
     natives: &[
-        ("pow", (|_, a| binary(a, pow)) as NativeFn),
-        ("sqrt", |_, a| unary(a, sqrt)),
-        ("exp", |_, a| unary(a, exp)),
-        ("log", |_, a| unary(a, log)),
-        ("log1p", |_, a| unary(a, log1p)),
-        ("expm1", |_, a| unary(a, |x| finite(x.exp_m1(), || format!("expm1({x})")))),
-        ("sin", |_, a| unary(a, |x| circular("sin", x, f64::sin))),
-        ("cos", |_, a| unary(a, |x| circular("cos", x, f64::cos))),
-        ("asin", |_, a| unary(a, |x| arc("asin", x, f64::asin))),
-        ("acos", |_, a| unary(a, |x| arc("acos", x, f64::acos))),
-        ("atan", |_, a| unary(a, |x| Ok(x.atan()))),
-        ("atan2", |_, a| binary(a, |y, x| Ok(y.atan2(x)))),
-        ("gamma", |_, a| unary(a, gamma)),
-        ("lgamma", |_, a| unary(a, lgamma)),
-        ("digamma", |_, a| unary(a, |x| positive("digamma", x).map(|_| special::digamma(x)))),
-        ("beta", |_, a| binary(a, beta)),
-        ("erf", |_, a| unary(a, |x| Ok(libm::erf(x)))),
-        ("erfc", |_, a| unary(a, |x| Ok(libm::erfc(x)))),
-        ("erfinv", |_, a| unary(a, erfinv)),
+        ("pow", (|h, a| binary(h, a, pow)) as NativeFn),
+        ("sqrt", |h, a| unary(h, a, sqrt)),
+        ("exp", |h, a| unary(h, a, exp)),
+        ("log", |h, a| unary(h, a, log)),
+        ("log1p", |h, a| unary(h, a, log1p)),
+        ("expm1", |h, a| unary(h, a, |x| finite(x.exp_m1(), || format!("expm1({x})")))),
+        ("cbrt", |h, a| unary(h, a, |x| Ok(x.cbrt()))),
+        ("log2", |h, a| unary(h, a, |x| log(x).map(|_| x.log2()))),
+        ("log10", |h, a| unary(h, a, |x| log(x).map(|_| x.log10()))),
+        ("hypot", |h, a| binary(h, a, |x, y| Ok(x.hypot(y)))),
+        ("radians", |h, a| unary(h, a, |x| Ok(x * std::f64::consts::PI / 180.0))),
+        ("degrees", |h, a| unary(h, a, |x| Ok(x * 180.0 / std::f64::consts::PI))),
+        // Adding 0 turns -0 into 0.
+        ("ceil", |h, a| unary(h, a, |x| Ok(x.ceil() + 0.0))),
+        ("tan", |h, a| unary(h, a, |x| circular("tan", x, f64::tan))),
+        ("sin", |h, a| unary(h, a, |x| circular("sin", x, f64::sin))),
+        ("cos", |h, a| unary(h, a, |x| circular("cos", x, f64::cos))),
+        ("asin", |h, a| unary(h, a, |x| arc("asin", x, f64::asin))),
+        ("acos", |h, a| unary(h, a, |x| arc("acos", x, f64::acos))),
+        ("atan", |h, a| unary(h, a, |x| Ok(x.atan()))),
+        ("atan2", |h, a| binary(h, a, |y, x| Ok(y.atan2(x)))),
+        ("gamma", |h, a| unary(h, a, gamma)),
+        ("lgamma", |h, a| unary(h, a, lgamma)),
+        ("digamma", |h, a| unary(h, a, |x| positive("digamma", x).map(|_| special::digamma(x)))),
+        ("beta", |h, a| binary(h, a, beta)),
+        ("erf", |h, a| unary(h, a, |x| Ok(libm::erf(x)))),
+        ("erfc", |h, a| unary(h, a, |x| Ok(libm::erfc(x)))),
+        ("erfinv", |h, a| unary(h, a, erfinv)),
         ("comb", |_, a| comb(a)),
         ("factorial", |_, a| factorial(a)),
     ],
 };
 
-fn unary(args: &[Value], f: impl Fn(f64) -> Result<f64>) -> Result<Value> {
-    f(args[0].as_num()?).map(Value::Num)
+fn unary(host: &mut dyn Host, args: &[Value], f: impl Fn(f64) -> Result<f64>) -> Result<Value> {
+    host.each(&args[..1], &mut |x, _| f(x))
 }
 
-fn binary(args: &[Value], f: impl Fn(f64, f64) -> Result<f64>) -> Result<Value> {
-    f(args[0].as_num()?, args[1].as_num()?).map(Value::Num)
+fn binary(host: &mut dyn Host, args: &[Value], f: impl Fn(f64, f64) -> Result<f64>) -> Result<Value> {
+    host.each(&args[..2], &mut |x, y| f(x, y))
 }
 
 fn fail<T>(message: String) -> Result<T> {

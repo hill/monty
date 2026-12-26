@@ -75,6 +75,9 @@ pub struct FnType {
     pub written: Vec<Name>,
     /// The type parameters that stand for a list or a column of numbers.
     pub nums: Vec<Name>,
+    /// The type parameters that stand for a number, or a distribution or a
+    /// column of them.
+    pub numeric: Vec<Name>,
     pub meta: FnMeta,
     /// Services the function reaches, sorted by name.
     pub needs: Vec<Name>,

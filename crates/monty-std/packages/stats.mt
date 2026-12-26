@@ -92,13 +92,17 @@ type Predictor = {
 
 ## What a model expects of new rows, from [predict], with one entry for each.
 type Prediction = {
-  value: num[],
-  low: num[],
-  high: num[],
+  value: Column[num],
+  low: Column[num],
+  high: Column[num],
 }
 
 ## A linear model. [f] and [p] judge all of the predictors together and are
 ## missing when there are none.
+##
+## [autocorrelation] is how alike each residual is to the one in the row
+## before. Far from 0, in rows that follow each other in time or space, it
+## says the errors and intervals here are too small. Fit again with `lags`.
 type LinearModel = {
   terms: Term[],
   n: num,
@@ -106,12 +110,13 @@ type LinearModel = {
   sigma: num,
   r_squared: num,
   adjusted_r_squared: num,
+  autocorrelation: num,
   f: num?,
   p: num?,
   log_likelihood: num,
   aic: num,
-  fitted: num[],
-  residuals: num[],
+  fitted: Column[num],
+  residuals: Column[num],
   predictors: Predictor[],
   covariance: num[][],
 }
@@ -129,7 +134,7 @@ type Model = {
   log_likelihood: num,
   aic: num,
   dispersion: num?,
-  fitted: num[],
+  fitted: Column[num],
   predictors: Predictor[],
   covariance: num[][],
 }
@@ -269,6 +274,9 @@ native fn cor[X: nums, Y: nums](xs: X, ys: Y, method: str = "pearson") -> num
 
 # ---- distributions ------------------------------------------------------
 #
+# The value is a number, or a column or a distribution of them, and the answer
+# is the same kind of thing. The parameters are numbers.
+#
 # Each has a density or a probability, a cumulative chance and a quantile.
 # Ask for the upper tail by name in place of taking 1 less the lower one,
 # which has no digits left once the tail is small.
@@ -276,96 +284,96 @@ native fn cor[X: nums, Y: nums](xs: X, ys: Y, method: str = "pearson") -> num
 #     stats.normal_cdf(9, upper: true)
 
 ## The density at x of a normal distribution.
-native fn normal_pdf(x: num, mean: num = 0, sd: num = 1) -> num
+native fn normal_pdf[X: numeric](x: X, mean: num = 0, sd: num = 1) -> X
 
 ## The chance of a value up to x, or above it with `upper: true`.
-native fn normal_cdf(x: num, mean: num = 0, sd: num = 1, upper: bool = false) -> num
+native fn normal_cdf[X: numeric](x: X, mean: num = 0, sd: num = 1, upper: bool = false) -> X
 
 ## The value with a chance q of being at or below it.
-native fn normal_quantile(q: num, mean: num = 0, sd: num = 1) -> num
+native fn normal_quantile[X: numeric](q: X, mean: num = 0, sd: num = 1) -> X
 
 ## The density at x of Student's t with `df` degrees of freedom.
-native fn t_pdf(x: num, df: num) -> num
+native fn t_pdf[X: numeric](x: X, df: num) -> X
 
 ## The chance of a value up to x, or above it with `upper: true`.
-native fn t_cdf(x: num, df: num, upper: bool = false) -> num
+native fn t_cdf[X: numeric](x: X, df: num, upper: bool = false) -> X
 
 ## The value with a chance q of being at or below it.
-native fn t_quantile(q: num, df: num) -> num
+native fn t_quantile[X: numeric](q: X, df: num) -> X
 
 ## The density at x of chi-squared with `df` degrees of freedom.
-native fn chi_squared_pdf(x: num, df: num) -> num
+native fn chi_squared_pdf[X: numeric](x: X, df: num) -> X
 
 ## The chance of a value up to x, or above it with `upper: true`.
-native fn chi_squared_cdf(x: num, df: num, upper: bool = false) -> num
+native fn chi_squared_cdf[X: numeric](x: X, df: num, upper: bool = false) -> X
 
 ## The value with a chance q of being at or below it.
-native fn chi_squared_quantile(q: num, df: num) -> num
+native fn chi_squared_quantile[X: numeric](q: X, df: num) -> X
 
 ## The density at x of F with `df1` and `df2` degrees of freedom.
-native fn f_pdf(x: num, df1: num, df2: num) -> num
+native fn f_pdf[X: numeric](x: X, df1: num, df2: num) -> X
 
 ## The chance of a value up to x, or above it with `upper: true`.
-native fn f_cdf(x: num, df1: num, df2: num, upper: bool = false) -> num
+native fn f_cdf[X: numeric](x: X, df1: num, df2: num, upper: bool = false) -> X
 
 ## The value with a chance q of being at or below it.
-native fn f_quantile(q: num, df1: num, df2: num) -> num
+native fn f_quantile[X: numeric](q: X, df1: num, df2: num) -> X
 
 ## The density at x of the beta distribution.
-native fn beta_pdf(x: num, a: num, b: num) -> num
+native fn beta_pdf[X: numeric](x: X, a: num, b: num) -> X
 
 ## The chance of a value up to x, or above it with `upper: true`.
-native fn beta_cdf(x: num, a: num, b: num, upper: bool = false) -> num
+native fn beta_cdf[X: numeric](x: X, a: num, b: num, upper: bool = false) -> X
 
 ## The value with a chance q of being at or below it.
-native fn beta_quantile(q: num, a: num, b: num) -> num
+native fn beta_quantile[X: numeric](q: X, a: num, b: num) -> X
 
 ## The density at x of the gamma distribution, whose mean is `shape / rate`.
-native fn gamma_pdf(x: num, shape: num, rate: num = 1) -> num
+native fn gamma_pdf[X: numeric](x: X, shape: num, rate: num = 1) -> X
 
 ## The chance of a value up to x, or above it with `upper: true`.
-native fn gamma_cdf(x: num, shape: num, rate: num = 1, upper: bool = false) -> num
+native fn gamma_cdf[X: numeric](x: X, shape: num, rate: num = 1, upper: bool = false) -> X
 
 ## The value with a chance q of being at or below it.
-native fn gamma_quantile(q: num, shape: num, rate: num = 1) -> num
+native fn gamma_quantile[X: numeric](q: X, shape: num, rate: num = 1) -> X
 
 ## The probability at k of the successes in `n` trials.
-native fn binomial_pmf(k: num, n: num, chance: num) -> num
+native fn binomial_pmf[X: numeric](k: X, n: num, chance: num) -> X
 
 ## The chance of a value up to k, or above it with `upper: true`.
-native fn binomial_cdf(k: num, n: num, chance: num, upper: bool = false) -> num
+native fn binomial_cdf[X: numeric](k: X, n: num, chance: num, upper: bool = false) -> X
 
 ## The smallest count with a chance q of being at or below it.
-native fn binomial_quantile(q: num, n: num, chance: num) -> num
+native fn binomial_quantile[X: numeric](q: X, n: num, chance: num) -> X
 
 ## The probability at k of a Poisson count.
-native fn poisson_pmf(k: num, mean: num) -> num
+native fn poisson_pmf[X: numeric](k: X, mean: num) -> X
 
 ## The chance of a value up to k, or above it with `upper: true`.
-native fn poisson_cdf(k: num, mean: num, upper: bool = false) -> num
+native fn poisson_cdf[X: numeric](k: X, mean: num, upper: bool = false) -> X
 
 ## The smallest count with a chance q of being at or below it.
-native fn poisson_quantile(q: num, mean: num) -> num
+native fn poisson_quantile[X: numeric](q: X, mean: num) -> X
 
 ## The probability at k of the failures before `size` successes. For a count with a given mean,
 ## `chance` is `size / (size + mean)`.
-native fn negative_binomial_pmf(k: num, size: num, chance: num) -> num
+native fn negative_binomial_pmf[X: numeric](k: X, size: num, chance: num) -> X
 
 ## The chance of a value up to k, or above it with `upper: true`.
-native fn negative_binomial_cdf(k: num, size: num, chance: num, upper: bool = false) -> num
+native fn negative_binomial_cdf[X: numeric](k: X, size: num, chance: num, upper: bool = false) -> X
 
 ## The smallest count with a chance q of being at or below it.
-native fn negative_binomial_quantile(q: num, size: num, chance: num) -> num
+native fn negative_binomial_quantile[X: numeric](q: X, size: num, chance: num) -> X
 
 ## The probability at k of the successes among `draws` taken from `population` without
 ## replacement.
-native fn hypergeometric_pmf(k: num, population: num, successes: num, draws: num) -> num
+native fn hypergeometric_pmf[X: numeric](k: X, population: num, successes: num, draws: num) -> X
 
 ## The chance of a value up to k, or above it with `upper: true`.
-native fn hypergeometric_cdf(k: num, population: num, successes: num, draws: num, upper: bool = false) -> num
+native fn hypergeometric_cdf[X: numeric](k: X, population: num, successes: num, draws: num, upper: bool = false) -> X
 
 ## The smallest count with a chance q of being at or below it.
-native fn hypergeometric_quantile(q: num, population: num, successes: num, draws: num) -> num
+native fn hypergeometric_quantile[X: numeric](q: X, population: num, successes: num, draws: num) -> X
 
 # ---- tests --------------------------------------------------------------
 #
@@ -462,7 +470,18 @@ native fn benjamini_hochberg[P: nums](ps: P) -> P
 #     stats.ols("yield", plots, using: ["dose", "strain"])
 
 ## A linear model by least squares.
-native fn ols[Y, X](outcome: Y, predictors: X, using: str[] = [], intercept: bool = true, level: num = 0.95) -> LinearModel
+##
+## The usual errors hold when no row says anything about the next. Weekly
+## readings of one thing do. `lags: 52` lets the errors of rows up to 52 apart
+## be related, by Newey and West's method, which also allows for a spread that
+## varies. The coefficients stay the same. Rows must be in order and evenly
+## spaced, and the lags should reach as far as [autocorrelation] of the
+## residuals does without passing a tenth or so of the rows.
+native fn ols[Y, X](outcome: Y, predictors: X, using: str[] = [], intercept: bool = true, lags: num = 0, level: num = 0.95) -> LinearModel
+
+## How alike a series is to itself [lag] steps later, from -1 to 1. Chance
+## alone keeps it within about `2 / math.sqrt(len(xs))` of 0.
+native fn autocorrelation[X: nums](xs: X, lag: num = 1) -> num
 
 ## The log odds of an outcome that is true or false. A predictor that
 ## separates the outcomes completely has no finite coefficient and stops the
@@ -681,6 +700,25 @@ test "a prediction at the data is the fit" {
   let one = predict(model, {dose: [7], strain: ["wt"]}, single: true)
   let mean = predict(model, {dose: [7], strain: ["wt"]})
   assert one.low[0] < mean.low[0]
+}
+
+test "rows that follow each other need lags" {
+  let days = range(200)
+  let wander = days.map(fn(d) => math.sin(d / 9))
+  let y = Column(days) * 0.01 + Column(wander)
+  let naive = ols(y, {day: days})
+  let careful = ols(y, {day: days}, lags: 20)
+  assert naive.autocorrelation > 0.9
+  assert term(naive.terms, "day").estimate == term(careful.terms, "day").estimate
+  assert term(careful.terms, "day").se > term(naive.terms, "day").se * 2
+  assert autocorrelation(naive.residuals) near naive.autocorrelation
+  assert autocorrelation([1, 2, 3, 4], 0) == 1
+}
+
+test "a distribution function takes a column" {
+  let z = Column([-1, 0, 1])
+  assert normal_cdf(z).list() == z.list().map(fn(x) => normal_cdf(x))
+  assert normal_quantile(normal_cdf(z))[2] near 1
 }
 
 test "a new level has no prediction" {

@@ -95,6 +95,7 @@ impl TypeEnv {
                 ordered: vec![],
                 written: vec![],
                 nums: vec![],
+                numeric: vec![],
                 meta: FnMeta::default(),
                 needs: vec![],
             }),

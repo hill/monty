@@ -1,7 +1,8 @@
 //! The boundary a package written in Rust sits behind.
 
-use crate::value::{Dist, DistSamples};
-use crate::{Result, Value};
+use crate::value::{Col, Dist, DistSamples};
+use crate::{Error, Result, Value};
+use std::rc::Rc;
 
 /// What a native function may ask of the machine that called it.
 pub trait Host {
@@ -40,6 +41,25 @@ pub trait Host {
             drawn => drawn.clone(),
         }
     }
+    /// A function of one number, or of two, over whatever holds them. This is
+    /// the native half of a parameter bounded `numeric`.
+    fn each(&mut self, args: &[Value], f: &mut dyn FnMut(f64, f64) -> Result<f64>) -> Result<Value> {
+        columns_or_numbers(args, f)
+    }
+}
+
+/// [`Host::each`] where nothing is a distribution.
+pub fn columns_or_numbers(args: &[Value], f: &mut dyn FnMut(f64, f64) -> Result<f64>) -> Result<Value> {
+    let lengths: Vec<usize> = args.iter().filter_map(|a| if let Value::Col(c) = a { Some(c.len()) } else { None }).collect();
+    let second = args.get(1).unwrap_or(&Value::Num(0.0));
+    let Some(n) = lengths.first() else { return f(args[0].as_num()?, second.as_num()?).map(Value::Num) };
+    if let Some(m) = lengths.iter().find(|m| *m != n) {
+        return Err(Error::new(format!("the columns differ in length, {n} and {m}"), 0));
+    }
+    let side = |v: &Value| if let Value::Col(_) = v { v.to_nums() } else { Ok(vec![v.as_num()?; *n]) };
+    let (xs, ys) = (side(&args[0])?, side(second)?);
+    let out = xs.iter().zip(&ys).map(|(x, y)| f(*x, *y)).collect::<Result<Vec<_>>>()?;
+    Ok(Value::Col(Rc::new(Col::Num(Rc::new(out)))))
 }
 
 /// Arguments arrive in declaration order with defaults filled in, already

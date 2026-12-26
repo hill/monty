@@ -1813,4 +1813,14 @@ impl Host for Machine {
     fn draw(&mut self, d: &Dist) -> DistSamples {
         self.drawn(d)
     }
+
+    fn each(&mut self, args: &[Value], f: &mut dyn FnMut(f64, f64) -> Result<f64>) -> Result<Value> {
+        if !args.iter().any(|a| matches!(a, Value::Dist(_))) {
+            return crate::native::columns_or_numbers(args, f);
+        }
+        let two = args.len() > 1;
+        self.lift_with(&args[0], args.get(1), &mut |x, y| {
+            f(x.as_num()?, if two { y.as_num()? } else { 0.0 }).map(Value::Num)
+        })
+    }
 }
