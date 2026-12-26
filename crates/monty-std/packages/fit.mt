@@ -72,7 +72,7 @@ native fn _likelihood[P, Y, L, H](model: fn(P) -> Dist[Y][], seen: Y[], start: P
 ## The intervals come from profile likelihoods, so they need not be symmetric.
 fn curve[P, X, Y, L, H](model: fn(P, X) -> num[Y], x: X[], y: num[Y][], start: P, sd: num[Y][]? = missing, low: L? = missing, high: H? = missing, level: num = 0.95, tries: num = 5, most: num = 1000) -> Fit[P] {
   if len(x) != len(y) {
-    fail("there are {len(x)} values of x and {len(y)} of y")
+    fail("there are ${len(x)} values of x and ${len(y)} of y")
   }
   return _series(fn(p: P) => x.map(fn(at) => model(p, at)), y, start, sd, low, high, level, tries, most)
 }
@@ -107,7 +107,7 @@ fn estimate[P](f: Fit[P], name: str) -> Estimate {
     }
   }
   let names = f.estimates.map(fn(e) => e.name).join(", ")
-  fail("the fit has no parameter '{name}', only {names}")
+  fail("the fit has no parameter '${name}', only ${names}")
 }
 
 ## How much worse the fit gets as one parameter is moved and the others make
@@ -129,7 +129,7 @@ fn profile[P](f: Fit[P], name: str, points: num = 41) -> Profile => _profile(f, 
 fn aicc[P](f: Fit[P]) -> num {
   let k = f.fitted
   if f.count - k - 1 <= 0 {
-    fail("{f.count} observations are too few to compare a model that fits {k} numbers")
+    fail("${f.count} observations are too few to compare a model that fits ${k} numbers")
   }
   return 2 * k - 2 * f.log_likelihood + 2 * k * (k + 1) / (f.count - k - 1)
 }

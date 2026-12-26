@@ -89,9 +89,6 @@ native fn gradient[P](f: fn(P) -> num, at: P) -> Map[str, num]
 ## dip, so a function with several needs narrower ends.
 native fn lowest[X, Y](f: fn(num[X]) -> num[Y], low: num[X], high: num[X]) -> num[X]
 
-## An end for an integral that has none. Give it a unit with `as`.
-let infinity = 1e308 * 10
-
 native fn _integral[X, Y](f: fn(num[X]) -> num[Y], low: num[X], high: num[X], rtol: num, atol: num) -> (num[X*Y], num[X*Y])
 
 ## The area under a function between two ends, by adaptive Gauss and Kronrod
@@ -292,7 +289,7 @@ test "the least of a quartic" {
 }
 
 test "areas with an infinite end or a singular one" {
-  assert integral(fn(x: num) => math.exp(-x * x), -infinity, infinity) near 1.7724538509055159 within 1e-12
+  assert integral(fn(x: num) => math.exp(-x * x), -math.inf, math.inf) near 1.7724538509055159 within 1e-12
   assert integral(fn(x: num) => math.log(x) / math.sqrt(x), 0, 1, rtol: 1e-9) near -4 within 1e-7
   assert integral(fn(x: num) => x, 2, 0) near -2
 }

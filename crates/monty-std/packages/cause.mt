@@ -123,7 +123,7 @@ type EValue = {
 
 fn _e(ratio: num) -> num {
   if not ratio > 0 {
-    fail("a risk ratio is above 0, not {ratio}")
+    fail("a risk ratio is above 0, not ${ratio}")
   }
   let r = if ratio < 1 { 1 / ratio } else { ratio }
   return r + (r * (r - 1)) ** 0.5
@@ -135,7 +135,7 @@ fn e_value(ratio: num, low: num? = missing, high: num? = missing) -> EValue {
     return {estimate: _e(ratio), limit: missing}
   }
   if low > ratio or high < ratio {
-    fail("the interval from {low} to {high} does not hold {ratio}")
+    fail("the interval from ${low} to ${high} does not hold ${ratio}")
   }
   let limit = if low <= 1 and high >= 1 { 1 } else if ratio > 1 { _e(low) } else { _e(high) }
   return {estimate: _e(ratio), limit: limit}

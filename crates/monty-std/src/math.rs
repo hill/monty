@@ -23,6 +23,12 @@ pub static PACKAGE: Package = Package {
         ("acos", |h, a| unary(h, a, &ACOS, |x| arc("acos", x, f64::acos))),
         ("atan", |h, a| unary(h, a, &ATAN, |x| Ok(x.atan()))),
         ("atan2", |h, a| binary(h, a, &ATAN2, |y, x| Ok(y.atan2(x)))),
+        ("sinh", |h, a| unary(h, a, &SINH, |x| finite(x.sinh(), || format!("sinh({x})")))),
+        ("cosh", |h, a| unary(h, a, &COSH, |x| finite(x.cosh(), || format!("cosh({x})")))),
+        ("tanh", |h, a| unary(h, a, &TANH, |x| Ok(x.tanh()))),
+        ("asinh", |h, a| unary(h, a, &ASINH, |x| Ok(libm::asinh(x)))),
+        ("acosh", |h, a| unary(h, a, &ACOSH, acosh)),
+        ("atanh", |h, a| unary(h, a, &ATANH, atanh)),
         ("gamma", |h, a| unary(h, a, &GAMMA, gamma)),
         ("lgamma", |h, a| unary(h, a, &LGAMMA, lgamma)),
         ("digamma", |h, a| unary(h, a, &DIGAMMA, |x| positive("digamma", x).map(|_| special::digamma(x)))),
@@ -62,6 +68,12 @@ static COS: Func1 = of("cos", f64::cos, |x, _| -x.sin());
 static ASIN: Func1 = of("asin", f64::asin, |x, _| 1.0 / (1.0 - x * x).sqrt());
 static ACOS: Func1 = of("acos", f64::acos, |x, _| -1.0 / (1.0 - x * x).sqrt());
 static ATAN: Func1 = of("atan", f64::atan, |x, _| 1.0 / (1.0 + x * x));
+static SINH: Func1 = of("sinh", f64::sinh, |x, _| x.cosh());
+static COSH: Func1 = of("cosh", f64::cosh, |x, _| x.sinh());
+static TANH: Func1 = of("tanh", f64::tanh, |_, v| 1.0 - v * v);
+static ASINH: Func1 = of("asinh", libm::asinh, |x, _| 1.0 / x.hypot(1.0));
+static ACOSH: Func1 = of("acosh", libm::acosh, |x, _| 1.0 / ((x - 1.0) * (x + 1.0)).sqrt());
+static ATANH: Func1 = of("atanh", f64::atanh, |x, _| 1.0 / ((1.0 - x) * (1.0 + x)));
 static GAMMA: Func1 = of("gamma", libm::tgamma, |x, v| v * slope_of_lgamma(x));
 static LGAMMA: Func1 = of("lgamma", special::lgamma, |x, _| slope_of_lgamma(x));
 static DIGAMMA: Func1 =
@@ -136,6 +148,14 @@ fn circular(name: &str, x: f64, f: fn(f64) -> f64) -> Result<f64> {
 
 fn arc(name: &str, x: f64, f: fn(f64) -> f64) -> Result<f64> {
     if (-1.0..=1.0).contains(&x) { Ok(f(x)) } else { fail(format!("{name}({x}) wants a value from -1 to 1")) }
+}
+
+fn acosh(x: f64) -> Result<f64> {
+    if x >= 1.0 { Ok(libm::acosh(x)) } else { fail(format!("acosh({x}) wants a value of 1 or more")) }
+}
+
+fn atanh(x: f64) -> Result<f64> {
+    if x.abs() < 1.0 { Ok(x.atanh()) } else { fail(format!("atanh({x}) wants a value between -1 and 1")) }
 }
 
 fn is_pole(x: f64) -> bool {

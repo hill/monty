@@ -82,3 +82,26 @@ let f = infer.posterior(d, fn(p: P) => y.map(fn(v) => gauss(p.mu, p.s)), y, chai
         assert_eq!(run(source), first);
     }
 }
+
+#[test]
+fn the_functions_of_math_have_the_slopes_they_should() {
+    // The other way prints, which leaves only differences between calls.
+    for (name, at) in [
+        ("sinh", 0.7), ("cosh", 0.7), ("tanh", 0.7), ("asinh", 0.7), ("acosh", 1.7), ("atanh", 0.7), ("erfinv", 0.4),
+        ("lgamma", 2.5), ("asin", 0.4), ("atan", 0.4), ("log1p", 0.4), ("tan", 0.4), ("cbrt", 0.4), ("hypot", 0.4),
+    ] {
+        let call = if name == "hypot" { "math.hypot(p.x, 2 * p.x)".into() } else { format!("math.{name}(p.x)") };
+        let source = format!(
+            "use \"solve\"\nuse \"math\"\nlet n = [0]
+let exact = solve.gradient(fn(p: {{x: num}}) => {call}, {{x: {at}}})[\"x\"]
+let rough = solve.gradient(fn(p: {{x: num}}) -> num {{\n n[0] = n[0] + 1\n return {call}\n}}, {{x: {at}}})[\"x\"]
+exact near rough within 1e-6 and exact != 0 and n[0] > 1"
+        );
+        assert_eq!(run(&source), "true", "{name}");
+    }
+}
+
+#[test]
+fn averages_and_totals_are_recorded() {
+    assert_eq!(slopes("return mean([p.x, p.y, 1]) * 3 + [p.x, p.y].mean() + sum([p.y, 2])"), "(1.5, 2.5, 0, false)");
+}
