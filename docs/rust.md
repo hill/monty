@@ -338,6 +338,9 @@ channel. Request threads share only the `Book`, which holds text and drawings.
 `Machine::show(&value)` makes the bridge. It returns a `Shown` with the value's
 text and an optional `Rich`, and neither refers to the machine.
 
+An object that a package keeps in one of its records can shape how the whole
+record is shown, through `Object::rich_holder`. A fit and a posterior do this.
+
 A new kind of value is shown by adding a `Rich` in
 `crates/monty-vm/src/rich.rs`, then a branch in `bundle.rs`, `html.rs` and
 `editors/vscode/renderer.js`.
@@ -520,6 +523,56 @@ in `stats` returns its effect size and interval beside it.
 `{low, high}`, read a `Dist[num]`. A known number fits where one is wanted and
 has no spread, and `gauss(1, 0)` is the number 1.
 
+A record of guesses is one guess. `let p: Dist[P] = {a: gauss(0, 1), b: 1 to 2}`
+makes a `Dist[P]`, `p.a` is the guess that went in, and the parts stay paired.
+`Sampler::Joint` holds it. Whether a `Dist[T]?` is `missing` is a plain bool.
+
+## Mechanisms
+
+`solve`, `fit` and `infer` call a program's function thousands of times and want
+its slopes as well as its values. They get both by recording it.
+
+`Host::trace` runs the function once on `Value::Sym`, a number that writes down
+what is done to it. The result is a `Tape` of steps, in
+`crates/monty-vm/src/trace.rs`. `crates/monty-std/src/kernel.rs` runs a tape over
+plain numbers, over dual numbers for slopes forwards, and backwards for the
+gradient of one number. A tape holds no program values, so threads can share it.
+
+1. A comparison in the function is a guard on the tape. Numbers that go the
+   other way miss, and the function is recorded again for that way. A function
+   that keeps finding new ways is called plainly from then on.
+2. Anything a tape cannot repeat ends the recording. That is a print, a random
+   draw, a slider, an operation, or a write to something from outside. The
+   function is then called each time, and its slopes are central differences.
+3. An error while recording is not reported. The plain call that follows gives it
+   on its own line.
+4. `solve.ode`, `solve.root` and `solve.integral` inside a function being recorded
+   become one block on its tape, with a tape of their own.
+5. A native works on recorded numbers through `Host::each`, which also takes a
+   column, a distribution or a plain number. `Host::each_by` names the rule for
+   the slope. A native without a rule is not recorded.
+
+The families in `crates/monty-std/src/families.rs` each give a draw, a log density
+and the slopes of that density. `gauss`, `uniform` and `a to b` have theirs in the
+same place. A prior or a likelihood needs a value whose family is known, which
+arithmetic on a `Dist` loses.
+
+- `fit` starts from several places and keeps the best end. Its intervals come from
+  profile likelihoods. A parameter whose profile never rises is not pinned down,
+  and then `params` is missing.
+- `infer` runs the no-U-turn sampler with Stan's warm-up, one thread for each
+  chain. A chain that meets a way no tape covers asks the main thread to record
+  it. Each chain has a generator of its own, seeded from `Host::random`, so the
+  answer does not depend on the threads. `params` is missing when R-hat is above
+  1.05, when a chain's draws are worth fewer than 25 each, or when more than 1% of
+  the draws diverged.
+- `cause` uses the adjustment criterion, which finds every valid set. Standard
+  errors come from the influence of each row.
+
+No native type may be generic, so a generic result is a record with the native
+object in a field that starts with `_`. Nothing in the checker ties the units of a
+state to those of its rates, so `solve.ode` compares only their names.
+
 ## Numbers
 
 A number is an `f64`. Whole numbers are exact to 2^53, which covers any genomic
@@ -570,5 +623,6 @@ the root it is given, apart from installed packages.
   error with a line, never a panic.
 - Comments say why the code has its shape. They never mention the Python
   version, a change, or a plan.
-- Every algorithm in `stats`, `bio` and `imaging` is tested against a value from a
-  published table or a reference implementation, named in the test.
+- Every algorithm in `stats`, `bio`, `imaging`, `solve`, `fit`, `infer` and `cause`
+  is tested against a value from a published table or a reference implementation,
+  named in the test.

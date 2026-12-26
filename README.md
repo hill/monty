@@ -512,6 +512,10 @@ are ordinary monty packages, and `monty doc stats` prints what one offers.
 | `stats` | Summaries, distributions, tests, regression, survival, resampling, clustering |
 | `bio` | Sequences, the files that hold them, alignment, intervals and variants |
 | `imaging` | Micrographs and gels as numbers, with objects counted and measured in real units |
+| `solve` | Differential equations, roots, minima, areas, splines and spectra |
+| `fit` | A mechanism fitted to data, with intervals, or the reason it cannot be |
+| `infer` | Posteriors of any Monty function, with checks that the chains mixed and models compared |
+| `cause` | What a graph of causes lets the data say, and the effect it allows |
 | `linalg` | Matrices, and what they factor into |
 | `math` | Powers, roots, logs and trigonometry |
 | `plot` | Charts, as SVG or as text in a terminal |
