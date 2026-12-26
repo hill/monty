@@ -364,8 +364,10 @@ impl Checker {
     // ── package functions as methods ───────────────────────────────────
 
     /// The function `x.name(...)` calls when a package, or this file, declares
-    /// both the type of `x` and a function of that name taking one first.
-    fn package_method(&mut self, node: &Expr, raw: &Ty, name: &str) -> Option<(Callee, Ty)> {
+    /// both the type of `x` and a function of that name taking one first. A
+    /// module has one function of each name, so where another type has `text`
+    /// a native type `Rna` has `rna_text`, and `x.text()` finds that.
+    pub(crate) fn package_method(&mut self, node: &Expr, raw: &Ty, name: &str) -> Option<(Callee, Ty)> {
         if name.starts_with('_') || !declarable(raw) {
             return None;
         }
@@ -374,7 +376,8 @@ impl Checker {
         if let Type::Opaque(id) = &**raw {
             modules.extend(id.rsplit_once("::").and_then(|(key, _)| self.loader.module(key)));
         }
-        for m in modules {
+        let own = own_name(raw, name);
+        for (m, name) in modules.iter().flat_map(|m| [Some(name), own.as_deref()].into_iter().flatten().map(move |n| (m, n))) {
             let Some((_, b)) = m.values.iter().find(|(n, _)| **n == *name) else { continue };
             let types: Vec<&Ty> = m.types.iter().map(|(_, _, t)| t).collect();
             let Some(t) = self.takes(&b.ty, raw, &types) else { continue };
@@ -383,12 +386,16 @@ impl Checker {
             self.may_run(b);
             return Some((Callee::Function { module: m.key.clone(), name: name.into() }, t));
         }
-        let b = self.scopes[0].get(name).cloned()?;
         let types: Vec<Ty> = self.types.defs.iter().filter(|d| !d.name.contains('.')).map(|d| d.ty.clone()).collect();
-        let t = self.takes(&b.ty, raw, &types.iter().collect::<Vec<_>>())?;
-        self.mention(name, &b.needs, b.def, node.into());
-        self.may_run(&b);
-        Some((Callee::Function { module: "".into(), name: name.into() }, t))
+        let types: Vec<&Ty> = types.iter().collect();
+        for name in [Some(name), own.as_deref()].into_iter().flatten() {
+            let Some(b) = self.scopes[0].get(name).cloned() else { continue };
+            let Some(t) = self.takes(&b.ty, raw, &types) else { continue };
+            self.mention(name, &b.needs, b.def, node.into());
+            self.may_run(&b);
+            return Some((Callee::Function { module: "".into(), name: name.into() }, t));
+        }
+        None
     }
 
     /// The function's type for this call, when its first parameter is one of
@@ -642,6 +649,21 @@ impl Checker {
         self.expect(arg, &t, &text(), "ask");
         text()
     }
+}
+
+/// What a function for this native type alone is called, `rna_text` for an
+/// `Rna` and `text`, and `count_table_text` for a `CountTable`.
+pub fn own_name(t: &Ty, name: &str) -> Option<String> {
+    let Type::Opaque(id) = &**t else { return None };
+    let title = id.rsplit("::").next()?;
+    let mut out = String::new();
+    for c in title.split('[').next()?.chars() {
+        if c.is_uppercase() && !out.is_empty() && !out.ends_with('_') {
+            out.push('_');
+        }
+        out.extend(c.to_lowercase());
+    }
+    Some(format!("{out}_{name}"))
 }
 
 /// Whether a type is one a package can declare and hand out. Core types are

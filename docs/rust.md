@@ -63,6 +63,11 @@ has a type declared by a package, `x.f(a)` means `pkg.f(x, a)`. So
 `db.query(sql)` and `seq.translate()` read as they should with no method syntax
 to learn. A core type's own methods win.
 
+A package has one function of each name, so two native types cannot both have
+`text`. The second is written with its type's name in front, `rna_text(seq: Rna)`,
+and `x.text()` finds it when no `text` takes an `Rna`. There is no overloading to
+resolve, a function still has one signature, and `bio.rna_text(x)` still works.
+
 ## Programs
 
 A file runs from top to bottom. If it declares `fn main()`, `monty run` calls

@@ -22,6 +22,7 @@ pub mod signatures;
 pub mod types;
 mod writes;
 
+pub use calls::own_name;
 pub use checker::{Binding, Checker};
 pub use loader::{LoadError, Loader, Module, Target};
 pub use types::{Name, Ty, Type};

@@ -59,6 +59,17 @@ fn a_package_function_is_a_method_of_the_types_it_declares() {
 }
 
 #[test]
+fn a_native_type_has_the_functions_that_start_with_its_name() {
+    let pairs = "native type Dna\nnative type RnaSeq\nnative fn dna() -> Dna\nnative fn rna() -> RnaSeq\n\
+        native fn text(x: Dna) -> str\nnative fn rna_seq_text(x: RnaSeq) -> num\nnative fn rna_seq_only(x: RnaSeq) -> num\n";
+    let dir = folder("partners", &[("seqs.mt", pairs)]);
+    let with = |line: &str| errors_in(&dir, &format!("use \"./seqs\"\n{line}"));
+    assert_eq!(with("let a: str = seqs.dna().text()\nlet b: num = seqs.rna().text() + seqs.rna().rna_seq_text()"), Vec::<String>::new());
+    assert_eq!(with("seqs.dna().only()"), ["Dna has no method 'only'"]);
+    assert_eq!(with("let a: str = seqs.rna().text()").len(), 1);
+}
+
+#[test]
 fn a_file_has_methods_on_its_own_types() {
     let base = "type Db = {path: str}\nfn query(db: Db, sql: str) -> str[] { return [sql] }\nlet db: Db = {path: \"x\"}\n";
     let (out, _) = check(&format!("{base}db.query(\"a\")"));

@@ -677,7 +677,12 @@ impl Checker {
             }
             _ => {
                 let shown = self.pretty(&ot);
-                self.error(node, format!("cannot slice {shown}"))
+                let message = format!("cannot slice {shown}");
+                if self.package_method(node, &ot, "slice").is_none() {
+                    return self.error(node, message);
+                }
+                let of = if let ExprKind::Name(n) = &obj.kind { n } else { "x" };
+                self.error_try(node, message, format!("{of}.slice(start, end)"))
             }
         }
     }
