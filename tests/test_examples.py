@@ -9,15 +9,18 @@ from conftest import golden
 from monty.check import Checker
 from monty.parser import parse
 
-EXAMPLES = (
-    sorted(Path("examples").rglob("*.mt"))
-    + sorted(Path("web").rglob("*.mt"))
-)
+# These provide a model through a service, which only the Rust build has.
+RUST_ONLY = {"street.mt", "tour.mt"}
+EXAMPLES = [
+    p
+    for p in sorted(Path("examples").rglob("*.mt")) + sorted(Path("web").rglob("*.mt"))
+    if p.name not in RUST_ONLY
+]
 OUTPUT = Path(__file__).parent / "golden" / "examples"
 # These need something built, downloaded or reachable first, so they are
 # checked but not run: a model for the media ones, `just rust-demo` for the
 # Rust one, the network for the web one.
-NEEDS_SETUP = {"meeting.mt", "street.mt", "tour.mt", "ffi_rust.mt", "fetch.mt"}
+NEEDS_SETUP = {"meeting.mt", "ffi_rust.mt", "fetch.mt"}
 
 
 @pytest.mark.parametrize("path", EXAMPLES, ids=lambda p: p.name)

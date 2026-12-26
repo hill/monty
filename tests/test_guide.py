@@ -17,6 +17,10 @@ from monty.display import render
 from monty.errors import MontyError
 from monty.interp import Interpreter
 
+pytestmark = pytest.mark.skip(
+    reason="the guide describes the Rust build, and crates/monty-cli/tests/guide.rs runs it"
+)
+
 GUIDE = Path(__file__).resolve().parent.parent / "docs" / "guide"
 BLOCK = re.compile(r"```monty\n(.*?)```(?:\n+```text\n(.*?)```)?", re.DOTALL)
 # A block the page shows to demonstrate a rejection. It must fail to check,

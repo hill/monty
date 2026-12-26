@@ -13,6 +13,7 @@ from dataclasses import fields, is_dataclass
 from pathlib import Path
 
 import pytest
+from test_examples import RUST_ONLY
 
 from monty.format import format_source
 from monty.parser import parse
@@ -21,7 +22,7 @@ ROOT = Path(__file__).parent.parent
 CASES = (
     sorted((ROOT / "tests" / "golden").glob("*.mt"))
     + sorted((ROOT / "tests" / "golden" / "lib").glob("*.mt"))
-    + sorted((ROOT / "examples").rglob("*.mt"))
+    + sorted(p for p in (ROOT / "examples").rglob("*.mt") if p.name not in RUST_ONLY)
     + sorted((ROOT / "web").rglob("*.mt"))
 )
 

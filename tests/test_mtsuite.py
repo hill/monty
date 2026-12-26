@@ -18,7 +18,7 @@ from monty.mttest import run_tests as _run_tests
 DECLARES_A_TEST = re.compile(r'^[ \t]*test "', re.MULTILINE)
 # Services, derives and `**` exist only in the Rust build, which tests these
 # files itself.
-RUST_ONLY = [Path("crates"), Path("demos"), Path("tests/operators.mt")]
+RUST_ONLY = [Path("crates"), Path("demos"), Path("www"), Path("tests/operators.mt")]
 FILES = [
     p
     for p in _project_files()
