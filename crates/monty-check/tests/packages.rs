@@ -70,6 +70,19 @@ fn a_native_type_has_the_functions_that_start_with_its_name() {
 }
 
 #[test]
+fn a_function_of_one_instance_of_a_generic_type_is_a_method_of_it() {
+    let picture = "type Picture[U] = {pixel: num[U]}\nfn scaled[U](p: Picture[num], pixel: num[U]) -> Picture[U] => {pixel: pixel}\n\
+        fn blur[U](p: Picture[U], by: num[U]) -> Picture[U] => p\nlet raw: Picture[num] = {pixel: 1}\n\
+        let fine = raw.scaled(0.5 as num[um])\n";
+    assert_eq!(errors(&format!("{picture}fine.blur(2 as num[um])\nraw.blur(2)")), Vec::<String>::new());
+    assert_eq!(errors(&format!("{picture}fine.blur(2)")), ["argument wants num[um], got num"]);
+    assert_eq!(errors(&format!("{picture}fine.scaled(1)")), ["Picture[num[um]] has no method 'scaled'"]);
+    assert_eq!(errors(&format!("{picture}let p: Picture[num] = fine")), [
+        "let p wants Picture[num], got Picture[num[um]]"
+    ]);
+}
+
+#[test]
 fn a_file_has_methods_on_its_own_types() {
     let base = "type Db = {path: str}\nfn query(db: Db, sql: str) -> str[] { return [sql] }\nlet db: Db = {path: \"x\"}\n";
     let (out, _) = check(&format!("{base}db.query(\"a\")"));

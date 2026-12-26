@@ -81,18 +81,36 @@ fn range(header: Option<&str>, size: u64) -> Result<Option<(u64, u64)>, ()> {
 }
 
 pub fn send(to: &mut impl Write, request: &Request, path: &Path, status: u16, mut headers: Pairs, keep: bool) -> io::Result<()> {
-    let mut file = File::open(path)?;
+    let file = File::open(path)?;
     let meta = file.metadata()?;
     let size = meta.len();
     let stamp = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
     let etag = format!("W/\"{size:x}-{stamp:x}\"");
+    if !headers.iter().any(|(n, _)| n.eq_ignore_ascii_case("content-type")) {
+        headers.push(("content-type".into(), mime(path).to_string()));
+    }
+    part(to, request, file, size, &etag, status, headers, keep)
+}
+
+/// Sends the part of `from` that a request asks for, which is all of it when
+/// it does not say.
+#[allow(clippy::too_many_arguments)]
+pub fn part(
+    to: &mut impl Write,
+    request: &Request,
+    mut from: impl Read + Seek,
+    size: u64,
+    etag: &str,
+    status: u16,
+    mut headers: Pairs,
+    keep: bool,
+) -> io::Result<()> {
     let mut add = |name: &str, value: String| {
         if !headers.iter().any(|(n, _)| n.eq_ignore_ascii_case(name)) {
             headers.push((name.to_string(), value));
         }
     };
-    add("content-type", mime(path).to_string());
-    add("etag", etag.clone());
+    add("etag", etag.to_string());
     add("accept-ranges", "bytes".into());
     add("cache-control", "no-cache".into());
     if request.header("if-none-match").is_some_and(|v| v.split(',').any(|t| t.trim() == etag)) {
@@ -111,8 +129,8 @@ pub fn send(to: &mut impl Write, request: &Request, path: &Path, status: u16, mu
     };
     write_head(to, status, &headers, Length::Known(count), keep)?;
     if request.method != "HEAD" {
-        file.seek(SeekFrom::Start(start))?;
-        let sent = io::copy(&mut file.take(count), to)?;
+        from.seek(SeekFrom::Start(start))?;
+        let sent = io::copy(&mut from.take(count), to)?;
         if sent < count {
             // The file shrank, and the length is already promised.
             return Err(io::ErrorKind::UnexpectedEof.into());

@@ -1,13 +1,15 @@
 //! `monty lint`
 
 use crate::facts;
+use crate::notebook::analysis::analyse;
+use crate::notebook::document::Document;
 use crate::out::{complain, say};
 use crate::project;
-use monty_syntax::ast::*;
-use monty_syntax::cells::{cells, CellKind};
+use monty_check::Loader;
+use monty_syntax::cells::CellKind;
 use serde_json::json;
-use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
+use std::rc::Rc;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Severity {
@@ -75,112 +77,30 @@ fn lint(path: &Path) -> Vec<Finding> {
         Ok(tree) => tree,
         Err(e) => return vec![Finding::of_line(e)],
     };
-    let mut found = of_cells(&source);
+    let mut found = of_cells(&source, Some(path), &facts::loader());
     found.extend(facts::findings(path, &tree));
     found
 }
 
-pub fn of_cells(source: &str) -> Vec<Finding> {
-    notebook_errors(source).into_iter().map(Finding::of_file).collect()
-}
-
-/// What a notebook cannot do that a program can. Its cells have no order, so
-/// a name belongs to one of them and only that one may change it.
-fn notebook_errors(source: &str) -> Vec<String> {
-    let mut errors = Vec::new();
-    let mut names = BTreeSet::new();
-    let mut owners: HashMap<String, usize> = HashMap::new();
-    for (index, cell) in cells(source).into_iter().enumerate() {
-        if let Some(name) = cell.name {
-            if names.contains(&name) {
-                errors.push(format!("duplicate cell name '{name}'"));
-            }
-            names.insert(name);
-        }
-        if cell.kind == CellKind::Markdown {
-            continue;
-        }
-        // The file as a whole has parsed, but a marker can still split a
-        // statement in two.
-        let tree = match monty_syntax::parse(&source[cell.start..cell.end]) {
-            Ok(tree) => tree,
-            Err(e) => {
-                errors.push(format!("cell {index} does not stand alone: {}", e.message));
-                continue;
-            }
-        };
-        let mut changed = BTreeSet::new();
-        mutations(&tree, &BTreeSet::new(), &mut changed);
-        for name in changed {
-            if let Some(owner) = owners.get(&name) {
-                errors.push(format!(
-                    "cell {index} mutates '{name}' from cell {owner}; define a new value with let instead"
-                ));
-            }
-        }
-        let defined: BTreeSet<String> = tree.iter().flat_map(definitions).collect();
-        for name in defined {
-            if let Some(owner) = owners.get(&name) {
-                errors.push(format!("name '{name}' is defined by both cell {owner} and cell {index}"));
-            }
-            owners.insert(name, index);
+/// What a notebook cannot do that a program can. Its cells have no order of
+/// their own, so a name belongs to one of them and only that one may change
+/// it.
+pub fn of_cells(source: &str, path: Option<&Path>, loader: &Rc<Loader>) -> Vec<Finding> {
+    let document = Document::new(source.to_string());
+    if !document.cells.iter().any(|c| c.marked) {
+        return Vec::new();
+    }
+    let found = analyse(&document, path, loader.clone());
+    let mut out: Vec<Finding> =
+        found.problems.into_iter().map(|p| Finding { line: p.line, ..Finding::of_file(p.message) }).collect();
+    // The file as a whole has parsed, but a marker can still split a
+    // statement in two.
+    for (index, cell) in document.cells.iter().enumerate().filter(|(_, c)| c.kind == CellKind::Code) {
+        if let Err(e) = monty_syntax::parse(&cell.source) {
+            let line = cell.start_line + e.line.max(1) - 1;
+            out.push(Finding { line, ..Finding::of_file(format!("cell {index} does not stand alone: {}", e.message)) });
         }
     }
-    errors
-}
-
-fn definitions(s: &Stmt) -> Vec<String> {
-    match &s.kind {
-        StmtKind::Let { name, .. } | StmtKind::Type { name, .. } | StmtKind::NativeType { name } => vec![name.clone()],
-        StmtKind::Use { alias, .. } => vec![alias.clone()],
-        StmtKind::Fn(f) => vec![f.sig.name.clone()],
-        StmtKind::NativeFn(sig) => vec![sig.name.clone()],
-        StmtKind::Service(s) => vec![s.name.clone()],
-        StmtKind::Layer(l) => vec![l.name.clone()],
-        StmtKind::LetPair { first, second, .. } => vec![first.clone(), second.clone()],
-        StmtKind::LetPattern { pattern, .. } => pattern.names().into_iter().map(str::to_string).collect(),
-        StmtKind::Foreign { decls, .. } => decls
-            .iter()
-            .map(|d| match d {
-                ForeignDecl::Struct { name, .. } | ForeignDecl::Fn { name, .. } => name.clone(),
-            })
-            .collect(),
-        _ => Vec::new(),
-    }
-}
-
-/// Names assigned without being declared in the same cell.
-fn mutations(body: &[Stmt], outer: &BTreeSet<String>, found: &mut BTreeSet<String>) {
-    let mut bound = outer.clone();
-    for s in body {
-        match &s.kind {
-            StmtKind::Assign { target, .. } => {
-                if let ExprKind::Name(name) = &target.kind {
-                    if !bound.contains(name) {
-                        found.insert(name.clone());
-                    }
-                }
-            }
-            StmtKind::Fn(f) => {
-                bound.insert(f.sig.name.clone());
-                let mut inner = bound.clone();
-                for p in &f.sig.params {
-                    inner.insert(p.name.clone());
-                    inner.extend(p.pattern.iter().flat_map(|p| p.names()).map(str::to_string));
-                }
-                mutations(&f.body, &inner, found);
-            }
-            StmtKind::If { then, other, .. } => {
-                mutations(then, &bound, found);
-                mutations(other.as_deref().unwrap_or(&[]), &bound, found);
-            }
-            StmtKind::For { target, body, .. } => {
-                let mut inner = bound.clone();
-                inner.extend(target.names().into_iter().map(str::to_string));
-                mutations(body, &inner, found);
-            }
-            StmtKind::While { body, .. } | StmtKind::AssertFails(body) => mutations(body, &bound, found),
-            _ => bound.extend(definitions(s)),
-        }
-    }
+    out.sort_by_key(|f| f.line);
+    out
 }

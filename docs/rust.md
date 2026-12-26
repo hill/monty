@@ -319,6 +319,54 @@ gives an image as a PNG or a JPEG. `Program::take_events()` says which model
 answered each question since the last call, and whether the answer was computed
 or cached.
 
+## Notebooks
+
+[Notebooks](notebook.md) has the file format and the rules. The code is in
+`crates/monty-cli/src/notebook`.
+
+| File | Holds |
+|---|---|
+| `analysis.rs` | What each cell defines and uses, the graph, and identities |
+| `book.rs` | One open notebook, with its edits, results and saves |
+| `run.rs` | The runner, which owns the engine |
+| `bundle.rs` | A value as MIME types and JSON, for an editor |
+| `html.rs` | A value as HTML, for the page and the export alike |
+| `server.rs`, `page.*` | The browser notebook |
+
+Values are not `Send`, so one thread owns the engine and takes jobs from a
+channel. Request threads share only the `Book`, which holds text and drawings.
+`Machine::show(&value)` makes the bridge. It returns a `Shown` with the value's
+text and an optional `Rich`, and neither refers to the machine.
+
+A new kind of value is shown by adding a `Rich` in
+`crates/monty-vm/src/rich.rs`, then a branch in `bundle.rs`, `html.rs` and
+`editors/vscode/renderer.js`.
+
+An interrupt ends the running cell between two instructions. A call that is
+waiting on a model or a process is told to give up.
+
+## Images that are measured
+
+`imaging` holds one `f64` for each pixel in a `Plane`, a mask as `Bits` and
+numbered objects as `Marks`. Each is a native value inside a record that also
+has the width, the height and `pixel`, the size of a pixel. That record is
+`Grey[U]`, where `U` is the type of a length. The checker therefore follows the
+unit through every filter and measurement, and the Rust half works in pixels
+throughout. `Grey[num]` has no scale.
+
+1. Every value of a `Plane` is finite. `Plane::new` refuses the rest, so nothing
+   after it has to ask.
+2. A length in pixels that comes out within 1e-9 of a whole number is that number,
+   so a radius of 0.3 over a pixel of 0.1 is 3.
+3. Results do not depend on how many threads there are.
+4. `crates/monty-std/src/imaging/testdata/make.py` writes what scipy and OpenCV
+   answer, and the tests compare with that.
+5. `Image.save` and `imaging.save` need the real disk, since `Fs` writes only
+   text. Under a provider of `Fs` they stop. Reading goes through `Fs.read_bytes`.
+
+A package makes an `Image` with `monty_vm::picture` and reads one with
+`monty_vm::pixels`.
+
 ## Types that follow the value
 
 1. A type may hold itself through `?`, a list, a map or a table, and two types
@@ -495,6 +543,10 @@ A unit exists only in the checker. The types in `Checked` have units erased to
 `num`, so the compiler still sees one number type. Hovers and messages keep
 them.
 
+A message calls a record by the generic type it is an instance of, as in
+`Grey[num[um]]`. A package function whose first parameter is one instance, such as
+`Grey[num]`, is a method of that instance alone.
+
 A type parameter bounded `[F: lit]` keeps a string argument as its literal
 type. A package's generic type applies as `robot.Pose["base", "tool"]`.
 `json as Map[str, T]` converts an object. An `as` inside a package resolves its
@@ -518,5 +570,5 @@ the root it is given, apart from installed packages.
   error with a line, never a panic.
 - Comments say why the code has its shape. They never mention the Python
   version, a change, or a plan.
-- Every algorithm in `stats` and `bio` is tested against a value from a
+- Every algorithm in `stats`, `bio` and `imaging` is tested against a value from a
   published table or a reference implementation, named in the test.

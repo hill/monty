@@ -1,36 +1,36 @@
 # Cell identity
 
-> Design note. Not implemented.
+> Design note. Identities and seeds are implemented, in
+> `crates/monty-cli/src/notebook/analysis.rs`. The result cache on disk is not.
 
 > A cell's identity is what it computes, not what it is called or where it
 > sits.
 
-`docs/notebook.md` says a named cell uses its name as identity and an
-anonymous cell uses a content hash. This note replaces that rule with one
-rule for every cell. The identity is a hash of the cell's meaning and of the
-identities it depends on. Names stay as anchors for people. Hashes carry
+Every cell follows one rule. The identity is a hash of the cell's meaning and of
+the identities it depends on. Names stay as anchors for people. Hashes carry
 everything the machine needs, and they never enter the source file.
 
 ## Definition
 
 ```text
 identity(cell) = sha256(
-  IDENTITY_VERSION,
+  VERSION,
   canonical_source(cell),
+  sorted(sha256(f) for f in project_files(cell)),
   sorted(identity(d) for d in dependencies(cell)),
 )
 ```
 
-`canonical_source` is the cell's program as the formatter prints it, with
-comments and blank lines dropped. The formatter already knows the one Monty
-style (`monty/format.py`, `Formatter.program`), so two cells that mean the
-same thing print the same text. Comments and blank lines are removed rather
-than normalised, because they cannot change a result. This follows Unison,
+`canonical_source` is the cell as the formatter prints it, with comments and
+blank lines dropped, because they cannot change a result. This follows Unison,
 which hashes the term and not the text.
 
-`dependencies(cell)` is the graph the notebook already derives from the AST
-(`NotebookDocument.dependencies` in `monty/cells.py`). Markdown cells and
-cells that fail to parse have no identity.
+`project_files` are the project's own modules that the cell reaches through
+`use`. They go in by content and not by path, so a project can move. A package in
+the binary is left out.
+
+`dependencies` is the notebook's graph. A Markdown cell and a cell that does not
+parse have no identity.
 
 Three cells show the rule.
 
@@ -52,14 +52,21 @@ nothing. Changing `"mug"` to `"cup"` changes the identity of `count` and of
 
 ## What it buys
 
-A stable seed. Today the seed is `sha256(revision + name or source)`
-(`monty/notebook.py:176-181`), and `revision` is the hash of the whole file.
-Any edit anywhere reseeds every stochastic cell, so a typo fix in the
-introduction changes the histogram three cells down. With the identity as
-the seed, a cell's samples change only when the cell or an ancestor changes.
+A stable seed. The first 64 bits of the identity seed whatever is random in the
+cell. Its samples change when the cell or an ancestor changes, and at no other
+time. A typo mended in the introduction leaves the histogram three cells down
+alone.
+
+A key for live values. While a session runs, a value is kept under its cell's
+identity and the slider positions it depends on. A cell that is out of date is
+one whose key has changed.
+
+## The cache on disk
+
+This part is a proposal.
 
 A result cache. Each ready cell's rendered outputs go into the SQLite cache
-(`monty/cache.py`) keyed by identity and by the slider values in its closure.
+keyed by identity and by the slider values in its closure.
 Reopening the notebook, or restarting the kernel, restores outputs for every
 cell whose identity still has a row. This is what Nextflow's `-resume` and
 Bazel's action cache do for pipelines, applied to cells.
@@ -93,12 +100,8 @@ already derives, and it is provider-independent. It needs no new syntax.
 ## Protocol
 
 A restored cell has the status `cached`, beside `ready`, `stale`, `error`
-and `blocked`. `cell_payload` gains an `identity` field with the first twelve
-hex digits, for display and debugging.
-
-The kernel's `notebook` request (`monty/kernel.py`) adopts the editor's
-source and returns the payload, so it already returns cached states once
-`load_source` restores them. The browser notebook prints the status in the
+and `blocked`. The kernel's `notebook` request adopts the editor's source and
+returns the payload, so it can return cached states with no new message. The browser notebook prints the status in the
 cell header and needs a `.cached` style. The VS Code controller sends the
 request when a notebook opens and replaces each cached cell's outputs through
 an execution that ends with no success flag, so the cell shows outputs but
@@ -106,51 +109,12 @@ no tick and no count.
 
 ## Limitations
 
-Frames and crops are written to a per-process temporary directory
-(`monty/media.py:20-30`) with names derived from a content hash. A restored video
-cell will usually fail the artifact check until scratch files move under the
-cache directory with content-derived names. That is the next piece of work.
-
 Provider changes are invisible to the identity. A cached detection from an
-older model restores as it was. The provenance chips name the model, and a
+older model restores as it was. The provenance line names the model, and a
 run refreshes it.
 
-A restored notebook has no interpreter until a cell runs, so moving a slider
-first reports "run its cell first". Acceptable for now.
-
-## Proposed implementation
-
-- `monty/identity.py` (new). `canonical_source(cell)` builds a `Formatter`
-  with `comments` and `blank_lines` emptied and prints the parsed cell.
-  `cell_identities(document, graph)` walks cells in source order and returns
-  one identity or `None` per cell. It lives outside `cells.py` because
-  `format.py` already imports `cells.py`.
-- `monty/cache.py`. A `cells` table with `get_cell(key)` and
-  `put_cell(key, value)`. The key becomes `sha256(RESULT_VERSION, identity,
-  sorted slider overrides in the closure)`.
-- `monty/display.py`. `RenderBundle.to_json()` and `from_json()` with
-  artifacts encoded as `{"__artifact__": path, "media_type": mime}`, so the
-  existing `serializable(artifact_url)` works after a round trip.
-- `monty/runtime.py`. Record `(path, content_hash)` for every model call
-  beside `_events`, with `take_inputs()`. Paths go into the cache row only,
-  never into a payload.
-- `monty/notebook.py`. `load_source` computes identities after the graph and
-  restores matching rows as `CellState(status="cached", ...)`. `run` seeds
-  from the identity and calls `put_cell` after each ready cell.
-- `monty/kernel.py`. No change. The `notebook` method already returns the
-  payload.
-- `editors/vscode/extension.js`. `Kernel.restore()` called from
-  `onDidOpenNotebookDocument`, a `$(database) cached` status bar item, and a
-  `monty.notebook.restoreOutputs` setting, default true, because this starts
-  the kernel on open rather than on first run.
-- Tests. `tests/test_identity.py` checks that whitespace, comments, names and
-  unrelated cells leave identities alone and that an edit moves exactly the
-  transitive dependents. `tests/test_notebook.py` checks a stable seed across
-  an unrelated edit, restore of unchanged cells in a second session, no
-  restore after an input file changes, no restore of errors, and the slider
-  override in the key. `tests/test_kernel.py` checks the `notebook` request
-  after a restart. `tests/test_display.py` checks the bundle round trip.
-- `docs/notebook.md`. The "Cell identity" section points here.
+A restored notebook has no values until a cell runs, so a slider first has to
+run its own cell.
 
 ## Sources
 

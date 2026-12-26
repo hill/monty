@@ -1,9 +1,9 @@
 //! HTTP, from the socket to the page.
 
 mod client;
-mod files;
+pub mod files;
 mod html;
-mod message;
+pub mod message;
 mod route;
 mod server;
 

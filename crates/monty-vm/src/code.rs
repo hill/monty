@@ -328,6 +328,14 @@ impl Globals {
         drop(old);
     }
 
+    /// Takes a name's value away, which leaves the builtin of that name if
+    /// there is one.
+    pub fn clear(&self, name: &str) {
+        if let Some(slot) = self.slot(name) {
+            self.set(slot, crate::builtins::value(name).unwrap_or(Value::Unset));
+        }
+    }
+
     /// The closure in a slot, if it holds one.
     #[inline(always)]
     pub fn closure(&self, slot: u32) -> Option<Rc<Closure>> {

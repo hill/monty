@@ -613,7 +613,7 @@ impl Machine {
             let none = if keep { left.len() } else { 0 };
             return if none == 0 { Ok(table(left.each_col(|c| c.range(0, 0)))) } else { err(format!("the table has no column '{on}'")) };
         };
-        let mut spots: FxHashMap<Key, Vec<usize>> = Default::default();
+        let mut spots: IndexMap<Key, Vec<usize>, FxBuildHasher> = Default::default();
         for i in 0..right.len() {
             spots.entry(self.key(&right.cols[b].at(i))?).or_default().push(i);
         }
@@ -693,7 +693,7 @@ impl Machine {
                 table(out)
             }
             (sym::JOIN | sym::LEFT_JOIN, [Value::Table(other)]) => {
-                let on = option(named, "on").map_or(Ok(""), |v| v.as_str().map(|s| s.as_ref()))?;
+                let on = option(named, "on").map_or(Ok(""), Value::as_str)?;
                 self.joined(&t.borrow(), &other.borrow(), on, name == sym::LEFT_JOIN)?
             }
             (sym::SORT, []) if option(named, "by").is_some() => {

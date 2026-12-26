@@ -170,6 +170,9 @@ pub struct Machine {
     pub(crate) trampolines: Vec<&'static crate::foreign::Trampoline>,
     /// What the program was called with.
     pub(crate) args: Vec<String>,
+    /// The bound sliders made so far, and where a notebook has moved them.
+    pub(crate) sliders: Vec<crate::Slider>,
+    pub(crate) moved: HashMap<String, f64>,
     pub(crate) events: std::collections::VecDeque<crate::media::Event>,
 }
 
@@ -242,6 +245,8 @@ impl Machine {
             letters: (0..128u8).map(|b| Value::str((b as char).to_string())).collect(),
             nested: 0,
             args: vec![],
+            sliders: vec![],
+            moved: HashMap::new(),
             events: Default::default(),
         }
     }
@@ -1351,7 +1356,9 @@ impl Machine {
             return err("range wants whole bounds");
         }
         if step == 0.0 || step.fract() != 0.0 {
-            return err(format!("range wants a whole step other than 0, got {}", crate::text::number(step)));
+            let got = crate::text::number(step);
+            let wrong = Error::new(format!("range wants a whole step other than 0, got {got}"), 0);
+            return Err(if step == 0.0 { wrong } else { wrong.hint(format!("range(n).map(fn(i) => i * {got})")) });
         }
         Ok((start, stop, step))
     }

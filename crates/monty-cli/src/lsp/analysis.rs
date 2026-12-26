@@ -67,6 +67,7 @@ impl Analysis {
     }
 
     /// The same, where the caller keeps the modules it has read.
+    #[allow(clippy::result_large_err)]
     pub fn with(loader: Rc<Loader>, program: Program) -> Result<Analysis, (Program, Finding)> {
         let tree = match monty_derive::parse(&program.source) {
             Ok(tree) => tree,
@@ -74,7 +75,7 @@ impl Analysis {
         };
         let mut checker = Checker::new(program.path.clone(), loader);
         let (checked, mut findings) = facts::check(&mut checker, &tree);
-        findings.extend(lint::of_cells(&program.source));
+        findings.extend(lint::of_cells(&program.source, program.path.as_deref(), checker.loader()));
         let needs = checker
             .names()
             .map(|(name, b)| (name.to_string(), b.needs.iter().map(|n| algebra::short(n).to_string()).collect()))

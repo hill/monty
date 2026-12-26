@@ -577,3 +577,9 @@ fn running_totals_sets_and_fixed_decimals() {
     assert_eq!(run("[6.02e23, 1e20, 2 ** 80]"), "[6.02e+23, 100000000000000000000, 1.20893e+24]");
     assert_eq!(run("Table({x: [1, 2]}).with(kind: \"a\").kind.list()"), "[\"a\", \"a\"]");
 }
+
+#[test]
+fn a_fractional_step_says_how_to_make_a_grid() {
+    assert!(run("range(0, 1, 0.25)").contains("range(n).map(fn(i) => i * 0.25)"));
+    assert_eq!(run("range(5).map(fn(i) => i * 0.25)"), "[0, 0.25, 0.5, 0.75, 1]");
+}

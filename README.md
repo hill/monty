@@ -6,33 +6,20 @@ native types, and every perceptual result is a probability distribution.
 Programming languages treat strings as native values with search, slice and
 compare built in. Media gets opaque byte buffers. Linus Lee's essay
 [Media-native programming languages](https://stream.thesephist.com/updates/1634798898)
-asks what changes when `photo.findAll(:car)` is a language primitive. monty is
-a small interpreter that tries it, with one addition. Perception is uncertain,
-so the language makes distributions a native value kind and refuses to let you
-branch on one without saying how sure you need to be.
+asks what changes when `photo.findAll(:car)` is a language primitive. monty
+tries it, with one addition. Perception is uncertain, so the language makes
+distributions a native value kind and refuses to let you branch on one without
+saying how sure you need to be.
+
+That rule turns out to be what science needs. monty is for finding out how
+something works from evidence, with the uncertainty kept to the end. It ships
+packages for statistics, genomes, linear algebra and plots, and
+[`demos`](demos/README.md) puts them to work.
 
 See [DESIGN.md](DESIGN.md) for the proposed boundary between media-native
 language features and ordinary libraries, including typed LLM extraction.
 
 If Brendan Eich could do JavaScript in 10 days, watch me do monty in 3.
-
-## Monty in Rust
-
-This branch holds a second implementation, written in Rust. It is one binary
-with no Python behind it, and it adds services, derives, units, tables and
-packages for statistics and genomics. [`demos`](demos/README.md) shows what it
-is for, and [`docs/rust.md`](docs/rust.md) has the design.
-
-```sh
-just rust-install
-monty run demos/genomes/variants.mt
-```
-
-`rust-install` puts `monty` in `~/.cargo/bin`, which may sit ahead of or behind
-the Python one on your PATH.
-
-It doesn't run the local models yet, so `photo.find`, transcription, audio and
-video still need the Python version described below.
 
 ## Inspiration
 
@@ -114,35 +101,29 @@ framework, similarity is MobileCLIP, transcription is mlx-whisper, and the
 describe, ask and extract operations go through any OpenAI-compatible server
 (llama.cpp, LM Studio or Ollama), found automatically or set with
 `MONTY_VLM_URL` and `MONTY_VLM`.
-Results are cached in SQLite keyed on model and content hash, so repeating a
+Results are cached on disk, keyed on model and content hash, so repeating a
 question on the same file is free.
 
 ## Setup
 
-Install the core language and start the REPL:
+You need [Rust](https://rustup.rs) and [`just`](https://just.systems).
 
 ```sh
-uv tool install .
+just rust-install
 monty repl
 ```
 
-If you are working *on* monty rather than with it, install it editable so
-the `monty` and `monty-lsp` on your PATH follow the checkout:
-
-```sh
-just install
-```
-
-Without that, the editor's language server keeps running whatever was
-installed when you last ran `uv tool install`, and reports parse errors
-for syntax the checkout has since gained.
+That puts one binary in `~/.cargo/bin`, with the language, the packages, the
+language server and the notebook inside it. `monty new` starts a project and
+`monty guide` prints a card of examples about a topic. If you are working *on*
+monty, `just rust-build` leaves the binary in `target/release`.
 
 One-liners skip the file.
 
 ```sh
-monty -e 'mean(20 to 40)'                       # 29.6
+monty -e 'mean(20 to 40)'                       # 28.7564
 monty -e 'sys.md5("abc")'                       # "900150..."
-echo 'p(gauss(10, 2) > 12)' | monty -           # 0.17
+echo 'p(gauss(10, 2) > 12)' | monty -           # 0.1685
 ```
 
 `monty -e` evaluates inline code and prints the trailing value in its
@@ -151,7 +132,7 @@ canonical presentation, `monty -` reads a program from stdin, and a
 and the REPL a bare package name imports itself when it resolves on the
 search path, so `sys` needs no `use` line there. A file keeps its imports
 written down. State that should survive between calls gets
-`monty session` (JSON lines over stdio) or `monty mcp`, one interpreter
+`monty session` (JSON lines over stdio) or `monty mcp`, one state
 per named session. The `sys` package covers the machine outside the
 program, `sys.env`, `sys.cwd`, `sys.write` and `sys.sh`, and
 `monty lint --json` reports findings as data.
@@ -183,9 +164,9 @@ Run a file with `monty run examples/dice.mt`. A trailing value is displayed
 with Monty's canonical presentation, just as it is in the REPL. The language
 and distribution core have no model dependencies.
 
-Monty also includes its own formatter and linter. Both commands operate on all
-`.mt` files beneath the current directory and deliberately take no
-arguments, configuration, or style options:
+Monty also includes its own formatter and linter. Both work on every `.mt` file
+beneath the current directory, or on the paths you name, and have no style
+options:
 
 ```sh
 monty fmt
@@ -219,17 +200,7 @@ rather you never discover that in a test. `~` measures similarity and
 honest spelling, `"cat" ~ "kitten" > 0.8`. See
 [`docs/testing.md`](docs/testing.md) and [`docs/near.md`](docs/near.md).
 
-`just test` runs the Python suite and ends with a line per area of the language,
-so a run says which parts are working:
-
-```text
-  schemas and marshalling       57
-  streams and generators        23
-  formatter                      5  1 FAILED
-```
-
-Each test file is one area and its name is a marker, so `just test-area
-schemas` or `pytest -m "streams or generics"` runs part of the suite.
+`just rust-test` runs the crates, the tests inside the packages and the demos.
 
 Open the Git-diffable example notebook or export it to standalone HTML:
 
@@ -246,15 +217,22 @@ for an explicit run. Distribution, image, region, audio, video, transcript, and
 gallery values have rich renderers. Exports embed their media and need no
 running Monty server.
 
+[`docs/notebook.md`](docs/notebook.md) has the rules, and `demos/notebooks` has
+two worked analyses.
+
 Media support is optional. `monty setup` creates a separate runtime for OCR,
 detection, similarity and transcription, and model weights download on
-first use. Video and Ollama-backed vision operations also need:
+first use. It needs [`uv`](https://docs.astral.sh/uv/), because those models run
+in a Python process of their own. The language has no other use for Python.
+Video needs ffmpeg, and `describe` and `ask` need a model server such as Ollama:
 
 ```sh
 monty setup
 brew install ollama ffmpeg
 ollama pull qwen3-vl:4b
 ```
+
+A program can bring its own model with `provide`, and a test can stand one in.
 
 ## The language
 
@@ -526,20 +504,26 @@ xs.filter(fn(n: num) => seen.add(n))            # unique, in one pass
 
 ### The packages that ship
 
-`sys`, `web`, `math`, `chroma` and `robot` sit beside the interpreter and are
-ordinary monty packages, so `use "sys"` works with nothing installed.
-`sys` covers the machine outside the program, `sys.env`, `sys.cwd`,
-`sys.write`, `sys.sh`, `sys.random` and the digests `sys.md5`,
-`sys.sha1` and `sys.sha256`. `web` is HTTP, server-sent events and
-websockets, written in monty on nothing but sockets. `math` is powers,
-roots, logs and trigonometry. `chroma` is colour spaces: linear light,
-XYZ and chromaticity, OKLab and OKLCH, CIELAB and HSL, each a record,
-with `mix`, `ramp` and `fit` on top, and `paint(w, h, fn(x, y) =>
-Colour)` makes the image to show them in. `examples/colour.mt` is a
-notebook that walks from a hex code to a perceptual picker. `robot` has
-poses whose frames the checker compares, sensor logs lined up in time,
-LeRobot episodes as tables with their camera frames, and openpi policies
-run against a pretend clock or the real one.
+These are inside the binary, so `use "stats"` works with nothing installed. They
+are ordinary monty packages, and `monty doc stats` prints what one offers.
+
+| Package | Holds |
+|---|---|
+| `stats` | Summaries, distributions, tests, regression, survival, resampling, clustering |
+| `bio` | Sequences, the files that hold them, alignment, intervals and variants |
+| `imaging` | Micrographs and gels as numbers, with objects counted and measured in real units |
+| `linalg` | Matrices, and what they factor into |
+| `math` | Powers, roots, logs and trigonometry |
+| `plot` | Charts, as SVG or as text in a terminal |
+| `csv`, `sqlite` | Rows from a file or a database, checked against a type |
+| `http` | A server and a client, with routes that a type can derive |
+| `web` | HTTP, server-sent events and websockets, written in monty on sockets |
+| `sys` | The environment, paths, processes, digests |
+| `chroma` | Colour spaces, from linear light to OKLCH |
+| `robot` | Poses whose frames the checker compares, and sensor logs lined up in time |
+
+`paint(w, h, fn(x, y) => Colour)` makes an image, and `examples/colour.mt` is a
+notebook that walks from a hex code to a perceptual picker.
 
 ```
 use "chroma"
@@ -669,7 +653,8 @@ for r in web.listen(8080) {                # a tiny loopback server
 }
 ```
 
-The whole package is monty code in [`web/web.mt`](web/web.mt), HTTP/1.1
+The whole package is monty code in
+[`web.mt`](crates/monty-std/packages/web.mt), HTTP/1.1
 and chunked framing and redirects and SSE and websocket frames and an
 HTML-to-markdown converter, sitting on nothing but sockets, `ord`/`chr`
 and `sys.random`. A non-2xx status is data on the record, not a failure.
@@ -749,26 +734,15 @@ opens as a native notebook, with Markdown cells, run buttons, execution
 counts, rich outputs and a Monty kernel, and a plain script opens as text.
 The extension also contributes a TextMate grammar, a bell-curve file icon,
 **Export Notebook to HTML** and **Open in Browser Notebook** commands, and a
-language client. The server is `monty-lsp` (installed by
-`uv sync --extra lsp`), which runs the real parser and checker, so you get
-typed hover (`crowd: Dist[num]`), go-to-definition, unknown-name and type
+language client. The server is `monty lsp`, which runs the real parser and
+checker, so you get typed hover (`crowd: Dist[num]`), go-to-definition, unknown-name and type
 diagnostics with column ranges, and completion. The server checks notebook cells as
 one program, so names defined in earlier cells resolve in later ones.
 
 Install by symlinking the folder into `~/.vscode/extensions/tomhill.monty-lang`
-and running `bun install` inside it. The notebook kernel runs the `monty`
-executable from `monty.command`, which expands `${workspaceFolder}`, so a
-checkout of this repo can point it at `${workspaceFolder}/.venv/bin/monty`.
-
-## Single binary
-
-`just build` produces `dist/monty`, a 9MB self-contained binary
-(PyInstaller). It carries the whole language, the REPL, the checker and
-the Ollama-backed ops. The heavy models live outside it. `monty setup`
-builds a worker venv under `~/.local/share/monty/runtime` with uv, and
-the binary streams OCR, embeddings, detection and transcription to that
-worker over stdio. Cache keys match the dev repo, so both entry points
-share one result cache.
+and running `bun install` inside it. The notebook kernel runs `monty` from
+`monty.command`. In a checkout of this repo it finds `target/release/monty` by
+itself.
 
 ## Why
 

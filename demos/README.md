@@ -49,6 +49,17 @@ The reads and the genome are synthetic, and live in `examples/data/bio`.
 | [screening](science/screening.mt) | What a positive test means |
 | [planets](science/planets.mt) | Tables and whole-column arithmetic |
 
+## Imaging
+
+Each picture is synthetic. The demo draws it, so its answer is known, and the
+tests compare the two.
+
+| Program | What it does |
+|---|---|
+| [cells](imaging/cells.mt) | Counts and sizes cells that touch, and shows how the count moves with the threshold |
+| [gel](imaging/gel.mt) | Reads sizes and amounts of DNA off a gel against its ladder |
+| [overlap](imaging/overlap.mt) | Finds how much of one protein sits with another, before and after the background is taken off |
+
 ## Robots
 
 No hardware is needed, and the data is synthetic.
@@ -78,6 +89,15 @@ No hardware is needed, and the data is synthetic.
 |---|---|
 | [greeter](services/greeter.mt) | A service, a layer, and a test that swaps the layer |
 | [caching](services/caching.mt) | A cache and a counter wrapped around any source |
+
+## Notebooks
+
+Open one with `monty notebook`, or write it as a page with `monty export`.
+
+| Notebook | What it does |
+|---|---|
+| [boiling_point](notebooks/boiling_point.mt) | Fits Forbes's 1857 readings and finds the one that is off |
+| [expression](notebooks/expression.mt) | Finds the genes that answer to a treatment, on synthetic counts |
 
 ## The language
 

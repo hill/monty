@@ -227,6 +227,10 @@ pub struct Mentat {
     kept: VecDeque<(PathBuf, String, Rc<Read>)>,
 }
 
+/// The source a request is about, the address of its hole, and the start of the
+/// answer.
+type Asked = (Rc<Read>, String, Map<String, Value>);
+
 impl Mentat {
     pub fn new(root: &Path) -> Result<Mentat, String> {
         let real = root.canonicalize().map_err(|e| format!("cannot open {}: {}", root.display(), reason(&e)))?;
@@ -342,7 +346,7 @@ impl Mentat {
         path.strip_prefix(&self.root).unwrap_or(path).to_string_lossy().into_owned()
     }
 
-    fn from_disk(&self, path: &Path, relative: &str) -> Result<String, Refusal> {
+    fn on_disk(&self, path: &Path, relative: &str) -> Result<String, Refusal> {
         let fails = |why: &str| Refusal::new("source-read", format!("cannot read '{relative}': {why}"));
         let about = std::fs::metadata(path).map_err(|e| match e.kind() {
             ErrorKind::NotFound => fails("no such file"),
@@ -365,7 +369,7 @@ impl Mentat {
         let path = self.locate(relative)?;
         let source = match given {
             Some(source) => source.to_string(),
-            None => self.from_disk(&path, relative)?,
+            None => self.on_disk(&path, relative)?,
         };
         let read = self.analysed(&path, source, relative)?;
         match request.get("fill") {
@@ -411,7 +415,7 @@ impl Mentat {
                 continue;
             }
             let shown = self.shown(&real);
-            let read = self.from_disk(&real, &shown).and_then(|source| self.analysed(&real, source, &shown));
+            let read = self.on_disk(&real, &shown).and_then(|source| self.analysed(&real, source, &shown));
             match read {
                 Ok(read) => out.push((real, read)),
                 Err(why) => gaps.unread.push(json!({"path": shown, "message": why.message})),
@@ -442,7 +446,7 @@ impl Mentat {
         Ok(object(json!({"holes": read.holes.iter().map(hole).collect::<Vec<_>>(), "source": read.source()})))
     }
 
-    fn asked(&mut self, request: &Map<String, Value>) -> Result<(Rc<Read>, String, Map<String, Value>), Refusal> {
+    fn asked(&mut self, request: &Map<String, Value>) -> Result<Asked, Refusal> {
         let at = text(request, "at")?;
         let read = self.read(request)?;
         let hole = read.hole(at)?;
@@ -614,7 +618,7 @@ impl Mentat {
         let new = self.read(request)?;
         let path = self.locate(&new.shown)?;
         let old = match path.exists() {
-            true => self.from_disk(&path, &new.shown),
+            true => self.on_disk(&path, &new.shown),
             // A new file changes everything it declares.
             false => Ok(String::new()),
         }?;

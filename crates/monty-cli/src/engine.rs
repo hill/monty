@@ -2,13 +2,24 @@
 //! program.
 
 use crate::facts::{main_line, mistakes, render, MAIN};
-use monty_check::{signatures, Checked, Checker};
-use monty_syntax::ast::Stmt;
+use monty_check::{signatures, Checked, Checker, Ty};
+use crate::notebook::graph::{definitions, slider};
+use monty_syntax::ast::{Expr, ExprKind, NodeId, Stmt, StmtKind};
 use monty_vm::Program;
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
-pub use monty_vm::{interrupt, Cases, Test, Value};
+pub use monty_vm::{interrupt, Cases, Event, Shown, Slider, Test, Value};
+
+/// What running one notebook cell gave.
+pub struct Ran {
+    pub printed: String,
+    pub result: Result<Option<Shown>, Stop>,
+    pub sliders: Vec<Slider>,
+    /// The models it asked.
+    pub operations: Vec<Event>,
+}
 
 pub enum Stop {
     /// Rendered, with its line and hint.
@@ -94,11 +105,71 @@ impl Engine {
         self.run(source)
     }
 
-    fn go(&mut self, tree: &[Stmt], tests: bool) -> Result<(Option<Value>, Vec<Test>), Stop> {
-        let checked: Checked = self.checker.check(tree);
-        if !checked.diags.is_empty() {
-            return Err(Stop::Error(render(&mistakes(&self.checker, &checked))));
+    /// Forgets an interrupt that came while nothing ran.
+    pub fn settle(&mut self) {
+        self.program.machine().take_interrupt();
+    }
+
+    /// Runs a notebook cell under its seed, with its sliders where a reader
+    /// left them. The names it defined are drawn before it ends, so that what
+    /// a later cell does with them cannot change their samples.
+    pub fn cell(&mut self, source: &str, seed: u64, moved: &BTreeMap<String, f64>) -> Ran {
+        let mut names: Vec<String> = Vec::new();
+        let (result, printed) = self.captured(|e| {
+            let tree = parse(source)?;
+            names = tree.iter().flat_map(definitions).collect();
+            let checked = e.checked(&tree)?;
+            e.seed(seed);
+            e.program.machine().move_sliders(moved.iter().map(|(k, v)| (k.clone(), *v)));
+            let (value, _) = e.program.execute(&bound(tree), &checked, false)?;
+            names.iter().for_each(|n| e.program.draw(n));
+            Ok(value.map(|v| e.program.machine().show(&v)))
+        });
+        if result.is_err() {
+            self.forget(&names);
         }
+        Ran { printed, result, sliders: self.program.machine().take_sliders(), operations: self.program.take_events() }
+    }
+
+    /// Runs source against the names a notebook has, and takes back whatever
+    /// it declared.
+    pub fn aside(&mut self, source: &str) -> Ran {
+        let (names, types) = (self.program.snapshot(), self.checker.snapshot());
+        let (result, printed) = self.captured(|e| {
+            for name in e.checker.autouse(&parse(source)?) {
+                e.run(&format!("use \"{name}\""))?;
+            }
+            let (value, _) = e.go(&parse(source)?, false)?;
+            Ok(value.map(|v| e.program.machine().show(&v)))
+        });
+        self.program.go_back(names);
+        self.checker.go_back(types);
+        Ran { printed, result, sliders: vec![], operations: self.program.take_events() }
+    }
+
+    /// The type of each expression in an entry that nobody has run.
+    pub fn types_in(&mut self, tree: &[Stmt]) -> impl Fn(NodeId) -> Option<Ty> {
+        let before = self.checker.snapshot();
+        let checked = self.checker.check(tree);
+        self.checker.go_back(before);
+        move |id| checked.types.get(&id).cloned()
+    }
+
+    pub fn forget(&mut self, names: &[String]) {
+        self.program.forget(names);
+        self.checker.forget(names);
+    }
+
+    fn checked(&mut self, tree: &[Stmt]) -> Result<Checked, Stop> {
+        let checked = self.checker.check(tree);
+        if checked.diags.is_empty() {
+            return Ok(checked);
+        }
+        Err(Stop::Error(render(&mistakes(&self.checker, &checked))))
+    }
+
+    fn go(&mut self, tree: &[Stmt], tests: bool) -> Result<(Option<Value>, Vec<Test>), Stop> {
+        let checked = self.checked(tree)?;
         // An interrupt that came while nothing ran is not for this program.
         self.program.machine().take_interrupt();
         Ok(self.program.execute(tree, &checked, tests)?)
@@ -161,6 +232,19 @@ impl Engine {
         let known = all.iter().any(|s| receiver(s.key));
         all.iter().filter(|s| !known || receiver(s.key)).map(|s| s.name.to_string()).collect()
     }
+}
+
+/// Tells each slider the name it is bound to, which is how a notebook knows
+/// one from another.
+fn bound(mut tree: Vec<Stmt>) -> Vec<Stmt> {
+    for (i, s) in tree.iter_mut().enumerate() {
+        let Some(name) = slider(s).map(|(name, _)| name.to_string()) else { continue };
+        if let StmtKind::Let { value: Expr { pos, kind: ExprKind::Call(_, args), .. }, .. } = &mut s.kind {
+            // Ids count up from 0, so these are nobody's.
+            args.named.push(("binding".into(), Expr { id: NodeId::MAX - i as u32, pos: *pos, kind: ExprKind::Str(name) }));
+        }
+    }
+    tree
 }
 
 fn parse(source: &str) -> Result<Vec<Stmt>, Stop> {

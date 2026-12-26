@@ -106,6 +106,11 @@ impl TypeDefs {
             }
         }
     }
+
+    fn retain(&mut self, keep: impl Fn(&str) -> bool) {
+        self.defs.retain(|d| keep(&d.name));
+        self.index = self.defs.iter().enumerate().map(|(i, d)| (d.name.clone(), i)).collect();
+    }
 }
 
 /// A function body being checked, or the top level.
@@ -308,6 +313,9 @@ fn public(name: &str, b: &Binding) -> bool {
     !name.starts_with('_') && !matches!(*b.ty, Type::Module(_))
 }
 
+/// What a session has declared so far.
+pub struct Snapshot(Saved);
+
 type Saved = (Scope, TypeDefs, Vec<(Name, Rc<Module>)>, Vec<(Name, Vec<Name>)>, Vec<Derived>);
 
 impl Checker {
@@ -389,6 +397,26 @@ impl Checker {
         self.scopes[0].values_mut().chain(derived).for_each(|b| b.def = None);
         self.w = Walk::new();
         out
+    }
+
+    /// Takes back what these names were declared as, so that a later entry
+    /// which mentions one is told that nothing declares it.
+    pub fn forget(&mut self, names: &[String]) {
+        let gone = |n: &str| names.iter().any(|g| g == n);
+        let ids: Vec<Name> = names.iter().flat_map(|n| [self.identity(n), self.service_identity(n)]).collect();
+        self.scopes[0].retain(|n, _| !gone(n));
+        self.types.retain(|n| !gone(n));
+        self.modules.retain(|(n, _)| !gone(n));
+        self.defaults.retain(|(id, _)| !ids.contains(id));
+        self.derived.retain(|d| !ids.contains(&d.id));
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        Snapshot(self.save())
+    }
+
+    pub fn go_back(&mut self, to: Snapshot) {
+        self.restore(to.0);
     }
 
     fn save(&self) -> Saved {
@@ -624,7 +652,17 @@ impl Checker {
             // A type that holds itself goes by its name whether or not anything
             // has stepped into it.
             let is = |d: &Ty| *d == *t || matches!(&**d, Type::Rec(..)) && algebra::open(d) == *t;
-            self.types.defs.iter().find(|d| d.tyvars.is_empty() && is(&d.ty)).map(|d| d.name.to_string())
+            if let Some(d) = self.types.defs.iter().find(|d| d.tyvars.is_empty() && is(&d.ty)) {
+                return Some(d.name.to_string());
+            }
+            // Nothing sits under a record in brackets but what the parameters
+            // stand for, so naming them ends.
+            let Type::Record(_) = &**t else { return None };
+            self.types.defs.iter().filter(|d| !d.tyvars.is_empty()).find_map(|d| {
+                let found = algebra::instance(&d.ty, &d.tyvars, t)?;
+                let args: Vec<_> = d.tyvars.iter().map(|v| self.pretty(&found[v])).collect();
+                Some(format!("{}[{}]", d.name, args.join(", ")))
+            })
         };
         algebra::pretty(&self.w.subst.fill(ty), &named)
     }
