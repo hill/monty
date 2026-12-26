@@ -426,7 +426,8 @@ fn a_server_that_cannot_answer_says_what_to_do() {
 
 #[test]
 fn setup_builds_a_runtime_that_answers() {
-    let desk = Desk::new().with("PATH", "bin:/usr/bin:/bin");
+    // Keep host installations of uv and ffmpeg out of both setup checks.
+    let desk = Desk::new().with("PATH", "bin");
     let (fine, said) = desk.cli(&["setup"]);
     assert!(!fine && said.contains("monty setup needs uv") && said.contains("try: "), "{said}");
     assert!(!desk.dir.join(".local").exists());
@@ -435,12 +436,12 @@ fn setup_builds_a_runtime_that_answers() {
     let python = r#"while read -r line; do
   case "$line" in
     *hello*) echo '{"id":1,"result":{"models":{}}}' ;;
-    *) echo '{"id":2,"result":{"text":"read in '$(basename "$PWD")'"}}' ;;
+    *) echo '{"id":2,"result":{"text":"read in '${PWD##*/}'"}}' ;;
   esac
 done"#;
     desk.script("python", python);
     let home = desk.dir.display().to_string();
-    desk.script("bin/uv", &format!("echo \"uv $@\"; mkdir -p .venv/bin && cp {home}/python .venv/bin/python\n"));
+    desk.script("bin/uv", &format!("echo \"uv $@\"; /bin/mkdir -p .venv/bin && /bin/cp {home}/python .venv/bin/python\n"));
     let (fine, said) = desk.cli(&["setup"]);
     assert!(fine && said.contains("uv sync") && said.contains("models         ok"), "{said}");
     assert!(said.contains("ffmpeg         missing"), "{said}");
