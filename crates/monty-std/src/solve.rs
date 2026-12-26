@@ -12,10 +12,11 @@ use find::{Goal, Least};
 use lu::{Complex, Lu};
 use monty_vm::native::{Host, NativeFn, Package};
 use monty_vm::trace::{Block, Miss};
-use monty_vm::value::Object;
+use monty_vm::value::{Key, Map, Object};
 use monty_vm::{Error, Result, Value};
 use ode::{Method, Options, Piece, Run, Slope};
 use std::any::Any;
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -30,14 +31,16 @@ pub static PACKAGE: Package = Package {
         ("roots", roots),
         ("minimise", minimise),
         ("lowest", lowest),
+        ("gradient", gradient),
         ("_integral", integral),
         ("curve", |_, a| {
             let c = spline::through(&nums(&a[0])?, &nums(&a[1])?, a[2].as_str()?)?;
-            Ok(Value::object(Curve(Arc::new(c))))
+            let (x, y) = (Value::nums(c.x.clone()), Value::nums(c.y.clone()));
+            Ok(record(&["x", "y", "_cubics"], vec![x, y, Value::object(Cubics(Arc::new(c)))]))
         }),
         ("at", |h, a| along(h, a, false)),
         ("slope", |h, a| along(h, a, true)),
-        ("area", |_, a| a[0].downcast::<Curve>()?.0.area(a[1].as_num()?, a[2].as_num()?).map(Value::Num)),
+        ("area", |_, a| cubics(&a[0])?.area(a[1].as_num()?, a[2].as_num()?).map(Value::Num)),
         ("fft", |_, a| {
             let mut z: Vec<Complex> = nums(&a[0])?.into_iter().map(|x| Complex(x, 0.0)).collect();
             wave::fft(&mut z, false);
@@ -260,7 +263,7 @@ impl Object for Dense {
 }
 
 fn missing(v: &Value) -> bool {
-    matches!(v, Value::Nil | Value::Unset)
+    matches!(v, Value::Missing)
 }
 
 fn method(v: &Value) -> Result<Method> {
@@ -566,7 +569,7 @@ impl Goal for Search<'_> {
 pub fn bounds(v: &Value, layout: &Layout, open: f64) -> Result<Vec<f64>> {
     fn walk(v: Option<&Value>, layout: &Layout, open: f64, out: &mut Vec<f64>) -> Result<()> {
         match (layout, v) {
-            (_, None | Some(Value::Nil | Value::Unset)) => out.extend(std::iter::repeat_n(open, layout.size())),
+            (_, None | Some(Value::Missing)) => out.extend(std::iter::repeat_n(open, layout.size())),
             (Layout::Fixed(_), _) => {}
             // One number bounds every number below it.
             (l, Some(Value::Num(x))) => out.extend(std::iter::repeat_n(*x, l.size())),
@@ -644,6 +647,21 @@ fn minimise(host: &mut dyn Host, a: &[Value]) -> Result<Value> {
     ))
 }
 
+fn gradient(host: &mut dyn Host, a: &[Value]) -> Result<Value> {
+    if host.tracing() {
+        host.random();
+    }
+    let layout = Layout::of(&a[1]);
+    let at = known(host, &layout.read(&a[1], "the point")?)?;
+    let into = layout.clone();
+    let mut f = Function::new(&a[0], at.len(), Box::new(move |x| vec![into.build(x)]), single());
+    let (mut out, mut grad) = ([0.0], vec![0.0; at.len()]);
+    f.slopes(host, &at, &mut out, &mut grad).map_err(Fault::error)?;
+    let pairs = layout.names().into_iter().zip(grad).map(|(k, v)| (Key::new(Value::str(k)), v));
+    let map = pairs.map(|(k, v)| Ok((k?, Value::Num(v)))).collect::<Result<Map>>()?;
+    Ok(Value::Map(Rc::new(RefCell::new(map))))
+}
+
 fn lowest(host: &mut dyn Host, a: &[Value]) -> Result<Value> {
     let (low, high) = (a[1].as_num()?, a[2].as_num()?);
     if !(low < high) {
@@ -710,16 +728,20 @@ fn integral(host: &mut dyn Host, a: &[Value]) -> Result<Value> {
     Ok(Value::Tuple(Rc::new(vec![value, Value::Num(error)])))
 }
 
-struct Curve(Arc<spline::Spline>);
+struct Cubics(Arc<spline::Spline>);
 
-impl Object for Curve {
+fn cubics(curve: &Value) -> Result<Arc<spline::Spline>> {
+    Ok(field(curve, "_cubics")?.downcast::<Cubics>()?.0.clone())
+}
+
+impl Object for Cubics {
     fn type_name(&self) -> &str {
-        "Curve"
+        "Cubics"
     }
 
     fn present(&self) -> String {
         let s = &self.0;
-        format!("curve through {} points, from {} to {}", s.x.len(), s.x[0], s.x[s.x.len() - 1])
+        format!("cubics through {} points, from {} to {}", s.x.len(), s.x[0], s.x[s.x.len() - 1])
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -745,10 +767,10 @@ impl Block for Height {
 }
 
 fn along(host: &mut dyn Host, a: &[Value], slope: bool) -> Result<Value> {
-    let c = a[0].downcast::<Curve>()?;
+    let c = cubics(&a[0])?;
     if matches!(a[1], Value::Sym(_)) && !slope {
-        return Ok(record_block(host, Height(c.0.clone()), &a[1..2], 1)?.swap_remove(0));
+        return Ok(record_block(host, Height(c), &a[1..2], 1)?.swap_remove(0));
     }
     let x = a[1].as_num()?;
-    if slope { c.0.slope(x) } else { c.0.at(x) }.map(Value::Num)
+    if slope { c.slope(x) } else { c.at(x) }.map(Value::Num)
 }

@@ -139,7 +139,8 @@ type Tried = std::result::Result<(), Miss>;
 /// block on the way, for `backward` to use.
 fn forward<T: Real>(tape: &Tape, x: &[T], vals: &mut Vec<T>, mut slopes: Option<&mut Vec<Vec<f64>>>) -> Tried {
     vals.clear();
-    vals.extend_from_slice(x);
+    // What was found around the function has a step of its own.
+    vals.extend_from_slice(&x[..tape.given]);
     for step in &tape.steps {
         let v = |i: &u32| vals[*i as usize];
         let next = match step {
@@ -209,7 +210,8 @@ fn forward<T: Real>(tape: &Tape, x: &[T], vals: &mut Vec<T>, mut slopes: Option<
 }
 
 /// Carries what the answers are worth back to the inputs. `worth` starts with
-/// that of each number on the tape taken alone.
+/// that of each number on the tape taken alone. Only a function with nothing
+/// around it is asked this.
 fn backward(tape: &Tape, vals: &[f64], worth: &mut [f64], slopes: &[Vec<f64>]) {
     let mut end = tape.size;
     let mut block = slopes.len();
@@ -238,7 +240,6 @@ fn backward(tape: &Tape, vals: &[f64], worth: &mut [f64], slopes: &[Vec<f64>]) {
         }
         let mut give = |i: &u32, w: f64| worth[*i as usize] += w;
         match step {
-            Step::Around(j) => give(&(tape.given as u32 + j), w),
             Step::Add(a, b) => {
                 give(a, w);
                 give(b, w);
@@ -263,7 +264,7 @@ fn backward(tape: &Tape, vals: &[f64], worth: &mut [f64], slopes: &[Vec<f64>]) {
                 give(b, w * q);
             }
             Step::Sum(args) => args.iter().for_each(|a| give(a, w)),
-            Step::Const(_) | Step::Check { .. } | Step::Block { .. } => {}
+            Step::Const(_) | Step::Around(_) | Step::Check { .. } | Step::Block { .. } => {}
         }
     }
 }

@@ -106,7 +106,7 @@ impl Step {
 pub struct Tape {
     /// How many numbers the function was given.
     pub given: usize,
-    /// How many it found around it. They follow the given ones.
+    /// How many it found around it. Each has a `Step::Around`.
     pub around: usize,
     pub steps: Vec<Step>,
     /// Where the answers are.
