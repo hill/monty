@@ -1,12 +1,9 @@
-# Where the sample files are, seen from the root of the repo or from demos/.
+# Where the sample files are, and where reports go.
 
 use "sys"
 
 ## The path of one of the files in examples/data/bio.
-fn path(name: str) -> str {
-  let here = "examples/data/bio/${name}"
-  return if sys.exists(here) { here } else { "../${here}" }
-}
+fn path(name: str) -> str => beside("../../examples/data/bio/${name}")
 
 ## A list as a stream, for a function that takes one.
 fn flow[T](items: T[]) -> Stream[T] {
