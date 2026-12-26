@@ -160,8 +160,8 @@ program, `sys.env`, `sys.cwd`, `sys.write` and `sys.sh`, and
 `monty mentat` serves static analysis for coding agents through JSON lines.
 It reports typed holes, matching expressions, dependency paths, definition
 fingerprints, semantic changes, and the impact of unsaved edits. `monty mcp`
-exposes the same static service as `monty_ask`, beside the separate
-`monty_eval` execution tool. See [`docs/mentat.md`](docs/mentat.md) for the
+exposes the same static service as `monty_ask`, beside tools that check code,
+read the guide, and run code and tests with your own access. See [`docs/mentat.md`](docs/mentat.md) for the
 protocol and LLM workflows. Coding agents can start with [`llms.txt`](llms.txt).
 The reusable [`use-monty-mentat`](skills/use-monty-mentat/SKILL.md) skill gives
 agents a query-first editing workflow and worked examples.
