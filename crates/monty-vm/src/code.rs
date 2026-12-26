@@ -6,7 +6,7 @@ use crate::value::Shape;
 use crate::Value;
 use monty_check::Ty;
 use monty_syntax::ast::BinOp;
-use rustc_hash::FxBuildHasher;
+use rustc_hash::{FxBuildHasher, FxHashMap};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -173,6 +173,9 @@ pub enum Op {
 
 const _: () = assert!(std::mem::size_of::<Op>() == 8);
 
+/// Where a jump with no room for its target goes. `Proto::far` has the target.
+pub const FAR: u16 = u16::MAX;
+
 pub struct Param {
     /// Empty for a destructuring pattern.
     pub name: Rc<str>,
@@ -236,6 +239,8 @@ pub struct ForeignCode {
 pub struct Proto {
     pub name: Rc<str>,
     pub code: Vec<Op>,
+    /// The targets past what a short jump can hold, by the jump's own place.
+    pub far: FxHashMap<u32, u32>,
     pub lines: Vec<u32>,
     pub consts: Vec<Value>,
     pub params: Vec<Param>,

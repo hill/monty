@@ -356,7 +356,7 @@ fn peaks_match_scipy_signal() {
 fn a_band_holds_the_area_of_its_gaussian() {
     let bell = |x: f64, at: f64, h: f64, s: f64| h * (-0.5 * ((x - at) / s).powi(2)).exp();
     let v: Vec<f64> =
-        (0..200).map(|i| f64::from(i)).map(|x| 20.0 + 0.1 * x + bell(x, 60.3, 100.0, 5.0) + bell(x, 130.0, 40.0, 4.0)).collect();
+        (0..200).map(f64::from).map(|x| 20.0 + 0.1 * x + bell(x, 60.3, 100.0, 5.0) + bell(x, 130.0, 40.0, 4.0)).collect();
     let found = profile::bands(&v, 5.0, 1);
     assert_eq!(found.len(), 2);
     for (b, (at, h, s)) in found.iter().zip([(60.3, 100.0, 5.0), (130.0, 40.0, 4.0)]) {

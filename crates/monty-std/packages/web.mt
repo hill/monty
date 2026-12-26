@@ -293,17 +293,25 @@ fn _count(value: str) -> num? {
 }
 
 fn _read_headers(s: Socket) -> {chunked: bool, headers: Json, length: num, location: str, sound: bool} {
+  let lines: str[] = []
+  while true {
+    let line = s.read_line() ?? ""
+    if line == "" {
+      break
+    }
+    lines.push(line)
+  }
+  return _headers_in(lines)
+}
+
+fn _headers_in(lines: str[]) -> {chunked: bool, headers: Json, length: num, location: str, sound: bool} {
   let names = []
   let values = []
   let chunked = false
   let length = -1
   let sound = true
   let location = ""
-  while true {
-    let line = s.read_line() ?? ""
-    if line == "" {
-      break
-    }
+  for line in lines {
     let name = line.split(":")[0]
     let value = ""
     if len(line) > len(name) + 1 {
@@ -653,29 +661,40 @@ fn ws_messages(s: Socket) -> Stream[str] {
 
 # ---- a tiny server -------------------------------------------------
 
+native fn _head(peer: Socket) -> str? needs { Net }
+
+native fn _body(peer: Socket, size: num) -> str? needs { Net }
+
+native fn _answer(peer: Socket, text: str) -> nil needs { Net }
+
 ## Requests arriving on a loopback [port], one connection each. Answer
-## every one with [reply]. A visitor who stalls holds up the rest, and one who
-## hangs up halfway stops the loop, so this is for trying things out. The http
-## package has the server to give to anybody else.
+## every one with [reply]. A visitor has 10 seconds to send the head of a
+## request and 10 more for its body, and one who is slower or hangs up is
+## dropped without the loop hearing of it.
+##
+## It serves one visitor at a time, so a slow one holds up the rest for those
+## 20 seconds. It has no keep-alive, TLS, chunked bodies or streamed files,
+## and a body over 10 MB is refused. `http.serve` has all of those but TLS, and
+## is the server to give to anybody else.
 fn listen(port: num) -> Stream[Request] {
   for peer in serve(port) {
-    let first = peer.read_line() ?? ""
-    let words = first.split(" ")
-    if len(words) >= 2 {
-      let meta = _read_headers(peer)
-      let body = ""
-      let whole = meta.sound and meta.length <= 10_000_000
-      if whole and meta.length > 0 {
-        body = peer.read(meta.length)
-      }
-      let request = {method: words[0], path: words[1], headers: meta.headers, body: body, peer: peer}
-      if whole {
-        yield request
-      } else {
-        reply(request, 400)
-      }
-    } else {
+    let lines = (_head(peer) ?? "").split("\n").map(fn(l: str) => l.trim()).filter(fn(l: str) => l != "")
+    let words = if len(lines) > 0 { lines[0].split(" ") } else { [""] }
+    if len(words) < 2 {
       peer.close()
+    } else {
+      let meta = _headers_in(lines[1:])
+      let request = {method: words[0], path: words[1], headers: meta.headers, body: "", peer: peer}
+      if not meta.sound or meta.chunked or meta.length > 10_000_000 {
+        reply(request, 400)
+      } else {
+        let body = _body(peer, max(meta.length, 0))
+        if body == missing {
+          peer.close()
+        } else {
+          yield {...request, body: body}
+        }
+      }
     }
   }
 }
@@ -704,8 +723,7 @@ fn _reason(status: num) -> str {
 
 ## Answer a request from [listen] and end its connection.
 fn reply(r: Request, status: num, body: str = "", content_type: str = "text/plain") -> nil {
-  r.peer.send("HTTP/1.1 ${status} ${_reason(status)}\r\n${_header_lines(["Content-Type: ${content_type}"])}Content-Length: ${_byte_len(body)}\r\nConnection: close\r\n\r\n${body}")
-  r.peer.close()
+  _answer(r.peer, "HTTP/1.1 ${status} ${_reason(status)}\r\n${_header_lines(["Content-Type: ${content_type}"])}Content-Length: ${_byte_len(body)}\r\nConnection: close\r\n\r\n${body}")
 }
 
 # ---- html to markdown ----------------------------------------------

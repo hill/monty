@@ -2,7 +2,7 @@
 
 use crate::engine::{Engine, Stop};
 use crate::facts;
-use crate::nearest::nearest;
+use monty_check::nearest::nearest;
 use crate::out::{complain, reason, say};
 use crate::{interrupt, COMMANDS};
 use std::io::{ErrorKind, Read};

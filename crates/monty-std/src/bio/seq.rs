@@ -86,7 +86,7 @@ impl Nuc {
     pub fn get(&self, i: usize) -> u8 {
         let at = self.start + i;
         let byte = self.data[at / 2];
-        if at % 2 == 0 { byte >> 4 } else { byte & 15 }
+        if at.is_multiple_of(2) { byte >> 4 } else { byte & 15 }
     }
 
     pub fn slice(&self, a: usize, b: usize) -> Nuc {
@@ -114,7 +114,7 @@ impl Nuc {
 
     /// The bases packed from an even start, for a file that wants them so.
     pub fn packed(&self) -> std::borrow::Cow<'_, [u8]> {
-        if self.start % 2 == 0 && self.len % 2 == 0 {
+        if self.start.is_multiple_of(2) && self.len.is_multiple_of(2) {
             let a = self.start / 2;
             return self.data[a..a + self.len / 2].into();
         }

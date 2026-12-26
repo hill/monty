@@ -1,7 +1,7 @@
 //! `monty doc`, and the doc examples that `monty test` runs.
 
 use crate::facts;
-use crate::nearest::nearest;
+use monty_check::nearest::nearest;
 use crate::out::{complain, say};
 use crate::project;
 use monty_syntax::ast::*;

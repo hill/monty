@@ -111,9 +111,17 @@ impl Checker {
                 Some(_) => json(),
                 None => self.error(node, "json_of wants one value"),
             },
+            "str" if plain.len() == 2 => {
+                if !numeric(&plain[0]) && !is_var(&plain[0]) {
+                    let shown = self.pretty(&plain[0]);
+                    return self.error(node, format!("str wants a number before its decimal places, got {shown}"));
+                }
+                self.expect(&args[1], &types[1], &num(), "str's places");
+                text()
+            }
             "str" => match one {
                 Some(_) => text(),
-                None => self.error(node, "str wants 1 argument"),
+                None => self.error(node, "str wants (value) or (number, places)"),
             },
             "num" => match one {
                 Some(t) if matches!(**t, Type::Num | Type::Str | Type::Var(_)) => num(),
@@ -180,7 +188,16 @@ impl Checker {
             }
             "Map" => {
                 if !args.is_empty() {
-                    return self.error_try(node, "Map takes no arguments", "let counts = Map()");
+                    if let Some(Type::List(pair)) = one.map(|t| &**t) {
+                        if let Type::Tuple(parts) = &*self.resolve(pair) {
+                            if let [k, v] = &parts[..] {
+                                self.keyable(node.into(), k, "map key");
+                                return Rc::new(Type::Map(k.clone(), v.clone()));
+                            }
+                        }
+                    }
+                    let hint = "Map(), Map(keys.zip(values)), or let m: Map[str, num] = {a: 1}";
+                    return self.error_try(node, "Map wants a list of (key, value) pairs, or nothing", hint);
                 }
                 Rc::new(Type::Map(var(), var()))
             }
@@ -309,8 +326,22 @@ impl Checker {
                 if let Some(x) = one.and_then(payload).filter(|x| numeric(x)) {
                     return x.clone();
                 }
+                let held = one.and_then(|t| if let Type::List(x) | Type::Col(x) = &**t { Some(self.resolve(x)) } else { None });
+                if let Some(x) = held.as_ref().map(widen).filter(|x| numeric(x) || is_var(x)) {
+                    return if is_var(&x) { num() } else { x };
+                }
                 let shown = types.first().map_or_else(|| "nothing".into(), |t| self.pretty(t));
-                self.error(node, format!("{name} wants a numeric distribution, got {shown}"))
+                let message = format!("{name} wants num[], Column[num] or Dist[num], got {shown}");
+                match (one.map(|t| &**t), held.as_deref()) {
+                    (Some(Type::List(_)), Some(Type::Opt(_))) => {
+                        self.error_try(node, message, format!("{name}(xs.compact()), which leaves out what is missing"))
+                    }
+                    (_, Some(Type::Opt(_))) => {
+                        let hint = format!("{name}(xs.list().compact()), which leaves out what is missing");
+                        self.error_try(node, message, hint)
+                    }
+                    _ => self.error(node, message),
+                }
             }
             "p" | "prob" => match one {
                 Some(t) if **t == Type::Bool || payload(t).is_some_and(|x| **x == Type::Bool) => num(),

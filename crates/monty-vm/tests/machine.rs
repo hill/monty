@@ -468,3 +468,118 @@ fn a_spread_copies_the_fields_its_type_lists() {
         assert_eq!(run(&format!("{head}{source}")), says, "{source}");
     }
 }
+
+#[test]
+fn a_loop_covers_what_was_there_when_it_began() {
+    assert_eq!(run("let xs = [1, 2]\nfor x in xs { xs.push(x * 10) }\nxs"), "[1, 2, 10, 20]");
+    assert_eq!(run("let t = Table([{x: 1}])\nfor r in t { t.push({x: r.x + 1}) }\nlen(t)"), "2");
+    // It reads each element as it gets there.
+    assert_eq!(run("let xs = [1, 2]\nlet got = []\nfor x in xs { xs[1] = 7\ngot.push(x) }\ngot"), "[1, 7]");
+    assert_eq!(run("let m = {\"a\": 1} as Map[str, num]\nfor k in m { m[k + \"b\"] = 1 }\nlen(m)"), "2");
+}
+
+#[test]
+fn a_function_may_be_longer_than_a_short_jump() {
+    let arms: String = (0..60_000).map(|i| format!("{i} => {}\n", i + 1)).collect();
+    let mut p = program();
+    assert_eq!(shown(&mut p, &format!("fn next(n: num) -> num => match n {{\n{arms}_ => -1 }}")), "nothing");
+    assert_eq!(shown(&mut p, "[next(0), next(21_845), next(59_999), next(60_000)]"), "[1, 21846, 60000, -1]");
+    let body = "if n > 1 { n = n - 1 }\n".repeat(20_000);
+    let long = format!("fn f(n: num) -> num {{\nfor i in [1, 2] {{\nfor j in range(2) {{\nif n < 0 {{ return n }}\n{body}}}\n}}\nreturn n\n}}");
+    assert_eq!(shown(&mut p, &long), "nothing");
+    assert_eq!(shown(&mut p, "f(100_000)"), "20000");
+}
+
+#[test]
+fn an_average_is_the_same_wherever_it_is_asked_for() {
+    let same = "use \"stats\"\nlet xs = [0.1, 0.7, 1000000000, 3.3]\nlet c = Column(xs)\n\
+        [mean(xs), xs.mean(), mean(c), c.mean()].all(fn(m) => m == stats.mean(xs)) and \
+        [sd(xs), xs.sd(), sd(c), c.sd()].all(fn(s) => s == stats.sd(xs)) and xs.median() == stats.median(xs)";
+    assert_eq!(run(same), "true");
+    // The squares of 1 to 4 about 2.5 come to 5, over n - 1.
+    assert_eq!(run("sd([1, 2, 3, 4]) ** 2 near 5 / 3"), "true");
+    assert_eq!(run("mean([])"), "error (line 1): mean wants at least 1 value, got 0");
+    assert_eq!(run("sd([1])"), "error (line 1): sd wants at least 2 values, got 1");
+    assert_eq!(run("[4, 1, 3, 2].median()"), "2.5");
+}
+
+#[test]
+fn a_function_over_a_distribution_stays_paired_with_it() {
+    let d = "use \"math\"\nlet d = 1 to 3\n";
+    assert_eq!(run(&format!("{d}sd(d.map(math.log) - d.map(math.log))")), "0");
+    assert_eq!(run(&format!("{d}let twice = d.map(fn(x) => x * 2) - d * 2\n[mean(twice), sd(twice)]")), "[0, 0]");
+    assert_eq!(run("seed(1)\nlet share = p((0 to 1).map(fn(x) => x > 2))\nshare < 0.01"), "true");
+    assert_eq!(run("let x: Dist[num] = 3\nmean(x.map(fn(v) => v + 1))"), "4");
+}
+
+#[test]
+fn a_function_never_sees_a_sample_the_evidence_ruled_out() {
+    let logs = "use \"math\"\nlet d = gauss(0, 1)\nlet above = d | d > 0\n";
+    assert_eq!(run(&format!("{logs}let l = above.map(math.log)\nmean(l) < 0 and sd(l) < 2")), "true");
+    assert!(run(&format!("{logs}d.map(math.log)")).contains("is undefined"));
+    assert!(run(&format!("{logs}(d | d > 100).map(math.log)")).contains("zero weight"));
+}
+
+#[test]
+fn lists_pair_number_and_group_their_elements() {
+    assert_eq!(run("[1, 2].zip([\"a\", \"b\"]).map(fn(p) => p[1])"), "[\"a\", \"b\"]");
+    assert_eq!(run("[1, 2].zip([1])"), "error (line 1): zip wants two lists of one length, got 2 and 1");
+    assert_eq!(run("let out: num[] = []\nfor {at, value} in [5, 6].enumerate() { out.push(at * value) }\nout"), "[0, 6]");
+    assert_eq!(run("let g = [1, 2, 3].group_by(fn(x) => x % 2)\n[g[1], g[0]]"), "[[1, 3], [2]]");
+    assert_eq!(run("let m: Map[str, num] = {a: 1}\nm[\"b\"] = 2\nm.items().map(fn(p) => p[0])"), "[\"a\", \"b\"]");
+    let mixed = "seed(3)\nlet a = range(50).shuffle()\nseed(3)\nlet b = range(50).shuffle()\n";
+    assert_eq!(run(&format!("{mixed}a == b and a != range(50) and a.sort() == range(50)")), "true");
+}
+
+#[test]
+fn a_sheet_read_as_text_is_told_about_csv() {
+    let said = run("type R = {a: num}\nprovide MemFs({\"x.csv\": \"a\\n1\\n\"}) { read(\"x.csv\") as Table[R] }");
+    assert!(said.contains("use \"csv\", then csv.typed(\"x.csv\""), "{said}");
+}
+
+#[test]
+fn a_draw_from_a_fresh_distribution_follows_its_law() {
+    let many = |d: &str| format!("seed(4)\nlet xs = range(20000).map(fn(_) => sample({d}))\n");
+    assert_eq!(run(&(many("gauss(3, 2)") + "xs.mean() near 3 within 0.06 and xs.sd() near 2 within 0.05")), "true");
+    // A uniform's standard deviation is its width over the root of 12.
+    assert_eq!(run(&(many("uniform(0, 1)") + "xs.mean() near 0.5 within 0.01 and xs.sd() near 0.2887 within 0.005")), "true");
+    assert_eq!(run(&(many("choice([1, 2, 3])") + "xs.tally().all(fn(t) => t.count near 6667 within 250)")), "true");
+    assert_eq!(run(&(many("bernoulli(0.3)") + "xs.count(fn(x) => x) near 6000 within 250")), "true");
+    // One that evidence weights is still asked as a whole.
+    assert_eq!(run("seed(4)\nlet d = gauss(0, 1)\nlet up = d | d > 1\nrange(200).all(fn(_) => sample(up) > 1)"), "true");
+}
+
+#[test]
+fn a_join_pairs_every_row_that_shares_a_key() {
+    let two = "let s = Table({site: [\"a\", \"b\", \"c\"], ph: [6, 7, 8]})\nlet u = Table({site: [\"b\", \"a\", \"b\"], rain: [1, 2, 3]})\n";
+    let said = |call: &str| run(&format!("{two}{call}"));
+    assert_eq!(said("s.join(u, on: \"site\")"), "Table{site: [\"a\", \"b\", \"b\"], ph: [6, 7, 7], rain: [2, 1, 3]}");
+    assert_eq!(
+        said("s.left_join(u, on: \"site\")"),
+        "Table{site: [\"a\", \"b\", \"b\", \"c\"], ph: [6, 7, 7, 8], rain: [2, 1, 3, missing]}"
+    );
+    let empty = "let none: Table[{site: str, wind: num}] = Table()\n";
+    assert_eq!(said(&format!("{empty}[len(s.join(none, on: \"site\")), len(none.join(s, on: \"site\"))]")), "[0, 0]");
+    assert_eq!(said(&format!("{empty}s.left_join(none, on: \"site\").wind.list()")), "[missing, missing, missing]");
+    assert_eq!(said(&format!("{empty}none.left_join(s, on: \"site\").ph.list()")), "[]");
+}
+
+#[test]
+fn running_totals_sets_and_fixed_decimals() {
+    assert_eq!(run("let xs = range(10).map(fn(_) => 0.1)\nxs.cumsum()[-1] == xs.sum() and Column(xs).cumsum().list() == xs.cumsum()"), "true");
+    assert_eq!(run("[2, 3, 4].scan(fn(total, x) => total * x, 1)"), "[2, 6, 24]");
+    let sets = "let a = Set([1, 2, 3])\nlet b = Set([2, 3, 4])\n";
+    assert_eq!(run(&format!("{sets}a.union(b)")), "Set{1, 2, 3, 4}");
+    assert_eq!(run(&format!("{sets}a.intersect(b)")), "Set{2, 3}");
+    assert_eq!(run(&format!("{sets}a.difference(b)")), "Set{1}");
+    assert_eq!(run("[str(3.1, 2), str(-0.001, 2), str(2 / 3, 4), str(5, 0)]"), "[\"3.10\", \"0.00\", \"0.6667\", \"5\"]");
+    assert!(run("str(3.1, 2.5)").contains("str wants a whole number of places from 0 to 300, got 2.5"));
+    assert_eq!(run("[6.02e23, 1e20, 2 ** 80]"), "[6.02e+23, 100000000000000000000, 1.20893e+24]");
+    assert_eq!(run("Table({x: [1, 2]}).with(kind: \"a\").kind.list()"), "[\"a\", \"a\"]");
+}
+
+#[test]
+fn a_fractional_step_says_how_to_make_a_grid() {
+    assert!(run("range(0, 1, 0.25)").contains("range(n).map(fn(i) => i * 0.25)"));
+    assert_eq!(run("range(5).map(fn(i) => i * 0.25)"), "[0, 0.25, 0.5, 0.75, 1]");
+}

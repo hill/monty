@@ -3,7 +3,7 @@
 use super::worker::{Job, Outcome, Worker};
 use crate::doc;
 use crate::guide::CARDS;
-use crate::nearest::nearest;
+use monty_check::nearest::nearest;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};

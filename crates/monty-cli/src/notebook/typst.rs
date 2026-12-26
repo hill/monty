@@ -12,11 +12,14 @@ const SPECK: &str = "#010203";
 const SIZE: f64 = 17.0;
 const LIMIT: Duration = Duration::from_secs(20);
 
+/// The drawing of each expression, inline or displayed.
+type Drawn = HashMap<(String, bool), Option<String>>;
+
 /// An expression as SVG in the colour of the text around it. None when there
 /// is no `typst` or it refuses the expression, and a page then shows the
 /// source.
 pub fn svg(expression: &str, display: bool) -> Option<String> {
-    static DONE: OnceLock<Mutex<HashMap<(String, bool), Option<String>>>> = OnceLock::new();
+    static DONE: OnceLock<Mutex<Drawn>> = OnceLock::new();
     let done = DONE.get_or_init(Default::default);
     let key = (expression.to_string(), display);
     if let Some(found) = done.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {

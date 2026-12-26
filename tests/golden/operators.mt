@@ -28,7 +28,8 @@ print(absent ?? -1, present ?? -1)
 
 print(len(xs), len("hello"), len([]), len({a: 1}))
 
-print(5 & 3, 5 | 3, 5 ^ 3, 12 & 10, 12 | 10)
+let (five, three) = (5, 3)
+print(5 & 3, 5 | 3, five ^ three, 12 & 10, 12 | 10)
 print(1 << 4, 32 >> 2, 1 << 0, 0 >> 3)
 print(~0, ~5, ~-1)
 print((5 | 2) == 7, 255 & 0 == 0)

@@ -73,6 +73,7 @@ struct Loop {
 struct FnState {
     name: Rc<str>,
     code: Vec<Op>,
+    far: rustc_hash::FxHashMap<u32, u32>,
     lines: Vec<u32>,
     consts: Vec<Value>,
     numbers: HashMap<u64, u32>,
@@ -113,6 +114,7 @@ impl FnState {
         FnState {
             name,
             code: vec![],
+            far: Default::default(),
             lines: vec![],
             consts: vec![],
             numbers: HashMap::new(),
@@ -310,9 +312,10 @@ impl<'a> Compiler<'a> {
     }
 
     fn patch(&mut self, jumps: Vec<usize>, target: usize) -> Result<()> {
-        let short = u16::try_from(target).ok();
+        let short = u16::try_from(target).ok().filter(|t| *t != FAR);
+        let f = self.f();
         for at in jumps {
-            match &mut self.f().code[at] {
+            match &mut f.code[at] {
                 Op::Jump { to }
                 | Op::JFalse { to, .. }
                 | Op::JTrue { to, .. }
@@ -336,10 +339,12 @@ impl<'a> Compiler<'a> {
                 | Op::JEqK { to, .. }
                 | Op::JNeK { to, .. }
                 | Op::Next { to, .. }
-                | Op::RangeNext { to, .. } => match short {
-                    Some(target) => *to = target,
-                    None => return self.fail("this function is too long"),
-                },
+                | Op::RangeNext { to, .. } => {
+                    *to = short.unwrap_or(FAR);
+                    if short.is_none() {
+                        f.far.insert(at as u32, target as u32);
+                    }
+                }
                 other => unreachable!("{other:?} does not jump"),
             }
         }
@@ -482,6 +487,7 @@ impl<'a> Compiler<'a> {
         let proto = Proto {
             name: f.name,
             code: f.code,
+            far: f.far,
             lines: f.lines,
             consts: f.consts,
             params: f.params,

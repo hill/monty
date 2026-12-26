@@ -70,7 +70,9 @@ events lazily and `web.ws_messages(sock)` yields websocket text messages,
 so `for` and `take` are the whole consumption story. `web.listen(port)`
 yields requests on a loopback port and `web.reply` answers one. The name
 is `listen` rather than `serve` because a monty function cannot call a
-builtin its own name shadows.
+builtin its own name shadows. It answers one visitor at a time and drops one
+who takes more than 10 seconds over either half of a request. Use `http.serve`
+for anybody but yourself.
 
 ## Rules
 

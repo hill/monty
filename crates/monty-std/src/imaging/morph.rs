@@ -118,7 +118,7 @@ fn within(b: &Bits, to: bool, r: f64, shape: Shape) -> Vec<bool> {
 fn steps(b: &Bits, to: bool, across: bool) -> Vec<u32> {
     let w = b.width;
     let mut d: Vec<u32> = b.data.iter().map(|v| if *v == to { 0 } else { u32::MAX }).collect();
-    let back = |i: usize| if across { (i % w > 0).then(|| i - 1) } else { i.checked_sub(w) };
+    let back = |i: usize| if across { (!i.is_multiple_of(w)).then(|| i - 1) } else { i.checked_sub(w) };
     let on = |i: usize| if across { (i % w + 1 < w).then_some(i + 1) } else { (i + w < b.data.len()).then_some(i + w) };
     for i in 0..d.len() {
         if let Some(j) = back(i) {

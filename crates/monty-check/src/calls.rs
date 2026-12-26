@@ -1,17 +1,18 @@
 //! Calls: of functions, of the methods in the table, and of package functions
 //! written as methods.
 
-use crate::algebra::{boolean, function, instance, list, num, numeric, opaque, open, opt, orderable, record, supertype, text, var, widen};
+use crate::algebra::{boolean, function, groupable, instance, list, num, numeric, opaque, open, opt, orderable, record, supertype, text, var, widen};
 use crate::checker::{Checker, JSON_HINT};
 use crate::expr::is_handle;
 use crate::signatures::{by_name, reaches, table, Shape, Sig};
+use crate::spelling;
 use crate::types::*;
 use crate::Callee;
 use monty_syntax::ast::*;
 use std::rc::Rc;
 
 /// The methods that change their receiver in place.
-const CHANGES: [(&str, &str); 5] =
+pub(crate) const CHANGES: [(&str, &str); 5] =
     [("T[]", "push"), ("Map[K, V]", "remove"), ("Set[T]", "add"), ("Set[T]", "remove"), ("Table[T]", "push")];
 
 /// Whether a method changes the contents of what it is called on.
@@ -65,6 +66,7 @@ fn to_type(shape: &Shape, b: &mut Bound) -> Ty {
             let params = ps.iter().map(|p| to_type(p, b)).collect();
             function(params, to_type(r, b))
         }
+        Shape::Tuple(ts) => Rc::new(Type::Tuple(ts.iter().map(|t| to_type(t, b)).collect())),
         Shape::Record(fields) => record(fields.iter().map(|(n, t)| ((*n).into(), to_type(t, b))).collect()),
         Shape::App(name, args) => {
             let first = to_type(&args[0], b);
@@ -103,11 +105,18 @@ fn bind_receiver(shape: &Shape, t: &Ty, b: &mut Bound) -> bool {
     }
 }
 
+/// What to write for a part of a value that may not be there.
+pub(crate) fn absent(of: &str, name: &str, call: &str) -> String {
+    format!("{of}?.{name}{call}, or test {of} != missing first")
+}
+
 /// A worked call, for the methods whose shape a signature alone does not make
 /// obvious.
 fn worked(key: &str, name: &str) -> Option<&'static str> {
     Some(match (key, name) {
         ("T[]", "sort") => "xs.sort(by: fn(o) => o.total, desc: true)",
+        ("Table[T]", "sort") => "t.sort(by: fn(r) => r.x, desc: true)",
+        ("T[]", "reduce") => "xs.reduce(fn(total, x) => total + x, 0)",
         ("T[]", "unique") => "xs.unique(by: fn(o) => o.id)",
         ("T[]", "sum_by") => "xs.sum_by(fn(o) => o.total)",
         ("T[]", "min_by") => "xs.min_by(fn(o) => o.total)",
@@ -152,7 +161,7 @@ impl Checker {
         if let (Some(b), false) = (builtin, matches!(*ft, Type::Fn(_) | Type::Var(_))) {
             if let Type::Module(m) = &*ft {
                 let own = m.values.iter().any(|(n, _)| **n == *b);
-                let hint = if own { format!("{b}.{b}(...)") } else { format!("use \"...\" as another name") };
+                let hint = if own { format!("{b}.{b}(...)") } else { "use \"...\" as another name".to_string() };
                 return self.error_try(node, format!("'{b}' is a module here, and hides the builtin '{b}'"), hint);
             }
             let message = format!("'{b}' is a {} here, shadowing the builtin '{b}'", self.pretty(&ft));
@@ -206,6 +215,7 @@ impl Checker {
                 return self.error(node, format!("{shown} is not callable"));
             }
         };
+        self.w.applied.insert(node.id, ft.clone());
         if !args.named.is_empty() && f.meta.names.is_empty() {
             self.error(node, "this function's parameters have no names here");
         }
@@ -235,15 +245,15 @@ impl Checker {
             }
             given[i] = Some(value);
         }
-        for i in skip..f.required() {
-            if given[i].is_none() {
+        for (i, g) in given.iter().enumerate().take(f.required()).skip(skip) {
+            if g.is_none() {
                 let name = f.meta.names.get(i).filter(|n| !n.is_empty());
                 let name = name.map_or_else(|| (i + 1).to_string(), |n| n.to_string());
                 self.error(node, format!("missing argument '{name}'"));
             }
         }
         if let Some((obj, t)) = receiver {
-            self.expect(obj, t, &f.params[0], "argument");
+            self.expect_lent(obj, t, &f.params[0], "argument");
         }
         // A function that leaves its parameters open learns them from the
         // other arguments, so it goes last.
@@ -261,7 +271,8 @@ impl Checker {
                             continue;
                         }
                     }
-                    self.wants(a, &slot, "argument");
+                    let have = self.expect_type(a, Some(&slot));
+                    self.expect_lent(a, &have, &slot, "argument");
                 }
             }
         }
@@ -346,7 +357,10 @@ impl Checker {
             let hint = match name {
                 "min" | "max" => format!("{name}(a, b)"),
                 "abs" | "floor" | "round" => format!("{name}(x)"),
-                _ => return self.error(node, message),
+                _ => match self.meant(&ot, name) {
+                    Some(close) => close,
+                    None => return self.error(node, message),
+                },
             };
             return self.error_try(node, message, hint);
         }
@@ -362,14 +376,32 @@ impl Checker {
         if *ot == Type::Json {
             return self.error_try(node, message, JSON_HINT);
         }
-        self.error(node, message)
+        let of = if let ExprKind::Name(n) = &obj.kind { n } else { "x" };
+        if let Type::Opt(inner) = &*ot {
+            if self.core_method(&self.resolve(inner), name).is_some() {
+                return self.error_try(node, message, absent(of, name, "(...)"));
+            }
+        }
+        let key = if *ot == Type::Num { Some("num") } else { receiver_key(&ot) };
+        let hint = key.and_then(|key| {
+            spelling::method(key, name, of).or_else(|| {
+                let have = table().all().iter().filter(|s| s.key == key).map(|s| s.name);
+                spelling::slip(name, have).map(|close| format!("{of}.{close}(...)"))
+            })
+        });
+        match hint {
+            Some(hint) => self.error_try(node, message, hint),
+            None => self.error(node, message),
+        }
     }
 
     // ── package functions as methods ───────────────────────────────────
 
     /// The function `x.name(...)` calls when a package, or this file, declares
-    /// both the type of `x` and a function of that name taking one first.
-    fn package_method(&mut self, node: &Expr, raw: &Ty, name: &str) -> Option<(Callee, Ty)> {
+    /// both the type of `x` and a function of that name taking one first. A
+    /// module has one function of each name, so where another type has `text`
+    /// a native type `Rna` has `rna_text`, and `x.text()` finds that.
+    pub(crate) fn package_method(&mut self, node: &Expr, raw: &Ty, name: &str) -> Option<(Callee, Ty)> {
         if name.starts_with('_') || !declarable(raw) {
             return None;
         }
@@ -378,7 +410,8 @@ impl Checker {
         if let Type::Opaque(id) = &**raw {
             modules.extend(id.rsplit_once("::").and_then(|(key, _)| self.loader.module(key)));
         }
-        for m in modules {
+        let own = own_name(raw, name);
+        for (m, name) in modules.iter().flat_map(|m| [Some(name), own.as_deref()].into_iter().flatten().map(move |n| (m, n))) {
             let Some((_, b)) = m.values.iter().find(|(n, _)| **n == *name) else { continue };
             let types: Vec<(&[Name], &Ty)> = m.types.iter().map(|(_, vars, t)| (&vars[..], t)).collect();
             let Some(t) = self.takes(&b.ty, raw, &types) else { continue };
@@ -387,14 +420,17 @@ impl Checker {
             self.may_run(b);
             return Some((Callee::Function { module: m.key.clone(), name: name.into() }, t));
         }
-        let b = self.scopes[0].get(name).cloned()?;
-        let own = self.types.defs.iter().filter(|d| !d.name.contains('.'));
-        let types: Vec<(Vec<Name>, Ty)> = own.map(|d| (d.tyvars.clone(), d.ty.clone())).collect();
+        let own_types = self.types.defs.iter().filter(|d| !d.name.contains('.'));
+        let types: Vec<(Vec<Name>, Ty)> = own_types.map(|d| (d.tyvars.clone(), d.ty.clone())).collect();
         let types: Vec<(&[Name], &Ty)> = types.iter().map(|(vars, t)| (&vars[..], t)).collect();
-        let t = self.takes(&b.ty, raw, &types)?;
-        self.mention(name, &b.needs, b.def, node.into());
-        self.may_run(&b);
-        Some((Callee::Function { module: "".into(), name: name.into() }, t))
+        for name in [Some(name), own.as_deref()].into_iter().flatten() {
+            let Some(b) = self.scopes[0].get(name).cloned() else { continue };
+            let Some(t) = self.takes(&b.ty, raw, &types) else { continue };
+            self.mention(name, &b.needs, b.def, node.into());
+            self.may_run(&b);
+            return Some((Callee::Function { module: "".into(), name: name.into() }, t));
+        }
+        None
     }
 
     /// The function's type for this call, when its first parameter is one of
@@ -412,7 +448,7 @@ impl Checker {
         let open = self.instantiate(&f);
         let Type::Fn(o) = &*open else { return None };
         let mark = self.w.subst.mark();
-        let fits = self.w.subst.assignable(raw, &o.params[0]);
+        let fits = self.w.subst.lends(raw, &o.params[0]);
         self.w.subst.rollback(mark);
         fits.then(|| open.clone())
     }
@@ -424,13 +460,18 @@ impl Checker {
         match (sig.key, name) {
             ("Image" | "Audio" | "Video", "ask") => return self.ask(node, ot, args),
             ("Table[T]", "with") => return self.with_columns(node, ot, args),
+            ("Table[T]", "join" | "left_join") => return self.join(node, ot, name == "left_join", args),
             _ => {}
         }
         let mut binding = Bound::new();
         if !bind_receiver(&sig.shape, ot, &mut binding) {
             self.drop_args(args);
             let shown = self.pretty(ot);
-            return self.error(node, format!("{name} wants {}, got {shown}", sig.recv));
+            let message = format!("{name} wants {}, got {shown}", sig.recv);
+            if matches!(&**ot, Type::List(x) if matches!(*self.resolve(x), Type::Opt(_))) {
+                return self.error_try(node, message, format!("xs.compact().{name}(), which leaves out what is missing"));
+            }
+            return self.error(node, message);
         }
         let hint = worked(sig.key, name);
         let positional: Vec<_> = sig.params.iter().filter(|p| !p.named_only).collect();
@@ -468,18 +509,38 @@ impl Checker {
                 let want = to_type(&p.ty, &mut binding);
                 let only = positional.len() == 1 && p.name == positional[0].name;
                 let what = if only { name.to_string() } else { format!("{name}'s {}", p.name) };
-                self.wants(arg, &want, &what);
+                let have = self.expect_type(arg, Some(&want));
+                if (sig.key, name) == ("Table[T]", "filter") && matches!(*self.resolve(&have), Type::Col(_)) {
+                    let message = "filter wants a function of one row, and this is a column";
+                    return self.error_try(node, message, "t[t.x > 1] keeps the rows where a column says so");
+                }
+                // A function is handed the elements, and may only read them.
+                if matches!(*want, Type::Fn(_)) {
+                    self.expect_lent(arg, &have, &want, &what);
+                } else {
+                    self.expect(arg, &have, &want, &what);
+                }
+            }
+        }
+        if (sig.key, name) == ("Dist[T]", "map") {
+            let made = bound(&mut binding, "U");
+            if matches!(*self.resolve(&made), Type::Dist(_)) {
+                let message = "map wants one value for each sample, and this function gives a distribution";
+                return self.error_try(node, message, "d + gauss(0, 1) adds noise of its own to every sample");
             }
         }
         if let Some(refused) = self.side_condition(node, ot, sig, &mut binding, &|n| find(n).is_some()) {
             return refused;
         }
         // A total, an average and a spread are in the unit of the values.
-        if let (Type::Col(x), "sum" | "mean" | "sd") = (&**ot, name) {
+        if let (Type::Col(x) | Type::List(x), "sum" | "mean" | "sd" | "median") = (&**ot, name) {
             return x.clone();
         }
+        if name == "cumsum" {
+            return ot.clone();
+        }
         match (&**ot, name) {
-            (Type::Dist(x), "quantile" | "median") => return x.clone(),
+            (Type::Dist(x), "quantile" | "median" | "mean" | "sd") => return x.clone(),
             (Type::Dist(x), "interval") => return record(vec![("low".into(), x.clone()), ("high".into(), x.clone())]),
             _ => {}
         }
@@ -511,7 +572,13 @@ impl Checker {
                 return Some(self.error_try(node, format!("cannot sort {all}, {one} has no order"), hint));
             }
             ("T[]" | "Table[T]", "sort") => "sort's by returns".to_string(),
-            ("Table[T]", "group_by") => "group_by's key returns".into(),
+            ("Table[T]" | "T[]", "group_by") => {
+                let key = self.resolve(&bound(binding, "K"));
+                if groupable(&key) {
+                    return None;
+                }
+                "group_by's key returns".into()
+            }
             ("T[]", "min_by" | "max_by") => format!("{name}'s key returns"),
             ("T[]" | "Column[T]", "min" | "max") => {
                 if orderable(&elem) {
@@ -572,19 +639,73 @@ impl Checker {
         };
         let mut fields = r.fields.clone();
         for (name, value) in &args.named {
-            let t = self.expr(value);
-            let t = self.resolve(&t);
+            let t = self.plain(value);
             match &*t {
                 Type::Col(x) | Type::List(x) => match fields.iter_mut().find(|f| *f.name == **name) {
                     Some(f) => (f.ty, f.default) = (x.clone(), None),
                     None => fields.push(Field { name: name.as_str().into(), ty: x.clone(), default: None }),
                 },
                 Type::Var(_) => {}
+                // One plain value stands for the whole column, as it does
+                // beside one in arithmetic.
+                Type::Num | Type::Quantity(_) | Type::Str | Type::Bool | Type::Dur => {
+                    match fields.iter_mut().find(|f| *f.name == **name) {
+                        Some(f) => (f.ty, f.default) = (t.clone(), None),
+                        None => fields.push(Field { name: name.as_str().into(), ty: t.clone(), default: None }),
+                    }
+                }
                 _ => {
                     let shown = self.pretty(&t);
-                    self.error_try(value, format!("with's {name} wants a column or a list, got {shown}"), HINT);
+                    self.error_try(value, format!("with's {name} wants a column, a list or one plain value, got {shown}"), HINT);
                 }
             }
+        }
+        Rc::new(Type::Table(Rc::new(Type::Record(RecordType { fields }))))
+    }
+
+    /// The columns of both tables. The key's name decides the type of the
+    /// row, so it has to be written out.
+    fn join(&mut self, node: &Expr, ot: &Ty, left: bool, args: &Args) -> Ty {
+        const HINT: &str = "samples.join(sites, on: \"site\")";
+        let word = if left { "left_join" } else { "join" };
+        let ([other], [(label, on)]) = (&args.positional[..], &args.named[..]) else {
+            self.drop_args(args);
+            return self.error_try(node, format!("{word} wants another table and the column they share"), HINT);
+        };
+        let theirs = self.plain(other);
+        self.expr(on);
+        let (Type::Table(a), Type::Table(b)) = (&**ot, &*theirs) else {
+            let shown = self.pretty(&theirs);
+            return self.error_try(other, format!("{word} wants a table, got {shown}"), HINT);
+        };
+        let (a, b) = (self.resolve(a), self.resolve(b));
+        let (Type::Record(a), Type::Record(b)) = (&*a, &*b) else {
+            return self.error(node, format!("{word} needs two tables of known row types"));
+        };
+        let ExprKind::Str(key) = &on.kind else {
+            return self.error_try(on, format!("{word}'s on wants the name of a column, written out"), HINT);
+        };
+        if label != "on" {
+            return self.error_try(node, format!("{word} has no argument '{label}'"), HINT);
+        }
+        let (Some(mine), Some(yours)) = (a.get(key), b.get(key)) else {
+            let (first, second) = (self.pretty(ot), self.pretty(&theirs));
+            return self.error(on, format!("{word} needs '{key}' in both tables, got {first} and {second}"));
+        };
+        let (x, y) = (widen(&self.resolve(&mine.ty)), widen(&self.resolve(&yours.ty)));
+        if x != y || !groupable(&x) {
+            let (x, y) = (self.pretty(&x), self.pretty(&y));
+            return self.error(on, format!("{word}'s key '{key}' cannot match {x} with {y}"));
+        }
+        let mut fields = a.fields.clone();
+        for f in b.fields.iter().filter(|f| *f.name != **key) {
+            if a.get(&f.name).is_some() {
+                let hint = format!("Table({{{key}: u.{key}, other_{0}: u.{0}}}) renames one", f.name);
+                return self.error_try(node, format!("both tables have a column '{}'", f.name), hint);
+            }
+            let gap = left && !matches!(*self.resolve(&f.ty), Type::Opt(_));
+            let ty = if gap { opt(f.ty.clone()) } else { f.ty.clone() };
+            fields.push(Field { name: f.name.clone(), ty, default: None });
         }
         Rc::new(Type::Table(Rc::new(Type::Record(RecordType { fields }))))
     }
@@ -649,6 +770,21 @@ impl Checker {
         self.expect(arg, &t, &text(), "ask");
         text()
     }
+}
+
+/// What a function for this native type alone is called, `rna_text` for an
+/// `Rna` and `text`, and `count_table_text` for a `CountTable`.
+pub fn own_name(t: &Ty, name: &str) -> Option<String> {
+    let Type::Opaque(id) = &**t else { return None };
+    let title = id.rsplit("::").next()?;
+    let mut out = String::new();
+    for c in title.split('[').next()?.chars() {
+        if c.is_uppercase() && !out.is_empty() && !out.ends_with('_') {
+            out.push('_');
+        }
+        out.extend(c.to_lowercase());
+    }
+    Some(format!("{out}_{name}"))
 }
 
 /// Whether a type is one a package can declare and hand out. Core types are

@@ -160,7 +160,7 @@ fn on_picture<T>(
         request["path"] = file.path().to_string_lossy().into();
         worker::request(op, request)
     };
-    answer(m, operation, source.id, &*image.digest()?, &asked, compute, read)
+    answer(m, operation, source.id, &image.digest()?, &asked, compute, read)
 }
 
 /// A written answer from the model server. `fake` is what stands for it.
@@ -265,7 +265,7 @@ pub static OPS: &[Builtin] = &[
             let path = cut.as_ref().map_or(heard.of.path(), Temp::path);
             worker::request("transcribe", json!({"path": path.to_string_lossy()}))
         };
-        answer(m, "transcribe", source("transcribe")?.id, &*heard.of.digest()?, &request, compute, read)
+        answer(m, "transcribe", source("transcribe")?.id, &heard.of.digest()?, &request, compute, read)
     }),
     Builtin::new("embed", "text", |m, a| {
         let words = a[0].as_str()?;
