@@ -763,7 +763,8 @@ impl Checker {
             return;
         }
         let message = format!("{what} wants {}, got {}", self.pretty(&want), self.pretty(src));
-        let hint = self.absent_hint(src, &want).or_else(|| self.leaning_hint(node, &want)).or_else(|| self.annotate_hint(node, src, &want));
+        let hint = self.absent_hint(src, &want).or_else(|| self.leaning_hint(node, &want)).or_else(|| self.annotate_hint(node, src, &want))
+            .or_else(|| self.claim_hint(node, src, &want));
         self.report(at, message, hint);
     }
 
@@ -791,6 +792,40 @@ impl Checker {
         }
         let wide = algebra::widen_all(want);
         self.w.subst.assignable(src, &wide).then(|| format!("let {name}: {} = ...", self.pretty(want)))
+    }
+
+    /// For a value that would fit but for a constraint nobody has shown, or a
+    /// unit it never had. One with the wrong unit gets no such advice.
+    fn claim_hint(&mut self, node: &Expr, src: &Ty, want: &Ty) -> Option<String> {
+        if contains_param(want) || !matches!(**want, Type::Refined(_) | Type::Quantity(_) | Type::Record(_) | Type::List(_)) {
+            return None;
+        }
+        let (have, wide) = (self.resolve(src), algebra::widen_all(want));
+        if matches!(*have, Type::Var(_)) || self.refuted(node, want) {
+            return None;
+        }
+        let bare = if erase(&have) == have { erase(&wide) } else { wide };
+        let mark = self.w.subst.mark();
+        let fits = self.w.subst.assignable(&have, &bare);
+        self.w.subst.rollback(mark);
+        let shown = match print::expr(node) {
+            long if long.len() > 40 => "...".to_string(),
+            text if matches!(node.kind, ExprKind::Binary(..)) => format!("({text})"),
+            text => text,
+        };
+        fits.then(|| format!("{shown} as {}", self.pretty(want)))
+    }
+
+    /// Whether a number or a word written here can be seen not to belong.
+    fn refuted(&self, node: &Expr, want: &Ty) -> bool {
+        match (&node.kind, &**want) {
+            (ExprKind::List(items), Type::List(t)) => items.iter().any(|x| self.refuted(x, t)),
+            (ExprKind::Record(items), Type::Record(r)) => items.iter().any(|i| match i {
+                RecordItem::Field(n, v) => r.get(n).is_some_and(|f| self.refuted(v, &f.ty)),
+                RecordItem::Spread(_) => false,
+            }),
+            _ => literal_value(node).is_some_and(|v| literal_misfit(&v, want).is_some()),
+        }
     }
 
     /// None when the node is no literal, or the slot takes any value of its
@@ -1364,7 +1399,7 @@ impl Checker {
             None => (nil(), self.w.subst.assignable(&nil(), &want)),
         };
         if !fits {
-            let hint = self.absent_hint(&have, &want);
+            let hint = self.absent_hint(&have, &want).or_else(|| self.claim_hint(value?, &have, &want));
             let (want, have) = (self.pretty(&want), self.pretty(&have));
             self.report(s.pos.into(), format!("return type mismatch, this function returns {want}, got {have}"), hint);
         }
@@ -1605,6 +1640,10 @@ impl Checker {
     }
 
     pub(crate) fn condition(&mut self, node: &Expr) {
+        if matches!(node.kind, ExprKind::Hole) {
+            self.expect_type(node, Some(&algebra::boolean()));
+            return;
+        }
         let t = self.expr(node);
         self.check_condition(node.into(), &t);
     }
