@@ -61,7 +61,7 @@ impl Engine {
     /// A session, which grows an entry at a time.
     pub fn entry() -> Self {
         let program = Program::new(None, monty_std::PACKAGES);
-        let checker = Checker::new(None, program.checker().loader().clone());
+        let checker = Checker::session(None, program.checker().loader().clone());
         Engine { program, checker }
     }
 

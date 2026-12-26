@@ -11,7 +11,7 @@ use monty_syntax::ast::*;
 use std::rc::Rc;
 
 /// The methods that change their receiver in place.
-const CHANGES: [(&str, &str); 5] =
+pub(crate) const CHANGES: [(&str, &str); 5] =
     [("T[]", "push"), ("Map[K, V]", "remove"), ("Set[T]", "add"), ("Set[T]", "remove"), ("Table[T]", "push")];
 
 /// What a type variable of the table stands for in one call.
@@ -201,6 +201,7 @@ impl Checker {
                 return self.error(node, format!("{shown} is not callable"));
             }
         };
+        self.w.applied.insert(node.id, ft.clone());
         if !args.named.is_empty() && f.meta.names.is_empty() {
             self.error(node, "this function's parameters have no names here");
         }

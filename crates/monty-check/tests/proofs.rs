@@ -3,7 +3,8 @@
 
 mod common;
 
-use common::{check, errors};
+use common::{check, check_with, errors};
+use monty_check::Loader;
 use std::fmt::Write;
 use std::time::Instant;
 
@@ -229,4 +230,36 @@ fn a_rule_between_fields_goes_no_further_than_its_record() {
     passes(&format!("{f}f({{lo: 1, hi: 5}})\nf({{...s}})\nf({{...s, lo: 2}} as Span)\nlet a: num = s.hi"));
     let (_, hint) = only(&format!("{f}let x = 9\nf({{lo: x, hi: 5}})"));
     assert_eq!(hint, "{lo: x, hi: 5} as Span");
+}
+
+#[test]
+fn a_proof_in_a_package_ends_where_a_layer_elsewhere_may_answer() {
+    let shop = |body: &str| {
+        let text = format!("type R = {{v: num?}}\nservice S {{ fn go(r: R) -> nil }}\nfn f(q: R) -> num {{\n if q.v == missing {{ return 0 }}\n {body}\n}}");
+        let out = check_with(Loader::new([("shop", text.as_str())]), None, "use \"shop\"\nprint(1)").0;
+        out.diags.into_iter().map(|d| d.message).collect::<Vec<_>>()
+    };
+    for body in ["S.go(q)\n return q.v + 1", "read(\"a\")\n return q.v + 1", "g(q)\n return q.v + 1\n}\nfn g(q: R) {\n S.go(q)"] {
+        assert!(shop(body).concat().contains("cannot + num? and num"), "{body}\n{:?}", shop(body));
+    }
+    assert!(shop("let v = q.v\n S.go(q)\n return v + 1").is_empty());
+    assert!(shop("print(q)\n return q.v + 1").is_empty());
+    // A layer in sight, laid by the package itself, is known.
+    let own = "return provide Quiet { S.go(q)\n q.v + 1 }\n}\nlayer Quiet: S {\n fn go(r: R) { }";
+    assert_eq!(shop(own), Vec::<String>::new());
+    // The file that has the layer knows what it writes.
+    let user = "use \"shop\"\nlayer L: shop.S { fn go(r: shop.R) { } }\nlet q: shop.R = {v: 1}\nprovide L { if q.v != missing {\n shop.f(q)\n print(q.v + 1) } }";
+    let text = "type R = {v: num?}\nservice S { fn go(r: R) -> nil }\nfn f(q: R) { S.go(q) }";
+    let out = check_with(Loader::new([("shop", text)]), None, user).0;
+    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let out = check_with(Loader::new([("shop", text)]), None, &user.replace("{ } }", "{ r.v = missing } }")).0;
+    assert_eq!(out.diags.len(), 1, "{:?}", out.diags);
+}
+
+#[test]
+fn a_session_may_declare_a_layer_later() {
+    let first = "type R = {v: num?}\nservice S { fn go(r: R) -> nil }\nfn f(q: R) -> num {\n if q.v == missing { return 0 }\n S.go(q)\n return q.v + 1\n}";
+    let tree = monty_derive::parse(first).expect("it parses");
+    assert_eq!(monty_check::Checker::session(None, common::loader()).check(&tree).diags.len(), 1);
+    assert_eq!(monty_check::Checker::new(None, common::loader()).check(&tree).diags.len(), 0);
 }

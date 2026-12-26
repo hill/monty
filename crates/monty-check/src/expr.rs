@@ -56,7 +56,7 @@ fn is_evidence(t: &Ty) -> bool {
 
 /// The constraint on a list, the one constrained type whose values can change
 /// in place.
-fn list_rule(t: &Ty) -> Option<&Refinement> {
+pub(crate) fn list_rule(t: &Ty) -> Option<&Refinement> {
     let Type::Refined(r) = &**t else { return None };
     matches!(*widen(t), Type::List(_)).then_some(r)
 }

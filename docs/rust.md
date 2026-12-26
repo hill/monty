@@ -292,20 +292,27 @@ test "the top has no boss" {
     field leave every proof standing. A function value nobody can see ends them
     all. A write whose value is there ends no proof that one is there.
 11. An operation writes what the layers in sight can write, in this file and in
-    the modules it uses. A package cannot see the layers of a file that imports
-    it. So a proof in a package can outlive a write such a layer makes.
+    the modules it uses. A function in a package, or in a session, may be called
+    where a layer it cannot see answers. So an operation called there ends every
+    proof about a field, unless a `provide` around the call lays the layer.
 12. A function's body has only the proofs that nothing in the file ever undoes,
     since it runs later. A record whose field was tested has its declared type
     wherever it is passed or kept. `{...q}` is a copy that keeps what was found.
 13. A list under a `where` refuses `push`, and refuses a write to an item unless
     the constraint reads only `len(it)`. A name or a field with a plain list type
-    refuses the list too. An argument does not, so a function that takes `num[]`
-    can still push to a constrained list, and nothing judges the list again.
+    refuses the list too. A call takes it, as long as the function only reads.
+    The checker follows what each function does with a parameter, through other
+    names, loops, closures and the calls it makes. A function that changes the
+    list, keeps it or gives it back is refused, and the hint is to pass a copy,
+    `xs[:]`. So is one nobody can see into, which is a function held in a value
+    or passed as an argument, and any operation. A native function works on its
+    own copy.
 14. A constraint that reads the fields beside it belongs to the whole record. With
     `{lo: num, hi: num where it > lo}`, neither field can be assigned by itself.
     Build the record again with `s = {...s, lo: 2} as Span`, which judges it.
     Out of the record `hi` is a plain `num`. A second name that would forget the
-    rule is refused, and an argument is not, as with a list.
+    rule is refused, and a call follows rule 13. A list, a map or a row taken out
+    of the record, by a pattern, a loop or a spread, is still part of it.
 15. A spread copies the fields its type lists and no others, so a record's extra
     fields never replace the ones beside it. A type parameter cannot be spread.
     Where the type is unknown, every field is copied.
@@ -314,8 +321,9 @@ test "the top has no boss" {
 
 ## Lists and order
 
-1. A method that takes a function walks the elements there were when it began.
-   The function may push to the list, and those are left for the next call. It
+1. A method that takes a function walks the elements there were when it began,
+   and so does `for`. The function or the loop's body may push to the list or
+   the table, and those are left for the next time. It
    reads each element as it gets there, so it sees one that was replaced. No
    method shortens a list, and if a list were shorter the walk would end early.
 2. `Table(rows)` has the columns the type of `rows` names and no others, in the

@@ -17,6 +17,7 @@ pub mod pred;
 pub mod print;
 mod recursion;
 pub mod services;
+mod shares;
 pub mod signatures;
 pub mod types;
 mod writes;

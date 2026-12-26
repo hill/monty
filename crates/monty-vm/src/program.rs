@@ -84,9 +84,14 @@ impl Program {
     /// has none.
     pub fn new(path: Option<PathBuf>, packages: &'static [&'static Package]) -> Program {
         let loader = Loader::new(packages.iter().map(|p| (p.name, p.source)));
+        let machine = Machine::new(loader.clone(), packages);
+        let checker = match &path {
+            Some(_) => Checker::new(path.clone(), loader),
+            None => Checker::session(None, loader),
+        };
         Program {
-            machine: Machine::new(loader.clone(), packages),
-            checker: Checker::new(path.clone(), loader),
+            machine,
+            checker,
             globals: Globals::new("", path),
             types: Rc::default(),
             limit: None,

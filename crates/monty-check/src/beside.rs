@@ -67,6 +67,29 @@ fn leans(r: &RecordType, f: &Field) -> bool {
     !read_by(r, f).is_empty()
 }
 
+/// The field whose constraint reads this one, and whether its length is all
+/// that is asked for.
+pub(crate) fn reader<'a>(r: &'a RecordType, name: &str) -> Option<(&'a Field, bool)> {
+    let read = |f: &'a Field| {
+        let mut asked = read_by(r, f).into_iter().filter(|(n, _)| *n == name).peekable();
+        asked.peek()?;
+        Some((f, asked.all(|(_, len)| len)))
+    };
+    let own = || {
+        let f = r.get(name).filter(|f| leans(r, f))?;
+        if let Type::Refined(rule) = &*f.ty { Some((f, only_length(rule))) } else { None }
+    };
+    let found: Vec<_> = r.fields.iter().filter_map(read).chain(own()).collect();
+    found.iter().find(|(_, len)| !len).or(found.first()).copied()
+}
+
+/// The field of `a` whose constraint reads one that `b` has, where `b` lacks
+/// the constraint.
+pub(crate) fn lost<'a>(a: &'a RecordType, b: &RecordType) -> Option<&'a Field> {
+    let ruled = |f: &Field| b.get(&f.name).is_some_and(|g| matches!(*g.ty, Type::Refined(_)));
+    a.fields.iter().find(|f| !ruled(f) && read_by(a, f).iter().any(|(n, _)| b.get(n).is_some()))
+}
+
 /// A field's type once it is out of its record, where a constraint on the
 /// fields beside it has nothing to read.
 pub(crate) fn alone(r: &RecordType, f: &Field) -> Ty {
@@ -112,7 +135,7 @@ impl Checker {
 
     /// The part of `node` that a field beside it is judged by. `whole` is for
     /// a change to the field itself, or to how long it is.
-    fn beside(&self, node: &Expr, whole: bool) -> Option<(Expr, String, String, Ty)> {
+    pub(crate) fn beside(&self, node: &Expr, whole: bool) -> Option<(Expr, String, String, Ty)> {
         let (of, name) = match &node.kind {
             ExprKind::Attr(x, name) => (x, name.as_str()),
             ExprKind::Index(x, key) => match &key.kind {
