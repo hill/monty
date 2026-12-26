@@ -345,6 +345,8 @@ impl Checker {
     pub fn check(&mut self, stmts: &[Stmt]) -> Checked {
         let saved = self.save();
         let mut out = self.walk(stmts);
+        out.names = self.scopes[0].iter().map(|(n, b)| (n.clone(), b.ty.clone(), b.needs.clone())).collect();
+        out.names.sort_by(|a, b| a.0.cmp(&b.0));
         if out.diags.is_empty() {
             for t in out.types.values_mut().chain(out.targets.values_mut()).chain(out.coercions.values_mut()) {
                 *t = erase(&self.w.subst.resolve(t));

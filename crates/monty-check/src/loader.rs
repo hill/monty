@@ -79,6 +79,8 @@ pub struct Loader {
     overrides: RefCell<FxHashMap<PathBuf, Rc<str>>>,
     modules: RefCell<FxHashMap<Name, Rc<Module>>>,
     stack: RefCell<Vec<Target>>,
+    /// The only folder modules may come from, apart from installed packages.
+    within: Option<PathBuf>,
 }
 
 impl Loader {
@@ -88,6 +90,21 @@ impl Loader {
             shipped: shipped.into_iter().map(|(n, s)| (n.into(), s.into())).collect(),
             ..Default::default()
         })
+    }
+
+    /// The same, for source nobody has vouched for. Nothing outside `root` is
+    /// read, except from the folders packages are installed in.
+    pub fn within<'a>(root: &Path, shipped: impl IntoIterator<Item = (&'a str, &'a str)>) -> Rc<Self> {
+        Rc::new(Loader {
+            shipped: shipped.into_iter().map(|(n, s)| (n.into(), s.into())).collect(),
+            within: Some(real(root)),
+            ..Default::default()
+        })
+    }
+
+    fn allows(&self, path: &Path, installed: &[PathBuf]) -> bool {
+        let below = |root: &PathBuf| path.starts_with(real(root));
+        self.within.as_ref().is_none_or(|root| path.starts_with(root) || installed.iter().any(below))
     }
 
     /// Reads `source` in place of the file at `path`, for an editor with
@@ -117,7 +134,11 @@ impl Loader {
         }
         let base = importer_dir(importer);
         if spec.starts_with("./") || spec.starts_with("../") {
-            return first_module(&base.join(spec))
+            let found = first_module(&base.join(spec));
+            if found.as_ref().is_some_and(|p| !self.allows(p, &[])) {
+                return Err(Error::new(format!("the module '{spec}' is outside the project root"), 0));
+            }
+            return found
                 .map(Target::Path)
                 .ok_or_else(|| Error::new(format!("no module at '{spec}'"), 0).hint("the path is relative to this file"));
         }
@@ -131,10 +152,11 @@ impl Loader {
             roots.push(Path::new(&home).join(".monty").join(PACKAGES_DIR));
         }
         let shipped = self.packaged(spec);
+        let installed = &roots[1..];
         for root in &roots {
             // A directory with no monty in it is data that happens to share
             // the name, and a file never means itself.
-            let found = first_module(&root.join(spec));
+            let found = first_module(&root.join(spec)).filter(|p| self.allows(p, installed));
             let Some(p) = found.filter(|p| Some(p) != own.as_ref() && !sources(p).is_empty()) else { continue };
             // Native code is only ever in the binary, so of two packages with
             // one name the shipped one is the one that can run.
@@ -204,7 +226,13 @@ impl Loader {
             }
             Target::Path(path) => path,
         };
-        let files = sources(path);
+        let mut files = sources(path);
+        if let Some(root) = &self.within {
+            // A link in a package's folder can lead anywhere, and reading a
+            // pipe would wait for ever.
+            let inside = |file: &PathBuf| (file.starts_with(path) || file.starts_with(root)) && file.is_file();
+            files.retain(|file| self.overrides.borrow().contains_key(file) || inside(&real(file)));
+        }
         if files.is_empty() {
             return Err(Error::new(format!("no .mt files in the package {}", path.display()), 0));
         }
