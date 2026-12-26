@@ -607,3 +607,12 @@ fn what_an_assert_proved_runs() {
     assert_eq!(run(&format!("{s}{f}f(2)")), "3");
     assert!(run(&format!("{s}{f}f(0)")).starts_with("error"));
 }
+
+#[test]
+fn json_given_the_text_itself_says_which_call_reads_text() {
+    for tail in ["1]", &"1, ".repeat(2000)] {
+        let source = format!("json(\"[{tail}\")");
+        let e = run(&source);
+        assert!(e.contains("json_text(..)") && e.len() < 250, "{e}");
+    }
+}
