@@ -457,3 +457,16 @@ fn ask_answers_once() {
     assert_eq!(p.run(&["ask", "{", "sub"]).0, Some(1));
     assert_eq!(p.run(&["ask", "{}", "nowhere"]).0, Some(2));
 }
+
+#[test]
+fn a_file_that_cannot_be_read_is_named() {
+    let p = Project::new(&[("main.mt", "fn f() -> num { return 1 }\n"), ("broken.mt", "fn (\n")]);
+    for ask in [json!({"ask": "dependents", "of": "f"}), json!({"ask": "impact", "source": "fn f() -> num { return 2 }\n"})] {
+        let reply = p.ask(ask);
+        assert_eq!(reply["complete"], false);
+        assert_eq!(reply["unread"][0]["path"], "broken.mt");
+        assert!(reply["unread"][0]["message"].as_str().is_some_and(|m| !m.is_empty()));
+    }
+    let reply = p.ask(json!({"ask": "impact", "path": "broken.mt", "source": "let x = 1\n"}));
+    assert!(reply["error"]["message"].as_str().unwrap().starts_with("the file as saved: "), "{reply}");
+}

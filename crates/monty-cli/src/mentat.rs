@@ -397,12 +397,12 @@ impl Mentat {
         Ok(read)
     }
 
-    /// Every file of the project that parses, and whether that is all of them.
-    fn project(&mut self) -> (Vec<(PathBuf, Rc<Read>)>, bool) {
+    /// Every file of the project that parses, and what was left out.
+    fn project(&mut self) -> (Vec<(PathBuf, Rc<Read>)>, Gaps) {
         let mut found = Vec::new();
         project::walk(&self.root, &mut found);
         found.sort();
-        let mut complete = found.len() <= MOST_FILES;
+        let mut gaps = Gaps { unread: Vec::new(), too_many: found.len() > MOST_FILES };
         found.truncate(MOST_FILES);
         let mut out = Vec::new();
         for path in found {
@@ -414,10 +414,10 @@ impl Mentat {
             let read = self.from_disk(&real, &shown).and_then(|source| self.analysed(&real, source, &shown));
             match read {
                 Ok(read) => out.push((real, read)),
-                Err(_) => complete = false,
+                Err(why) => gaps.unread.push(json!({"path": shown, "message": why.message})),
             }
         }
-        (out, complete)
+        (out, gaps)
     }
 
     // ── answers ────────────────────────────────────────────────────────
@@ -542,7 +542,7 @@ impl Mentat {
         let asked = self.read(request)?;
         asked.definition(of)?;
         let home = self.locate(&asked.shown)?;
-        let (mut files, complete) = self.project();
+        let (mut files, gaps) = self.project();
         // The request may hold a newer text than the disk does.
         match files.iter_mut().find(|(p, _)| *p == home) {
             Some(file) => file.1 = asked.clone(),
@@ -588,14 +588,15 @@ impl Mentat {
         let (tests, uses): (Vec<Node>, Vec<Node>) = found.into_iter().partition(|(_, _, test)| *test);
         let site = |n: &Node| json!({"path": self.shown(&n.0), "definition": n.1});
         let test = |n: &Node| json!({"path": self.shown(&n.0), "test": n.1});
-        Ok(object(json!({
-            "complete": complete,
+        let mut answer = object(json!({
             "definition": of,
             "dependents": uses.iter().map(shown).collect::<Vec<_>>(),
             "sites": uses.iter().map(site).collect::<Vec<_>>(),
             "tests": tests.iter().map(test).collect::<Vec<_>>(),
             "source": asked.source(),
-        })))
+        }));
+        gaps.tell(&mut answer);
+        Ok(answer)
     }
 
     fn changed_since(&mut self, request: &Map<String, Value>) -> Answer {
@@ -617,9 +618,11 @@ impl Mentat {
             // A new file changes everything it declares.
             false => Ok(String::new()),
         }?;
-        let old = self.analysed(&path, old, &new.shown)?;
+        let old = self
+            .analysed(&path, old, &new.shown)
+            .map_err(|r| Refusal { message: format!("the file as saved: {}", r.message), ..r })?;
         let compared = diff(&old.definitions, &new.definitions);
-        let (files, complete) = self.project();
+        let (files, gaps) = self.project();
 
         let loader = facts::loader_within(&self.root);
         loader.override_source(&path, &new.analysis.program.source);
@@ -649,11 +652,11 @@ impl Mentat {
             }
         }
         let mut answer = object(json!({
-            "complete": complete,
             "interface_changes": compared.interfaces(),
             "diagnostics": diagnostics,
         }));
         answer.extend(changed(&old, &new, compared, "diff"));
+        gaps.tell(&mut answer);
         Ok(answer)
     }
 
@@ -826,11 +829,28 @@ fn describe() -> Answer {
     })))
 }
 
+/// The files a question about the project could not look at.
+struct Gaps {
+    unread: Vec<Value>,
+    too_many: bool,
+}
+
+impl Gaps {
+    fn tell(self, answer: &mut Map<String, Value>) {
+        let whole = self.unread.is_empty() && !self.too_many;
+        answer.insert("complete".into(), whole.into());
+        if !self.unread.is_empty() {
+            answer.insert("unread".into(), self.unread.into());
+        }
+    }
+}
+
 // ── keeping to a budget ────────────────────────────────────────────────
 
 /// What an answer gives up first, a list at a time from its end.
 const SPARE: &[&str] = &[
-    "diff", "tests", "scope", "sites", "dependents", "paths", "candidates", "definitions", "holes", "diagnostics",
+    "diff", "tests", "scope", "sites", "dependents", "paths", "candidates", "definitions", "holes", "unread",
+    "diagnostics",
 ];
 
 fn size(value: &Value) -> usize {
