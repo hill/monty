@@ -6,6 +6,7 @@ mod chroma;
 pub mod csv;
 mod flags;
 pub mod http;
+pub mod imaging;
 pub mod linalg;
 pub mod math;
 pub mod plot;
@@ -31,4 +32,5 @@ pub static PACKAGES: &[&Package] = &[
     &web::PACKAGE,
     &chroma::PACKAGE,
     &robot::PACKAGE,
+    &imaging::PACKAGE,
 ];
