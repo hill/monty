@@ -69,7 +69,8 @@ git clone https://github.com/hill/monty-sqlite ~/.monty/monty_packages/sqlite
 `sys` covers the machine outside the program, so `sys.env`, `sys.cwd`,
 `sys.sh` and `sys.write`, and the digests `sys.md5`, `sys.sha1` and
 `sys.sha256`. `web` is HTTP, server-sent events and websockets. `math` is
-powers, roots, logs and trigonometry. `chroma` is colour spaces, from
+powers, roots, logs and trigonometry. `date` is days on the
+calendar, for data that comes with dates. `chroma` is colour spaces, from
 linear light to OKLab. All but the C library and the syscalls are written
 in monty, so each package reads as an example of the language.
 
