@@ -23,9 +23,9 @@ after a grammar edit followed by `just helix` is enough to see the change.
 Then copy `helix/languages.toml` into `~/.config/helix/languages.toml`. Check
 it with `hx --health monty`, which should report a parser and three query sets.
 
-`monty-lsp` comes from `just install` at the repo root. Drop the
-`language-servers` line and the `[language-server.monty-lsp]` block if you do
-not want diagnostics.
+The language server is `monty lsp`, and `just rust-install` puts `monty` on your
+PATH. Drop the `language-servers` line and the `[language-server.monty]` block if
+you do not want diagnostics.
 
 The `[[grammar]]` entry in that file points at GitHub, which is what a machine
 without this checkout needs. `just helix` overwrites whatever it builds, so

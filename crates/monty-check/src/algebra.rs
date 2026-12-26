@@ -283,6 +283,49 @@ pub fn contains_param(t: &Ty) -> bool {
     }
 }
 
+/// What each parameter of a generic declaration stands for in `t`, or None
+/// when `t` is not made from it.
+pub(crate) fn instance(declared: &Ty, vars: &[Name], t: &Ty) -> Option<FxHashMap<Name, Ty>> {
+    fn gather(d: &Ty, vars: &[Name], t: &Ty, found: &mut FxHashMap<Name, Ty>) {
+        let mut both = |x: &Ty, y: &Ty| gather(x, vars, y, found);
+        match (&**d, &**t) {
+            (Type::Param(name, _), _) if vars.contains(name) => {
+                found.entry(name.clone()).or_insert_with(|| t.clone());
+            }
+            // A bare `num[U]` says what U is. Any other unit made with it is
+            // checked against that afterwards.
+            (Type::Quantity(fs), Type::Num | Type::Quantity(_)) => {
+                if let [(Unit::Open(x), 1)] = &fs[..] {
+                    both(x, t);
+                }
+            }
+            (Type::List(x), Type::List(y))
+            | (Type::Stream(x), Type::Stream(y))
+            | (Type::Set(x), Type::Set(y))
+            | (Type::Dist(x), Type::Dist(y))
+            | (Type::Opt(x), Type::Opt(y))
+            | (Type::Table(x), Type::Table(y))
+            | (Type::Col(x), Type::Col(y)) => both(x, y),
+            (Type::Map(k, v), Type::Map(l, w)) => {
+                both(k, l);
+                both(v, w);
+            }
+            (Type::Tuple(x), Type::Tuple(y)) => x.iter().zip(y).for_each(|(x, y)| both(x, y)),
+            (Type::Record(x), Type::Record(y)) => {
+                for f in &x.fields {
+                    if let Some(g) = y.get(&f.name) {
+                        both(&f.ty, &g.ty);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut found = FxHashMap::default();
+    gather(declared, vars, t, &mut found);
+    (found.len() == vars.len() && substitute(declared, &found) == *t).then_some(found)
+}
+
 /// Replaces type parameters by name.
 pub fn substitute(t: &Ty, mapping: &FxHashMap<Name, Ty>) -> Ty {
     match &**t {

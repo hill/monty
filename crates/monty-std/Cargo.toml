@@ -12,6 +12,8 @@ native = ["monty-vm/native", "faer/rayon", "dep:getrandom", "dep:parquet", "dep:
 [dependencies]
 monty-vm.workspace = true
 serde_json = { version = "1", features = ["preserve_order"] }
+tiff = { version = "0.11", default-features = false, features = ["deflate", "lzw", "jpeg"] }
+png = "0.18"
 rayon = "1"
 rustc-hash = "2"
 flate2 = "1"
