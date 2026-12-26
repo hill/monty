@@ -583,3 +583,12 @@ fn a_fractional_step_says_how_to_make_a_grid() {
     assert!(run("range(0, 1, 0.25)").contains("range(n).map(fn(i) => i * 0.25)"));
     assert_eq!(run("range(5).map(fn(i) => i * 0.25)"), "[0, 0.25, 0.5, 0.75, 1]");
 }
+
+#[test]
+fn json_given_the_text_itself_says_which_call_reads_text() {
+    for tail in ["1]", &"1, ".repeat(2000)] {
+        let source = format!("json(\"[{tail}\")");
+        let e = run(&source);
+        assert!(e.contains("json_text(..)") && e.len() < 250, "{e}");
+    }
+}

@@ -105,10 +105,25 @@ pub(crate) fn expand(path: &str) -> PathBuf {
     }
 }
 
+/// A path as a message shows it. What was passed may be a whole document, so
+/// only the start of the first line is kept.
+fn shown(path: &str) -> String {
+    let line = path.lines().next().unwrap_or_default();
+    let start: String = line.chars().take(80).collect();
+    if start.len() == path.len() { start } else { format!("{start}...") }
+}
+
 fn load(path: &str) -> Result<Vec<u8>> {
-    std::fs::read(expand(path)).map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => Error::new(format!("no such file: {path}"), 0),
-        _ => Error::new(format!("could not read {path}: {}", reason(&e)), 0),
+    std::fs::read(expand(path)).map_err(|e| {
+        let error = match e.kind() {
+            std::io::ErrorKind::NotFound => Error::new(format!("no such file: {}", shown(path)), 0),
+            _ => Error::new(format!("could not read {}: {}", shown(path), reason(&e)), 0),
+        };
+        if path.trim_start().starts_with(['{', '[']) {
+            error.hint("json_text(..) reads JSON from text, and json(..) from a file")
+        } else {
+            error
+        }
     })
 }
 
