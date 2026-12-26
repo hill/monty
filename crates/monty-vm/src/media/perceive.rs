@@ -97,7 +97,11 @@ impl Machine {
 
     fn sampled(&mut self, film: &Timed, most: usize) -> Result<Vec<Value>> {
         self.films("reading a video")?;
-        film.sampled(most)
+        let frames = film.sampled(most)?;
+        if frames.is_empty() {
+            return err(format!("there are no frames in {}", film.present()));
+        }
+        Ok(frames)
     }
 
     // ---- detecting ----------------------------------------------------

@@ -239,6 +239,10 @@ fn mistakes_with_media_are_told_plainly() {
         "let hit = image(\"a.ppm\").find(\"cat\")[0]\nprint(paint(8, 6, fn(x, y) => rgb(0, 0, 0))[hit])",
         "an image and its region must have the same source image",
     );
+    desk.prints(
+        "type Node = {name: str, kids: Node[], next: Node?}\nprint(image(\"a.ppm\").ask(Node).kids[0].next?.name)",
+        "fake name",
+    );
     desk.fails("print(image(\"a.ppm\")[3:3, 0:2].text())", "is empty, so there is nothing in it to read");
 }
 

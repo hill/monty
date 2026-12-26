@@ -22,45 +22,57 @@ fn literal(l: &Lit) -> Json {
     }
 }
 
-/// How deep a type that holds itself is written out.
-const DEEP: usize = 8;
+/// How often a type that holds itself is written out before the schema stops
+/// saying what is inside.
+const TURNS: usize = 3;
 
 pub fn schema(t: &Ty) -> Json {
-    of(t, 0)
+    of(t, 0).unwrap_or_else(|| json!({}))
 }
 
-fn of(t: &Ty, depth: usize) -> Json {
-    if depth > DEEP {
-        return json!({});
+/// None for a type inside itself once too often.
+fn of(t: &Ty, turns: usize) -> Option<Json> {
+    let turns = turns + usize::from(matches!(&**t, Type::Rec(..)));
+    if turns > TURNS {
+        return None;
     }
-    match &*open(t) {
+    Some(match &*open(t) {
         Type::Num | Type::Quantity(_) => json!({"type": "number"}),
         Type::Dur => json!({"type": "number", "description": "seconds"}),
         Type::Str => json!({"type": "string"}),
         Type::Bool => json!({"type": "boolean"}),
         Type::Lit(l) => json!({"const": literal(l)}),
         Type::Union(ls) => json!({"enum": ls.iter().map(literal).collect::<Vec<_>>()}),
-        Type::List(x) | Type::Table(x) => json!({"type": "array", "items": of(x, depth + 1)}),
-        Type::Map(_, v) => json!({"type": "object", "additionalProperties": of(v, depth + 1)}),
-        Type::Opt(x) => of(x, depth),
+        Type::List(x) | Type::Table(x) => match of(x, turns) {
+            Some(items) => json!({"type": "array", "items": items}),
+            None => json!({"type": "array"}),
+        },
+        Type::Map(_, v) => json!({"type": "object", "additionalProperties": of(v, turns).unwrap_or_else(|| json!({}))}),
+        Type::Opt(x) => return of(x, turns),
         Type::Refined(r) => {
-            let mut out = of(&r.base, depth);
+            let mut out = of(&r.base, turns)?;
             bound(&r.pred, &mut out);
             out
         }
-        Type::Record(r) => record(r, depth),
+        Type::Record(r) => record(r, turns),
         _ => json!({}),
-    }
+    })
 }
 
-fn record(r: &RecordType, depth: usize) -> Json {
+fn record(r: &RecordType, turns: usize) -> Json {
     let (mut fields, mut required) = (Map::new(), vec![]);
     for f in &r.fields {
-        let mut one = of(&f.ty, depth + 1);
-        match &f.default {
-            Some(d) => one["default"] = literal(d),
-            None if matches!(&*open(&f.ty), Type::Opt(_)) => {}
-            None => required.push(f.name.to_string()),
+        let needed = f.default.is_none() && !matches!(&*open(&f.ty), Type::Opt(_));
+        let mut one = match of(&f.ty, turns) {
+            Some(one) => one,
+            None if needed => json!({}),
+            None => continue,
+        };
+        if let Some(d) = &f.default {
+            one["default"] = literal(d);
+        }
+        if needed {
+            required.push(f.name.to_string());
         }
         fields.insert(f.name.to_string(), one);
     }

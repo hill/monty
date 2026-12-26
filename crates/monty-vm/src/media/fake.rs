@@ -60,7 +60,7 @@ pub fn fill(schema: &Json, field: &str) -> Json {
             let fields = schema["properties"].as_object().into_iter().flatten();
             Json::Object(fields.map(|(name, s)| (name.clone(), fill(s, name))).collect())
         }
-        Some("array") => json!([fill(&schema["items"], field)]),
+        Some("array") => schema.get("items").map(|one| fill(one, field)).into_iter().collect(),
         _ => format!("fake {field}").into(),
     }
 }
