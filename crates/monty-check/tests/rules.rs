@@ -256,3 +256,23 @@ fn an_average_or_a_total_keeps_its_unit() {
         assert_eq!(errors(&format!("{xs}let a: num[s] = {call}")).len(), 1, "{call}");
     }
 }
+
+#[test]
+fn a_near_miss_shows_the_call_that_works() {
+    let map = "let m: Map[str, num] = {a: 1}\n";
+    for (source, message, hint) in [
+        (format!("{map}m[\"b\"] ?? 0"), "the left side of ?? can never be missing, it is num", "m.get(\"b\") ?? ..."),
+        ("use \"math\"\nmath.sqroot(2)".into(), "math has no 'sqroot'", "math.sqrt"),
+        ("use \"math\"\nmath.natural_log(2)".into(), "math has no 'natural_log'", "math.log"),
+        (
+            "type V = {s: num where it >= 0, i: num where it >= 0}\nlet v: V = {s: 2, i: 1}\nv = {s: v.s - 1, i: v.i}".into(),
+            "v wants V, got {s: num, i: num where it >= 0}",
+            "{s: v.s - 1, i: v.i} as V",
+        ),
+    ] {
+        assert_eq!(only(&source), (message.into(), hint.into()), "{source}");
+    }
+    for source in ["\"\"\"a\"\"\"", "let s = 'a'"] {
+        assert!(monty_derive::parse(source).expect_err(source).hint.is_some(), "{source}");
+    }
+}

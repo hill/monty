@@ -845,7 +845,9 @@ impl Checker {
         }
         let bare = if erase(&have) == have { erase(&wide) } else { wide };
         let mark = self.w.subst.mark();
-        let fits = self.w.subst.assignable(&have, &bare);
+        // Part of a record may have been shown already, as when only one field
+        // of a new one was worked out.
+        let fits = self.w.subst.assignable(&have, &bare) || self.w.subst.lends(&have, &bare);
         self.w.subst.rollback(mark);
         let shown = match print::expr(node) {
             long if long.len() > 40 => "...".to_string(),

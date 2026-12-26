@@ -350,7 +350,10 @@ impl Checker {
             let hint = match name {
                 "min" | "max" => format!("{name}(a, b)"),
                 "abs" | "floor" | "round" => format!("{name}(x)"),
-                _ => return self.error(node, message),
+                _ => match self.meant(&ot, name) {
+                    Some(close) => close,
+                    None => return self.error(node, message),
+                },
             };
             return self.error_try(node, message, hint);
         }

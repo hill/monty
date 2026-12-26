@@ -495,7 +495,11 @@ impl Checker {
             Type::Module(m) => {
                 let Some(t) = self.module_value(node, m, name) else {
                     let shown = self.pretty(&ot);
-                    return self.error(node, format!("{shown} has no '{name}'"));
+                    let message = format!("{shown} has no '{name}'");
+                    return match self.meant(&ot, name) {
+                        Some(close) => self.error_try(node, message, close),
+                        None => self.error(node, message),
+                    };
                 };
                 self.instantiate(&t)
             }
@@ -559,6 +563,13 @@ impl Checker {
     }
 
     /// One of a module's values, charged with whatever it reaches.
+    /// What a package calls the thing a wrong name was after.
+    pub(crate) fn meant(&self, module: &Ty, name: &str) -> Option<String> {
+        let Type::Module(m) = &**module else { return None };
+        let known = m.values.iter().map(|(n, _)| &**n).filter(|n| !n.starts_with('_'));
+        spelling::member(name, known).map(|close| format!("{}.{close}", self.pretty(module)))
+    }
+
     pub(crate) fn module_value(&mut self, node: &Expr, m: &ModuleType, name: &str) -> Option<Ty> {
         if let Some(d) = self.derived.iter().find(|d| d.id == m.name) {
             let b = d.get(name)?.clone();
@@ -1132,7 +1143,16 @@ impl Checker {
             Type::Opt(inner) => inner,
             _ => {
                 let shown = self.pretty(lt);
-                return self.error(node, format!("the left side of ?? can never be missing, it is {shown}"));
+                let message = format!("the left side of ?? can never be missing, it is {shown}");
+                if let ExprKind::Binary(_, left, _) = &node.kind {
+                    if let ExprKind::Index(map, key) = &left.kind {
+                        if matches!(*widen(&self.resolve(&self.type_at(map))), Type::Map(..)) {
+                            let hint = format!("{}.get({}) ?? ...", print::expr(map), print::expr(key));
+                            return self.error_try(node, message, hint);
+                        }
+                    }
+                }
+                return self.error(node, message);
             }
         };
         match &**rt {

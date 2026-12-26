@@ -60,3 +60,21 @@ test "differences between neighbours" {
   assert (height[1:] - height[:-1]).list() == [3, 5, 7]
 }
 ```
+
+`csv.typed` reads a file into a table, with the kind of each column that is not text. A `?` lets a cell be empty. Nothing skips a gap by itself, so `compact` says where one is left out.
+
+```monty
+use "csv"
+type Plot = {
+  site: str,
+  ph: num?,
+}
+
+test "a file with a gap" {
+  provide MemFs({"soil.csv": "site,ph\nnorth,6.8\nsouth,\neast,5.9\n"}) {
+    let soil = csv.typed("soil.csv", {ph: "num?"}) as Table[Plot]
+    assert len(soil) == 3
+    assert mean(soil.ph.list().compact()) near 6.35
+  }
+}
+```

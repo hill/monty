@@ -10,6 +10,13 @@ pub fn slip<'a>(name: &str, known: impl Iterator<Item = &'a str>) -> Option<&'a 
     nearest(name, known.filter(alike)).filter(|k| *k != name && name.len() > 2)
 }
 
+/// The member of a package meant by a name it does not have, which may be the
+/// whole of a longer guess, as `fasta` is of `read_fasta`.
+pub fn member<'a>(name: &str, known: impl Iterator<Item = &'a str> + Clone) -> Option<&'a str> {
+    let inside = |k: &&str| name.split('_').any(|word| word == *k) || k.len() > 3 && name.contains(*k) || name.len() > 3 && k.contains(name);
+    slip(name, known.clone()).or_else(|| known.filter(inside).min_by_key(|k| k.len().abs_diff(name.len())))
+}
+
 /// A name nothing declares.
 pub fn name(name: &str) -> Option<String> {
     let said = match name {

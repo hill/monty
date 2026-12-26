@@ -530,3 +530,9 @@ fn lists_pair_number_and_group_their_elements() {
     let mixed = "seed(3)\nlet a = range(50).shuffle()\nseed(3)\nlet b = range(50).shuffle()\n";
     assert_eq!(run(&format!("{mixed}a == b and a != range(50) and a.sort() == range(50)")), "true");
 }
+
+#[test]
+fn a_sheet_read_as_text_is_told_about_csv() {
+    let said = run("type R = {a: num}\nprovide MemFs({\"x.csv\": \"a\\n1\\n\"}) { read(\"x.csv\") as Table[R] }");
+    assert!(said.contains("use \"csv\", then csv.typed(\"x.csv\""), "{said}");
+}
