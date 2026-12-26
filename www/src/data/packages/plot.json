@@ -2,7 +2,7 @@
   "name": "plot",
   "path": "crates/monty-std/packages/plot.mt",
   "summary": "Charts, as an SVG file or as text in a terminal.",
-  "description": "A chart is a value. [over] lays one on another and [rule] draws a reference line, and both give back a new chart. The colours suit a light page and a dark one, from one file.",
+  "description": "A chart is a value. [over] lays one on another and [rule] draws a reference line, and both give back a new chart. The colours suit a light page and a dark one, from one file. Numbers come as a list or a column.",
   "example": "use \"plot\"\nlet chart = plot.scatter(mass, height, title: \"Mass against height\")\nchart.save(\"mass.svg\")\nprint(chart.text())",
   "files": [
     "plot.mt"
@@ -20,7 +20,7 @@
     {
       "name": "scatter",
       "kind": "native fn",
-      "signature": "fn scatter(x: num[], y: num[], by: str[] = [], title: str = \"\", x_label: str = \"\", y_label: str = \"\") -> Plot",
+      "signature": "fn scatter[X: nums, Y: nums](x: X, y: Y, by: str[] = [], title: str = \"\", x_label: str = \"\", y_label: str = \"\") -> Plot",
       "doc": "A point for each pair. [by] names the group of each point and gives every\ngroup a colour, up to 8 of them.",
       "doctests": [],
       "file": "plot.mt",
@@ -29,7 +29,7 @@
     {
       "name": "line",
       "kind": "native fn",
-      "signature": "fn line(x: num[], y: num[], by: str[] = [], title: str = \"\", x_label: str = \"\", y_label: str = \"\", steps: bool = false) -> Plot",
+      "signature": "fn line[X: nums, Y: nums](x: X, y: Y, by: str[] = [], title: str = \"\", x_label: str = \"\", y_label: str = \"\", steps: bool = false) -> Plot",
       "doc": "A line through the points in order of x. `steps: true` holds each value\nuntil the next, which a survival curve wants.",
       "doctests": [],
       "file": "plot.mt",
@@ -38,7 +38,7 @@
     {
       "name": "band",
       "kind": "native fn",
-      "signature": "fn band(x: num[], low: num[], high: num[], title: str = \"\", x_label: str = \"\", y_label: str = \"\") -> Plot",
+      "signature": "fn band[X: nums, L: nums, H: nums](x: X, low: L, high: H, title: str = \"\", x_label: str = \"\", y_label: str = \"\") -> Plot",
       "doc": "A shaded band between two edges, to lay under a line.",
       "doctests": [],
       "file": "plot.mt",
@@ -47,7 +47,7 @@
     {
       "name": "histogram",
       "kind": "native fn",
-      "signature": "fn histogram(xs: num[], bins: num? = missing, title: str = \"\", x_label: str = \"\", y_label: str = \"count\") -> Plot",
+      "signature": "fn histogram[X: nums](xs: X, bins: num? = missing, title: str = \"\", x_label: str = \"\", y_label: str = \"count\") -> Plot",
       "doc": "How a sample is spread. The bins are Freedman and Diaconis's unless their\nnumber is given.",
       "doctests": [],
       "file": "plot.mt",
@@ -83,7 +83,7 @@
     {
       "name": "volcano",
       "kind": "native fn",
-      "signature": "fn volcano(effects: num[], ps: num[], names: str[] = [], alpha: num = 0.05, cutoff: num = 1, title: str = \"\", x_label: str = \"log2 fold change\", y_label: str = \"-log10 p\") -> Plot",
+      "signature": "fn volcano[E: nums, P: nums](effects: E, ps: P, names: str[] = [], alpha: num = 0.05, cutoff: num = 1, title: str = \"\", x_label: str = \"log2 fold change\", y_label: str = \"-log10 p\") -> Plot",
       "doc": "Effects against the strength of their evidence. A point counts as up or\ndown when its p-value is at most [alpha] and its effect is at least\n[cutoff]. The strongest of the named ones are labelled.",
       "doctests": [],
       "file": "plot.mt",
