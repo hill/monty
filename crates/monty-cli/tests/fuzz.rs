@@ -457,13 +457,23 @@ const REQUESTS: [&[u8]; 5] = [
     b"POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 7\r\n\r\na=1&b=2",
 ];
 
+/// A server that a failed assertion does not leave running.
+struct Served(Child);
+
+impl Drop for Served {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 /// Sends damaged requests to a server, which has to answer a good one after.
 fn pestered(name: &str, source: &str, salt: u64) {
     let (dir, port) = (Folder::new(name), free_port());
     let source = source.replace("PORT", &port.to_string());
     std::fs::write(dir.0.join("server.mt"), &source).unwrap();
     std::fs::write(dir.0.join("page.txt"), "some words").unwrap();
-    let mut child = monty(&dir.0, &["server.mt"]);
+    let child = Served(monty(&dir.0, &["server.mt"]));
     let good = b"GET /echo HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
     let deadline = Instant::now() + PATIENCE;
     while send(port, good).is_empty() && Instant::now() < deadline {
@@ -475,8 +485,7 @@ fn pestered(name: &str, source: &str, salt: u64) {
         send(port, &d.damage(whole));
     }
     let last = String::from_utf8_lossy(&send(port, good)).into_owned();
-    let _ = child.kill();
-    let _ = child.wait();
+    drop(child);
     let said = String::from_utf8_lossy(&std::fs::read(dir.0.join("said")).unwrap()).into_owned();
     assert!(last.starts_with("HTTP/1.1 200") && !broke(&said), "{last}\n{said}");
 }
