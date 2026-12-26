@@ -214,10 +214,10 @@ fn player(p: &Player, urls: Urls) -> (&'static str, Value) {
         "start": p.start, "end": p.end, "via": p.via,
         "clips": p.clips.iter().map(span).collect::<Vec<_>>(),
     });
-    if p.words.is_empty() {
+    let Some(text) = &p.text else {
         return (if p.medium == Medium::Audio { "audio" } else { "video" }, out);
-    }
-    out["text"] = json!(p.words.iter().map(|w| w.label.as_str()).collect::<Vec<_>>().join(" "));
+    };
+    out["text"] = json!(text);
     out["words"] = p.words.iter().map(|w| json!({"start": w.start, "end": w.end, "word": w.label})).collect();
     ("transcript", out)
 }

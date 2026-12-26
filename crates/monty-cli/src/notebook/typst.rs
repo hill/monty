@@ -82,7 +82,8 @@ fn seated(svg: &str) -> String {
     });
     let below = baseline.map_or(0.0, |y| (height - y).max(0.0));
     let style = format!("<svg style=\"width:auto;height:{:.3}em;vertical-align:-{:.3}em\"", height / SIZE, below / SIZE);
-    svg.replacen("<svg", &style, 1)
+    // A line end after the drawing would be a space before the next comma.
+    svg.trim_end().replacen("<svg", &style, 1)
 }
 
 /// A folder with nothing in it to be Typst's root.

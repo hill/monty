@@ -1,7 +1,7 @@
 const { describe, expect, test } = require("bun:test");
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
-const { themed } = require("./renderer.js");
+const { sure, themed } = require("./renderer.js");
 
 const read = (name) => readFileSync(join(__dirname, name), "utf8");
 const svg = '<svg><style>.mp-bg{fill:#fff}.mp-f0{fill:blue}@media (prefers-color-scheme: dark){.mp-bg{fill:#111}.mp-f0{fill:cyan}}</style><rect class="mp-bg"/><text class="mp-f0">.mp-f0</text></svg>';
@@ -19,6 +19,12 @@ describe("a chart", () => {
     expect(name(a)).not.toBe(name(b));
     expect(a).toContain(">.mp-f0<");
   });
+});
+
+test("only a probability reads as a percentage", () => {
+  expect(sure({ confidence: 0.914, score: null })).toBe("91%");
+  expect(sure({ confidence: null, score: 0.914 })).toBe("score 0.91");
+  expect(sure({ label: "a" })).toBe("");
 });
 
 test("every type the editor hands over has a view", () => {

@@ -90,7 +90,7 @@ function el(tag, attrs = {}, children = []) {
 
 const precision = (value) => Number(value).toPrecision(4);
 const short = (value) => Number(Number(value).toPrecision(3)).toString();
-const sure = (claim) => claim.confidence != null ? percent(claim.confidence, 0) : claim.score != null ? `score ${claim.score.toFixed(2)}` : "";
+export const sure = (claim) => claim.confidence != null ? percent(claim.confidence, 0) : claim.score != null ? `score ${claim.score.toFixed(2)}` : "";
 const percent = (value, digits = 1) => `${(value * 100).toFixed(digits)}%`;
 
 function histogram(rows) {

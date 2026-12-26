@@ -101,7 +101,7 @@ impl Page<'_> {
         let (w, h) = (i.width.max(1) as f64, i.height.max(1) as f64);
         // One pixel of a tiny picture is worth seeing.
         let grain = if i.width.max(i.height) <= 64 { " grain" } else { "" };
-        let shown = if grain.is_empty() { w } else { w * (256.0 / w.max(h)).floor() };
+        let shown = if grain.is_empty() { (w * (TALLEST / h).min(1.0)).round() } else { w * (256.0 / w.max(h)).floor() };
         let mut out = format!(
             "<figure class=\"image{grain}\" style=\"width:{shown}px\"><img src=\"{}\" width=\"{w}\" height=\"{h}\" alt=\"{}\">",
             escape(&(self.urls)(&picture(i))),
@@ -138,19 +138,17 @@ impl Page<'_> {
         if !p.clips.is_empty() {
             out += "<div class=\"clips\">";
             for c in &p.clips {
-                let _ = write!(
-                    out,
-                    "<button data-seek=\"{}\">{} {:.1}s to {:.1}s{}</button>",
-                    c.start,
-                    escape(&c.label),
-                    c.start,
-                    c.end,
-                    sure(&c.evidence)
-                );
+                let said = format!("{} {:.1}s to {:.1}s{}", escape(&c.label), c.start, c.end, sure(&c.evidence));
+                let _ = match self.live {
+                    true => write!(out, "<button data-seek=\"{}\">{said}</button>", c.start),
+                    false => write!(out, "<span>{said}</span>"),
+                };
             }
             out += "</div>";
         }
-        if !p.words.is_empty() {
+        if let Some(text) = p.text.as_ref().filter(|_| !self.live || p.words.is_empty()) {
+            let _ = write!(out, "<p class=\"words\">{}</p>", escape(text));
+        } else if !p.words.is_empty() {
             out += "<p class=\"words\">";
             for w in &p.words {
                 let _ = write!(out, "<span data-seek=\"{}\" data-until=\"{}\">{}</span> ", w.start, w.end, escape(&w.label));
@@ -319,6 +317,8 @@ fn bars(parts: &[(String, f64)]) -> String {
     parts.iter().map(one).collect()
 }
 
+/// A picture leaves room on the screen for the cell that made it.
+const TALLEST: f64 = 600.0;
 const WIDE: f64 = 640.0;
 const TALL: f64 = 180.0;
 

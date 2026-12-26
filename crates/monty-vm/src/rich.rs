@@ -133,6 +133,8 @@ pub struct Player {
     pub end: Option<f64>,
     pub clips: Vec<Span>,
     pub words: Vec<Span>,
+    /// What a transcript says, which may come with no time for each word.
+    pub text: Option<String>,
     pub via: Option<String>,
 }
 
@@ -498,6 +500,7 @@ fn found(items: &[Value]) -> Option<Rich> {
         end,
         clips: all.iter().filter_map(clip).collect(),
         words: first.words.iter().map(word).collect(),
+        text: first.text.clone(),
         via: first.via.clone(),
     }))
 }

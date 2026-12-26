@@ -32,6 +32,7 @@ impl Folder {
     fn command(&self, args: &[&str]) -> Command {
         let mut c = Command::new(env!("CARGO_BIN_EXE_monty"));
         c.args(args).current_dir(&self.0).env("HOME", &self.0).env_remove("MONTY_PATH");
+        c.env("MONTY_FAKE", "1").env("XDG_CACHE_HOME", self.0.join("cache"));
         c
     }
 }
@@ -259,6 +260,42 @@ fn a_picture_is_sent_whole_or_in_part() {
     assert_eq!(site.get(url, "Range: bytes=99999-\r\n").status, 416);
 }
 
+const SEEN: &str = "# %% found\nlet img = image(\"chart.ppm\")\nimg.find(\"step\")\n# %% ranked\nlayer Mine: Model {\n  \
+    fn detect(picture, query) => {found: [{x: 1, y: 2, width: 3, height: 2, score: 0.4}]}\n}\n\
+    provide Mine { img.find(\"step\") }\n# %% said\naudio(\"call.m4a\").text()\n";
+
+fn with_call(name: &str) -> Folder {
+    let folder = Folder::new(name, SEEN);
+    let call = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/call.m4a");
+    std::fs::copy(call, folder.0.join("call.m4a")).unwrap();
+    folder
+}
+
+#[test]
+fn what_a_model_found_says_how_sure_it_is_and_who_says_so() {
+    let folder = with_call("media");
+    let (mut editor, _) = Editor::open(&folder);
+    let heard = editor.ask(1, "run", json!({"cells": [0, 1, 2]}));
+    let data = |n: usize| heard[n]["cell"]["outputs"][0]["data"].clone();
+    let found = &data(1)["application/vnd.monty.image+json"]["regions"][0];
+    assert_eq!((&found["label"], &found["confidence"], &found["score"], &found["via"]), (&json!("step"), &json!(0.9), &Value::Null, &json!("fake")));
+    let asked = &heard[1]["cell"]["operations"][0];
+    assert_eq!((&asked["operation"], &asked["status"], &asked["provider"]), (&json!("detect"), &json!("computed"), &json!("fake-1")));
+    let ranked = &data(2)["application/vnd.monty.image+json"]["regions"][0];
+    assert_eq!((&ranked["confidence"], &ranked["score"], &ranked["box"]), (&Value::Null, &json!(0.4), &json!([1.0, 2.0, 4.0, 4.0])));
+    let said = data(3);
+    let player = said.as_object().unwrap().iter().find(|(k, _)| k.contains("transcript")).unwrap().1;
+    assert_eq!(player["words"][1]["label"].as_str().or(player["words"][1]["word"].as_str()), Some("world"), "{player}");
+    assert_eq!(player["text"], "hello world the budget is fine");
+
+    let done = folder.command(&["export", "a.mt"]).output().unwrap();
+    assert!(done.status.success(), "{done:?}");
+    let page = folder.read("a.html");
+    for held in ["step 90%", "step score 0.40", "detect by fake-1, cached", "data:audio/mp4;base64,", "<p class=\"words\">hello world", "transcribe by fake-1"] {
+        assert!(page.contains(held), "{held}");
+    }
+}
+
 #[test]
 fn a_run_stops_and_the_session_stays() {
     let folder = Folder::new("stop", "# %%\nlet x = 41\n# %%\nwhile true {}\n# %%\nx + 1\n");
@@ -390,7 +427,7 @@ fn an_export_reads_with_scripts_off() {
     for held in ["<title>Counts &amp; sums</title>", "<td>&lt;x&gt;</td>", "src=\"data:image/png;base64,", "class=\"chart\"><svg", "class=\"view density\""] {
         assert!(page.contains(held), "{held}");
     }
-    for absent in ["<script", "src=\"http", "href=\"http", "<textarea", "token"] {
+    for absent in ["<script", "<button", "data-seek", "src=\"http", "href=\"http", "<textarea", "token"] {
         assert!(!page.contains(absent), "{absent}");
     }
     let named = folder.command(&["export", "-o", "b.html", "a.mt"]).output().unwrap();
