@@ -39,6 +39,13 @@ pub static PACKAGE: Package = Package {
             }
             Ok(value(c))
         }),
+        ("interactive", |_, a| {
+            let mut copy = chart(&a[0])?.clone();
+            copy.interactive = true;
+            Ok(value(copy))
+        }),
+        ("_is_interactive", |_, a| Ok(Value::Bool(chart(&a[0])?.interactive))),
+        ("html", |_, a| Ok(Value::str(svg::html::render(chart(&a[0])?)))),
         ("svg", |_, a| Ok(Value::str(svg::render(chart(&a[0])?)))),
         ("text", |_, a| Ok(Value::str(text::render(chart(&a[0])?)))),
     ],
@@ -200,6 +207,7 @@ pub struct Heat {
 
 #[derive(Clone, Default, PartialEq)]
 pub struct Chart {
+    pub interactive: bool,
     pub title: String,
     pub x: Axis,
     pub y: Axis,
@@ -531,6 +539,7 @@ fn volcano(a: &[Value]) -> Result<Chart> {
     }
     let (red, blue) = (Tone::Series(1), Tone::Series(0));
     Ok(Chart {
+        interactive: false,
         title: words(&a[5])?,
         x,
         y,

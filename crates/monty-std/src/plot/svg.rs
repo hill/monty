@@ -1,6 +1,8 @@
 //! Charts as SVG. Every colour sits in one style block with a second set for
 //! a dark page, so the file reads in both without a script.
 
+pub(super) mod html;
+
 use super::{Axis, Chart, Heat, Layer, Mark, Tone};
 use crate::linalg::brief;
 use std::collections::HashSet;
@@ -139,6 +141,10 @@ impl Page {
 }
 
 pub fn render(chart: &Chart) -> String {
+    layout(chart, true).out
+}
+
+fn layout(chart: &Chart, show_title: bool) -> Page {
     let mut page = Page {
         out: String::new(),
         left: 0.0,
@@ -167,7 +173,7 @@ pub fn render(chart: &Chart) -> String {
          <rect width=\"{WIDTH}\" height=\"{HEIGHT}\" class=\"mp-bg\"/>",
         escape(name)
     );
-    if !chart.title.is_empty() {
+    if show_title && !chart.title.is_empty() {
         page.text(24.0, 34.0, "mp-ink", " font-size=\"16\" font-weight=\"600\"", &short(&chart.title, 80));
         page.top = 52.0;
     }
@@ -176,7 +182,7 @@ pub fn render(chart: &Chart) -> String {
         None => draw_chart(&mut page, chart),
     }
     page.out.push_str("</svg>\n");
-    page.out
+    page
 }
 
 fn draw_chart(page: &mut Page, chart: &Chart) {

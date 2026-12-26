@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<style>
+:root{color-scheme:light dark;--paper:#faf9f4;--ink:#202622;--quiet:#59615b;--rule:#cbccc4;--a:#086460;--b:#ad451e}
+@media(prefers-color-scheme:dark){
+  :root{--paper:#191b1b;--ink:#f5f4ed;--quiet:#b2b8b4;--rule:#454946;--a:#60c3bd;--b:#ffa07c}
+}
+body{background:var(--paper);color:var(--ink);margin:0;font:14px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(94%,960px);margin:5vh auto;border-top:2px solid}
+h1{font:normal clamp(32px,5vw,56px)/1.1 Georgia,serif;letter-spacing:-.035em;margin:22px 0;overflow-wrap:anywhere}
+#frame{overflow:auto;border-block:1px solid var(--rule)}
+svg{display:block;width:100%;height:auto;cursor:crosshair;touch-action:pan-y}
+svg .mp-bg{fill:var(--paper)}
+svg .mp-f0{fill:var(--a)}svg .mp-l0{stroke:var(--a)}
+svg .mp-f1{fill:var(--b)}svg .mp-l1{stroke:var(--b)}
+svg path.mp-l1[stroke-linejoin]{stroke-dasharray:6 4}
+svg .mp-grid{stroke:var(--rule);stroke-width:.55}
+svg .mp-soft{fill:var(--quiet)}
+#values{display:flex;flex-wrap:wrap;gap:14px 5%;margin:14px 0;overflow-wrap:anywhere}
+#values div{min-width:16%;max-width:100%;color:var(--quiet)}
+strong{display:block;font:normal clamp(23px,3vw,32px)/1.35 Georgia,serif;color:var(--ink)}
+footer{display:flex;align-items:center;justify-content:space-between;gap:15px;border-top:1px solid var(--rule);padding:10px 0;color:var(--quiet);font-size:13px}
+button{color:var(--ink);background:none;border:0;text-decoration:underline;text-underline-offset:4px;cursor:pointer;padding:8px;white-space:nowrap;font:inherit}
+:focus-visible{outline:2px solid var(--a);outline-offset:2px}
+@media(max-width:600px){svg text.mp-soft{font-size:16px}#values div{min-width:42%}main{margin:20px auto}}
+@media print{footer{display:none}#frame svg{width:100%!important}}
+</style>
+<main>
+<h1>{{title}}</h1>
+<div id="frame" tabindex="0" role="slider" aria-label="Inspect chart" aria-valuemin="1">
+<!-- chart -->
+</div>
+<div id="values"></div>
+<footer>Move, tap or use the arrow keys to inspect values.<button id="zoom" aria-pressed="false">Zoom in</button></footer>
+</main>
+<script>
+const frame = document.getElementById("frame");
+const svg = frame.querySelector("svg");
+const values = document.getElementById("values");
+const zoom = document.getElementById("zoom");
+const {marks, heat, axis, bounds:[left,topY,right,bottom]} =
+  JSON.parse(document.getElementById("data").textContent);
+const columns = heat ? heat.values[0].length : 0;
+const count = heat ? columns * heat.values.length : marks.length;
+const cursor = document.createElementNS(svg.namespaceURI,"g");
+cursor.setAttribute("pointer-events","none");
+svg.append(cursor);
+frame.setAttribute("aria-valuemax",count);
+let index = -1;
+
+function shape(tag, attributes) {
+  const node = document.createElementNS(svg.namespaceURI,tag);
+  for (const [key,value] of Object.entries(attributes)) node.setAttribute(key,value);
+  cursor.append(node);
+}
+
+function readout(label, value, colour) {
+  const item = document.createElement("div");
+  item.textContent = label;
+  const number = document.createElement("strong");
+  number.textContent = value;
+  if (colour) number.style.color = colour;
+  item.append(number);
+  values.append(item);
+  return label + " " + value;
+}
+
+function cell(i) {
+  const row = Math.floor(i/columns), col = i%columns;
+  return [left+(col+.5)*(right-left)/columns, topY+(row+.5)*(bottom-topY)/heat.values.length,
+    heat.columns[col] ?? col+1, heat.rows[row] ?? "Row "+(row+1), heat.values[row][col], "0"];
+}
+
+function show(i, follow=false) {
+  if (i<0 || i>=count || (i===index && !follow)) return;
+  index = i;
+  const point = heat ? cell(i) : marks[i];
+  const [x,,key] = point;
+  cursor.replaceChildren();
+  values.replaceChildren();
+  const spoken = [readout(axis || (heat ? "Column" : "x"),key)];
+  if (!heat) shape("line",{x1:x,x2:x,y1:topY,y2:bottom,stroke:"var(--quiet)","stroke-width":.8});
+  // Compare series at the same x, limiting the readout for dense stacks.
+  let start=i, end=i+1;
+  while (!heat && start>0 && marks[start-1][0]===x && end-start<=8) start--;
+  while (!heat && end<count && marks[end][0]===x && end-start<=8) end++;
+  const group = heat || end-start>8 ? [point] : marks.slice(start,end);
+  for (const [,y,,name,value,tone] of group) {
+    shape("circle",{cx:x,cy:y,r:4,class:"mp-f"+tone,stroke:"var(--paper)","stroke-width":1.5});
+    const ink = tone==="0" ? "var(--a)" : tone==="1" ? "var(--b)" : null;
+    spoken.push(readout(name,value,ink));
+  }
+  if (group.length===2 && group[0][3]!==group[1][3] && group[0][5]!==group[1][5]) {
+    const change = Number(group[1][4]) - Number(group[0][4]);
+    if (Number.isFinite(change)) {
+      const label = group[1][3]+" − "+group[0][3];
+      spoken.push(readout(label,(change>0?"+":"")+Number(change.toPrecision(12))));
+    }
+  }
+  frame.setAttribute("aria-valuenow",i+1);
+  frame.setAttribute("aria-valuetext",spoken.join(", "));
+  if (follow) frame.scrollLeft = x * svg.clientWidth/svg.viewBox.baseVal.width - frame.clientWidth/2;
+}
+
+function inspect(event) {
+  const {x,y} = new DOMPoint(event.clientX,event.clientY).matrixTransform(svg.getScreenCTM().inverse());
+  if (heat) {
+    const col = Math.floor((x-left)*columns/(right-left));
+    const row = Math.floor((y-topY)*heat.values.length/(bottom-topY));
+    if (col>=0 && col<columns) show(row*columns+col);
+    return;
+  }
+  // Find the nearest x, breaking ties by distance along y.
+  let lo=0, hi=count;
+  while (lo<hi) {
+    const mid = (lo+hi)>>>1;
+    if (marks[mid][0]<x) lo=mid+1;
+    else hi=mid;
+  }
+  let best=Math.min(lo,count-1);
+  if (best>0 && Math.abs(marks[best-1][0]-x)<Math.abs(marks[best][0]-x)) best--;
+  const key=marks[best][0];
+  for (let j=best-1;j>=0 && marks[j][0]===key;j--)
+    if (Math.abs(marks[j][1]-y)<Math.abs(marks[best][1]-y)) best=j;
+  for (let j=best+1;j<count && marks[j][0]===key;j++)
+    if (Math.abs(marks[j][1]-y)<Math.abs(marks[best][1]-y)) best=j;
+  show(best);
+}
+
+svg.onpointerdown = svg.onpointermove = inspect;
+frame.onkeydown = event => {
+  const step = columns || 1;
+  let next = {ArrowLeft:index-1,ArrowRight:index+1,ArrowUp:index-step,ArrowDown:index+step,
+    Home:0,End:count-1}[event.key];
+  if (next===undefined) return;
+  event.preventDefault();
+  if (!heat && (event.key==="ArrowLeft" || event.key==="ArrowRight")) {
+    const direction = next-index;
+    while (marks[next] && marks[next][0]===marks[index][0]) next+=direction;
+  }
+  show(next,true);
+};
+zoom.onclick = () => {
+  const expand = zoom.getAttribute("aria-pressed")==="false";
+  zoom.setAttribute("aria-pressed",expand);
+  zoom.textContent = expand ? "Fit chart" : "Zoom in";
+  svg.style.width = expand ? "175%" : "100%";
+  svg.style.touchAction = expand ? "auto" : "pan-y";
+  show(index,true);
+};
+show(Math.floor(count/2));
+</script>
+</html>

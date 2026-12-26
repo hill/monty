@@ -166,17 +166,17 @@
     },
     {
       "name": "plot",
-      "summary": "Charts, as an SVG file or as text in a terminal.",
-      "lines": 122,
+      "summary": "Charts as SVG, interactive HTML or text in a terminal.",
+      "lines": 151,
       "native": true,
       "uses": [],
       "kinds": {
         "native type": 1,
-        "native fn": 13,
+        "native fn": 15,
         "fn": 1
       },
       "doctests": 0,
-      "haystack": "plot charts, as an svg file or as text in a terminal. plot scatter line band histogram bar box heatmap volcano manhattan over rule svg text save a chart, which displays as its text. a point for each pair. [by] names the group of each point and gives every a line through the points in order of x. `steps: true` holds each value a shaded band between two edges, to lay under a line. how a sample is spread. the bins are freedman and diaconis's unless their a bar for each label, with an interval on each when [low] and [high] are the median, the middle half and tukey's whiskers of each group, with the a coloured cell for each entry. values on both sides of 0 take two hues effects against the strength of their evidence. a point counts as up or the evidence along a genome. the line is at [threshold], and the default is one chart laid on another, sharing the axes of both. the first is a dashed reference line up from x, across at y, or both. the chart as the text of an svg file. the chart in characters. write the chart to an svg file."
+      "haystack": "plot charts as svg, interactive html or text in a terminal. plot scatter line band histogram bar box heatmap volcano manhattan over rule svg text interactive html save a chart, which displays as its text. a point for each pair. [by] names the group of each point and gives every a line through the points in order of x. `steps: true` holds each value a shaded band between two edges, to lay under a line. how a sample is spread. the bins are freedman and diaconis's unless their a bar for each label, with an interval on each when [low] and [high] are the median, the middle half and tukey's whiskers of each group, with the a coloured cell for each entry. values on both sides of 0 take two hues effects against the strength of their evidence. a point counts as up or the evidence along a genome. the line is at [threshold], and the default is one chart laid on another, sharing the axes of both. the first is a dashed reference line up from x, across at y, or both. the chart as the text of an svg file. the chart in characters. return a copy that saves as a standalone, interactive html page. a standalone page as a string, for embedding or serving. write a chart to .svg, or an interactive chart to .html."
     },
     {
       "name": "robot",

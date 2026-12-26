@@ -126,6 +126,22 @@ Units are checked at compile time. If you try to add metres to seconds, you get
 a type error before the script runs. See [Types](docs/guide/types.md),
 [Units](docs/guide/units.md), and [Tables](docs/guide/tables.md).
 
+### Interactive charts
+
+Save a standalone page that lets readers inspect plotted values by pointer,
+touch or keyboard. The page includes the values and works offline.
+
+```monty
+use "plot"
+let chart = plot.line([1, 2, 3], [8, 3, 6], title: "Demand", y_label: "MW")
+chart.interactive().save("demand.html")
+chart.save("demand.svg")
+```
+
+The original chart still saves as SVG. Use `chart.html()` to get the page as
+a string. Only the plotted data travels with the page. The Monty program
+runs when you generate it.
+
 ### Models and inference
 
 Four built-in packages support scientific modelling:
@@ -240,7 +256,7 @@ import any of them with `use "<name>"` without installing anything else. Run
 | `linalg` | Matrix operations and factorisations |
 | `math` | Powers, roots, logarithms, trigonometry, and hyperbolic functions |
 | `date` | Validated calendar dates and date arithmetic |
-| `plot` | SVG charts and terminal plots |
+| `plot` | SVG, interactive HTML and terminal charts |
 | `csv`, `sqlite` | Typed CSV and SQLite row reading and writing |
 | `http` | HTTP server and client with routes derived from types |
 | `web` | HTTP, server-sent events, and WebSockets implemented in Monty on top of sockets |

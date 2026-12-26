@@ -1,8 +1,9 @@
-# Charts, as an SVG file or as text in a terminal.
+# Charts as SVG, interactive HTML or text in a terminal.
 #
 #     use "plot"
 #     let chart = plot.scatter(mass, height, title: "Mass against height")
 #     chart.save("mass.svg")
+#     chart.interactive().save("mass.html")
 #     print(chart.text())
 #
 # A chart is a value. [over] lays one on another and [rule] draws a reference
@@ -64,12 +65,40 @@ native fn svg(chart: Plot) -> str
 ## The chart in characters.
 native fn text(chart: Plot) -> str
 
-## Write the chart to an SVG file.
+## Return a copy that saves as a standalone, interactive HTML page.
+## The page embeds the plotted values. It works offline with no server.
+native fn interactive(chart: Plot) -> Plot
+
+native fn _is_interactive(chart: Plot) -> bool
+
+## A standalone page as a string, for embedding or serving.
+native fn html(chart: Plot) -> str
+
+## Write a chart to .svg, or an interactive chart to .html.
 fn save(chart: Plot, path: str) {
-  if not path.ends_with(".svg") {
-    fail("a chart saves as SVG, so name the file with .svg and not '${path}'")
+  if _is_interactive(chart) {
+    if not path.ends_with(".html") {
+      fail("an interactive chart needs a .html file, got '${path}'")
+    }
+    Fs.write(path, html(chart))
+  } else {
+    if not path.ends_with(".svg") {
+      fail("use chart.interactive().save(path) for HTML or give the chart a .svg file, got '${path}'")
+    }
+    Fs.write(path, svg(chart))
   }
-  Fs.write(path, svg(chart))
+}
+
+test "interactive export keeps the original chart" {
+  let chart = line([1, 2], [3, 4])
+  let page = chart.interactive()
+  assert not _is_interactive(chart)
+  assert _is_interactive(page)
+  assert page.svg() == chart.svg()
+  assert page.html().starts_with("<!doctype html>")
+  assert fails {
+    page.save("chart.svg")
+  }
 }
 
 test "every chart draws" for chart in [

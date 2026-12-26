@@ -1,9 +1,9 @@
 {
   "name": "plot",
   "path": "crates/monty-std/packages/plot.mt",
-  "summary": "Charts, as an SVG file or as text in a terminal.",
+  "summary": "Charts as SVG, interactive HTML or text in a terminal.",
   "description": "A chart is a value. [over] lays one on another and [rule] draws a reference line, and both give back a new chart. The colours suit a light page and a dark one, from one file. Numbers come as a list or a column.",
-  "example": "use \"plot\"\nlet chart = plot.scatter(mass, height, title: \"Mass against height\")\nchart.save(\"mass.svg\")\nprint(chart.text())",
+  "example": "use \"plot\"\nlet chart = plot.scatter(mass, height, title: \"Mass against height\")\nchart.save(\"mass.svg\")\nchart.interactive().save(\"mass.html\")\nprint(chart.text())",
   "files": [
     "plot.mt"
   ],
@@ -15,7 +15,7 @@
       "doc": "A chart, which displays as its text.",
       "doctests": [],
       "file": "plot.mt",
-      "line": 13
+      "line": 14
     },
     {
       "name": "scatter",
@@ -24,7 +24,7 @@
       "doc": "A point for each pair. [by] names the group of each point and gives every\ngroup a colour, up to 8 of them.",
       "doctests": [],
       "file": "plot.mt",
-      "line": 17
+      "line": 18
     },
     {
       "name": "line",
@@ -33,7 +33,7 @@
       "doc": "A line through the points in order of x. `steps: true` holds each value\nuntil the next, which a survival curve wants.",
       "doctests": [],
       "file": "plot.mt",
-      "line": 21
+      "line": 22
     },
     {
       "name": "band",
@@ -42,7 +42,7 @@
       "doc": "A shaded band between two edges, to lay under a line.",
       "doctests": [],
       "file": "plot.mt",
-      "line": 24
+      "line": 25
     },
     {
       "name": "histogram",
@@ -51,7 +51,7 @@
       "doc": "How a sample is spread. The bins are Freedman and Diaconis's unless their\nnumber is given.",
       "doctests": [],
       "file": "plot.mt",
-      "line": 28
+      "line": 29
     },
     {
       "name": "bar",
@@ -60,7 +60,7 @@
       "doc": "A bar for each label, with an interval on each when [low] and [high] are\ngiven.",
       "doctests": [],
       "file": "plot.mt",
-      "line": 32
+      "line": 33
     },
     {
       "name": "box",
@@ -69,7 +69,7 @@
       "doc": "The median, the middle half and Tukey's whiskers of each group, with the\ngroups given by name.\n\n    plot.box({control: a, treated: b})",
       "doctests": [],
       "file": "plot.mt",
-      "line": 38
+      "line": 39
     },
     {
       "name": "heatmap",
@@ -78,7 +78,7 @@
       "doc": "A coloured cell for each entry. Values on both sides of 0 take two hues\nthat meet at 0. The rows are a list of lists, a `linalg.Matrix` or a table,\nwhose own names label the columns. [using] picks columns of a table.",
       "doctests": [],
       "file": "plot.mt",
-      "line": 43
+      "line": 44
     },
     {
       "name": "volcano",
@@ -87,7 +87,7 @@
       "doc": "Effects against the strength of their evidence. A point counts as up or\ndown when its p-value is at most [alpha] and its effect is at least\n[cutoff]. The strongest of the named ones are labelled.",
       "doctests": [],
       "file": "plot.mt",
-      "line": 48
+      "line": 49
     },
     {
       "name": "manhattan",
@@ -96,7 +96,7 @@
       "doc": "The evidence along a genome. The line is at [threshold], and the default is\nthe usual one for a genome-wide scan.",
       "doctests": [],
       "file": "plot.mt",
-      "line": 52
+      "line": 53
     },
     {
       "name": "over",
@@ -105,7 +105,7 @@
       "doc": "One chart laid on another, sharing the axes of both. The first is\nunderneath.",
       "doctests": [],
       "file": "plot.mt",
-      "line": 56
+      "line": 57
     },
     {
       "name": "rule",
@@ -114,7 +114,7 @@
       "doc": "A dashed reference line up from x, across at y, or both.",
       "doctests": [],
       "file": "plot.mt",
-      "line": 59
+      "line": 60
     },
     {
       "name": "svg",
@@ -123,7 +123,7 @@
       "doc": "The chart as the text of an SVG file.",
       "doctests": [],
       "file": "plot.mt",
-      "line": 62
+      "line": 63
     },
     {
       "name": "text",
@@ -132,16 +132,34 @@
       "doc": "The chart in characters.",
       "doctests": [],
       "file": "plot.mt",
-      "line": 65
+      "line": 66
+    },
+    {
+      "name": "interactive",
+      "kind": "native fn",
+      "signature": "fn interactive(chart: Plot) -> Plot",
+      "doc": "Return a copy that saves as a standalone, interactive HTML page.\nThe page embeds the plotted values. It works offline with no server.",
+      "doctests": [],
+      "file": "plot.mt",
+      "line": 70
+    },
+    {
+      "name": "html",
+      "kind": "native fn",
+      "signature": "fn html(chart: Plot) -> str",
+      "doc": "A standalone page as a string, for embedding or serving.",
+      "doctests": [],
+      "file": "plot.mt",
+      "line": 75
     },
     {
       "name": "save",
       "kind": "fn",
       "signature": "fn save(chart: Plot, path: str)",
-      "doc": "Write the chart to an SVG file.",
+      "doc": "Write a chart to .svg, or an interactive chart to .html.",
       "doctests": [],
       "file": "plot.mt",
-      "line": 68
+      "line": 78
     }
   ],
   "uses": [],

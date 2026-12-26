@@ -91,7 +91,7 @@ fn gallery() -> Vec<(&'static str, Value)> {
 }
 
 #[test]
-fn every_chart_draws_twice() {
+fn every_chart_draws_in_each_format() {
     let folder = std::env::var("PLOT_GALLERY").ok();
     for (name, plot) in gallery() {
         let picture = drawn(&plot, "svg");
@@ -100,7 +100,11 @@ fn every_chart_draws_twice() {
         assert!(picture.contains("prefers-color-scheme: dark"), "{name}");
         let words = drawn(&plot, "text");
         assert!(words.lines().count() > 3 && words.lines().all(|l| l.chars().count() < 100), "{name}");
+        let page = drawn(&plot, "html");
+        assert!(page.starts_with("<!doctype html>") && page.contains("<svg "), "{name}");
+        assert!(page.contains("application/json") && !page.contains("<script src"), "{name}");
         if let Some(folder) = &folder {
+            std::fs::write(format!("{folder}/{name}.html"), page).unwrap();
             std::fs::write(format!("{folder}/{name}.svg"), picture).unwrap();
             println!("{words}\n");
         }
@@ -156,4 +160,15 @@ fn what_cannot_be_drawn_is_an_error() {
     assert!(call("scatter", &with(vec![list(&[1.0; 9]), list(&[1.0; 9]), nine])).is_err());
     assert!(call("histogram", &with(vec![list(&[1.0]), Value::Num(0.0)])).is_err());
     assert!(call("bar", &with(vec![strs(&["a"]), list(&[1.0]), list(&[0.5]), list(&[])])).is_err());
+}
+
+#[test]
+fn html_labels_cannot_close_the_data_script() {
+    let label = "</script><script>alert(1)</script>";
+    let s = Value::str;
+    let plot = call("scatter", &[list(&[1.0]), list(&[2.0]), strs(&[label]), s(label), s(label), s(label)]).unwrap();
+    let page = drawn(&plot, "html");
+    assert!(!page.contains(label));
+    assert!(page.contains(r"\u003c/script>"));
+    assert!(page.contains("&lt;/script&gt;"));
 }

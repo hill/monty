@@ -42,6 +42,7 @@ stored in `examples/data/bio`.
 | [trial](science/trial.mt) | Analyses survival data in a leukaemia trial using Kaplan-Meier, log-rank and Cox methods |
 | [ab_test](science/ab_test.mt) | Estimates the probability that a new page outperforms the old one before deciding to ship |
 | [epidemic](science/epidemic.mt) | Fits a model to a synthetic flu outbreak in a boarding school |
+| [aemo](science/aemo.mt) | Compares South Australian Christmas Day operational demand in 2025 and 2026. Pass `christmas.html` to save an interactive page. |
 | [keeling](science/keeling.mt) | Estimates how quickly atmospheric carbon dioxide is rising from 44 years of real readings, along with the uncertainty |
 | [village](science/village.mt) | Simulates an outbreak one event at a time, where random chance can stop it early |
 | [magnet](science/magnet.mt) | Samples the Ising model and compares the results against the exact analytical solution |
