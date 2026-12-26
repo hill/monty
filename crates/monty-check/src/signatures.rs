@@ -77,6 +77,7 @@ pub fn by_name(name: &str) -> impl Iterator<Item = &'static Sig> + '_ {
 /// video comes apart in a process of its own.
 pub fn reaches(key: &str, name: &str) -> &'static [&'static str] {
     match (key, name) {
+        ("Image", "save") => &["Fs"],
         ("Image", "pixels") | ("Transcript", _) => &[],
         ("Audio" | "Video", "duration") | ("Video", "frames") => &["Proc"],
         ("Image" | "Audio", _) | ("Video", "text") => &["Model"],

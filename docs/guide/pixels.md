@@ -238,6 +238,23 @@ A region answers `x`, `y`, `width` and `height` like any other view. What it
 found and how sure it was are not open yet; `docs/proposals/spatial.md` has
 the plan for those.
 
+## Saving
+
+`save` writes an image or a view as a PNG.
+
+```monty
+let chart = image("examples/chart.ppm")
+chart[2:5, 1:4].save("/tmp/corner.png")
+print(image("/tmp/corner.png") near chart[2:5, 1:4] within 0)
+```
+
+```text
+true
+```
+
+[Imaging](/docs/guide/imaging) measures what is in a scientific image, with more
+than 8 bits and real units.
+
 ## What it costs
 
 `width`, `height`, `x` and `y` read a header. Indexing decodes the view once
