@@ -111,10 +111,10 @@
       "name": "slice",
       "kind": "native fn",
       "signature": "fn slice(seq: Dna, start: num, end: num) -> Dna",
-      "doc": "The bases from [start] up to [end]. Nothing is copied.",
+      "doc": "The bases from [start] up to [end]. Nothing is copied. An end outside the\nsequence is an error here, where `seq[a:b]` stops at the edge as a str does.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 77
+      "line": 78
     },
     {
       "name": "joined",
@@ -123,7 +123,7 @@
       "doc": "Several sequences end to end.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 80
+      "line": 81
     },
     {
       "name": "gc",
@@ -132,7 +132,7 @@
       "doc": "The share of G and C among the bases that are certain, from 0 to 1.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 83
+      "line": 84
     },
     {
       "name": "composition",
@@ -141,7 +141,7 @@
       "doc": "How many of each base. `other` counts the ambiguity codes.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 86
+      "line": 87
     },
     {
       "name": "reverse_complement",
@@ -150,7 +150,7 @@
       "doc": "The opposite strand, read in its own direction.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 89
+      "line": 90
     },
     {
       "name": "complement",
@@ -159,7 +159,7 @@
       "doc": "Each base's partner, in the same order.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 92
+      "line": 93
     },
     {
       "name": "transcribe",
@@ -168,7 +168,7 @@
       "doc": "The RNA with the same bases as this strand.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 95
+      "line": 96
     },
     {
       "name": "translate",
@@ -177,7 +177,7 @@
       "doc": "The protein that the codons from the first base spell. [code] is NCBI's\nnumber for a genetic code, 1 for the standard one, 2 for vertebrate\nmitochondria and 11 for bacteria. An ambiguous codon still names its amino\nacid when every reading of it agrees. Left over bases are dropped.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 101
+      "line": 102
     },
     {
       "name": "find",
@@ -186,7 +186,7 @@
       "doc": "Every place a pattern occurs with no more than [mismatches] differences.\nAn ambiguity code in the pattern accepts any base it stands for.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 105
+      "line": 106
     },
     {
       "name": "hamming",
@@ -195,7 +195,7 @@
       "doc": "How many positions differ between two sequences of one length.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 108
+      "line": 109
     },
     {
       "name": "edit_distance",
@@ -204,7 +204,7 @@
       "doc": "The fewest substitutions, insertions and deletions between two sequences.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 111
+      "line": 112
     },
     {
       "name": "orfs",
@@ -213,7 +213,7 @@
       "doc": "The open reading frames of both strands, longest first. [min] is in amino\nacids. [any_start] also accepts the other start codons of the genetic code.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 115
+      "line": 116
     },
     {
       "name": "genetic_codes",
@@ -222,7 +222,7 @@
       "doc": "The genetic codes NCBI numbers, for the functions that take a code.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 118
+      "line": 119
     },
     {
       "name": "codon_usage",
@@ -231,7 +231,7 @@
       "doc": "How often each codon occurs, reading from the first base.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 121
+      "line": 122
     },
     {
       "name": "melting_temperature",
@@ -240,7 +240,7 @@
       "doc": "The melting temperature in Celsius by nearest neighbours, SantaLucia 1998.\nSalts are millimolar and strands nanomolar.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 125
+      "line": 126
     },
     {
       "name": "melting_wallace",
@@ -249,7 +249,7 @@
       "doc": "Two degrees for each A or T and four for each G or C, which suits primers\nunder 14 bases.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 129
+      "line": 130
     },
     {
       "name": "melting_gc",
@@ -258,7 +258,7 @@
       "doc": "The melting temperature from GC content and length, for sequences too long\nfor nearest neighbours.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 133
+      "line": 134
     },
     {
       "name": "mass",
@@ -267,7 +267,7 @@
       "doc": "The mass of a single strand in daltons, with a 5' phosphate.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 136
+      "line": 137
     },
     {
       "name": "rna_text",
@@ -276,7 +276,7 @@
       "doc": "The letters, written with U.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 139
+      "line": 140
     },
     {
       "name": "rna_size",
@@ -285,7 +285,7 @@
       "doc": "How many bases there are.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 142
+      "line": 143
     },
     {
       "name": "rna_slice",
@@ -294,7 +294,7 @@
       "doc": "The bases from [start] up to [end].",
       "doctests": [],
       "file": "bio.mt",
-      "line": 145
+      "line": 146
     },
     {
       "name": "rna_reverse_complement",
@@ -303,7 +303,7 @@
       "doc": "The opposite strand, read in its own direction.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 148
+      "line": 149
     },
     {
       "name": "rna_translate",
@@ -312,7 +312,7 @@
       "doc": "The protein that the codons spell, as [translate] reads them.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 151
+      "line": 152
     },
     {
       "name": "reverse_transcribe",
@@ -321,7 +321,7 @@
       "doc": "The DNA with the same bases.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 154
+      "line": 155
     },
     {
       "name": "rna_mass",
@@ -330,7 +330,7 @@
       "doc": "The mass of a single strand in daltons, with a 5' phosphate.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 157
+      "line": 158
     },
     {
       "name": "protein_text",
@@ -339,7 +339,7 @@
       "doc": "The one-letter codes.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 160
+      "line": 161
     },
     {
       "name": "protein_size",
@@ -348,7 +348,7 @@
       "doc": "How many amino acids there are, stops included.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 163
+      "line": 164
     },
     {
       "name": "protein_slice",
@@ -357,7 +357,7 @@
       "doc": "The amino acids from [start] up to [end].",
       "doctests": [],
       "file": "bio.mt",
-      "line": 166
+      "line": 167
     },
     {
       "name": "protein_find",
@@ -366,7 +366,7 @@
       "doc": "Every place a pattern occurs. X in the pattern accepts any amino acid.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 169
+      "line": 170
     },
     {
       "name": "protein_hamming",
@@ -375,7 +375,7 @@
       "doc": "How many positions differ between two proteins of one length.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 172
+      "line": 173
     },
     {
       "name": "protein_edit_distance",
@@ -384,7 +384,7 @@
       "doc": "The fewest substitutions, insertions and deletions between two proteins.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 175
+      "line": 176
     },
     {
       "name": "protein_mass",
@@ -393,7 +393,7 @@
       "doc": "The average mass in daltons.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 178
+      "line": 179
     },
     {
       "name": "hydropathy",
@@ -402,7 +402,7 @@
       "doc": "The mean hydropathy of Kyte and Doolittle. Above 0 is water-averse.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 181
+      "line": 182
     },
     {
       "name": "charge",
@@ -411,7 +411,7 @@
       "doc": "The net charge at a pH.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 184
+      "line": 185
     },
     {
       "name": "isoelectric_point",
@@ -420,7 +420,7 @@
       "doc": "The pH at which the net charge is 0.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 187
+      "line": 188
     },
     {
       "name": "quality",
@@ -429,7 +429,7 @@
       "doc": "Scores from the characters of a FASTQ. Files from before 2011 may want an\n[offset] of 64.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 191
+      "line": 192
     },
     {
       "name": "quality_text",
@@ -438,7 +438,7 @@
       "doc": "The characters a FASTQ would hold.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 194
+      "line": 195
     },
     {
       "name": "scores",
@@ -447,7 +447,7 @@
       "doc": "The scores as numbers.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 197
+      "line": 198
     },
     {
       "name": "expected_errors",
@@ -456,7 +456,7 @@
       "doc": "How many bases of the read are likely to be wrong, which is the sum of\neach one's chance.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 201
+      "line": 202
     },
     {
       "name": "trim_point",
@@ -465,7 +465,7 @@
       "doc": "Where to cut a read to drop a poor tail, by the rule `bwa -q` uses.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 204
+      "line": 205
     },
     {
       "name": "quality_slice",
@@ -474,7 +474,7 @@
       "doc": "The scores from [start] up to [end].",
       "doctests": [],
       "file": "bio.mt",
-      "line": 207
+      "line": 208
     },
     {
       "name": "base_call",
@@ -483,7 +483,7 @@
       "doc": "The base at a position with the doubt its score carries.\n\n    (r.seq.base_call(r.quality, 10) == \"A\") @ 0.99",
       "doctests": [],
       "file": "bio.mt",
-      "line": 212
+      "line": 213
     },
     {
       "name": "Kmers",
@@ -492,7 +492,7 @@
       "doc": "Counts of every k-mer seen.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 217
+      "line": 218
     },
     {
       "name": "kmers",
@@ -501,7 +501,7 @@
       "doc": "Every run of [k] bases in order, without those that hold an ambiguity\ncode. [k] is at most 32.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 221
+      "line": 222
     },
     {
       "name": "count_kmers",
@@ -510,7 +510,7 @@
       "doc": "Counts the k-mers of some sequences. [canonical] counts a k-mer and its\nreverse complement as one, which is right when the strand is unknown.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 225
+      "line": 226
     },
     {
       "name": "count_file_kmers",
@@ -519,7 +519,7 @@
       "doc": "Counts the k-mers of a FASTA or FASTQ file across all cores.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 228
+      "line": 229
     },
     {
       "name": "kmer_count",
@@ -528,7 +528,7 @@
       "doc": "How often one k-mer was seen.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 231
+      "line": 232
     },
     {
       "name": "distinct",
@@ -537,7 +537,7 @@
       "doc": "How many different k-mers were seen.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 234
+      "line": 235
     },
     {
       "name": "total",
@@ -546,7 +546,7 @@
       "doc": "How many k-mers were seen, repeats included.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 237
+      "line": 238
     },
     {
       "name": "commonest",
@@ -555,7 +555,7 @@
       "doc": "The most frequent, ties in alphabetical order.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 240
+      "line": 241
     },
     {
       "name": "spectrum",
@@ -564,7 +564,7 @@
       "doc": "How many k-mers were seen once, twice and so on. The last of the [bins]\nholds everything more frequent.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 244
+      "line": 245
     },
     {
       "name": "similarity",
@@ -573,7 +573,7 @@
       "doc": "The k-mers two sets share over all that either holds, from 0 to 1.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 247
+      "line": 248
     },
     {
       "name": "Entry",
@@ -582,7 +582,7 @@
       "doc": "One sequence of a FASTA file. The name runs to the first space.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 256
+      "line": 257
     },
     {
       "name": "ProteinEntry",
@@ -591,7 +591,7 @@
       "doc": "One protein of a FASTA file.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 263
+      "line": 264
     },
     {
       "name": "Read",
@@ -600,7 +600,7 @@
       "doc": "One read of a FASTQ file.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 270
+      "line": 271
     },
     {
       "name": "trim",
@@ -609,7 +609,7 @@
       "doc": "A read cut to the bases from [start] up to [end], with their scores.\n\n    r.trim(0, r.quality.trim_point())",
       "doctests": [],
       "file": "bio.mt",
-      "line": 280
+      "line": 281
     },
     {
       "name": "Place",
@@ -618,7 +618,7 @@
       "doc": "A range on a strand of a sequence.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 290
+      "line": 291
     },
     {
       "name": "Aligned",
@@ -627,7 +627,7 @@
       "doc": "One line of a SAM or BAM file. [place] is missing for a read that did not\nalign. A file says where a [mate] starts and not where it ends, so its\nrange is one base. [seq] and [quality] run along the forward strand, and\n[tags] is the text of the optional fields, read with [tag].",
       "doctests": [],
       "file": "bio.mt",
-      "line": 301
+      "line": 302
     },
     {
       "name": "Variant",
@@ -636,7 +636,7 @@
       "doc": "One line of a VCF. [filters] is empty when none were applied and\n`[\"PASS\"]` when all were passed. [calls] has the text of one column per\nsample, whose fields [format] names.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 317
+      "line": 318
     },
     {
       "name": "Bed",
@@ -645,7 +645,7 @@
       "doc": "One line of a BED file. [rest] holds the columns past the sixth.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 332
+      "line": 333
     },
     {
       "name": "Feature",
@@ -654,7 +654,7 @@
       "doc": "One line of a GFF3 or GTF file. [kind] is the third column, such as gene,\nexon or CDS.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 344
+      "line": 345
     },
     {
       "name": "fasta",
@@ -663,7 +663,7 @@
       "doc": "The sequences of a FASTA file, one at a time.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 380
+      "line": 381
     },
     {
       "name": "protein_fasta",
@@ -672,7 +672,7 @@
       "doc": "The sequences of a protein FASTA file, one at a time.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 386
+      "line": 387
     },
     {
       "name": "fastq",
@@ -681,7 +681,7 @@
       "doc": "The reads of a FASTQ file, one at a time.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 392
+      "line": 393
     },
     {
       "name": "bam",
@@ -690,7 +690,7 @@
       "doc": "The lines of a SAM or BAM file, one at a time. The file's content says\nwhich it is.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 399
+      "line": 400
     },
     {
       "name": "vcf",
@@ -699,7 +699,7 @@
       "doc": "The variants of a VCF file, one at a time.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 405
+      "line": 406
     },
     {
       "name": "bed",
@@ -708,7 +708,7 @@
       "doc": "The ranges of a BED file, one at a time.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 411
+      "line": 412
     },
     {
       "name": "gff",
@@ -717,7 +717,7 @@
       "doc": "The features of a GFF3 or GTF file, one at a time.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 417
+      "line": 418
     },
     {
       "name": "bam_header",
@@ -726,7 +726,7 @@
       "doc": "The header text of a SAM or BAM file.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 423
+      "line": 424
     },
     {
       "name": "vcf_header",
@@ -735,7 +735,7 @@
       "doc": "The header text of a VCF file.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 426
+      "line": 427
     },
     {
       "name": "vcf_samples",
@@ -744,7 +744,7 @@
       "doc": "The sample names of a VCF file, in the order of a variant's calls.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 429
+      "line": 430
     },
     {
       "name": "tag",
@@ -753,7 +753,7 @@
       "doc": "One optional field of an alignment, missing when it has none.\n\n    r.tag(\"NM\")  # how many bases differ from the reference",
       "doctests": [],
       "file": "bio.mt",
-      "line": 434
+      "line": 435
     },
     {
       "name": "write_fasta",
@@ -762,7 +762,7 @@
       "doc": "Write sequences to a FASTA file and return how many there were. Every\nwrite_ function has a save_ partner that takes a stream, so a file larger\nthan memory can pass from one to the other.\n\n    bio.fastq(\"in.fastq.gz\").filter(keep) |> bio.save_fastq(\"out.fastq.gz\")",
       "doctests": [],
       "file": "bio.mt",
-      "line": 449
+      "line": 450
     },
     {
       "name": "save_fasta",
@@ -771,7 +771,7 @@
       "doc": "Write a stream of sequences to a FASTA file.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 454
+      "line": 455
     },
     {
       "name": "write_protein_fasta",
@@ -780,7 +780,7 @@
       "doc": "Write proteins to a FASTA file.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 459
+      "line": 460
     },
     {
       "name": "save_protein_fasta",
@@ -789,7 +789,7 @@
       "doc": "Write a stream of proteins to a FASTA file.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 464
+      "line": 465
     },
     {
       "name": "write_fastq",
@@ -798,7 +798,7 @@
       "doc": "Write reads to a FASTQ file.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 469
+      "line": 470
     },
     {
       "name": "save_fastq",
@@ -807,7 +807,7 @@
       "doc": "Write a stream of reads to a FASTQ file.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 474
+      "line": 475
     },
     {
       "name": "write_bam",
@@ -816,7 +816,7 @@
       "doc": "Write alignments, as BAM when the path ends in .bam and SAM otherwise. The\nheader names the sequences they lie on, and comes from [bam_header] or\n[sam_header].",
       "doctests": [],
       "file": "bio.mt",
-      "line": 481
+      "line": 482
     },
     {
       "name": "save_bam",
@@ -825,7 +825,7 @@
       "doc": "Write a stream of alignments.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 486
+      "line": 487
     },
     {
       "name": "write_vcf",
@@ -834,7 +834,7 @@
       "doc": "Write variants to a VCF file. [header] is the `##` lines to put first, from\n[vcf_header] or written by hand.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 492
+      "line": 493
     },
     {
       "name": "save_vcf",
@@ -843,7 +843,7 @@
       "doc": "Write a stream of variants to a VCF file.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 497
+      "line": 498
     },
     {
       "name": "write_bed",
@@ -852,7 +852,7 @@
       "doc": "Write ranges to a BED file.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 502
+      "line": 503
     },
     {
       "name": "save_bed",
@@ -861,7 +861,7 @@
       "doc": "Write a stream of ranges to a BED file.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 507
+      "line": 508
     },
     {
       "name": "write_gff",
@@ -870,7 +870,7 @@
       "doc": "Write features, as GTF when the path ends in .gtf and GFF3 otherwise.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 512
+      "line": 513
     },
     {
       "name": "save_gff",
@@ -879,7 +879,7 @@
       "doc": "Write a stream of features.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 517
+      "line": 518
     },
     {
       "name": "Genome",
@@ -888,7 +888,7 @@
       "doc": "A FASTA file open for reading at any position.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 522
+      "line": 523
     },
     {
       "name": "Contig",
@@ -897,7 +897,7 @@
       "doc": "A sequence's name and length.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 525
+      "line": 526
     },
     {
       "name": "genome",
@@ -906,7 +906,7 @@
       "doc": "Open a FASTA file, plain or bgzip. An index beside it is used when it is\nthere and newer than the file. Otherwise the file is read through once.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 532
+      "line": 533
     },
     {
       "name": "contigs",
@@ -915,7 +915,7 @@
       "doc": "The sequences of a genome, in the order of the file.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 535
+      "line": 536
     },
     {
       "name": "fetch",
@@ -924,7 +924,7 @@
       "doc": "The bases of a range, read from disk without the rest of the file.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 538
+      "line": 539
     },
     {
       "name": "chromosome",
@@ -933,7 +933,7 @@
       "doc": "A whole sequence.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 541
+      "line": 542
     },
     {
       "name": "write_index",
@@ -942,7 +942,7 @@
       "doc": "Write the index beside the file as samtools faidx does, and return its path.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 544
+      "line": 545
     },
     {
       "name": "sam_header",
@@ -951,7 +951,7 @@
       "doc": "A SAM header that names a genome's sequences, for [write_bam].",
       "doctests": [],
       "file": "bio.mt",
-      "line": 547
+      "line": 548
     },
     {
       "name": "AlignMode",
@@ -960,7 +960,7 @@
       "doc": "What an alignment has to cover. A global one takes both sequences end to\nend. A local one finds the best matching stretch. A semiglobal one leaves\ngaps at either end free, and fit lays all of the first inside the second.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 554
+      "line": 555
     },
     {
       "name": "ProteinMatrix",
@@ -969,7 +969,7 @@
       "doc": "Substitution scores for proteins.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 557
+      "line": 558
     },
     {
       "name": "Alignment",
@@ -978,16 +978,16 @@
       "doc": "Two sequences aligned. In the CIGAR an I is a base only the first has and\na D one only the second has. [identity] and [similarity] are shares of the\naligned columns.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 562
+      "line": 563
     },
     {
       "name": "align",
       "kind": "native fn",
       "signature": "fn align(a: Dna, b: Dna, mode: AlignMode = \"global\", reward: num = 5, penalty: num = -4, open: num = 10, extend: num = 0.5, band: num = 0) -> Alignment",
-      "doc": "Align two DNA sequences. A gap of n bases costs [open] and then [extend]\nfor each after the first. A [band] above 0 looks only that many diagonals\neither side of the one that joins the corners, which is far faster for long\nsequences that are alike, and can miss a better path outside it. It never\nuses more than 1 GB, which holds two sequences of 300,000 bases. Past 16,000\nit works through the pair twice to save memory.",
+      "doc": "Align two DNA sequences. A gap of n bases costs [open] and then [extend]\nfor each after the first. A [band] above 0 looks only that many diagonals\neither side of the one that joins the corners, which is far faster for long\nsequences that are alike, and can miss a better path outside it. It never\nuses more than 1 GB, which holds two sequences of 300,000 bases. Past 16,000\nit works part of the pair out twice, which keeps 80,000 under 300 MB.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 583
+      "line": 584
     },
     {
       "name": "align_proteins",
@@ -996,7 +996,7 @@
       "doc": "Align two proteins. The defaults are those of EMBOSS needle and water.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 586
+      "line": 587
     },
     {
       "name": "show",
@@ -1005,7 +1005,7 @@
       "doc": "The alignment as text, [width] columns to a block, each row between the\npositions it covers. A bar joins equal letters and a colon similar ones.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 594
+      "line": 595
     },
     {
       "name": "Msa",
@@ -1014,7 +1014,7 @@
       "doc": "Several sequences aligned to each other.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 617
+      "line": 618
     },
     {
       "name": "Tree",
@@ -1023,7 +1023,7 @@
       "doc": "A tree of sequences with branch lengths.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 620
+      "line": 621
     },
     {
       "name": "DistanceModel",
@@ -1032,7 +1032,7 @@
       "doc": "How far apart two aligned rows are. Raw is the share of columns that\ndiffer. The others allow for sites that changed more than once.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 624
+      "line": 625
     },
     {
       "name": "msa",
@@ -1041,7 +1041,7 @@
       "doc": "Align several sequences, the closest pairs first, along a guide tree.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 627
+      "line": 628
     },
     {
       "name": "protein_msa",
@@ -1050,7 +1050,7 @@
       "doc": "Align several proteins.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 630
+      "line": 631
     },
     {
       "name": "rows",
@@ -1059,7 +1059,7 @@
       "doc": "The rows with their gaps, in the order the sequences were given.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 633
+      "line": 634
     },
     {
       "name": "consensus",
@@ -1068,7 +1068,7 @@
       "doc": "The commonest letter of each column, or a gap where most rows have one.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 636
+      "line": 637
     },
     {
       "name": "distances",
@@ -1077,7 +1077,7 @@
       "doc": "The distance between every pair of rows, over columns where neither has a\ngap.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 640
+      "line": 641
     },
     {
       "name": "guide_tree",
@@ -1086,7 +1086,7 @@
       "doc": "The tree that decided the order of the alignment, missing for a single\nsequence.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 644
+      "line": 645
     },
     {
       "name": "msa_tree",
@@ -1095,7 +1095,7 @@
       "doc": "The neighbour-joining tree of an alignment, from Jukes-Cantor distances for\nDNA and Kimura's for proteins.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 648
+      "line": 649
     },
     {
       "name": "upgma",
@@ -1104,7 +1104,7 @@
       "doc": "A tree from a table of distances that assumes one rate of change throughout.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 651
+      "line": 652
     },
     {
       "name": "neighbour_joining",
@@ -1113,7 +1113,7 @@
       "doc": "A tree from a table of distances that lets branches change at their own\nrates.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 655
+      "line": 656
     },
     {
       "name": "newick",
@@ -1122,7 +1122,7 @@
       "doc": "The tree in Newick format.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 658
+      "line": 659
     },
     {
       "name": "leaves",
@@ -1131,7 +1131,7 @@
       "doc": "The names of the tips, from top to bottom as the tree is drawn.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 661
+      "line": 662
     },
     {
       "name": "branch_distance",
@@ -1140,7 +1140,7 @@
       "doc": "The length of the path between two tips.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 664
+      "line": 665
     },
     {
       "name": "Intervals",
@@ -1149,7 +1149,7 @@
       "doc": "A set of ranges, ready for fast lookup.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 669
+      "line": 670
     },
     {
       "name": "Region",
@@ -1158,7 +1158,7 @@
       "doc": "A named range. The name is empty when there is none.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 672
+      "line": 673
     },
     {
       "name": "intervals",
@@ -1167,7 +1167,7 @@
       "doc": "A set from any records that have a chrom, a start and an end, such as the\nlines of a BED or GFF file. Positions in what the set returns count along\nthe list it was made from.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 682
+      "line": 683
     },
     {
       "name": "regions",
@@ -1176,7 +1176,7 @@
       "doc": "The ranges of the set, in the order they were given.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 685
+      "line": 686
     },
     {
       "name": "overlaps",
@@ -1185,7 +1185,7 @@
       "doc": "Where in the list the ranges are that share a base with this one.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 688
+      "line": 689
     },
     {
       "name": "nearest",
@@ -1194,7 +1194,7 @@
       "doc": "The closest range and the bases between, 0 when it overlaps or touches.\nMissing when the set has nothing on that chromosome.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 692
+      "line": 693
     },
     {
       "name": "merge",
@@ -1203,7 +1203,7 @@
       "doc": "Overlapping and touching ranges run together, and those no more than [gap]\napart.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 696
+      "line": 697
     },
     {
       "name": "subtract",
@@ -1212,7 +1212,7 @@
       "doc": "What is left of the first set where the second does not reach.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 699
+      "line": 700
     },
     {
       "name": "intersect",
@@ -1221,7 +1221,7 @@
       "doc": "The shared part of every overlapping pair, under the first one's name.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 702
+      "line": 703
     },
     {
       "name": "coverage",
@@ -1230,7 +1230,7 @@
       "doc": "For each range of the first set, how many of the second overlap it, and how\nmany of its bases they cover.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 706
+      "line": 707
     },
     {
       "name": "depth",
@@ -1239,7 +1239,7 @@
       "doc": "How many ranges cover each stretch, leaving out what none does.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 709
+      "line": 710
     },
     {
       "name": "covered",
@@ -1248,7 +1248,7 @@
       "doc": "Bases covered at least once.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 712
+      "line": 713
     },
     {
       "name": "Genotype",
@@ -1257,7 +1257,7 @@
       "doc": "No copy of the alternative allele, one, or only copies of it.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 720
+      "line": 721
     },
     {
       "name": "Pile",
@@ -1266,7 +1266,7 @@
       "doc": "What the reads say about one position. [insertions] counts reads with extra\nbases just after it, and [deletions] reads that skip it.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 724
+      "line": 725
     },
     {
       "name": "VariantCall",
@@ -1275,7 +1275,7 @@
       "doc": "A site where the reads differ from the reference. [genotype] is a belief,\nso a decision about it names how sure it has to be. [chances] are the exact\nprobabilities of ref, het and alt behind it, and [quality] is the phred\nscore of the chance that there is no variant.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 739
+      "line": 740
     },
     {
       "name": "pileup",
@@ -1284,7 +1284,7 @@
       "doc": "The bases at every covered position of a SAM or BAM file sorted by\nposition. Duplicates, secondary alignments and failed reads are left out,\nand the two reads of a pair count once where they overlap.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 761
+      "line": 762
     },
     {
       "name": "call_variants",
@@ -1293,7 +1293,7 @@
       "doc": "Single-base variants, from the model of GATK's first caller. Each read is an\nindependent draw from one of the chromosomes, wrong as often as its score\nsays. Insertions and deletions are not called, and reads are not realigned\naround them.\n\n[quality] is the least a site needs, [min_count] the fewest reads with the\nalternative, and [heterozygosity] how often two chromosomes differ at a\nbase. [ploidy] is 1 or 2.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 774
+      "line": 775
     },
     {
       "name": "genotype",
@@ -1302,7 +1302,7 @@
       "doc": "The genotype behind some bases and their scores.\n\n    (bio.genotype(bio.dna(\"AAGGA\"), [30, 30, 30, 30, 30], \"A\", \"G\") == \"het\") @ 0.9",
       "doctests": [],
       "file": "bio.mt",
-      "line": 782
+      "line": 783
     },
     {
       "name": "vcf_genotype",
@@ -1311,7 +1311,7 @@
       "doc": "The genotype of one sample of a VCF as a belief, from its GP, or from its GL\nor PL and how often two chromosomes differ.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 786
+      "line": 787
     },
     {
       "name": "alt_copies",
@@ -1320,7 +1320,7 @@
       "doc": "How many copies of an alternative allele each sample's GT has, missing where\nit was not called.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 790
+      "line": 791
     },
     {
       "name": "as_variant",
@@ -1329,7 +1329,7 @@
       "doc": "A line of a VCF from a call, with a GT field that holds the likeliest\ngenotype and a GP field that holds the chances.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 794
+      "line": 795
     },
     {
       "name": "Change",
@@ -1338,7 +1338,7 @@
       "doc": "What a change does to a protein. [kind] is synonymous, missense, nonsense,\nframeshift, inframe_insertion, inframe_deletion, inframe_change, start_lost,\nstop_lost or exon_boundary. [residue] counts from 1, as the HGVS names in\n[coding] and [protein] do.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 812
+      "line": 813
     },
     {
       "name": "Transcript",
@@ -1347,7 +1347,7 @@
       "doc": "A coding transcript. [coding] is in the order of the genome, and [skip] is\nhow many bases come before the first whole codon.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 823
+      "line": 824
     },
     {
       "name": "coding_change",
@@ -1356,7 +1356,7 @@
       "doc": "What replacing [ref] with [alt] at a position of a coding sequence does to\nthe protein. The alleles are on the coding strand.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 834
+      "line": 835
     },
     {
       "name": "transcripts",
@@ -1365,7 +1365,7 @@
       "doc": "The coding transcripts among the features of a GFF3 or GTF file.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 837
+      "line": 838
     },
     {
       "name": "coding_sequence",
@@ -1374,7 +1374,7 @@
       "doc": "A transcript's coding bases, spliced and on its own strand.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 840
+      "line": 841
     },
     {
       "name": "coding_position",
@@ -1383,7 +1383,7 @@
       "doc": "Where a position of the genome falls in the coding sequence, missing when it\nis outside.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 844
+      "line": 845
     },
     {
       "name": "annotate",
@@ -1392,7 +1392,7 @@
       "doc": "What a change to the genome does to a transcript's protein, missing when it\ntouches no coding base. [cds] comes from [coding_sequence], and the alleles\nare as a VCF writes them, on the forward strand.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 849
+      "line": 850
     },
     {
       "name": "is_transition",
@@ -1401,7 +1401,7 @@
       "doc": "Whether a change is between A and G or between C and T.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 852
+      "line": 853
     },
     {
       "name": "ti_tv",
@@ -1410,7 +1410,7 @@
       "doc": "Transitions over transversions among single-base variants, near 2 across a\nhuman genome and near 3 in its exons. Missing when there is no transversion.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 856
+      "line": 857
     },
     {
       "name": "hardy_weinberg",
@@ -1419,7 +1419,7 @@
       "doc": "Whether counts of the three genotypes fit random mating. `p` is the exact\ntest of Wigginton 2005. `inbreeding` is the shortfall of heterozygotes, from\n-1 to 1.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 880
+      "line": 881
     },
     {
       "name": "linkage",
@@ -1428,7 +1428,7 @@
       "doc": "Linkage disequilibrium between two sites from each person's count of\nalternative alleles, 0 to 2, in one order. Haplotypes are estimated, since\ngenotypes do not say which alleles travel together. Missing when a site does\nnot vary.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 886
+      "line": 887
     },
     {
       "name": "ReadIndex",
@@ -1437,7 +1437,7 @@
       "doc": "A genome's minimisers and where they lie.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 891
+      "line": 892
     },
     {
       "name": "index_reads",
@@ -1446,7 +1446,7 @@
       "doc": "Index a genome for mapping. Smaller [k] and [w] find more divergent reads\nand take more memory.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 895
+      "line": 896
     },
     {
       "name": "map_read",
@@ -1455,7 +1455,7 @@
       "doc": "Place one read. A read with nowhere to go comes back without a place.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 898
+      "line": 899
     },
     {
       "name": "map_reads",
@@ -1464,7 +1464,7 @@
       "doc": "Place every read of a FASTQ file, on all cores and in the file's order. Each\nread is placed alone, so the two ends of a pair do not inform each other.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 904
+      "line": 905
     },
     {
       "name": "Counts",
@@ -1473,7 +1473,7 @@
       "doc": "A table of read counts, genes down and samples across.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 912
+      "line": 913
     },
     {
       "name": "Expression",
@@ -1482,7 +1482,7 @@
       "doc": "One gene of a comparison. Fold changes are base 2, treated over control.\n[shrunk] pulls the fold change towards 0 by as much as the gene's noise\nwarrants, and is the one to rank by. [adjusted] is the false discovery rate\nat this p. Both p-values are missing for a gene with no reads.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 918
+      "line": 919
     },
     {
       "name": "read_counts",
@@ -1491,7 +1491,7 @@
       "doc": "Read a table of counts, with tabs or commas, genes in the first column and\nsamples in the header. The output of featureCounts is understood too.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 931
+      "line": 932
     },
     {
       "name": "counts",
@@ -1500,7 +1500,7 @@
       "doc": "A table of counts from one row for each gene.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 934
+      "line": 935
     },
     {
       "name": "genes",
@@ -1509,7 +1509,7 @@
       "doc": "The gene names, in the order of the rows.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 937
+      "line": 938
     },
     {
       "name": "samples",
@@ -1518,7 +1518,7 @@
       "doc": "The sample names, in the order of the columns.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 940
+      "line": 941
     },
     {
       "name": "values",
@@ -1527,7 +1527,7 @@
       "doc": "The numbers, one row for each gene.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 943
+      "line": 944
     },
     {
       "name": "gene_lengths",
@@ -1536,7 +1536,7 @@
       "doc": "Each gene's length, when the file gave them.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 946
+      "line": 947
     },
     {
       "name": "cpm",
@@ -1545,7 +1545,7 @@
       "doc": "Counts per million reads.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 949
+      "line": 950
     },
     {
       "name": "tpm",
@@ -1554,7 +1554,7 @@
       "doc": "Transcripts per million, which allows for a long gene catching more reads.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 952
+      "line": 953
     },
     {
       "name": "size_factors",
@@ -1563,7 +1563,7 @@
       "doc": "How deeply each sample was sequenced against a common reference, by the\nmedian of ratios.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 956
+      "line": 957
     },
     {
       "name": "normalised",
@@ -1572,7 +1572,7 @@
       "doc": "Counts divided by their size factors.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 959
+      "line": 960
     },
     {
       "name": "differential",
@@ -1581,7 +1581,7 @@
       "doc": "Test every gene for a difference between two groups of samples, by the\nnegative binomial model of DESeq2. The counts have to be raw. Outlying\ncounts are not replaced and no gene is filtered out, so `adjusted` can be\nlarger than DESeq2 reports with its own filters on.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 965
+      "line": 966
     },
     {
       "name": "benjamini_hochberg",
@@ -1590,7 +1590,7 @@
       "doc": "P-values adjusted to the false discovery rate at each.",
       "doctests": [],
       "file": "bio.mt",
-      "line": 968
+      "line": 969
     }
   ],
   "uses": [],
