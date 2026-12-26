@@ -103,6 +103,20 @@ impl Machine {
         }
     }
 
+    /// What a model read out of a picture, as the type it was asked for.
+    pub(crate) fn fits(&mut self, v: &Value, ty: &Ty) -> Result<Value> {
+        let mut issues = vec![];
+        let out = self.convert(Data::Value(v), ty, &Path::Root, None, &mut issues);
+        match out {
+            Some(out) if issues.is_empty() => Ok(out),
+            _ => {
+                let line = |i: Issue| format!("\n  {}: {}", if i.path.is_empty() { "$" } else { &i.path }, i.message);
+                let lines: String = issues.into_iter().map(line).collect();
+                Err(Error::new(format!("the extraction does not fit the schema{lines}"), 0))
+            }
+        }
+    }
+
     /// What an annotated `let` does to its value, or None to leave it.
     pub(crate) fn annotate(&mut self, v: &Value, site: &CastSite) -> Result<Option<Value>> {
         match v {
@@ -186,7 +200,7 @@ impl Machine {
         use crate::value::Sampler::*;
         let samples = match &d.samples {
             DistSamples::Later(l) => match &l.sampler {
-                Gauss(..) | Uniform(..) | LogNormal(..) => vec![Value::Num(0.0)],
+                Gauss(..) | Uniform(..) | LogNormal(..) | Count(_) => vec![Value::Num(0.0)],
                 Bernoulli(_) => vec![Value::Bool(true)],
                 Same(v) => vec![v.clone()],
                 Choice(options) => options.clone(),

@@ -2377,8 +2377,7 @@ image("examples/chart.ppm").find("bar")[0].width
 %%%%
 print(image("examples/chart.ppm").find("bar")[0].label)
 %%
-error (line 1, col 50): a detection's label is not open yet, docs/proposals/spatial.md has the plan
-  try: r.x, r.y, r.width and r.height are open
+
 %%%%
 image("examples/note.png").find("bar")[0][0, 0]
 %%
