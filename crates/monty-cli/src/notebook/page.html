@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>monty notebook</title>
+<link rel="icon" href="{{icon}}">
+<style>{{style}}</style>
+</head>
+<body>
+<nav>
+  <strong id="title">monty</strong>
+  <button id="contents-button" data-act="contents" aria-expanded="false" hidden>Contents</button>
+  <button data-act="reload">Reload</button>
+  <button data-act="run-all" id="run-all">Run all</button>
+</nav>
+<div id="notice" role="alert" hidden></div>
+<aside id="contents" aria-label="Contents" hidden></aside>
+<main id="notebook"></main>
+<section id="terminal" aria-label="Terminal" hidden>
+  <div class="log"></div>
+  <div class="line">
+    <span>&gt;</span>
+    <div class="editor"><pre class="highlight" aria-hidden="true"> </pre><textarea rows="1" spellcheck="false" aria-label="Terminal"></textarea></div>
+    <ul class="candidates" hidden></ul>
+  </div>
+</section>
+<footer id="status">
+  <button class="path" data-act="reveal" title="Show the file"></button>
+  <span class="middle" role="status"></span>
+  <span class="right"></span>
+</footer>
+<script nonce="{{nonce}}">const WORDS = {{words}};
+{{script}}</script>
+</body>
+</html>

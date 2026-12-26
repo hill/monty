@@ -37,7 +37,7 @@ pub fn run(paths: &[String], check_only: bool) -> i32 {
 }
 
 /// Writes beside the file and swaps, so a kill never tears a source file.
-fn replace(path: &Path, text: &str) -> std::io::Result<()> {
+pub fn replace(path: &Path, text: &str) -> std::io::Result<()> {
     let path = path.canonicalize()?;
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let beside = path.with_file_name(format!(".{name}.{}", std::process::id()));

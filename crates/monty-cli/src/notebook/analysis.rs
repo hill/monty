@@ -5,10 +5,11 @@ use super::graph::{definitions, read, Known};
 use crate::facts::{mistakes, render};
 use monty_check::builtins::NAMES;
 use monty_check::{Checker, Loader};
+use monty_syntax::ast::{Stmt, StmtKind};
 use monty_syntax::cells::CellKind;
 use monty_syntax::format::canonical;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::rc::Rc;
 
@@ -18,6 +19,8 @@ const VERSION: &str = "monty cell 1";
 #[derive(Default)]
 pub struct Analysis {
     pub cells: Vec<Facts>,
+    /// The project's own files the cells use, and a hash of each.
+    pub files: BTreeMap<String, String>,
     /// What stops the notebook from running at all.
     pub problems: Vec<Problem>,
 }
@@ -31,6 +34,9 @@ pub struct Facts {
     pub sliders: Vec<String>,
     /// Whether it reaches the world outside the program.
     pub effectful: bool,
+    /// Whether running it again makes types or services that the cells below
+    /// would not know as the ones they were run with.
+    pub declares: bool,
     /// None for prose and for a cell that does not parse.
     pub identity: Option<String>,
     /// Why it cannot run, with lines counted inside the cell.
@@ -45,7 +51,6 @@ impl Facts {
 }
 
 pub struct Problem {
-    pub cell: usize,
     /// In the file.
     pub line: u32,
     pub message: String,
@@ -56,7 +61,7 @@ pub fn analyse(document: &Document, path: Option<&Path>, loader: Rc<Loader>) -> 
     if conflicted(&document.source) {
         let message = "resolve Git conflict markers before running or saving".into();
         let line = document.source.lines().position(|l| l.starts_with("<<<<<<<")).unwrap_or(0) as u32 + 1;
-        out.problems.push(Problem { cell: 0, line, message });
+        out.problems.push(Problem { line, message });
         out.cells = document.cells.iter().map(|_| Facts::default()).collect();
         return out;
     }
@@ -75,7 +80,7 @@ pub fn analyse(document: &Document, path: Option<&Path>, loader: Rc<Loader>) -> 
         }
     }
     for (index, cell) in document.cells.iter().enumerate() {
-        let mut problem = |line: u32, message: String| out.problems.push(Problem { cell: index, line, message });
+        let mut problem = |line: u32, message: String| out.problems.push(Problem { line, message });
         let line = cell.start_line;
         if let Some(name) = &cell.name {
             if names.insert(name.clone(), index).is_some() {
@@ -120,7 +125,13 @@ pub fn analyse(document: &Document, path: Option<&Path>, loader: Rc<Loader>) -> 
         let error = (!held && !wrong.is_empty()).then(|| render(&wrong));
         known.changers.extend(found.changers);
         owners.extend(found.definitions.iter().map(|n| (n.clone(), index)));
-        let identity = canonical(&cell.source).ok().map(|text| identity(&text, &needs, &out.cells));
+        let mut files = BTreeMap::new();
+        checked.uses.values().for_each(|key| modules(checker.loader(), key, &mut files));
+        let identity = canonical(&cell.source).ok().map(|text| identity(&text, &files, &needs, &out.cells));
+        out.files.extend(files);
+        let declares = |s: &Stmt| {
+            matches!(s.kind, StmtKind::Type { .. } | StmtKind::Service(_) | StmtKind::Layer(_) | StmtKind::Foreign { .. })
+        };
         out.cells.push(Facts {
             references: found
                 .references
@@ -132,6 +143,7 @@ pub fn analyse(document: &Document, path: Option<&Path>, loader: Rc<Loader>) -> 
             sliders: found.sliders,
             // A seed makes chance repeatable.
             effectful: checked.reached.iter().any(|s| &**s != "Random"),
+            declares: tree.iter().any(declares),
             identity,
             error,
         });
@@ -139,11 +151,25 @@ pub fn analyse(document: &Document, path: Option<&Path>, loader: Rc<Loader>) -> 
     out
 }
 
-fn identity(text: &str, needs: &BTreeSet<usize>, above: &[Facts]) -> String {
+/// The source of each file a module is made of, its own imports included.
+fn modules(loader: &Loader, key: &str, into: &mut BTreeMap<String, String>) {
+    if key.starts_with("std:") || into.contains_key(key) {
+        return;
+    }
+    if let Some(module) = loader.module(key) {
+        into.insert(key.to_string(), hex(&Sha256::digest(module.source.as_bytes())));
+        module.checked.uses.values().for_each(|k| modules(loader, k, into));
+    }
+}
+
+fn identity(text: &str, files: &BTreeMap<String, String>, needs: &BTreeSet<usize>, above: &[Facts]) -> String {
     let mut from: Vec<&str> = needs.iter().filter_map(|n| above[*n].identity.as_deref()).collect();
     from.sort_unstable();
     let mut hash = Sha256::new();
-    for part in [VERSION, text].into_iter().chain(from) {
+    // A file's contents and not its path, so a project may move.
+    let mut held: Vec<&str> = files.values().map(String::as_str).collect();
+    held.sort_unstable();
+    for part in [VERSION, text].into_iter().chain(held).chain(from) {
         hash.update((part.len() as u64).to_le_bytes());
         hash.update(part);
     }
