@@ -41,7 +41,7 @@ robot.then(wrist, camera)
 ```
 
 ```text
-error (line 5, col 19): argument wants {into: "wrist", from: ?, qw: num, qx: num, qy: num, qz: num}, got {into: "camera", from: "tool", qw: num, qx: num, qy: num, qz: num}
+error (line 5, col 19): argument wants robot.Rotation["wrist", ?], got robot.Rotation["camera", "tool"]
 ```
 
 ## Sensors that never tick together
@@ -90,7 +90,7 @@ The dataset does not record units, so find out what they are before you
 write them. LeRobot's SO arms can store a joint in degrees or as a share of
 its travel from -100 to 100. A smallest or largest value of exactly 100 in
 the statistics means the second. `robot.dataset_stats(root)` has its training statistics under
-the same names. Reading a dataset needs pyarrow.
+the same names.
 
 `frames` gives what a camera saw, one image for each row of the episode. It
 needs ffmpeg.
@@ -185,8 +185,7 @@ you say what the robot does then. A reply with the wrong number of joints, or
 with a number that is not finite, stops the program.
 
 The names in an observation come from the policy's training config. A server
-compiles its model on the first call, so give that one a minute or two. This
-needs msgpack.
+compiles its model on the first call, so give that one a minute or two.
 
 `ask` returns numbers and moves nothing.
 

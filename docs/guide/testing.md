@@ -81,6 +81,6 @@ checked against scope, so a renamed function breaks the doc that mentions it.
 ## Reading the docs back
 
 ```text
-monty doc sys/sys.mt
-monty doc --json sys
+monty doc analysis.mt
+monty doc --json stats
 ```
