@@ -11,7 +11,8 @@ use crate::rng::Rng;
 use crate::service::{join, Context, Layer, Operation, Service};
 use crate::stream::Stream;
 use crate::text::duration;
-use crate::value::{Col, Dist, DistSamples, List, Record, Shape, Table};
+use crate::trace::{spoil, untraceable, Block, Func1, Func2, Traced, Tracing};
+use crate::value::{Col, Dist, DistSamples, Family, List, Record, Shape, Table};
 use crate::{sym, Error, Result, Value};
 use monty_check::Loader;
 use monty_syntax::ast::BinOp;
@@ -22,6 +23,7 @@ use std::collections::HashMap;
 use std::fmt::Write;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::time::Duration;
 
@@ -34,6 +36,10 @@ const NESTED: usize = 20_000;
 /// Marks an error that stays without a line, because its author wrote the
 /// whole message.
 pub(crate) const LINELESS: u32 = u32::MAX;
+/// The packages whose native functions only work something out.
+const PURE: &[&str] = &[
+    "std:math", "std:stats", "std:linalg", "std:solve", "std:fit", "std:infer", "std:cause", "std:bio",
+];
 const TOO_DEEP: &str = "the calls nest too deeply, so this recursion may never end";
 
 /// Why programs have to stop: 0 for no reason, `ASKED` for an interrupt, or
@@ -170,6 +176,8 @@ pub struct Machine {
     pub(crate) trampolines: Vec<&'static crate::foreign::Trampoline>,
     /// What the program was called with.
     pub(crate) args: Vec<String>,
+    /// The functions being recorded, from the outside in.
+    pub(crate) tracing: Option<Box<Tracing>>,
 }
 
 /// # Safety
@@ -241,6 +249,7 @@ impl Machine {
             letters: (0..128u8).map(|b| Value::str((b as char).to_string())).collect(),
             nested: 0,
             args: vec![],
+            tracing: None,
         }
     }
 
@@ -664,7 +673,12 @@ impl Machine {
                     }
                     set!(d, v)
                 }
-                Op::SetGlobal { s, g } => p!().module.set(g, dup!(s)),
+                Op::SetGlobal { s, g } => {
+                    if self.tracing.is_some() {
+                        spoil();
+                    }
+                    p!().module.set(g, dup!(s))
+                }
                 Op::NewCell { d, s } => {
                     let v = take!(s);
                     set!(d, Value::Cell(Rc::new(RefCell::new(v))))
@@ -675,6 +689,9 @@ impl Machine {
                     set!(d, v)
                 }
                 Op::SetCell { c, s } => {
+                    if self.tracing.is_some() {
+                        self.trace_change(r!(c));
+                    }
                     if let Value::Cell(cell) = r!(c) {
                         let v = dup!(s);
                         drop(cell.replace(v));
@@ -686,6 +703,9 @@ impl Machine {
                     set!(d, v)
                 }
                 Op::SetCapCell { i, s } => {
+                    if self.tracing.is_some() {
+                        self.trace_change(cap!(i));
+                    }
                     if let Value::Cell(cell) = cap!(i) {
                         let v = dup!(s);
                         drop(cell.replace(v));
@@ -929,6 +949,9 @@ impl Machine {
                 }
                 Op::SetIndex { o, k, s } => {
                     let v = dup!(s);
+                    if self.tracing.is_some() {
+                        self.trace_change(r!(o));
+                    }
                     if let (Value::List(l), Value::Num(n)) = (r!(o), r!(k)) {
                         let mut l = l.borrow_mut();
                         let i = *n as usize;
@@ -995,6 +1018,9 @@ impl Machine {
                 Op::Method { s, name, n } => {
                     if name == sym::PUSH && n == 1 {
                         if let Value::List(l) = r!(s) {
+                            if self.tracing.is_some() {
+                                self.trace_change(r!(s));
+                            }
                             let v = take!(s + 1);
                             l.borrow_mut().push(v);
                             set!(s, Value::Nil);
@@ -1021,6 +1047,9 @@ impl Machine {
                     return Ok(Flow::Yield(dup!(s)));
                 }
                 Op::Guard => {
+                    if self.tracing.is_some() {
+                        ok!(untraceable())
+                    }
                     if self.context.is_some() {
                         let (native, needs) = &p!().guards[0];
                         ok!(self.guard(native, needs))
@@ -1029,6 +1058,9 @@ impl Machine {
                 Op::CallNative { d, i } => {
                     let n = p!().params.len();
                     let args = unsafe { std::slice::from_raw_parts(regs, n) };
+                    if self.tracing.is_some() && !PURE.contains(&&*p!().module.key) {
+                        ok!(untraceable())
+                    }
                     let v = slow!((p!().natives[i as usize])(self, args));
                     set!(d, v)
                 }
@@ -1247,7 +1279,8 @@ impl Machine {
     #[inline(never)]
     fn test(&mut self, op: BinOp, a: &Value, b: &Value) -> Result<bool> {
         let lifts = |v: &Value| matches!(v, Value::Dist(_) | Value::Col(_));
-        if matches!(op, BinOp::Eq | BinOp::Ne) && !lifts(a) && !lifts(b) {
+        let traced = matches!(a, Value::Sym(_)) || matches!(b, Value::Sym(_));
+        if matches!(op, BinOp::Eq | BinOp::Ne) && !lifts(a) && !lifts(b) && !traced {
             return Ok(eq(a, b) == (op == BinOp::Eq));
         }
         let v = self.binary(op, a, b)?;
@@ -1339,6 +1372,7 @@ impl Machine {
     pub(crate) fn field(&mut self, v: &Value, name: &str) -> Result<Value> {
         match v {
             Value::Record(r) => r.get(name).ok_or_else(|| Error::new(format!("record has no field '{name}'"), 0)),
+            Value::Dist(d) => self.dist_field(v, d, name),
             Value::Table(t) => {
                 let t = t.borrow();
                 match t.shape.index(name).and_then(|i| t.cols.get(i)) {
@@ -1373,6 +1407,7 @@ impl Machine {
                 Ok(l.get(index(l.len(), key)?).unwrap_or(Value::Nil))
             }
             Value::Tuple(t) => Ok(t[index(t.len(), key)?].clone()),
+            Value::Dist(d) => self.dist_item(v, d, key),
             Value::Str(s) => {
                 let i = index(s.len(), key)?;
                 if s.is_ascii() {
@@ -1482,6 +1517,9 @@ impl Machine {
     }
 
     fn set_field(&mut self, v: &Value, name: &str, value: Value) -> Result<()> {
+        if self.tracing.is_some() {
+            self.trace_change(v);
+        }
         match v {
             Value::Record(r) => match r.shape.index(name) {
                 Some(i) => {
@@ -1505,6 +1543,9 @@ impl Machine {
     }
 
     fn set_item(&mut self, v: &Value, key: &Value, value: Value) -> Result<()> {
+        if self.tracing.is_some() {
+            self.trace_change(v);
+        }
         match v {
             Value::List(l) => {
                 let mut l = l.borrow_mut();
@@ -1542,6 +1583,9 @@ impl Machine {
 
     fn set_at_field(&mut self, v: &Value, key: &Value, name: &str, value: Value) -> Result<()> {
         if let Value::Table(t) = v {
+            if self.tracing.is_some() {
+                self.trace_change(v);
+            }
             return put_cell(&mut t.borrow_mut(), name, key, value);
         }
         let held = self.item(v, key)?;
@@ -1550,6 +1594,9 @@ impl Machine {
 
     fn set_field_at(&mut self, v: &Value, name: &str, key: &Value, value: Value) -> Result<()> {
         if let Value::Table(t) = v {
+            if self.tracing.is_some() {
+                self.trace_change(v);
+            }
             return put_cell(&mut t.borrow_mut(), name, key, value);
         }
         let held = self.field(v, name)?;
@@ -1558,6 +1605,9 @@ impl Machine {
 
     fn set_at_at(&mut self, v: &Value, first: &Value, second: &Value, value: Value) -> Result<()> {
         if let (Value::Table(t), Value::Str(name)) = (v, second) {
+            if self.tracing.is_some() {
+                self.trace_change(v);
+            }
             return put_cell(&mut t.borrow_mut(), name.as_str(), first, value);
         }
         let held = self.item(v, first)?;
@@ -1574,6 +1624,9 @@ impl Machine {
     }
 
     pub(crate) fn emit(&mut self, text: &str) {
+        if self.tracing.is_some() {
+            return spoil();
+        }
         match self.captured.last_mut() {
             Some(out) => out.push_str(text),
             None => {
@@ -1742,6 +1795,10 @@ impl Host for Machine {
     }
 
     fn random(&mut self) -> f64 {
+        if self.tracing.is_some() {
+            spoil();
+            return 0.5;
+        }
         self.rng.random()
     }
 
@@ -1771,5 +1828,37 @@ impl Host for Machine {
 
     fn draw(&mut self, d: &Dist) -> DistSamples {
         self.drawn(d)
+    }
+
+    fn trace(&mut self, f: &Value, at: &[f64], args: &mut dyn FnMut(&[Value]) -> Vec<Value>) -> Option<Traced> {
+        self.write_down(f, at, args)
+    }
+
+    fn tracing(&self) -> bool {
+        self.tracing.is_some()
+    }
+
+    fn known(&mut self, v: &Value) -> Result<f64> {
+        self.trace_known(v)
+    }
+
+    fn apply1(&mut self, f: &'static Func1, a: &Value) -> Result<Value> {
+        self.trace_one(f, a)
+    }
+
+    fn apply2(&mut self, f: &'static Func2, a: &Value, b: &Value) -> Result<Value> {
+        self.trace_two(f, a, b)
+    }
+
+    fn apply_block(&mut self, f: Arc<dyn Block>, args: &[Value], outs: usize) -> Result<Vec<Value>> {
+        self.trace_block(f, args, outs)
+    }
+
+    fn compare(&mut self, op: BinOp, a: &Value, b: &Value) -> Result<bool> {
+        self.binary(op, a, b)?.as_bool()
+    }
+
+    fn law(&mut self, family: &'static dyn Family, params: &[Value]) -> Result<Value> {
+        self.family(family, params)
     }
 }

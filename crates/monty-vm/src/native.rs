@@ -1,7 +1,10 @@
 //! The boundary a package written in Rust sits behind.
 
-use crate::value::{Dist, DistSamples};
-use crate::{Result, Value};
+use crate::trace::{Block, Func1, Func2, Traced};
+use crate::value::{Dist, DistSamples, Family};
+use crate::{Error, Result, Value};
+use monty_syntax::ast::BinOp;
+use std::sync::Arc;
 
 /// What a native function may ask of the machine that called it.
 pub trait Host {
@@ -39,6 +42,40 @@ pub trait Host {
             }
             drawn => drawn.clone(),
         }
+    }
+    /// Runs a function once and writes down what it did to its numbers, with
+    /// `at` for their values. `args` makes the function's arguments out of the
+    /// values that stand for them. None when it did something a tape cannot
+    /// hold, and then the function has to be called. See `trace`.
+    fn trace(&mut self, _f: &Value, _at: &[f64], _args: &mut dyn FnMut(&[Value]) -> Vec<Value>) -> Option<Traced> {
+        None
+    }
+    /// Whether a function is being recorded. A native that a tape can hold
+    /// then takes a `Value::Sym` for a number, and answers through `apply1`,
+    /// `apply2` or `apply_block`.
+    fn tracing(&self) -> bool {
+        false
+    }
+    /// What a number is worth on the recording under way.
+    fn known(&mut self, v: &Value) -> Result<f64> {
+        v.as_num()
+    }
+    fn apply1(&mut self, _f: &'static Func1, _a: &Value) -> Result<Value> {
+        Err(Error::new("nothing is being recorded", 0))
+    }
+    fn apply2(&mut self, _f: &'static Func2, _a: &Value, _b: &Value) -> Result<Value> {
+        Err(Error::new("nothing is being recorded", 0))
+    }
+    fn apply_block(&mut self, _f: Arc<dyn Block>, _args: &[Value], _outs: usize) -> Result<Vec<Value>> {
+        Err(Error::new("nothing is being recorded", 0))
+    }
+    /// A comparison the function being recorded depends on.
+    fn compare(&mut self, _op: BinOp, _a: &Value, _b: &Value) -> Result<bool> {
+        Err(Error::new("nothing is being recorded", 0))
+    }
+    /// A distribution of a package's own family.
+    fn law(&mut self, _family: &'static dyn Family, _params: &[Value]) -> Result<Value> {
+        Err(Error::new("this host makes no distributions", 0))
     }
 }
 

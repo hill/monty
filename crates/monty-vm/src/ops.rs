@@ -3,6 +3,7 @@
 use crate::cycle::Trail;
 use crate::machine::Machine;
 use crate::value::{Col, Json, List, Object};
+use crate::trace::{spoil, untraceable};
 use crate::{Error, Result, Value};
 use monty_syntax::ast::BinOp;
 use std::cmp::Ordering;
@@ -81,6 +82,10 @@ pub fn eq(a: &Value, b: &Value) -> bool {
 fn same(a: &Value, b: &Value, trail: &mut Trail) -> bool {
     match (a, b) {
         (Value::Num(x), Value::Num(y)) | (Value::Dur(x), Value::Dur(y)) => x == y,
+        (Value::Sym(_), _) | (_, Value::Sym(_)) => {
+            spoil();
+            false
+        }
         (Value::Str(x), Value::Str(y)) => Rc::ptr_eq(x, y) || x.as_str() == y.as_str(),
         (Value::Bool(x), Value::Bool(y)) => x == y,
         (Value::Nil, Value::Nil) | (Value::Missing, Value::Missing) => true,
@@ -174,6 +179,9 @@ pub fn order(a: &Value, b: &Value) -> Option<Ordering> {
         Value::Bool(b) => Some(f64::from(u8::from(*b))),
         _ => None,
     };
+    if matches!(a, Value::Sym(_)) || matches!(b, Value::Sym(_)) {
+        spoil();
+    }
     match (a, b) {
         (Value::Str(x), Value::Str(y)) => Some(x.as_str().cmp(y.as_str())),
         (Value::Tuple(x), Value::Tuple(y)) => orders(x.iter().cloned(), y.iter().cloned()),
@@ -294,6 +302,9 @@ impl Machine {
 
     /// An operator on two values that are not many values each.
     pub(crate) fn plain(&mut self, op: BinOp, a: &Value, b: &Value) -> Result<Value> {
+        if matches!(a, Value::Sym(_)) || matches!(b, Value::Sym(_)) {
+            return self.trace_binary(op, a, b);
+        }
         if is_arithmetic(op) {
             return self.arithmetic(op, a, b);
         }
@@ -525,6 +536,7 @@ impl Machine {
     pub(crate) fn negate(&mut self, v: &Value) -> Result<Value> {
         match v {
             Value::Num(n) => Ok(Value::Num(-n)),
+            Value::Sym(_) => self.trace_negate(v),
             Value::Dist(_) | Value::Col(_) => self.binary(BinOp::Mul, v, &Value::Num(-1.0)),
             v => {
                 let shown = self.pretty(v);
@@ -537,7 +549,7 @@ impl Machine {
     #[inline(never)]
     pub(crate) fn invert(&mut self, v: &Value) -> Result<Value> {
         match v {
-            Value::Dist(_) => self.lift_with(v, None, &mut |x, _| Ok(Value::Bool(!matches!(x, Value::Bool(true))))),
+            Value::Dist(_) => self.lift_with(v, None, &mut |_, x, _| Ok(Value::Bool(!matches!(x, Value::Bool(true))))),
             Value::Col(c) => match &**c {
                 Col::Bool(v) => Ok(Value::Col(Rc::new(Col::Bool(Rc::new(v.iter().map(|b| !b).collect()))))),
                 c => {
@@ -560,7 +572,7 @@ impl Machine {
             return Ok(Value::Col(Rc::new(out?.into())));
         }
         if matches!(a, Value::Dist(_)) || matches!(b, Value::Dist(_)) {
-            return self.lift_with(a, Some(b), &mut |x, y| match (x, y) {
+            return self.lift_with(a, Some(b), &mut |_, x, y| match (x, y) {
                 (Value::Num(x), Value::Num(y)) | (Value::Dur(x), Value::Dur(y)) => {
                     Ok(Value::Bool(close(*x, *y, within.and_then(seconds))))
                 }
@@ -571,6 +583,9 @@ impl Machine {
     }
 
     fn near_one(&mut self, a: &Value, b: &Value, within: Option<&Value>) -> Result<bool> {
+        if [Some(a), Some(b), within].iter().flatten().any(|v| matches!(v, Value::Sym(_))) {
+            return untraceable();
+        }
         match (a, b) {
             (Value::Num(x), Value::Num(y)) | (Value::Dur(x), Value::Dur(y)) => {
                 Ok(close(*x, *y, within.and_then(seconds)))

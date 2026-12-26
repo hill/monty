@@ -62,6 +62,8 @@ pub enum Built {
     Filled(Vec<(Name, monty_syntax::ast::Lit)>),
     /// A Map whose keys are the names.
     Map,
+    /// One distribution of records, out of a distribution for each field.
+    Joint,
 }
 
 /// `StmtKind::Module` needs no form of its own. Compile its body as nested code

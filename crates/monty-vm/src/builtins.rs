@@ -9,8 +9,10 @@ use crate::media;
 use crate::ops::seconds;
 use crate::service::{Layer, Service};
 use crate::text;
-use crate::value::{Col, Dist, Key, Map, Object, Set, Shape, Table};
+use crate::trace::{spoil, untraceable};
+use crate::value::{Col, Dist, Key, Map, Object, Sampler, Set, Shape, Table};
 use crate::{Error, Result, Value};
+use monty_syntax::ast::BinOp;
 use std::any::Any;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -100,6 +102,10 @@ fn view(kind: &'static str, v: &Value) -> Result<Value> {
     Ok(Value::object(View { kind, value: v.clone() }))
 }
 
+/// A record of distributions as one distribution of records, which the
+/// compiler asks for where a record literal is wanted as a `Dist`.
+pub static JOINT: Builtin = Builtin::new("joint", "parts", |m, a| Ok(m.joint(&a[0])));
+
 impl Machine {
     pub(crate) fn view_text(&mut self, view: &View) -> String {
         if let ("histogram", Value::Dist(d)) = (view.kind, &view.value) {
@@ -122,8 +128,9 @@ impl Machine {
     fn each(&mut self, v: &Value, f: &dyn Fn(f64) -> f64, name: &str) -> Result<Value> {
         match v {
             Value::Num(n) => Ok(Value::Num(f(*n))),
+            Value::Sym(_) => self.trace_each(name, v),
             Value::Dur(n) if name == "abs" => Ok(Value::Dur(f(*n))),
-            Value::Dist(_) => self.lift_with(v, None, &mut |x, _| Ok(Value::Num(f(x.as_num()?)))),
+            Value::Dist(_) => self.lift_with(v, None, &mut |_, x, _| Ok(Value::Num(f(x.as_num()?)))),
             Value::Col(c) => Ok(Value::Col(Rc::new(match &**c {
                 Col::Num(v) => Col::Num(Rc::new(v.iter().map(|x| f(*x)).collect())),
                 c => Col::from(c.iter().map(|x| x.as_num().map(|x| Value::Num(f(x)))).collect::<Result<Vec<_>>>()?),
@@ -275,9 +282,17 @@ static BUILTINS: &[Builtin] = &[
     Builtin::new("paint", "width height f", media::paint),
     Builtin::new("audio", "*", |_, _| absent("audio")),
     Builtin::new("video", "*", |_, _| absent("video")),
-    Builtin::new("gauss", "mu sigma", |m, a| m.gauss(a[0].as_num()?, a[1].as_num()?)),
+    Builtin::new("gauss", "mu sigma", |m, a| match a {
+        [Value::Sym(_), _] | [_, Value::Sym(_)] => {
+            m.trace_law(Sampler::Gauss(0.0, 1.0), a, &[(1, BinOp::Gt, 0.0)])
+        }
+        _ => m.gauss(a[0].as_num()?, a[1].as_num()?),
+    }),
     Builtin::new("uniform", "a b", |m, a| m.uniform(a[0].as_num()?, a[1].as_num()?)),
-    Builtin::new("bernoulli", "p", |m, a| m.bernoulli(a[0].as_num()?)),
+    Builtin::new("bernoulli", "p", |m, a| match &a[0] {
+        Value::Sym(_) => m.trace_law(Sampler::Bernoulli(0.5), a, &[(0, BinOp::Ge, 0.0), (0, BinOp::Le, 1.0)]),
+        p => m.bernoulli(p.as_num()?),
+    }),
     Builtin::new("choice", "options", |m, a| m.choice(a[0].to_values()?)),
     Builtin::new("sample", "d", |m, a| {
         let d = m.a_dist(&a[0], "sample")?;
@@ -325,6 +340,9 @@ static BUILTINS: &[Builtin] = &[
         Ok(Value::Num(value))
     }),
     Builtin::new("seed", "n", |m, a| {
+        if m.tracing.is_some() {
+            spoil();
+        }
         m.seed(a[0].as_num()?.abs() as u64);
         Ok(Value::Nil)
     }),
@@ -334,6 +352,7 @@ static BUILTINS: &[Builtin] = &[
     Builtin::new("round", "value places?", |m, a| {
         let places = match given(&a[1]) {
             None => return m.each(&a[0], &f64::round_ties_even, "round"),
+            Some(_) if m.tracing.is_some() => return untraceable(),
             Some(Value::Num(n)) if n.fract() == 0.0 => n.clamp(-400.0, 400.0) as i32,
             Some(v) => {
                 let shown = m.pretty(v);

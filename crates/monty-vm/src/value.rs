@@ -3,7 +3,9 @@
 use crate::builtins::Builtin;
 use crate::code::Closure;
 use crate::native::{Host, NativeFn};
+use crate::trace::{spoil, Sym};
 use crate::{Error, Result};
+use monty_syntax::ast::BinOp;
 use indexmap::{IndexMap, IndexSet};
 use rustc_hash::FxBuildHasher;
 use std::any::Any;
@@ -46,6 +48,8 @@ pub enum Value {
     Cell(Rc<RefCell<Value>>),
     /// No binding, as against a binding whose value is nil.
     Unset,
+    /// A number of a function being recorded. See `trace`.
+    Sym(Sym),
 }
 
 /// Immutable text that knows whether a character is a byte, so indexing a
@@ -435,8 +439,29 @@ pub enum Sampler {
     LogNormal(f64, f64),
     Bernoulli(f64),
     Choice(Vec<Value>),
+    /// One of a package's families, with its parameters.
+    Family(&'static dyn Family, Vec<f64>),
+    /// A record of distributions as one distribution of records, or a list as
+    /// one of lists. No shape is a list.
+    Joint(Option<Rc<Shape>>, Vec<Value>),
     /// A value that is known.
     Same(Value),
+}
+
+/// A kind of distribution that a package brings, whose parameters are numbers.
+pub trait Family: Sync {
+    fn name(&self) -> &'static str;
+    fn params(&self) -> &'static [&'static str];
+    /// What each parameter has to satisfy.
+    fn checks(&self) -> &'static [(usize, BinOp, f64)];
+    fn draw(&self, p: &[f64], random: &mut dyn FnMut() -> f64) -> f64;
+    fn log_density(&self, x: f64, p: &[f64]) -> f64;
+    /// The slope of the log density along x, then along each parameter.
+    fn slopes(&self, x: f64, p: &[f64], out: &mut [f64]);
+    /// The ends of the range it can give, for these parameters.
+    fn support(&self, p: &[f64]) -> (f64, f64);
+    /// Whether it gives whole numbers only.
+    fn counts(&self) -> bool;
 }
 
 pub struct Native {
@@ -506,7 +531,12 @@ impl Value {
     pub fn as_num(&self) -> Result<f64> {
         match self {
             Value::Num(n) => Ok(*n),
-            _ => Err(Error::new("expected a number", 0)),
+            v => {
+                if matches!(v, Value::Sym(_)) {
+                    spoil();
+                }
+                Err(Error::new("expected a number", 0))
+            }
         }
     }
 
@@ -514,6 +544,7 @@ impl Value {
     pub fn as_count(&self, what: &str) -> Result<usize> {
         match self {
             Value::Num(n) if *n >= 0.0 && n.fract() == 0.0 && *n < 9e15 => Ok(*n as usize),
+            Value::Sym(_) => crate::trace::untraceable(),
             _ => Err(Error::new(format!("{what} must be a whole number, 0 or more"), 0)),
         }
     }
@@ -582,11 +613,45 @@ impl Sampler {
             Sampler::Uniform(a, b) => DistSamples::Num(Rc::new((0..n).map(|_| a + (b - a) * random()).collect())),
             Sampler::Bernoulli(p) => DistSamples::Bool(Rc::new((0..n).map(|_| random() < p).collect())),
             Sampler::Same(ref v) => DistSamples::from(vec![v.clone(); n]),
+            Sampler::Family(f, ref p) => DistSamples::Num(Rc::new((0..n).map(|_| f.draw(p, random)).collect())),
+            Sampler::Joint(ref shape, ref parts) => {
+                let parts: Vec<Vec<Value>> = parts.iter().map(|v| part(v, n, random)).collect();
+                DistSamples::Any(Rc::new((0..n).map(|i| joined(shape.as_ref(), &parts, i)).collect()))
+            }
             Sampler::Choice(ref options) => {
                 let size = options.len();
                 let pick = |_| options[((random() * size as f64) as usize).min(size - 1)].clone();
                 DistSamples::from((0..n).map(pick).collect::<Vec<_>>())
             }
+        }
+    }
+}
+
+/// The samples of one part of a joint distribution. A part may be known.
+fn part(v: &Value, n: usize, random: &mut dyn FnMut() -> f64) -> Vec<Value> {
+    let Value::Dist(d) = v else { return vec![v.clone(); n] };
+    match &d.samples {
+        DistSamples::Later(l) => l.done.get_or_init(|| l.sampler.draw(n, random)).to_values(),
+        drawn => drawn.to_values(),
+    }
+}
+
+/// Sample `i` of a joint distribution, out of the samples of its parts.
+pub(crate) fn joined(shape: Option<&Rc<Shape>>, parts: &[Vec<Value>], i: usize) -> Value {
+    let one = parts.iter().map(|p| p[i].clone()).collect();
+    match shape {
+        Some(shape) => Value::record(shape, one),
+        None => Value::list(one),
+    }
+}
+
+impl DistSamples {
+    pub fn to_values(&self) -> Vec<Value> {
+        match self {
+            DistSamples::Num(v) => v.iter().map(|x| Value::Num(*x)).collect(),
+            DistSamples::Bool(v) => v.iter().map(|x| Value::Bool(*x)).collect(),
+            DistSamples::Any(v) => v.to_vec(),
+            DistSamples::Later(l) => l.done.get().map_or_else(Vec::new, DistSamples::to_values),
         }
     }
 }

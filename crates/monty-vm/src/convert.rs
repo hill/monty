@@ -186,7 +186,8 @@ impl Machine {
         use crate::value::Sampler::*;
         let samples = match &d.samples {
             DistSamples::Later(l) => match &l.sampler {
-                Gauss(..) | Uniform(..) | LogNormal(..) => vec![Value::Num(0.0)],
+                Gauss(..) | Uniform(..) | LogNormal(..) | Family(..) => vec![Value::Num(0.0)],
+                Joint(..) => vec![self.sample_values(d).swap_remove(0)],
                 Bernoulli(_) => vec![Value::Bool(true)],
                 Same(v) => vec![v.clone()],
                 Choice(options) => options.clone(),
@@ -250,6 +251,12 @@ impl Machine {
         if nothing {
             issues.push(path.issue("missing".into()));
             return None;
+        }
+        if let Data::Value(held @ Value::Sym(_)) = v {
+            if matches!(**t, Type::Num | Type::Quantity(_)) {
+                return Some(held.clone());
+            }
+            crate::trace::spoil();
         }
         let message = match &**t {
             Type::Num | Type::Quantity(_) => match number(v) {

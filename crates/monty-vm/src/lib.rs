@@ -22,6 +22,7 @@ mod service;
 mod stream;
 mod sym;
 pub mod text;
+pub mod trace;
 mod types;
 pub mod value;
 #[cfg(debug_assertions)]

@@ -6,9 +6,11 @@ use crate::ops::{eq, order};
 use crate::service::Service;
 use crate::stream::Stream;
 use crate::text::sum;
+use crate::trace::untraceable;
 use crate::value::{Col, Key, List, Map, Set, Shape, Str, Table};
 use crate::{sym, Error, Result, Value};
 use fancy_regex::Regex;
+use monty_syntax::ast::BinOp;
 use indexmap::IndexMap;
 use rustc_hash::{FxBuildHasher, FxHashMap};
 use std::cell::RefCell;
@@ -17,6 +19,11 @@ use std::rc::Rc;
 
 fn err<T>(message: impl Into<String>) -> Result<T> {
     Err(Error::new(message, 0))
+}
+
+/// Whether a function being recorded put a number of its own in here.
+fn traced(items: &[Value]) -> bool {
+    items.iter().any(|v| matches!(v, Value::Sym(_)))
 }
 
 pub fn truth(v: Value) -> Result<bool> {
@@ -220,6 +227,12 @@ impl Machine {
         }))
     }
 
+    fn changes(&mut self, v: &Value) {
+        if self.tracing.is_some() {
+            self.trace_change(v);
+        }
+    }
+
     fn test_with(&mut self, f: &Value, v: &Value) -> Result<bool> {
         let v = self.call_value(f, std::slice::from_ref(v))?;
         self.truthy(&v)
@@ -252,6 +265,9 @@ impl Machine {
     /// depend on the order and a bad value is not lost.
     fn extreme(&mut self, keys: &[Value], least: bool) -> Result<Option<usize>> {
         let wanted = if least { Ordering::Less } else { Ordering::Greater };
+        if traced(keys) {
+            return untraceable();
+        }
         if let Some(i) = keys.iter().position(|k| matches!(k, Value::Num(n) | Value::Dur(n) if n.is_nan())) {
             return Ok(Some(i));
         }
@@ -270,6 +286,9 @@ impl Machine {
     }
 
     pub(crate) fn extreme_of(&mut self, items: &[Value], least: bool) -> Result<Value> {
+        if traced(items) {
+            return self.trace_extreme(items, least);
+        }
         let at = self.extreme(items, least)?;
         Ok(Value::opt(at.map(|i| items[i].clone())))
     }
@@ -294,6 +313,7 @@ impl Machine {
         let items = (0..len).map_while(at);
         Ok(Some(match (name, args) {
             (sym::PUSH, [v]) => {
+                self.changes(&Value::List(l.clone()));
                 l.borrow_mut().push(v.clone());
                 Value::Nil
             }
@@ -467,10 +487,14 @@ impl Machine {
             (sym::DROP, [n]) => part(whole(self, n, "drop wants a whole count")?.min(len), len),
             (sym::SUM, []) => match &*l.borrow() {
                 List::Nums(v) => Value::Num(sum(v.iter().copied())),
+                List::Any(v) if traced(v) => self.trace_sum(v)?,
                 List::Any(v) => Value::Num(sum(v.iter().map(Value::as_num).collect::<Result<Vec<_>>>()?)),
             },
             (sym::SUM_BY, [f]) => {
                 let keys = self.mapped(f, len, &at)?;
+                if traced(&keys) {
+                    return self.trace_sum(&keys).map(Some);
+                }
                 Value::Num(sum(keys.iter().map(Value::as_num).collect::<Result<Vec<_>>>()?))
             }
             (sym::MIN | sym::MAX, []) => {
@@ -496,6 +520,7 @@ impl Machine {
                 Value::Bool(m.borrow().contains_key(&k))
             }
             (sym::REMOVE, [k]) => {
+                self.changes(&Value::Map(m.clone()));
                 let k = self.key(k)?;
                 let gone = m.borrow_mut().shift_remove(&k);
                 Value::Bool(gone.is_some())
@@ -508,6 +533,7 @@ impl Machine {
 
     fn set_method(&mut self, s: &Rc<RefCell<Set>>, name: u16, args: &[Value]) -> Result<Option<Value>> {
         Ok(Some(match (name, args) {
+            (sym::ADD | sym::REMOVE, [_]) if self.tracing.is_some() => return untraceable(),
             (sym::ADD, [v]) => Value::Bool(s.borrow_mut().insert(self.key(v)?)),
             (sym::HAS, [v]) => Value::Bool(s.borrow().contains(&self.key(v)?)),
             (sym::REMOVE, [v]) => Value::Bool(s.borrow_mut().shift_remove(&self.key(v)?)),
@@ -547,6 +573,7 @@ impl Machine {
                     let shown = self.pretty(v);
                     return err(format!("a table's row is a record, got {shown}"));
                 };
+                self.changes(&Value::Table(t.clone()));
                 let t = &mut *t.borrow_mut();
                 if t.cols.is_empty() {
                     // The row's own order, less whatever the declared type
@@ -603,6 +630,9 @@ impl Machine {
         args: &[Value],
         named: &[(Rc<str>, Value)],
     ) -> Result<Option<Value>> {
+        if let (sym::MAP, [f], Value::Dist(_)) = (name, args, v) {
+            return self.lift_with(v, None, &mut |m, x, _| m.call_value(f, std::slice::from_ref(x))).map(Some);
+        }
         let level = args.first().or_else(|| option(named, "level"));
         let ps = match (name, args) {
             (sym::QUANTILE, [p]) => vec![p.as_num()?],
@@ -645,6 +675,13 @@ impl Machine {
             (sym::MAP, [f]) => {
                 let out = self.mapped(f, c.len(), &|i| Some(c.at(i)))?;
                 Value::Col(Rc::new(Col::from(out)))
+            }
+            (sym::SUM | sym::MEAN, []) if matches!(&**c, Col::Any(v) if traced(v)) => {
+                let total = self.trace_sum(&c.iter().collect::<Vec<_>>())?;
+                match name {
+                    sym::SUM => total,
+                    _ => self.plain(BinOp::Div, &total, &Value::Num(c.len() as f64))?,
+                }
             }
             (sym::SUM, []) => Value::Num(sum(nums(c)?.iter().copied())),
             (sym::MEAN, []) => {

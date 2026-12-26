@@ -7,12 +7,14 @@ use rustc_hash::FxHashSet;
 use std::rc::Rc;
 
 /// Where a value that can be changed in place lives.
-fn address(v: &Value) -> Option<usize> {
+pub(crate) fn address(v: &Value) -> Option<usize> {
     Some(match v {
         Value::List(x) => Rc::as_ptr(x) as usize,
         Value::Record(x) => Rc::as_ptr(x) as usize,
         Value::Map(x) => Rc::as_ptr(x) as usize,
         Value::Table(x) => Rc::as_ptr(x) as usize,
+        Value::Set(x) => Rc::as_ptr(x) as usize,
+        Value::Cell(x) => Rc::as_ptr(x) as usize,
         _ => return None,
     })
 }
