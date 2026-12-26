@@ -1830,12 +1830,18 @@ impl Host for Machine {
         self.drawn(d)
     }
 
-    fn each(&mut self, args: &[Value], rule: Rule, f: &mut dyn FnMut(f64, f64) -> Result<f64>) -> Result<Value> {
+    fn each_by(
+        &mut self,
+        args: &[Value],
+        rule: Option<Rule>,
+        f: &mut dyn FnMut(f64, f64) -> Result<f64>,
+    ) -> Result<Value> {
         let mut one = |m: &mut Machine, x: &Value, y: &Value| {
             if !matches!((x, y), (Value::Num(_), Value::Num(_))) && m.tracing.is_some() {
                 return match rule {
-                    Rule::One(r) => m.trace_one(r, x),
-                    Rule::Two(r) => m.trace_two(r, x, y),
+                    Some(Rule::One(r)) => m.trace_one(r, x),
+                    Some(Rule::Two(r)) => m.trace_two(r, x, y),
+                    None => untraceable(),
                 };
             }
             f(x.as_num()?, y.as_num()?).map(Value::Num)

@@ -45,9 +45,19 @@ pub trait Host {
         }
     }
     /// A function of one number, or of two, over whatever holds them, which is
-    /// a number, a column, a distribution, or a number being recorded. `rule`
-    /// is what a recording writes down for it.
-    fn each(&mut self, args: &[Value], _rule: Rule, f: &mut dyn FnMut(f64, f64) -> Result<f64>) -> Result<Value> {
+    /// a number, a column or a distribution. This is the native half of a
+    /// parameter bounded `numeric`.
+    fn each(&mut self, args: &[Value], f: &mut dyn FnMut(f64, f64) -> Result<f64>) -> Result<Value> {
+        self.each_by(args, None, f)
+    }
+    /// [`Host::each`] with the rule a recording writes down for the function.
+    /// Without one a function that uses it has no tape.
+    fn each_by(
+        &mut self,
+        args: &[Value],
+        _rule: Option<Rule>,
+        f: &mut dyn FnMut(f64, f64) -> Result<f64>,
+    ) -> Result<Value> {
         columns_or_numbers(args, &mut |x, y| f(x.as_num()?, y.as_num()?).map(Value::Num))
     }
     /// Runs a function once and writes down what it did to its numbers, with

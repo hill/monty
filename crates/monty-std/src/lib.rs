@@ -4,9 +4,12 @@
 pub mod bio;
 mod chroma;
 pub mod csv;
+mod families;
+pub mod fit;
 mod flags;
 pub mod http;
 mod kernel;
+mod likelihood;
 pub mod linalg;
 pub mod math;
 pub mod plot;
@@ -25,6 +28,7 @@ pub static PACKAGES: &[&Package] = &[
     &stats::PACKAGE,
     &linalg::PACKAGE,
     &solve::PACKAGE,
+    &fit::PACKAGE,
     &plot::PACKAGE,
     &http::PACKAGE,
     &sqlite::PACKAGE,

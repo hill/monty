@@ -36,7 +36,7 @@ pub static PACKAGE: Package = Package {
 };
 
 fn unary(host: &mut dyn Host, args: &[Value], rule: &'static Func1, f: impl Fn(f64) -> Result<f64>) -> Result<Value> {
-    host.each(&args[..1], Rule::One(rule), &mut |x, _| f(x))
+    host.each_by(&args[..1], Some(Rule::One(rule)), &mut |x, _| f(x))
 }
 
 fn binary(
@@ -45,7 +45,7 @@ fn binary(
     rule: &'static Func2,
     f: impl Fn(f64, f64) -> Result<f64>,
 ) -> Result<Value> {
-    host.each(&args[..2], Rule::Two(rule), &mut |x, y| f(x, y))
+    host.each_by(&args[..2], Some(Rule::Two(rule)), &mut |x, y| f(x, y))
 }
 
 const fn of(name: &'static str, value: fn(f64) -> f64, slope: fn(f64, f64) -> f64) -> Func1 {

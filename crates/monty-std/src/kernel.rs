@@ -2,7 +2,8 @@
 //! by calling it when it does not.
 
 use monty_vm::native::Host;
-use monty_vm::trace::{holds, Block, Miss, Step, Tape};
+pub use monty_vm::trace::Miss;
+use monty_vm::trace::{holds, Block, Step, Tape};
 use monty_vm::value::{Record, Shape};
 use monty_vm::{Error, Result, Value};
 use std::ops::{Add, Div, Mul, Neg, Sub};
@@ -271,7 +272,6 @@ fn backward(tape: &Tape, vals: &[f64], worth: &mut [f64], slopes: &[Vec<f64>]) {
 
 /// Every way through a function that has been written down so far. This much
 /// of it can cross to another thread.
-#[derive(Default)]
 pub struct Paths {
     pub given: usize,
     /// Each tape, with the place among `around` of what it found around it.
@@ -293,6 +293,10 @@ impl<T> Default for Room<T> {
 }
 
 impl Paths {
+    pub fn empty(given: usize) -> Paths {
+        Paths { given, tapes: Vec::new() }
+    }
+
     /// Finds the tape that these numbers follow. `room.vals` then holds
     /// every number on it.
     fn follow<T: Real>(
@@ -444,7 +448,7 @@ impl Function {
             f: f.clone(),
             make,
             read,
-            paths: Paths { given, tapes: Vec::new() },
+            paths: Paths::empty(given),
             around: Vec::new(),
             around_at: Vec::new(),
             plain: false,
@@ -554,11 +558,6 @@ impl Function {
             }
         }
         Ok(())
-    }
-
-    /// How many ways through the function have a tape.
-    pub fn ways(&self) -> usize {
-        self.paths.tapes.len()
     }
 }
 
