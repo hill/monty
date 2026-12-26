@@ -9,6 +9,8 @@ mod interrupt;
 mod lineedit;
 mod lint;
 mod lsp;
+mod mcp;
+mod mentat;
 mod nearest;
 mod new;
 mod out;
@@ -188,11 +190,47 @@ const COMMANDS: &[Command] = &[
         options: &[],
         run: |_, _| session::serve(),
     },
+    Command {
+        name: "mentat",
+        syntax: "[root]",
+        summary: "answer questions about a project's types, JSON lines over stdio",
+        takes: (0, 1),
+        flags: &[],
+        options: &[],
+        run: |args, _| mentat::serve(args.first()),
+    },
+    Command {
+        name: "mcp",
+        syntax: "[root]",
+        summary: "tools for an agent, over the Model Context Protocol",
+        takes: (0, 1),
+        flags: &[],
+        options: &[],
+        run: |args, _| mcp::serve(args.first()),
+    },
+    Command {
+        name: "ask",
+        syntax: "'<json>' [root]",
+        summary: "answer one Mentat question",
+        takes: (1, 2),
+        flags: &[],
+        options: &[],
+        run: |args, _| mentat::ask(&args[0], args.get(1)),
+    },
+    Command {
+        name: "diff",
+        syntax: "[--json] <before.mt> <after.mt>",
+        summary: "compare two files by what they define",
+        takes: (2, 2),
+        flags: &["--json"],
+        options: &[],
+        run: |args, given| mentat::compare(&args[0], &args[1], given.any()),
+    },
 ];
 
 /// Commands of the hosted toolchain. Naming one says so, since the word would
 /// otherwise be looked up as a file.
-const ELSEWHERE: &[&str] = &["mcp", "mentat", "ask", "diff", "notebook", "export", "kernel", "setup"];
+const ELSEWHERE: &[&str] = &["notebook", "export", "kernel", "setup"];
 
 fn help() {
     let title = |c: &Command| format!("{} {}", c.name, c.syntax).trim().to_string();

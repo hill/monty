@@ -61,28 +61,29 @@ pub struct Analysis {
 
 impl Analysis {
     pub fn of(world: &World, program: Program) -> Result<Analysis, (Program, Finding)> {
+        Analysis::with(world.loader(), program)
+    }
+
+    /// The same, where the caller keeps the modules it has read.
+    pub fn with(loader: Rc<Loader>, program: Program) -> Result<Analysis, (Program, Finding)> {
         let tree = match monty_derive::parse(&program.source) {
             Ok(tree) => tree,
             Err(e) => return Err((program, Finding::of_line(e))),
         };
-        let mut checker = Checker::new(program.path.clone(), world.loader());
+        let mut checker = Checker::new(program.path.clone(), loader);
         let (checked, mut findings) = facts::check(&mut checker, &tree);
         findings.extend(lint::of_cells(&program.source));
         let needs = checker
             .names()
             .map(|(name, b)| (name.to_string(), b.needs.iter().map(|n| algebra::short(n).to_string()).collect()))
             .collect();
-        // The first name for a type is the one its author would use.
-        let declared = checked.occs.iter().filter(|o| o.kind == OccKind::Type && (o.line, o.col) == (o.def_line, o.def_col));
-        let mut names: Vec<(Ty, String)> = declared.map(|o| (o.ty.clone(), o.name.to_string())).collect();
-        for o in &checked.occs {
-            if let Type::Module(m) = &*o.ty {
-                if !m.name.contains("probe__") {
-                    names.push((o.ty.clone(), o.name.to_string()));
-                }
-            }
+        let names = names(&checked);
+        let mut out = Analysis { program, tree, checker, checked, findings, needs, names };
+        for (alias, module) in out.modules() {
+            let plain = module.types.iter().filter(|(_, vars, _)| vars.is_empty());
+            out.names.extend(plain.map(|(name, _, ty)| (ty.clone(), format!("{alias}.{name}"))));
         }
-        Ok(Analysis { program, tree, checker, checked, findings, needs, names })
+        Ok(out)
     }
 
     pub fn pretty(&self, ty: &Ty) -> String {
@@ -105,6 +106,21 @@ impl Analysis {
         };
         self.tree.iter().filter_map(used).collect()
     }
+}
+
+/// What each type is called in a program. The first name for one is the one
+/// its author would use.
+pub fn names(checked: &Checked) -> Vec<(Ty, String)> {
+    let declared = checked.occs.iter().filter(|o| o.kind == OccKind::Type && (o.line, o.col) == (o.def_line, o.def_col));
+    let mut names: Vec<(Ty, String)> = declared.map(|o| (o.ty.clone(), o.name.to_string())).collect();
+    for o in &checked.occs {
+        if let Type::Module(m) = &*o.ty {
+            if !m.name.contains("probe__") {
+                names.push((o.ty.clone(), o.name.to_string()));
+            }
+        }
+    }
+    names
 }
 
 /// Stands for an expression whose type is wanted. A function given no type

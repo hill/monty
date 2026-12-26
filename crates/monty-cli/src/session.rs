@@ -2,32 +2,49 @@
 //!
 //! `{"code": ..., "session": ..., "reset": ...}` asks, and
 //! `{"ok": ..., "value": ..., "printed": ...}` answers. Bindings last as long
-//! as their session does.
+//! as their session does. `"timeout"` is the seconds an entry may take.
 
 use crate::engine::{Engine, Stop};
 use crate::interrupt;
+use crate::mcp::follow_owner;
 use crate::out::reason;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::io::{BufRead, Write};
-use std::os::fd::FromRawFd;
+use std::fs::File;
+use std::io::{BufRead, BufReader, Write};
+use std::os::fd::{AsRawFd, FromRawFd};
+use std::time::Duration;
+
+/// Takes standard input and output for a protocol of its own. A program or a
+/// child process that wrote to the real one would corrupt the protocol, so
+/// everything else aimed there lands on standard error. One that read the
+/// real one would swallow a request, so it finds the end of its input.
+pub fn private_pipes() -> std::io::Result<(File, File)> {
+    let checked = |fd: i32| if fd < 0 { Err(std::io::Error::last_os_error()) } else { Ok(fd) };
+    let nothing = File::open("/dev/null")?;
+    // Safety: each copy is a fresh descriptor that nothing else owns, and
+    // no child inherits one.
+    unsafe {
+        let input = File::from_raw_fd(checked(libc::fcntl(0, libc::F_DUPFD_CLOEXEC, 3))?);
+        let output = File::from_raw_fd(checked(libc::fcntl(1, libc::F_DUPFD_CLOEXEC, 3))?);
+        checked(libc::dup2(nothing.as_raw_fd(), 0))?;
+        checked(libc::dup2(2, 1))?;
+        Ok((input, output))
+    }
+}
 
 pub fn serve() -> i32 {
+    follow_owner();
     interrupt::keep_running();
-    // A program or a child process that writes to standard output would
-    // corrupt the protocol, so it keeps a copy of its own and everything
-    // else aimed there lands on standard error.
-    // Safety: the copy is a fresh descriptor that nothing else owns.
-    let mut protocol = unsafe {
-        let copy = libc::dup(1);
-        if copy < 0 || libc::dup2(2, 1) < 0 {
-            crate::out::complain!("error: {}", reason(&std::io::Error::last_os_error()));
+    let (input, mut protocol) = match private_pipes() {
+        Ok(pipes) => pipes,
+        Err(e) => {
+            crate::out::complain!("error: {}", reason(&e));
             return 1;
         }
-        std::fs::File::from_raw_fd(copy)
     };
+    let mut input = BufReader::new(input);
     let mut sessions: HashMap<String, Engine> = HashMap::new();
-    let mut input = std::io::stdin().lock();
     let mut line = Vec::new();
     loop {
         line.clear();
@@ -72,8 +89,18 @@ fn answer(sessions: &mut HashMap<String, Engine>, request: &Value) -> Value {
         sessions.remove(&name);
         return json!({"ok": true, "value": null, "printed": ""});
     }
+    let limit = match request.get("timeout") {
+        None | Some(Value::Null) => None,
+        Some(t) => match t.as_f64().filter(|t| *t > 0.0).and_then(|t| Duration::try_from_secs_f64(t).ok()) {
+            Some(limit) => Some(limit),
+            None => return failed("timeout is a number of seconds above 0".to_string(), String::new()),
+        },
+    };
     let engine = sessions.entry(name).or_insert_with(Engine::entry);
     let code = text(request.get("code"), "");
+    engine.limit(limit);
+    // One that came between two entries was for neither.
+    interrupt::take();
     let (result, printed) = engine.captured(|e| e.enter(&code));
     interrupt::take();
     match result {
