@@ -63,7 +63,10 @@ pub fn pause(seconds: f64) -> Result<()> {
     while left > 0.0 {
         check_interrupt()?;
         let step = left.min(0.05);
+        #[cfg(feature = "native")]
         std::thread::sleep(std::time::Duration::from_secs_f64(step));
+        #[cfg(not(feature = "native"))]
+        crate::host::sleep(step);
         left -= step;
     }
     check_interrupt()

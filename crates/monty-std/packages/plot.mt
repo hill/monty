@@ -7,25 +7,25 @@
 #
 # A chart is a value. [over] lays one on another and [rule] draws a reference
 # line, and both give back a new chart. The colours suit a light page and a
-# dark one, from one file.
+# dark one, from one file. Numbers come as a list or a column.
 
 ## A chart, which displays as its text.
 native type Plot
 
 ## A point for each pair. [by] names the group of each point and gives every
 ## group a colour, up to 8 of them.
-native fn scatter(x: num[], y: num[], by: str[] = [], title: str = "", x_label: str = "", y_label: str = "") -> Plot
+native fn scatter[X: nums, Y: nums](x: X, y: Y, by: str[] = [], title: str = "", x_label: str = "", y_label: str = "") -> Plot
 
 ## A line through the points in order of x. `steps: true` holds each value
 ## until the next, which a survival curve wants.
-native fn line(x: num[], y: num[], by: str[] = [], title: str = "", x_label: str = "", y_label: str = "", steps: bool = false) -> Plot
+native fn line[X: nums, Y: nums](x: X, y: Y, by: str[] = [], title: str = "", x_label: str = "", y_label: str = "", steps: bool = false) -> Plot
 
 ## A shaded band between two edges, to lay under a line.
-native fn band(x: num[], low: num[], high: num[], title: str = "", x_label: str = "", y_label: str = "") -> Plot
+native fn band[X: nums, L: nums, H: nums](x: X, low: L, high: H, title: str = "", x_label: str = "", y_label: str = "") -> Plot
 
 ## How a sample is spread. The bins are Freedman and Diaconis's unless their
 ## number is given.
-native fn histogram(xs: num[], bins: num? = missing, title: str = "", x_label: str = "", y_label: str = "count") -> Plot
+native fn histogram[X: nums](xs: X, bins: num? = missing, title: str = "", x_label: str = "", y_label: str = "count") -> Plot
 
 ## A bar for each label, with an interval on each when [low] and [high] are
 ## given.
@@ -45,7 +45,7 @@ native fn heatmap[R](rows: R, row_names: str[] = [], column_names: str[] = [], t
 ## Effects against the strength of their evidence. A point counts as up or
 ## down when its p-value is at most [alpha] and its effect is at least
 ## [cutoff]. The strongest of the named ones are labelled.
-native fn volcano(effects: num[], ps: num[], names: str[] = [], alpha: num = 0.05, cutoff: num = 1, title: str = "", x_label: str = "log2 fold change", y_label: str = "-log10 p") -> Plot
+native fn volcano[E: nums, P: nums](effects: E, ps: P, names: str[] = [], alpha: num = 0.05, cutoff: num = 1, title: str = "", x_label: str = "log2 fold change", y_label: str = "-log10 p") -> Plot
 
 ## The evidence along a genome. The line is at [threshold], and the default is
 ## the usual one for a genome-wide scan.
@@ -89,6 +89,12 @@ test "every chart draws" for chart in [
 test "a fit lies over its points" {
   let chart = scatter([1, 2, 3], [2, 4, 5]).over(line([1, 3], [2, 5])).rule(y: 3, label: "limit")
   assert chart.svg().contains("limit")
+}
+
+test "a column draws as its list does" {
+  let t = Table({x: [1, 2, 3], y: [2, 4, 5]})
+  assert scatter(t.x, t.y) == scatter([1, 2, 3], [2, 4, 5])
+  assert histogram(t.y) == histogram([2, 4, 5])
 }
 
 test "charts are equal when they draw the same" {

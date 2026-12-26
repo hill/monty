@@ -52,26 +52,30 @@ fn _double(x: num) -> num {
 A spec starting with `./` or `../` is a path, resolved relative to the file
 that imports it. Anything else is a package, looked for in order in
 
-1. every directory in `MONTY_PATH`
-2. any `monty_packages` directory beside the importing file or above it
-3. `~/.monty/monty_packages`
-4. the packages that ship beside the interpreter, `sys` and `web`, which
-   is how they resolve with nothing installed
+1. the folder of the importing file
+2. every directory in `MONTY_PATH`
+3. any `monty_packages` directory beside the importing file or above it
+4. `~/.monty/monty_packages`
+5. the packages inside `monty` itself, which work with nothing installed
 
-Installing a package is putting it where monty looks.
+Installing a package is putting it where monty looks. This one would then be
+`use "assays"`.
 
 ```text
-git clone https://github.com/hill/monty-sqlite ~/.monty/monty_packages/sqlite
+git clone https://example.org/assays ~/.monty/monty_packages/assays
 ```
 
 ## The packages that ship
 
-`sys` covers the machine outside the program, so `sys.env`, `sys.cwd`,
-`sys.sh` and `sys.write`, and the digests `sys.md5`, `sys.sha1` and
-`sys.sha256`. `web` is HTTP, server-sent events and websockets. `math` is
-powers, roots, logs and trigonometry. `chroma` is colour spaces, from
-linear light to OKLab. `imaging` measures micrographs and gels. All but the C library and the syscalls are written
-in monty, so each package reads as an example of the language.
+| For | Packages |
+|---|---|
+| Evidence | [`stats`](/docs/statistics), [`plot`](/packages/plot), [`linalg`](/packages/linalg), [`math`](/packages/math) |
+| Biology and images | [`bio`](/docs/genomes), [`imaging`](/docs/imaging), [`chroma`](/docs/colour) |
+| Files and databases | [`csv`](/packages/csv), [`date`](/packages/date), [`sqlite`](/packages/sqlite) |
+| The web | [`http`](/packages/http), [`web`](/packages/web) |
+| Machines | [`sys`](/packages/sys), [`robot`](/docs/robots) |
+
+`monty doc stats` prints what a package offers.
 
 ```monty
 use "sys"

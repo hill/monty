@@ -69,6 +69,7 @@ pub fn function(params: Vec<Ty>, ret: Ty) -> Ty {
         ordered: vec![],
         written: vec![],
         nums: vec![],
+        numeric: vec![],
         meta: FnMeta::default(),
         needs: vec![],
     }))
@@ -748,6 +749,8 @@ pub fn pretty(t: &Ty, names: &dyn Fn(&Ty) -> Option<String>) -> String {
                     format!("{v}: lit")
                 } else if ft.nums.contains(v) {
                     format!("{v}: nums")
+                } else if ft.numeric.contains(v) {
+                    format!("{v}: numeric")
                 } else {
                     v.to_string()
                 }

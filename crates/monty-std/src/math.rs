@@ -17,6 +17,14 @@ pub static PACKAGE: Package = Package {
         ("log", |h, a| unary(h, a, &LOG, log)),
         ("log1p", |h, a| unary(h, a, &LOG1P, log1p)),
         ("expm1", |h, a| unary(h, a, &EXPM1, |x| finite(x.exp_m1(), || format!("expm1({x})")))),
+        ("cbrt", |h, a| unary(h, a, &CBRT, |x| Ok(x.cbrt()))),
+        ("log2", |h, a| unary(h, a, &LOG2, |x| log(x).map(|_| x.log2()))),
+        ("log10", |h, a| unary(h, a, &LOG10, |x| log(x).map(|_| x.log10()))),
+        ("hypot", |h, a| binary(h, a, &HYPOT, |x, y| Ok(x.hypot(y)))),
+        ("radians", |h, a| unary(h, a, &RADIANS, |x| Ok((RADIANS.value)(x)))),
+        ("degrees", |h, a| unary(h, a, &DEGREES, |x| Ok((DEGREES.value)(x)))),
+        ("ceil", |h, a| unary(h, a, &CEIL, |x| Ok((CEIL.value)(x)))),
+        ("tan", |h, a| unary(h, a, &TAN, |x| circular("tan", x, f64::tan))),
         ("sin", |h, a| unary(h, a, &SIN, |x| circular("sin", x, f64::sin))),
         ("cos", |h, a| unary(h, a, &COS, |x| circular("cos", x, f64::cos))),
         ("asin", |h, a| unary(h, a, &ASIN, |x| arc("asin", x, f64::asin))),
@@ -63,6 +71,15 @@ pub static EXP: Func1 = of("exp", f64::exp, |_, v| v);
 pub static LOG: Func1 = of("log", f64::ln, |x, _| 1.0 / x);
 static LOG1P: Func1 = of("log1p", f64::ln_1p, |x, _| 1.0 / (1.0 + x));
 static EXPM1: Func1 = of("expm1", f64::exp_m1, |_, v| v + 1.0);
+static CBRT: Func1 = of("cbrt", f64::cbrt, |_, v| 1.0 / (3.0 * v * v));
+static LOG2: Func1 = of("log2", f64::log2, |x, _| 1.0 / (x * std::f64::consts::LN_2));
+static LOG10: Func1 = of("log10", f64::log10, |x, _| 1.0 / (x * std::f64::consts::LN_10));
+static RADIANS: Func1 = of("radians", |x| x * std::f64::consts::PI / 180.0, |_, _| std::f64::consts::PI / 180.0);
+static DEGREES: Func1 = of("degrees", |x| x * 180.0 / std::f64::consts::PI, |_, _| 180.0 / std::f64::consts::PI);
+// Adding 0 turns -0 into 0.
+static CEIL: Func1 = of("ceil", |x| x.ceil() + 0.0, |_, _| 0.0);
+static TAN: Func1 = of("tan", f64::tan, |_, v| 1.0 + v * v);
+static HYPOT: Func2 = Func2 { name: "hypot", value: f64::hypot, slopes: |x, y, v| (x / v, y / v) };
 static SIN: Func1 = of("sin", f64::sin, |x, _| x.cos());
 static COS: Func1 = of("cos", f64::cos, |x, _| -x.sin());
 static ASIN: Func1 = of("asin", f64::asin, |x, _| 1.0 / (1.0 - x * x).sqrt());

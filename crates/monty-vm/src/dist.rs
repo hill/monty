@@ -503,11 +503,49 @@ impl Machine {
                 format!("dist(mean {}, sd {})", general(m, 3), general(s, 3))
             }
             other => {
+                if let Some(parts) = self.dist_parts(d) {
+                    let text: Vec<String> = parts
+                        .iter()
+                        .take(8)
+                        .map(|(name, part)| match name {
+                            Some(name) => format!("{name}: {}", self.dist_text(part)),
+                            None => self.dist_text(part),
+                        })
+                        .collect();
+                    let more = if parts.len() > 8 { ", ..." } else { "" };
+                    let (open, close) = if parts[0].0.is_some() { ("{", "}") } else { ("[", "]") };
+                    return format!("dist of {open}{}{more}{close}", text.join(", "));
+                }
                 let names = self.categories(&buffer(other));
                 let more = if names.len() > 4 { ", ..." } else { "" };
                 format!("dist over {{{}{more}}}", names[..names.len().min(4)].join(", "))
             }
         }
+    }
+
+    /// A distribution over records or lists of one length as one distribution
+    /// for each part, with the names of a record.
+    pub(crate) fn dist_parts(&mut self, d: &Dist) -> Option<Vec<(Option<String>, Dist)>> {
+        let DistSamples::Any(all) = self.drawn(d) else { return None };
+        let names: Vec<Option<String>> = match all.first()? {
+            Value::Record(r) => r.shape.names.iter().map(|n| Some(n.to_string())).collect(),
+            Value::List(_) => vec![None; all[0].to_values().ok()?.len()],
+            _ => return None,
+        };
+        let row = |v: &Value| match v {
+            Value::Record(r) => Some(r.values.borrow().clone()),
+            Value::List(_) => v.to_values().ok(),
+            _ => None,
+        };
+        let rows = all.iter().map(|v| row(v).filter(|r| r.len() == names.len())).collect::<Option<Vec<_>>>()?;
+        if names.is_empty() {
+            return None;
+        }
+        let part = |(i, name): (usize, Option<String>)| {
+            let samples: DistSamples = rows.iter().map(|r| r[i].clone()).collect::<Vec<_>>().into();
+            (name, Dist { id: d.id, samples, factors: d.factors.clone(), label: None, via: None })
+        };
+        Some(names.into_iter().enumerate().map(part).collect())
     }
 
     fn prob_of(&mut self, d: &Dist) -> f64 {

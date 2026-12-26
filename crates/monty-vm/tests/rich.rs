@@ -90,3 +90,18 @@ fit.curve(fn(p: {a: num, b: num, c: num}, x: num) => p.a * p.b * x + p.c, [1, 2,
     assert_ne!(cells[2][1], "?");
     assert!(matches!(fields.next().unwrap().1.rich, Some(Rich::Chart(svg)) if svg.starts_with("<svg")));
 }
+
+#[test]
+fn a_posterior_shows_each_of_its_parameters() {
+    let source = "use \"infer\"\ntype P = {mu: num, s: num}
+let priors: Dist[P] = {mu: gauss(0, 5), s: infer.half_normal(3)}
+let y = [1, 2, 4, 3]
+let found = infer.posterior(priors, fn(p: P) => y.map(fn(v) => gauss(p.mu, p.s)), y)\n";
+    let Some(Rich::Fields(fields)) = show(&format!("{source}found")).rich else { panic!() };
+    let (columns, cells, _) = rows(fields.into_iter().last().unwrap().1);
+    assert_eq!((columns.len(), cells.len(), cells[0][0].as_str()), (8, 2, "mu"));
+    let shown = show(&format!("{source}infer.trusted(found)"));
+    assert!(shown.text.starts_with("dist of {mu: dist(mean 2."), "{}", shown.text);
+    let Some(Rich::Fields(parts)) = shown.rich else { panic!() };
+    assert!(parts.len() == 2 && matches!(parts[0].1.rich, Some(Rich::Dist(_))));
+}

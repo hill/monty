@@ -86,7 +86,7 @@ fn svd(mut u: Vec<Vec<f64>>) -> Svd {
 /// What there is to fit. The cost is the summed squares over the spread for a
 /// curve, and twice the negative log likelihood otherwise.
 enum Kind {
-    Curve { f: Function, y: Vec<f64>, sd: Option<Vec<f64>> },
+    Curve { f: Box<Function>, y: Vec<f64>, sd: Option<Vec<f64>> },
     Likelihood(Box<Likelihood>),
 }
 
@@ -541,7 +541,7 @@ fn problem(
             Ok(got)
         };
         let f = Function::new(model, layout.size(), Box::new(move |x| vec![into.build(x)]), Box::new(read));
-        Kind::Curve { f, y, sd }
+        Kind::Curve { f: Box::new(f), y, sd }
     };
     let (low, high) = (low.to_vec(), high.to_vec());
     Ok(Problem { kind, low, high, names: layout.names(), error: None, room: Room::default() })

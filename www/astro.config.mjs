@@ -7,7 +7,7 @@ import rehypeSourceRefs from "./src/plugins/rehype-source-refs.mjs";
 import rehypeLabelledBlocks from "./src/plugins/rehype-labelled-blocks.mjs";
 import { theme, themeDark } from "./src/lib/highlight.mjs";
 import { hoverTransformer } from "./src/lib/hovers.mjs";
-import types from "./src/data/types.json" with { type: "json" };
+import { typeHint } from "./src/lib/type-pages.mjs";
 import builtins from "./src/data/builtins.json" with { type: "json" };
 
 // The tmLanguage grammar is the one VS Code uses, so a broken grammar breaks
@@ -25,9 +25,9 @@ const noteSlugs = readdirSync("../docs/guide")
 
 export default defineConfig({
   site: "https://monty-lang.org",
-  vite: { plugins: [tailwindcss()] },
+  vite: { plugins: [tailwindcss()], worker: { format: "es" } },
   markdown: {
-    rehypePlugins: [[rehypeSourceRefs, { repo: REPO, commit, noteSlugs, types, builtins }], rehypeLabelledBlocks],
+    rehypePlugins: [[rehypeSourceRefs, { repo: REPO, commit, noteSlugs, typeHint, builtins }], rehypeLabelledBlocks],
     shikiConfig: {
       langs: [
         { ...montyGrammar, name: "monty" },

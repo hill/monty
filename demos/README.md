@@ -39,6 +39,7 @@ The reads and the genome are synthetic, and live in `examples/data/bio`.
 | [trial](science/trial.mt) | Survival in a leukaemia trial, with Kaplan-Meier, log-rank and Cox |
 | [ab_test](science/ab_test.mt) | Asks how likely a new page is to be better before it says to ship |
 | [epidemic](science/epidemic.mt) | Fits a made-up outbreak of flu in a boarding school |
+| [keeling](science/keeling.mt) | Asks 44 years of real carbon dioxide readings how fast the air is changing, and how far to trust the answer |
 | [village](science/village.mt) | Simulates an outbreak one event at a time, where chance can end it early |
 | [magnet](science/magnet.mt) | Samples the Ising model and checks it against the exact answer |
 | [boiling_point](science/boiling_point.mt) | A regression whose residuals find one bad reading |

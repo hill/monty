@@ -1,8 +1,8 @@
 {
   "name": "math",
-  "path": "math",
+  "path": "crates/monty-std/packages/math.mt",
   "summary": "The arithmetic the operators do not cover: powers, roots, logs and trigonometry. Angles are in radians, as everywhere else.",
-  "description": "The native half is only what bottoms out in the C library: pow, sqrt, exp, log and the circular functions. Everything else is written from those.",
+  "description": "A parameter bounded `numeric` takes a number, a column of them or a distribution, and the answer is the same kind of thing. `math.log(t.mass)` is a column, and `math.log(20 to 40)` is a distribution.",
   "example": "use \"math\"\nmath.pow(2, 10)\nmath.sqrt(2)",
   "files": [
     "math.mt"
@@ -11,7 +11,7 @@
     {
       "name": "pow",
       "kind": "native fn",
-      "signature": "fn pow(x: num, y: num) -> num",
+      "signature": "fn pow[X: numeric](x: X, y: X) -> X",
       "doc": "x raised to the power y. A negative x with a fractional y has no real\nanswer and stops the program.",
       "doctests": [],
       "file": "math.mt",
@@ -20,7 +20,7 @@
     {
       "name": "sqrt",
       "kind": "native fn",
-      "signature": "fn sqrt(x: num) -> num",
+      "signature": "fn sqrt[X: numeric](x: X) -> X",
       "doc": "The square root. A negative x stops the program.",
       "doctests": [],
       "file": "math.mt",
@@ -29,7 +29,7 @@
     {
       "name": "exp",
       "kind": "native fn",
-      "signature": "fn exp(x: num) -> num",
+      "signature": "fn exp[X: numeric](x: X) -> X",
       "doc": "e raised to x.",
       "doctests": [],
       "file": "math.mt",
@@ -38,65 +38,164 @@
     {
       "name": "log",
       "kind": "native fn",
-      "signature": "fn log(x: num) -> num",
+      "signature": "fn log[X: numeric](x: X) -> X",
       "doc": "The natural logarithm. Zero and below stop the program.",
       "doctests": [],
       "file": "math.mt",
       "line": 23
     },
     {
+      "name": "log1p",
+      "kind": "native fn",
+      "signature": "fn log1p[X: numeric](x: X) -> X",
+      "doc": "The natural logarithm of 1 + x, accurate for an x too small to survive the\naddition.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 27
+    },
+    {
+      "name": "expm1",
+      "kind": "native fn",
+      "signature": "fn expm1[X: numeric](x: X) -> X",
+      "doc": "e raised to x, less 1, accurate for a small x.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 30
+    },
+    {
       "name": "sin",
       "kind": "native fn",
-      "signature": "fn sin(x: num) -> num",
+      "signature": "fn sin[X: numeric](x: X) -> X",
       "doc": "The sine of an angle in radians.",
       "doctests": [],
       "file": "math.mt",
-      "line": 26
+      "line": 33
     },
     {
       "name": "cos",
       "kind": "native fn",
-      "signature": "fn cos(x: num) -> num",
+      "signature": "fn cos[X: numeric](x: X) -> X",
       "doc": "The cosine of an angle in radians.",
       "doctests": [],
       "file": "math.mt",
-      "line": 29
+      "line": 36
     },
     {
       "name": "asin",
       "kind": "native fn",
-      "signature": "fn asin(x: num) -> num",
+      "signature": "fn asin[X: numeric](x: X) -> X",
       "doc": "The angle whose sine is x, from -pi/2 to pi/2.",
       "doctests": [],
       "file": "math.mt",
-      "line": 32
+      "line": 39
     },
     {
       "name": "acos",
       "kind": "native fn",
-      "signature": "fn acos(x: num) -> num",
+      "signature": "fn acos[X: numeric](x: X) -> X",
       "doc": "The angle whose cosine is x, from 0 to pi.",
       "doctests": [],
       "file": "math.mt",
-      "line": 35
+      "line": 42
     },
     {
       "name": "atan",
       "kind": "native fn",
-      "signature": "fn atan(x: num) -> num",
+      "signature": "fn atan[X: numeric](x: X) -> X",
       "doc": "The angle whose tangent is x, from -pi/2 to pi/2.",
       "doctests": [],
       "file": "math.mt",
-      "line": 38
+      "line": 45
     },
     {
       "name": "atan2",
       "kind": "native fn",
-      "signature": "fn atan2(y: num, x: num) -> num",
+      "signature": "fn atan2[X: numeric](y: X, x: X) -> X",
       "doc": "The angle of the point (x, y) from the positive x axis, from -pi to pi.\nTwo arguments rather than a ratio, so the quadrant is known.",
       "doctests": [],
       "file": "math.mt",
-      "line": 42
+      "line": 49
+    },
+    {
+      "name": "gamma",
+      "kind": "native fn",
+      "signature": "fn gamma[X: numeric](x: X) -> X",
+      "doc": "The gamma function, which is `factorial(x - 1)` at a whole x. Zero and the\nnegative whole numbers stop the program.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 53
+    },
+    {
+      "name": "lgamma",
+      "kind": "native fn",
+      "signature": "fn lgamma[X: numeric](x: X) -> X",
+      "doc": "The natural logarithm of the absolute value of [gamma], for an x whose\ngamma is too large for a number.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 57
+    },
+    {
+      "name": "digamma",
+      "kind": "native fn",
+      "signature": "fn digamma[X: numeric](x: X) -> X",
+      "doc": "The slope of [lgamma] at an x above 0.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 60
+    },
+    {
+      "name": "beta",
+      "kind": "native fn",
+      "signature": "fn beta[X: numeric](a: X, b: X) -> X",
+      "doc": "The beta function of two values above 0.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 63
+    },
+    {
+      "name": "erf",
+      "kind": "native fn",
+      "signature": "fn erf[X: numeric](x: X) -> X",
+      "doc": "The error function.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 66
+    },
+    {
+      "name": "erfc",
+      "kind": "native fn",
+      "signature": "fn erfc[X: numeric](x: X) -> X",
+      "doc": "1 less [erf], accurate where erf is close to 1.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 69
+    },
+    {
+      "name": "erfinv",
+      "kind": "native fn",
+      "signature": "fn erfinv[X: numeric](x: X) -> X",
+      "doc": "The x whose [erf] is this, for a value between -1 and 1.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 72
+    },
+    {
+      "name": "comb",
+      "kind": "native fn",
+      "signature": "fn comb(n: num, k: num) -> num",
+      "doc": "How many ways to choose k things from n, ignoring order. Exact up to 2^53.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 75
+    },
+    {
+      "name": "factorial",
+      "kind": "native fn",
+      "signature": "fn factorial(n: num) -> num",
+      "doc": "The product of the whole numbers from 1 to n. Above 170 the answer is too\nlarge for a number, and [lgamma] holds its logarithm.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 79
     },
     {
       "name": "pi",
@@ -105,7 +204,7 @@
       "doc": "The ratio of a circle's circumference to its diameter.",
       "doctests": [],
       "file": "math.mt",
-      "line": 45
+      "line": 82
     },
     {
       "name": "tau",
@@ -114,7 +213,7 @@
       "doc": "A full turn in radians, which is 2 * pi.",
       "doctests": [],
       "file": "math.mt",
-      "line": 48
+      "line": 85
     },
     {
       "name": "e",
@@ -123,79 +222,79 @@
       "doc": "The base of the natural logarithm.",
       "doctests": [],
       "file": "math.mt",
-      "line": 51
-    },
-    {
-      "name": "cbrt",
-      "kind": "fn",
-      "signature": "fn cbrt(x: num) -> num",
-      "doc": "The cube root, defined for a negative x as well, since a real cube has\na real root.",
-      "doctests": [],
-      "file": "math.mt",
-      "line": 55
-    },
-    {
-      "name": "log2",
-      "kind": "fn",
-      "signature": "fn log2(x: num) -> num",
-      "doc": "The base 2 logarithm.",
-      "doctests": [],
-      "file": "math.mt",
-      "line": 63
-    },
-    {
-      "name": "log10",
-      "kind": "fn",
-      "signature": "fn log10(x: num) -> num",
-      "doc": "The base 10 logarithm.",
-      "doctests": [],
-      "file": "math.mt",
-      "line": 68
-    },
-    {
-      "name": "tan",
-      "kind": "fn",
-      "signature": "fn tan(x: num) -> num",
-      "doc": "The tangent of an angle in radians.",
-      "doctests": [],
-      "file": "math.mt",
-      "line": 73
-    },
-    {
-      "name": "hypot",
-      "kind": "fn",
-      "signature": "fn hypot(x: num, y: num) -> num",
-      "doc": "The distance from the origin to (x, y).",
-      "doctests": [],
-      "file": "math.mt",
-      "line": 78
-    },
-    {
-      "name": "radians",
-      "kind": "fn",
-      "signature": "fn radians(degrees: num) -> num",
-      "doc": "Radians from degrees.",
-      "doctests": [],
-      "file": "math.mt",
-      "line": 83
-    },
-    {
-      "name": "degrees",
-      "kind": "fn",
-      "signature": "fn degrees(radians: num) -> num",
-      "doc": "Degrees from radians.",
-      "doctests": [],
-      "file": "math.mt",
       "line": 88
     },
     {
+      "name": "cbrt",
+      "kind": "native fn",
+      "signature": "fn cbrt[X: numeric](x: X) -> X",
+      "doc": "The cube root, defined for a negative x as well, since a real cube has\na real root.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 92
+    },
+    {
+      "name": "log2",
+      "kind": "native fn",
+      "signature": "fn log2[X: numeric](x: X) -> X",
+      "doc": "The base 2 logarithm.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 95
+    },
+    {
+      "name": "log10",
+      "kind": "native fn",
+      "signature": "fn log10[X: numeric](x: X) -> X",
+      "doc": "The base 10 logarithm.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 98
+    },
+    {
+      "name": "tan",
+      "kind": "native fn",
+      "signature": "fn tan[X: numeric](x: X) -> X",
+      "doc": "The tangent of an angle in radians.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 101
+    },
+    {
+      "name": "hypot",
+      "kind": "native fn",
+      "signature": "fn hypot[X: numeric](x: X, y: X) -> X",
+      "doc": "The distance from the origin to (x, y).",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 104
+    },
+    {
+      "name": "radians",
+      "kind": "native fn",
+      "signature": "fn radians[X: numeric](degrees: X) -> X",
+      "doc": "Radians from degrees.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 107
+    },
+    {
+      "name": "degrees",
+      "kind": "native fn",
+      "signature": "fn degrees[X: numeric](radians: X) -> X",
+      "doc": "Degrees from radians.",
+      "doctests": [],
+      "file": "math.mt",
+      "line": 110
+    },
+    {
       "name": "ceil",
-      "kind": "fn",
-      "signature": "fn ceil(x: num) -> num",
+      "kind": "native fn",
+      "signature": "fn ceil[X: numeric](x: X) -> X",
       "doc": "The smallest whole number that is not below x.",
       "doctests": [],
       "file": "math.mt",
-      "line": 93
+      "line": 113
     }
   ],
   "uses": [],

@@ -292,6 +292,9 @@ impl<T> Default for Room<T> {
     }
 }
 
+/// Which path it was, its answers, and room for what one more of each adds.
+pub type Worth<'a> = dyn FnMut(usize, &[f64], &mut [f64]) -> f64 + 'a;
+
 impl Paths {
     pub fn empty(given: usize) -> Paths {
         Paths { given, tapes: Vec::new() }
@@ -339,7 +342,7 @@ impl Paths {
         given: &[f64],
         room: &mut Room<f64>,
         grad: &mut [f64],
-        worth: &mut dyn FnMut(usize, &[f64], &mut [f64]) -> f64,
+        worth: &mut Worth,
     ) -> std::result::Result<f64, Miss> {
         let mut slopes = Vec::new();
         let tape = self.follow(given, &[], room, Some(&mut slopes))?;
@@ -422,7 +425,7 @@ impl Fault {
 
 type Make = Box<dyn Fn(&[Value]) -> Vec<Value>>;
 /// Takes an answer apart into its numbers.
-type Read = Box<dyn Fn(&Value) -> Result<Vec<Value>>>;
+pub type Read = Box<dyn Fn(&Value) -> Result<Vec<Value>>>;
 
 /// More ways through than this and a tape is not worth looking for.
 const MOST_PATHS: usize = 200;

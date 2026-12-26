@@ -293,7 +293,9 @@ fn run(
         let u: Vec<f64> = (0..n).map(|_| 2.0 * look.uniform() - 1.0).collect();
         model.learn(host, &place(priors, &u)).unwrap_or(false)
     });
-    if start {
+    // A browser has no threads. The chains then take turns, each with the
+    // same draws that it would have made on one.
+    if start && cfg!(feature = "native") {
         done = away(host, priors, model, o, &seeds, errors)?;
     }
     if done.is_empty() || done.iter().any(|d| matches!(d, Err(Halt::Plain))) {
@@ -454,7 +456,7 @@ impl Object for Made {
     }
 }
 
-fn samples(all: Vec<Value>, label: &str) -> Value {
+fn samples(all: Vec<Value>) -> Value {
     let all = Rc::new(all);
     Value::Dist(Rc::new(Dist {
         // The buffer lives as long as the distribution, so its address is an
@@ -462,7 +464,7 @@ fn samples(all: Vec<Value>, label: &str) -> Value {
         id: Rc::as_ptr(&all) as usize,
         samples: DistSamples::Any(all),
         factors: Vec::new(),
-        label: Some(Rc::from(label)),
+        label: None,
         via: None,
     }))
 }
@@ -603,7 +605,7 @@ fn learn(host: &mut dyn Host, priors: Priors, model: Model, mut ask: Asking) -> 
     }
     let m = ask.options.draws;
     let picked = order[..want].iter().map(|i| priors.layout.build_nums(&draws[i / m][i % m])).collect();
-    let joint = samples(picked, "posterior");
+    let joint = samples(picked);
     let made = Made { model, layout: priors.layout, draws };
     Ok(record(
         &["params", "mixed", "trouble", "summary", "divergences", "draws", "unchecked", "_made"],
@@ -649,7 +651,7 @@ fn predictive(host: &mut dyn Host, a: &[Value]) -> Result<Value> {
         }
         out.push(Value::list(row));
     }
-    Ok(samples(out, "predictive"))
+    Ok(samples(out))
 }
 
 fn loo(host: &mut dyn Host, a: &[Value]) -> Result<Value> {

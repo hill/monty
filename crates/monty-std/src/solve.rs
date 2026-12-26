@@ -96,7 +96,7 @@ fn field(v: &Value, name: &str) -> Result<Value> {
     }
 }
 
-fn single() -> Box<dyn Fn(&Value) -> Result<Vec<Value>>> {
+fn single() -> crate::kernel::Read {
     Box::new(|v| Ok(vec![v.clone()]))
 }
 

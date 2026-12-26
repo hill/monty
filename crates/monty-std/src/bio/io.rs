@@ -2,9 +2,9 @@
 //! mistake in a file names the file and the line it is on.
 
 use flate2::{Compress, Compression, Crc, Decompress, FlushCompress, FlushDecompress, Status};
+use monty_vm::disk::File;
 use monty_vm::{Error, Result};
 use rayon::prelude::*;
-use std::fs::File;
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Write};
 
 pub fn cannot(verb: &str, path: &str, e: &io::Error) -> Error {

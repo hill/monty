@@ -315,7 +315,13 @@ impl Package {
                 }
                 ("http", "el", "attributes") => d.of(&["{}", "{class: \"a\"}", "{href: \"javascript:1\", hidden: true}", "{n: 1}"]).into(),
                 ("http", "el", "children") => d.of(&["\"x<\"", "[]", "[\"a\", \"b\"]", "http.escape(\"<\")", "3"]).into(),
-                _ => self.value(d, p.ty.as_ref().unwrap(), &mut vars, depth),
+                _ => match p.ty.as_ref().unwrap() {
+                    TypeExpr::Named(v, _) if f.tyvars.bounds.iter().any(|(n, bound)| n == v && bound == "nums") => {
+                        let list = self.value(d, &TypeExpr::List(Box::new(TypeExpr::Named("num".into(), p.pos))), &mut vars, depth);
+                        if d.roll(2) == 0 { format!("Column({list})") } else { list }
+                    }
+                    t => self.value(d, t, &mut vars, depth),
+                },
             };
             args.push(format!("{}: {value}", p.name));
         }

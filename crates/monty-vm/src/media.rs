@@ -10,6 +10,7 @@ mod server;
 mod show;
 mod temp;
 mod timed;
+#[cfg_attr(not(feature = "native"), path = "media/worker_absent.rs")]
 mod worker;
 
 pub use models::{Event, Status};
@@ -332,6 +333,9 @@ impl Image {
     fn save(&self, host: &dyn Host, path: &str) -> Result<Value> {
         if !path.to_lowercase().ends_with(".png") {
             return Err(Error::new(format!("an image saves as PNG, and '{path}' does not end in .png"), 0));
+        }
+        if cfg!(not(feature = "native")) {
+            return err(format!("could not write {path}: a browser has no disk to save an image on"));
         }
         if host.provided("Fs") {
             return err("save writes to the real disk, and a layer answers Fs here");

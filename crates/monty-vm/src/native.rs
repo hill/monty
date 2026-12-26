@@ -58,7 +58,7 @@ pub trait Host {
         _rule: Option<Rule>,
         f: &mut dyn FnMut(f64, f64) -> Result<f64>,
     ) -> Result<Value> {
-        columns_or_numbers(args, &mut |x, y| f(x.as_num()?, y.as_num()?).map(Value::Num))
+        columns_or_numbers(args, f)
     }
     /// Runs a function once and writes down what it did to its numbers, with
     /// `at` for their values. `args` makes the function's arguments out of the
@@ -97,7 +97,21 @@ pub trait Host {
 }
 
 /// [`Host::each`] where nothing is a distribution.
-pub fn columns_or_numbers(args: &[Value], f: &mut dyn FnMut(&Value, &Value) -> Result<Value>) -> Result<Value> {
+pub fn columns_or_numbers(args: &[Value], f: &mut dyn FnMut(f64, f64) -> Result<f64>) -> Result<Value> {
+    let lengths: Vec<usize> = args.iter().filter_map(|a| if let Value::Col(c) = a { Some(c.len()) } else { None }).collect();
+    let second = args.get(1).unwrap_or(&Value::Num(0.0));
+    let Some(n) = lengths.first() else { return f(args[0].as_num()?, second.as_num()?).map(Value::Num) };
+    if let Some(m) = lengths.iter().find(|m| *m != n) {
+        return Err(Error::new(format!("the columns differ in length, {n} and {m}"), 0));
+    }
+    let side = |v: &Value| if let Value::Col(_) = v { v.to_nums() } else { Ok(vec![v.as_num()?; *n]) };
+    let (xs, ys) = (side(&args[0])?, side(second)?);
+    let out = xs.iter().zip(&ys).map(|(x, y)| f(*x, *y)).collect::<Result<Vec<_>>>()?;
+    Ok(Value::Col(Rc::new(Col::Num(Rc::new(out)))))
+}
+
+/// The same over values that need not be plain numbers, as in a recording.
+pub(crate) fn over_columns(args: &[Value], f: &mut dyn FnMut(&Value, &Value) -> Result<Value>) -> Result<Value> {
     let zero = Value::Num(0.0);
     let second = args.get(1).unwrap_or(&zero);
     let length = |v: &Value| if let Value::Col(c) = v { Some(c.len()) } else { None };

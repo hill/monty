@@ -201,3 +201,12 @@ test "json arrives as rows or as columns" {
   assert bad[0].path == "[1].x"
   assert json_of(rows).text() == "[{\"x\": 1, \"y\": 2}, {\"x\": 3, \"y\": 4}]"
 }
+
+test "a column packs again once its gaps are gone" {
+  let c = Column([1, missing, 3])
+  let seen = c[c != missing]
+  assert seen.mean() == 2
+  assert (seen * 2).list() == [2, 6]
+  assert (seen == Column([1, 3])).all()
+  assert c[2:].list() == [3]
+}

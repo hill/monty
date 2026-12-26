@@ -102,9 +102,12 @@ impl Linker for Machine {
         let package = module.strip_prefix("std:")?;
         let (natives, through) = match self.packages.iter().find(|p| p.name == package) {
             Some(p) => (p.natives, p.through.contains(&name)),
-            None if package == "host" => (crate::host::NATIVES, true),
+            None if package == "host" => (crate::memfs::NATIVES, true),
             None => return None,
         };
-        natives.iter().find(|(n, _)| *n == name).map(|(_, f)| (*f, through))
+        let found = natives.iter().find(|(n, _)| *n == name).map(|(_, f)| (*f, through));
+        #[cfg(not(feature = "native"))]
+        let found = found.or(Some((crate::host::absent, false)));
+        found
     }
 }

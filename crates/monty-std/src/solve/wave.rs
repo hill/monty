@@ -8,7 +8,7 @@ fn turn(angle: f64) -> Complex {
 }
 
 /// The transform, or its inverse without the division by the length.
-pub fn fft(x: &mut Vec<Complex>, back: bool) {
+pub fn fft(x: &mut [Complex], back: bool) {
     let n = x.len();
     if n < 2 {
         return;
@@ -83,7 +83,7 @@ pub fn power(x: &[f64], rate: f64, window: usize) -> (Vec<f64>, Vec<f64>) {
         fft(&mut z, false);
         for (k, t) in total.iter_mut().enumerate() {
             // A frequency below zero mirrors each one between the ends.
-            let twice = if k == 0 || (w % 2 == 0 && k == w / 2) { 1.0 } else { 2.0 };
+            let twice = if k == 0 || (w.is_multiple_of(2) && k == w / 2) { 1.0 } else { 2.0 };
             *t += twice * (z[k].0.powi(2) + z[k].1.powi(2)) / (rate * weight);
         }
         count += 1.0;

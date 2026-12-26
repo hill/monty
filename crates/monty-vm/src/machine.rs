@@ -5,7 +5,7 @@ use crate::code::*;
 use crate::convert::Predicates;
 use crate::foreign::Function;
 use crate::module::{Module, Namespace};
-use crate::native::{columns_or_numbers, Host, Package};
+use crate::native::{columns_or_numbers, over_columns, Host, Package};
 use crate::ops::{eq, rem};
 use crate::rng::Rng;
 use crate::service::{join, Context, Layer, Operation, Service};
@@ -29,10 +29,10 @@ use std::time::Duration;
 
 /// Values the stack has room for. The pages behind it are not touched until
 /// a program nests deeply enough to need them.
-const CAPACITY: usize = 1 << 22;
+const CAPACITY: usize = if cfg!(target_arch = "wasm32") { 1 << 18 } else { 1 << 22 };
 /// How many times a function written in Rust may call back into monty and
 /// be called again from there.
-const NESTED: usize = 20_000;
+const NESTED: usize = if cfg!(target_arch = "wasm32") { 200 } else { 20_000 };
 /// Marks an error that stays without a line, because its author wrote the
 /// whole message.
 pub(crate) const LINELESS: u32 = u32::MAX;
@@ -477,7 +477,10 @@ impl Machine {
         let context = self.context.clone();
         self.nested += 1;
         let result = loop {
+            #[cfg(feature = "native")]
             let ran = stacker::maybe_grow(96 * 1024, 4 * 1024 * 1024, || self.exec(floor));
+            #[cfg(not(feature = "native"))]
+            let ran = self.exec(floor);
             let e = match ran {
                 Ok(flow) => break Ok(flow),
                 Err(e) => e,
@@ -1062,7 +1065,7 @@ impl Machine {
                     if self.tracing.is_some() {
                         ok!(untraceable())
                     }
-                    if self.context.is_some() {
+                    if self.context.is_some() || cfg!(not(feature = "native")) {
                         let (native, needs) = &p!().guards[0];
                         ok!(self.guard(native, needs))
                     }
@@ -1664,6 +1667,9 @@ impl Machine {
         }
         match self.captured.last_mut() {
             Some(out) => out.push_str(text),
+            #[cfg(not(feature = "native"))]
+            None => crate::host::print(text),
+            #[cfg(feature = "native")]
             None => {
                 use std::io::Write;
                 // A reader that has gone away wants no more, and a program
@@ -1871,6 +1877,9 @@ impl Host for Machine {
         rule: Option<Rule>,
         f: &mut dyn FnMut(f64, f64) -> Result<f64>,
     ) -> Result<Value> {
+        if self.tracing.is_none() && !args.iter().any(|a| matches!(a, Value::Dist(_))) {
+            return columns_or_numbers(args, f);
+        }
         let mut one = |m: &mut Machine, x: &Value, y: &Value| {
             if !matches!((x, y), (Value::Num(_), Value::Num(_))) && m.tracing.is_some() {
                 return match rule {
@@ -1887,7 +1896,7 @@ impl Host for Machine {
                 if two { one(m, x, y) } else { one(m, x, &Value::Num(0.0)) }
             });
         }
-        columns_or_numbers(args, &mut |x, y| one(self, x, y))
+        over_columns(args, &mut |x, y| one(self, x, y))
     }
 
     fn trace(&mut self, f: &Value, at: &[f64], args: &mut dyn FnMut(&[Value]) -> Vec<Value>) -> Option<Traced> {

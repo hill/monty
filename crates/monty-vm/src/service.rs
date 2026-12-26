@@ -298,6 +298,8 @@ impl Machine {
         }
         if s.host {
             let Some(b) = host::op(&s.name, op) else { return s.lacks(op) };
+            #[cfg(not(feature = "native"))]
+            host::answers(&s.name)?;
             let args = b.bind(args, site)?;
             return (b.call)(self, &args);
         }
@@ -335,6 +337,12 @@ impl Machine {
 
     /// Stops a native that would go around a provider.
     pub(crate) fn guard(&self, native: &str, needs: &[Rc<str>]) -> Result<()> {
+        #[cfg(not(feature = "native"))]
+        {
+            let part = native.split_once('.').and_then(|(p, n)| Some((self.packages.iter().find(|k| k.name == p)?, n)));
+            let built = part.is_none_or(|(p, n)| p.natives.iter().any(|(name, _)| *name == n));
+            host::guard(native, needs, built)?;
+        }
         let Some(p) = each(&self.context).find(|p| needs.contains(&p.given.service)) else { return Ok(()) };
         let (service, layer) = (&p.given.service, &p.given.layer);
         let real = match &**service {

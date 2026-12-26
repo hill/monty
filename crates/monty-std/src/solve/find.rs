@@ -136,10 +136,12 @@ pub fn lowest(f: Cost, low: f64, high: f64) -> Result<(f64, f64), Fault> {
     Ok((x, fx))
 }
 
+type Equations<'a> = dyn FnMut(&[f64], &mut [f64], &mut [f64]) -> Result<(), Fault> + 'a;
+
 /// Newton's method for as many equations as there are unknowns. `f` gives
 /// the values and their Jacobian.
 pub fn roots(
-    f: &mut dyn FnMut(&[f64], &mut [f64], &mut [f64]) -> Result<(), Fault>,
+    f: &mut Equations,
     start: &[f64],
 ) -> Result<Vec<f64>, Fault> {
     let n = start.len();

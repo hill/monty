@@ -1,0 +1,1598 @@
+{
+  "name": "bio",
+  "path": "crates/monty-std/packages/bio.mt",
+  "summary": "Genomes: sequences, the files that hold them, alignment, intervals, variants and expression.",
+  "description": "Every position counts from 0 and every range stops before its end, whatever the file it came from does. The readers and writers convert. Files may be plain, gzip or bgzip. A path that ends in .gz, .bgz or .bam is written as bgzip. DNA, RNA and protein are three types, so one cannot stand in for another. A function on RNA or protein starts with rna_ or protein_ where DNA has one of the same name. Called as a method it needs no prefix, so seq.text() works on all three.",
+  "example": "use \"bio\"\nlet gene = bio.dna(\"ATGGCCAAATGGTAA\")\nprint(gene.reverse_complement(), gene.translate())\nfor r in bio.fastq(\"reads.fastq.gz\") {\n  if r.quality.expected_errors() < 1 { print(r.name) }\n}\nfor call in bio.call_variants(\"sample.bam\", \"genome.fa\") {\n  if (call.genotype == \"het\") @ 0.99 { print(call.chrom, call.start) }\n}",
+  "files": [
+    "bio.mt"
+  ],
+  "entries": [
+    {
+      "name": "Dna",
+      "kind": "native type",
+      "signature": "native type Dna",
+      "doc": "DNA, two bases to a byte. The IUPAC ambiguity codes are all allowed, and\na slice shares the bases of what it was cut from.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 30
+    },
+    {
+      "name": "Rna",
+      "kind": "native type",
+      "signature": "native type Rna",
+      "doc": "RNA, held as [Dna] is and written with U.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 33
+    },
+    {
+      "name": "Protein",
+      "kind": "native type",
+      "signature": "native type Protein",
+      "doc": "Amino acids by their one-letter codes, with `*` for a stop.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 36
+    },
+    {
+      "name": "Quality",
+      "kind": "native type",
+      "signature": "native type Quality",
+      "doc": "Phred scores, one for each base of a read. A score of 30 says the base is\nwrong one time in a thousand.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 40
+    },
+    {
+      "name": "Hit",
+      "kind": "type",
+      "signature": "type Hit = {start: num, mismatches: num}",
+      "doc": "Where a pattern was found, and how many bases differ there.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 43
+    },
+    {
+      "name": "Orf",
+      "kind": "type",
+      "signature": "type Orf = {start: num, end: num, strand: str, frame: num, protein: Protein}",
+      "doc": "An open reading frame, from its start codon through its stop. The range is\non the forward strand whichever strand is read. [frame] is 0, 1 or 2 from\nthe start of the strand that is read.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 51
+    },
+    {
+      "name": "dna",
+      "kind": "native fn",
+      "signature": "fn dna(letters: str) -> Dna",
+      "doc": "DNA from its letters, in either case.\n\n    bio.dna(\"ATGC\").reverse_complement()  # GCAT",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 62
+    },
+    {
+      "name": "rna",
+      "kind": "native fn",
+      "signature": "fn rna(letters: str) -> Rna",
+      "doc": "RNA from its letters. T is refused.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 65
+    },
+    {
+      "name": "protein",
+      "kind": "native fn",
+      "signature": "fn protein(letters: str) -> Protein",
+      "doc": "A protein from its one-letter codes.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 68
+    },
+    {
+      "name": "text",
+      "kind": "native fn",
+      "signature": "fn text(seq: Dna) -> str",
+      "doc": "The letters, in upper case.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 71
+    },
+    {
+      "name": "size",
+      "kind": "native fn",
+      "signature": "fn size(seq: Dna) -> num",
+      "doc": "How many bases there are.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 74
+    },
+    {
+      "name": "slice",
+      "kind": "native fn",
+      "signature": "fn slice(seq: Dna, start: num, end: num) -> Dna",
+      "doc": "The bases from [start] up to [end]. Nothing is copied.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 77
+    },
+    {
+      "name": "joined",
+      "kind": "native fn",
+      "signature": "fn joined(parts: Dna[]) -> Dna",
+      "doc": "Several sequences end to end.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 80
+    },
+    {
+      "name": "gc",
+      "kind": "native fn",
+      "signature": "fn gc(seq: Dna) -> num",
+      "doc": "The share of G and C among the bases that are certain, from 0 to 1.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 83
+    },
+    {
+      "name": "composition",
+      "kind": "native fn",
+      "signature": "fn composition(seq: Dna) -> {a: num, c: num, g: num, t: num, other: num}",
+      "doc": "How many of each base. `other` counts the ambiguity codes.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 86
+    },
+    {
+      "name": "reverse_complement",
+      "kind": "native fn",
+      "signature": "fn reverse_complement(seq: Dna) -> Dna",
+      "doc": "The opposite strand, read in its own direction.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 89
+    },
+    {
+      "name": "complement",
+      "kind": "native fn",
+      "signature": "fn complement(seq: Dna) -> Dna",
+      "doc": "Each base's partner, in the same order.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 92
+    },
+    {
+      "name": "transcribe",
+      "kind": "native fn",
+      "signature": "fn transcribe(seq: Dna) -> Rna",
+      "doc": "The RNA with the same bases as this strand.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 95
+    },
+    {
+      "name": "translate",
+      "kind": "native fn",
+      "signature": "fn translate(seq: Dna, code: num = 1, to_stop: bool = false) -> Protein",
+      "doc": "The protein that the codons from the first base spell. [code] is NCBI's\nnumber for a genetic code, 1 for the standard one, 2 for vertebrate\nmitochondria and 11 for bacteria. An ambiguous codon still names its amino\nacid when every reading of it agrees. Left over bases are dropped.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 101
+    },
+    {
+      "name": "find",
+      "kind": "native fn",
+      "signature": "fn find(seq: Dna, pattern: Dna, mismatches: num = 0) -> Hit[]",
+      "doc": "Every place a pattern occurs with no more than [mismatches] differences.\nAn ambiguity code in the pattern accepts any base it stands for.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 105
+    },
+    {
+      "name": "hamming",
+      "kind": "native fn",
+      "signature": "fn hamming(a: Dna, b: Dna) -> num",
+      "doc": "How many positions differ between two sequences of one length.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 108
+    },
+    {
+      "name": "edit_distance",
+      "kind": "native fn",
+      "signature": "fn edit_distance(a: Dna, b: Dna) -> num",
+      "doc": "The fewest substitutions, insertions and deletions between two sequences.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 111
+    },
+    {
+      "name": "orfs",
+      "kind": "native fn",
+      "signature": "fn orfs(seq: Dna, min: num = 30, code: num = 1, any_start: bool = false) -> Orf[]",
+      "doc": "The open reading frames of both strands, longest first. [min] is in amino\nacids. [any_start] also accepts the other start codons of the genetic code.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 115
+    },
+    {
+      "name": "genetic_codes",
+      "kind": "native fn",
+      "signature": "fn genetic_codes() -> {code: num, name: str}[]",
+      "doc": "The genetic codes NCBI numbers, for the functions that take a code.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 118
+    },
+    {
+      "name": "codon_usage",
+      "kind": "native fn",
+      "signature": "fn codon_usage(seq: Dna, code: num = 1) -> {codon: str, amino: str, count: num}[]",
+      "doc": "How often each codon occurs, reading from the first base.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 121
+    },
+    {
+      "name": "melting_temperature",
+      "kind": "native fn",
+      "signature": "fn melting_temperature(seq: Dna, sodium: num = 50, magnesium: num = 0, dntp: num = 0, primer: num = 25, template: num = 25) -> num",
+      "doc": "The melting temperature in Celsius by nearest neighbours, SantaLucia 1998.\nSalts are millimolar and strands nanomolar.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 125
+    },
+    {
+      "name": "melting_wallace",
+      "kind": "native fn",
+      "signature": "fn melting_wallace(seq: Dna) -> num",
+      "doc": "Two degrees for each A or T and four for each G or C, which suits primers\nunder 14 bases.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 129
+    },
+    {
+      "name": "melting_gc",
+      "kind": "native fn",
+      "signature": "fn melting_gc(seq: Dna, sodium: num = 50, magnesium: num = 0, dntp: num = 0) -> num",
+      "doc": "The melting temperature from GC content and length, for sequences too long\nfor nearest neighbours.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 133
+    },
+    {
+      "name": "mass",
+      "kind": "native fn",
+      "signature": "fn mass(seq: Dna) -> num",
+      "doc": "The mass of a single strand in daltons, with a 5' phosphate.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 136
+    },
+    {
+      "name": "rna_text",
+      "kind": "native fn",
+      "signature": "fn rna_text(seq: Rna) -> str",
+      "doc": "The letters, written with U.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 139
+    },
+    {
+      "name": "rna_size",
+      "kind": "native fn",
+      "signature": "fn rna_size(seq: Rna) -> num",
+      "doc": "How many bases there are.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 142
+    },
+    {
+      "name": "rna_slice",
+      "kind": "native fn",
+      "signature": "fn rna_slice(seq: Rna, start: num, end: num) -> Rna",
+      "doc": "The bases from [start] up to [end].",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 145
+    },
+    {
+      "name": "rna_reverse_complement",
+      "kind": "native fn",
+      "signature": "fn rna_reverse_complement(seq: Rna) -> Rna",
+      "doc": "The opposite strand, read in its own direction.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 148
+    },
+    {
+      "name": "rna_translate",
+      "kind": "native fn",
+      "signature": "fn rna_translate(seq: Rna, code: num = 1, to_stop: bool = false) -> Protein",
+      "doc": "The protein that the codons spell, as [translate] reads them.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 151
+    },
+    {
+      "name": "reverse_transcribe",
+      "kind": "native fn",
+      "signature": "fn reverse_transcribe(seq: Rna) -> Dna",
+      "doc": "The DNA with the same bases.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 154
+    },
+    {
+      "name": "rna_mass",
+      "kind": "native fn",
+      "signature": "fn rna_mass(seq: Rna) -> num",
+      "doc": "The mass of a single strand in daltons, with a 5' phosphate.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 157
+    },
+    {
+      "name": "protein_text",
+      "kind": "native fn",
+      "signature": "fn protein_text(seq: Protein) -> str",
+      "doc": "The one-letter codes.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 160
+    },
+    {
+      "name": "protein_size",
+      "kind": "native fn",
+      "signature": "fn protein_size(seq: Protein) -> num",
+      "doc": "How many amino acids there are, stops included.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 163
+    },
+    {
+      "name": "protein_slice",
+      "kind": "native fn",
+      "signature": "fn protein_slice(seq: Protein, start: num, end: num) -> Protein",
+      "doc": "The amino acids from [start] up to [end].",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 166
+    },
+    {
+      "name": "protein_find",
+      "kind": "native fn",
+      "signature": "fn protein_find(seq: Protein, pattern: Protein, mismatches: num = 0) -> Hit[]",
+      "doc": "Every place a pattern occurs. X in the pattern accepts any amino acid.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 169
+    },
+    {
+      "name": "protein_hamming",
+      "kind": "native fn",
+      "signature": "fn protein_hamming(a: Protein, b: Protein) -> num",
+      "doc": "How many positions differ between two proteins of one length.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 172
+    },
+    {
+      "name": "protein_edit_distance",
+      "kind": "native fn",
+      "signature": "fn protein_edit_distance(a: Protein, b: Protein) -> num",
+      "doc": "The fewest substitutions, insertions and deletions between two proteins.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 175
+    },
+    {
+      "name": "protein_mass",
+      "kind": "native fn",
+      "signature": "fn protein_mass(seq: Protein) -> num",
+      "doc": "The average mass in daltons.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 178
+    },
+    {
+      "name": "hydropathy",
+      "kind": "native fn",
+      "signature": "fn hydropathy(seq: Protein) -> num",
+      "doc": "The mean hydropathy of Kyte and Doolittle. Above 0 is water-averse.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 181
+    },
+    {
+      "name": "charge",
+      "kind": "native fn",
+      "signature": "fn charge(seq: Protein, ph: num = 7) -> num",
+      "doc": "The net charge at a pH.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 184
+    },
+    {
+      "name": "isoelectric_point",
+      "kind": "native fn",
+      "signature": "fn isoelectric_point(seq: Protein) -> num",
+      "doc": "The pH at which the net charge is 0.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 187
+    },
+    {
+      "name": "quality",
+      "kind": "native fn",
+      "signature": "fn quality(letters: str, offset: num = 33) -> Quality",
+      "doc": "Scores from the characters of a FASTQ. Files from before 2011 may want an\n[offset] of 64.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 191
+    },
+    {
+      "name": "quality_text",
+      "kind": "native fn",
+      "signature": "fn quality_text(scores: Quality) -> str",
+      "doc": "The characters a FASTQ would hold.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 194
+    },
+    {
+      "name": "scores",
+      "kind": "native fn",
+      "signature": "fn scores(quality: Quality) -> num[]",
+      "doc": "The scores as numbers.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 197
+    },
+    {
+      "name": "expected_errors",
+      "kind": "native fn",
+      "signature": "fn expected_errors(quality: Quality) -> num",
+      "doc": "How many bases of the read are likely to be wrong, which is the sum of\neach one's chance.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 201
+    },
+    {
+      "name": "trim_point",
+      "kind": "native fn",
+      "signature": "fn trim_point(quality: Quality, cutoff: num = 20) -> num",
+      "doc": "Where to cut a read to drop a poor tail, by the rule `bwa -q` uses.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 204
+    },
+    {
+      "name": "quality_slice",
+      "kind": "native fn",
+      "signature": "fn quality_slice(quality: Quality, start: num, end: num) -> Quality",
+      "doc": "The scores from [start] up to [end].",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 207
+    },
+    {
+      "name": "base_call",
+      "kind": "native fn",
+      "signature": "fn base_call(seq: Dna, quality: Quality, at: num) -> Dist[str]",
+      "doc": "The base at a position with the doubt its score carries.\n\n    (r.seq.base_call(r.quality, 10) == \"A\") @ 0.99",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 212
+    },
+    {
+      "name": "Kmers",
+      "kind": "native type",
+      "signature": "native type Kmers",
+      "doc": "Counts of every k-mer seen.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 217
+    },
+    {
+      "name": "kmers",
+      "kind": "native fn",
+      "signature": "fn kmers(seq: Dna, k: num) -> str[]",
+      "doc": "Every run of [k] bases in order, without those that hold an ambiguity\ncode. [k] is at most 32.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 221
+    },
+    {
+      "name": "count_kmers",
+      "kind": "native fn",
+      "signature": "fn count_kmers(seqs: Dna[], k: num, canonical: bool = true) -> Kmers",
+      "doc": "Counts the k-mers of some sequences. [canonical] counts a k-mer and its\nreverse complement as one, which is right when the strand is unknown.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 225
+    },
+    {
+      "name": "count_file_kmers",
+      "kind": "native fn",
+      "signature": "fn count_file_kmers(path: str, k: num, canonical: bool = true) -> Kmers needs { Fs }",
+      "doc": "Counts the k-mers of a FASTA or FASTQ file across all cores.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 228
+    },
+    {
+      "name": "kmer_count",
+      "kind": "native fn",
+      "signature": "fn kmer_count(counts: Kmers, kmer: Dna) -> num",
+      "doc": "How often one k-mer was seen.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 231
+    },
+    {
+      "name": "distinct",
+      "kind": "native fn",
+      "signature": "fn distinct(counts: Kmers) -> num",
+      "doc": "How many different k-mers were seen.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 234
+    },
+    {
+      "name": "total",
+      "kind": "native fn",
+      "signature": "fn total(counts: Kmers) -> num",
+      "doc": "How many k-mers were seen, repeats included.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 237
+    },
+    {
+      "name": "commonest",
+      "kind": "native fn",
+      "signature": "fn commonest(counts: Kmers, n: num = 10) -> {kmer: str, count: num}[]",
+      "doc": "The most frequent, ties in alphabetical order.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 240
+    },
+    {
+      "name": "spectrum",
+      "kind": "native fn",
+      "signature": "fn spectrum(counts: Kmers, bins: num = 100) -> num[]",
+      "doc": "How many k-mers were seen once, twice and so on. The last of the [bins]\nholds everything more frequent.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 244
+    },
+    {
+      "name": "similarity",
+      "kind": "native fn",
+      "signature": "fn similarity(a: Kmers, b: Kmers) -> num",
+      "doc": "The k-mers two sets share over all that either holds, from 0 to 1.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 247
+    },
+    {
+      "name": "Entry",
+      "kind": "type",
+      "signature": "type Entry = {name: str, description: str, seq: Dna}",
+      "doc": "One sequence of a FASTA file. The name runs to the first space.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 256
+    },
+    {
+      "name": "ProteinEntry",
+      "kind": "type",
+      "signature": "type ProteinEntry = {name: str, description: str, seq: Protein}",
+      "doc": "One protein of a FASTA file.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 263
+    },
+    {
+      "name": "Read",
+      "kind": "type",
+      "signature": "type Read = {name: str, description: str, seq: Dna, quality: Quality}",
+      "doc": "One read of a FASTQ file.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 270
+    },
+    {
+      "name": "trim",
+      "kind": "fn",
+      "signature": "fn trim(read: Read, start: num, end: num) -> Read",
+      "doc": "A read cut to the bases from [start] up to [end], with their scores.\n\n    r.trim(0, r.quality.trim_point())",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 280
+    },
+    {
+      "name": "Place",
+      "kind": "type",
+      "signature": "type Place = {chrom: str, start: num, end: num, strand: str}",
+      "doc": "A range on a strand of a sequence.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 290
+    },
+    {
+      "name": "Aligned",
+      "kind": "type",
+      "signature": "type Aligned = {name: str, flag: num, place: Place?, mapq: num, cigar: str, mate: Place?, insert: num, seq: Dna, quality: Quality, tags: str}",
+      "doc": "One line of a SAM or BAM file. [place] is missing for a read that did not\nalign. A file says where a [mate] starts and not where it ends, so its\nrange is one base. [seq] and [quality] run along the forward strand, and\n[tags] is the text of the optional fields, read with [tag].",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 301
+    },
+    {
+      "name": "Variant",
+      "kind": "type",
+      "signature": "type Variant = {chrom: str, start: num, end: num, id: str?, ref: str, alts: str[], quality: num?, filters: str[], info: Map[str, str], format: str[], calls: str[]}",
+      "doc": "One line of a VCF. [filters] is empty when none were applied and\n`[\"PASS\"]` when all were passed. [calls] has the text of one column per\nsample, whose fields [format] names.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 317
+    },
+    {
+      "name": "Bed",
+      "kind": "type",
+      "signature": "type Bed = {chrom: str, start: num, end: num, name: str?, score: num?, strand: str?, rest: str[]}",
+      "doc": "One line of a BED file. [rest] holds the columns past the sixth.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 332
+    },
+    {
+      "name": "Feature",
+      "kind": "type",
+      "signature": "type Feature = {chrom: str, source: str?, kind: str, start: num, end: num, score: num?, strand: str?, phase: num?, attributes: Map[str, str]}",
+      "doc": "One line of a GFF3 or GTF file. [kind] is the third column, such as gene,\nexon or CDS.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 344
+    },
+    {
+      "name": "fasta",
+      "kind": "fn",
+      "signature": "fn fasta(path: str) -> Stream[Entry]",
+      "doc": "The sequences of a FASTA file, one at a time.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 380
+    },
+    {
+      "name": "protein_fasta",
+      "kind": "fn",
+      "signature": "fn protein_fasta(path: str) -> Stream[ProteinEntry]",
+      "doc": "The sequences of a protein FASTA file, one at a time.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 386
+    },
+    {
+      "name": "fastq",
+      "kind": "fn",
+      "signature": "fn fastq(path: str) -> Stream[Read]",
+      "doc": "The reads of a FASTQ file, one at a time.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 392
+    },
+    {
+      "name": "bam",
+      "kind": "fn",
+      "signature": "fn bam(path: str) -> Stream[Aligned]",
+      "doc": "The lines of a SAM or BAM file, one at a time. The file's content says\nwhich it is.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 399
+    },
+    {
+      "name": "vcf",
+      "kind": "fn",
+      "signature": "fn vcf(path: str) -> Stream[Variant]",
+      "doc": "The variants of a VCF file, one at a time.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 405
+    },
+    {
+      "name": "bed",
+      "kind": "fn",
+      "signature": "fn bed(path: str) -> Stream[Bed]",
+      "doc": "The ranges of a BED file, one at a time.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 411
+    },
+    {
+      "name": "gff",
+      "kind": "fn",
+      "signature": "fn gff(path: str) -> Stream[Feature]",
+      "doc": "The features of a GFF3 or GTF file, one at a time.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 417
+    },
+    {
+      "name": "bam_header",
+      "kind": "native fn",
+      "signature": "fn bam_header(path: str) -> str needs { Fs }",
+      "doc": "The header text of a SAM or BAM file.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 423
+    },
+    {
+      "name": "vcf_header",
+      "kind": "native fn",
+      "signature": "fn vcf_header(path: str) -> str needs { Fs }",
+      "doc": "The header text of a VCF file.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 426
+    },
+    {
+      "name": "vcf_samples",
+      "kind": "native fn",
+      "signature": "fn vcf_samples(path: str) -> str[] needs { Fs }",
+      "doc": "The sample names of a VCF file, in the order of a variant's calls.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 429
+    },
+    {
+      "name": "tag",
+      "kind": "native fn",
+      "signature": "fn tag(read: Aligned, name: str) -> str?",
+      "doc": "One optional field of an alignment, missing when it has none.\n\n    r.tag(\"NM\")  # how many bases differ from the reference",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 434
+    },
+    {
+      "name": "write_fasta",
+      "kind": "fn",
+      "signature": "fn write_fasta(entries: Entry[], path: str, width: num = 60) -> num",
+      "doc": "Write sequences to a FASTA file and return how many there were. Every\nwrite_ function has a save_ partner that takes a stream, so a file larger\nthan memory can pass from one to the other.\n\n    bio.fastq(\"in.fastq.gz\").filter(keep) |> bio.save_fastq(\"out.fastq.gz\")",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 449
+    },
+    {
+      "name": "save_fasta",
+      "kind": "fn",
+      "signature": "fn save_fasta(entries: Stream[Entry], path: str, width: num = 60) -> num",
+      "doc": "Write a stream of sequences to a FASTA file.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 454
+    },
+    {
+      "name": "write_protein_fasta",
+      "kind": "fn",
+      "signature": "fn write_protein_fasta(entries: ProteinEntry[], path: str, width: num = 60) -> num",
+      "doc": "Write proteins to a FASTA file.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 459
+    },
+    {
+      "name": "save_protein_fasta",
+      "kind": "fn",
+      "signature": "fn save_protein_fasta(entries: Stream[ProteinEntry], path: str, width: num = 60) -> num",
+      "doc": "Write a stream of proteins to a FASTA file.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 464
+    },
+    {
+      "name": "write_fastq",
+      "kind": "fn",
+      "signature": "fn write_fastq(reads: Read[], path: str) -> num",
+      "doc": "Write reads to a FASTQ file.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 469
+    },
+    {
+      "name": "save_fastq",
+      "kind": "fn",
+      "signature": "fn save_fastq(reads: Stream[Read], path: str) -> num",
+      "doc": "Write a stream of reads to a FASTQ file.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 474
+    },
+    {
+      "name": "write_bam",
+      "kind": "fn",
+      "signature": "fn write_bam(reads: Aligned[], path: str, header: str) -> num",
+      "doc": "Write alignments, as BAM when the path ends in .bam and SAM otherwise. The\nheader names the sequences they lie on, and comes from [bam_header] or\n[sam_header].",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 481
+    },
+    {
+      "name": "save_bam",
+      "kind": "fn",
+      "signature": "fn save_bam(reads: Stream[Aligned], path: str, header: str) -> num",
+      "doc": "Write a stream of alignments.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 486
+    },
+    {
+      "name": "write_vcf",
+      "kind": "fn",
+      "signature": "fn write_vcf(variants: Variant[], path: str, samples: str[], header: str = \"\") -> num",
+      "doc": "Write variants to a VCF file. [header] is the `##` lines to put first, from\n[vcf_header] or written by hand.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 492
+    },
+    {
+      "name": "save_vcf",
+      "kind": "fn",
+      "signature": "fn save_vcf(variants: Stream[Variant], path: str, samples: str[], header: str = \"\") -> num",
+      "doc": "Write a stream of variants to a VCF file.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 497
+    },
+    {
+      "name": "write_bed",
+      "kind": "fn",
+      "signature": "fn write_bed(ranges: Bed[], path: str) -> num",
+      "doc": "Write ranges to a BED file.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 502
+    },
+    {
+      "name": "save_bed",
+      "kind": "fn",
+      "signature": "fn save_bed(ranges: Stream[Bed], path: str) -> num",
+      "doc": "Write a stream of ranges to a BED file.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 507
+    },
+    {
+      "name": "write_gff",
+      "kind": "fn",
+      "signature": "fn write_gff(features: Feature[], path: str) -> num",
+      "doc": "Write features, as GTF when the path ends in .gtf and GFF3 otherwise.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 512
+    },
+    {
+      "name": "save_gff",
+      "kind": "fn",
+      "signature": "fn save_gff(features: Stream[Feature], path: str) -> num",
+      "doc": "Write a stream of features.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 517
+    },
+    {
+      "name": "Genome",
+      "kind": "native type",
+      "signature": "native type Genome",
+      "doc": "A FASTA file open for reading at any position.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 522
+    },
+    {
+      "name": "Contig",
+      "kind": "type",
+      "signature": "type Contig = {name: str, length: num}",
+      "doc": "A sequence's name and length.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 525
+    },
+    {
+      "name": "genome",
+      "kind": "native fn",
+      "signature": "fn genome(path: str) -> Genome needs { Fs }",
+      "doc": "Open a FASTA file, plain or bgzip. An index beside it is used when it is\nthere and newer than the file. Otherwise the file is read through once.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 532
+    },
+    {
+      "name": "contigs",
+      "kind": "native fn",
+      "signature": "fn contigs(genome: Genome) -> Contig[]",
+      "doc": "The sequences of a genome, in the order of the file.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 535
+    },
+    {
+      "name": "fetch",
+      "kind": "native fn",
+      "signature": "fn fetch(genome: Genome, chrom: str, start: num, end: num) -> Dna",
+      "doc": "The bases of a range, read from disk without the rest of the file.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 538
+    },
+    {
+      "name": "chromosome",
+      "kind": "native fn",
+      "signature": "fn chromosome(genome: Genome, chrom: str) -> Dna",
+      "doc": "A whole sequence.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 541
+    },
+    {
+      "name": "write_index",
+      "kind": "native fn",
+      "signature": "fn write_index(genome: Genome) -> str needs { Fs }",
+      "doc": "Write the index beside the file as samtools faidx does, and return its path.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 544
+    },
+    {
+      "name": "sam_header",
+      "kind": "native fn",
+      "signature": "fn sam_header(genome: Genome) -> str",
+      "doc": "A SAM header that names a genome's sequences, for [write_bam].",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 547
+    },
+    {
+      "name": "AlignMode",
+      "kind": "type",
+      "signature": "type AlignMode = str in [\"global\", \"local\", \"semiglobal\", \"fit\"]",
+      "doc": "What an alignment has to cover. A global one takes both sequences end to\nend. A local one finds the best matching stretch. A semiglobal one leaves\ngaps at either end free, and fit lays all of the first inside the second.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 554
+    },
+    {
+      "name": "ProteinMatrix",
+      "kind": "type",
+      "signature": "type ProteinMatrix = \"blosum62\" or \"pam250\"",
+      "doc": "Substitution scores for proteins.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 557
+    },
+    {
+      "name": "Alignment",
+      "kind": "type",
+      "signature": "type Alignment = {score: num, a_start: num, a_end: num, b_start: num, b_end: num, cigar: str, identity: num, similarity: num, gaps: num, top: str, middle: str, bottom: str}",
+      "doc": "Two sequences aligned. In the CIGAR an I is a base only the first has and\na D one only the second has. [identity] and [similarity] are shares of the\naligned columns.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 562
+    },
+    {
+      "name": "align",
+      "kind": "native fn",
+      "signature": "fn align(a: Dna, b: Dna, mode: AlignMode = \"global\", reward: num = 5, penalty: num = -4, open: num = 10, extend: num = 0.5, band: num = 0) -> Alignment",
+      "doc": "Align two DNA sequences. A gap of n bases costs [open] and then [extend]\nfor each after the first. A [band] above 0 looks only that many diagonals\neither side of the one that joins the corners, which is far faster for long\nsequences that are alike, and can miss a better path outside it. It never\nuses more than 1 GB, which holds two sequences of 300,000 bases. Past 16,000\nit works through the pair twice to save memory.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 583
+    },
+    {
+      "name": "align_proteins",
+      "kind": "native fn",
+      "signature": "fn align_proteins(a: Protein, b: Protein, mode: AlignMode = \"global\", matrix: ProteinMatrix = \"blosum62\", open: num = 10, extend: num = 0.5, band: num = 0) -> Alignment",
+      "doc": "Align two proteins. The defaults are those of EMBOSS needle and water.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 586
+    },
+    {
+      "name": "show",
+      "kind": "fn",
+      "signature": "fn show(alignment: Alignment, width: num = 60) -> str",
+      "doc": "The alignment as text, [width] columns to a block, each row between the\npositions it covers. A bar joins equal letters and a colon similar ones.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 594
+    },
+    {
+      "name": "Msa",
+      "kind": "native type",
+      "signature": "native type Msa",
+      "doc": "Several sequences aligned to each other.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 617
+    },
+    {
+      "name": "Tree",
+      "kind": "native type",
+      "signature": "native type Tree",
+      "doc": "A tree of sequences with branch lengths.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 620
+    },
+    {
+      "name": "DistanceModel",
+      "kind": "type",
+      "signature": "type DistanceModel = \"raw\" or \"jukes_cantor\" or \"kimura\"",
+      "doc": "How far apart two aligned rows are. Raw is the share of columns that\ndiffer. The others allow for sites that changed more than once.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 624
+    },
+    {
+      "name": "msa",
+      "kind": "native fn",
+      "signature": "fn msa(entries: Entry[], reward: num = 5, penalty: num = -4, open: num = 10, extend: num = 0.5) -> Msa",
+      "doc": "Align several sequences, the closest pairs first, along a guide tree.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 627
+    },
+    {
+      "name": "protein_msa",
+      "kind": "native fn",
+      "signature": "fn protein_msa(entries: ProteinEntry[], matrix: ProteinMatrix = \"blosum62\", open: num = 10, extend: num = 0.5) -> Msa",
+      "doc": "Align several proteins.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 630
+    },
+    {
+      "name": "rows",
+      "kind": "native fn",
+      "signature": "fn rows(alignment: Msa) -> {name: str, row: str}[]",
+      "doc": "The rows with their gaps, in the order the sequences were given.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 633
+    },
+    {
+      "name": "consensus",
+      "kind": "native fn",
+      "signature": "fn consensus(alignment: Msa) -> str",
+      "doc": "The commonest letter of each column, or a gap where most rows have one.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 636
+    },
+    {
+      "name": "distances",
+      "kind": "native fn",
+      "signature": "fn distances(alignment: Msa, model: DistanceModel = \"raw\") -> num[][]",
+      "doc": "The distance between every pair of rows, over columns where neither has a\ngap.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 640
+    },
+    {
+      "name": "guide_tree",
+      "kind": "native fn",
+      "signature": "fn guide_tree(alignment: Msa) -> Tree?",
+      "doc": "The tree that decided the order of the alignment, missing for a single\nsequence.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 644
+    },
+    {
+      "name": "msa_tree",
+      "kind": "native fn",
+      "signature": "fn msa_tree(alignment: Msa) -> Tree",
+      "doc": "The neighbour-joining tree of an alignment, from Jukes-Cantor distances for\nDNA and Kimura's for proteins.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 648
+    },
+    {
+      "name": "upgma",
+      "kind": "native fn",
+      "signature": "fn upgma(names: str[], distances: num[][]) -> Tree",
+      "doc": "A tree from a table of distances that assumes one rate of change throughout.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 651
+    },
+    {
+      "name": "neighbour_joining",
+      "kind": "native fn",
+      "signature": "fn neighbour_joining(names: str[], distances: num[][]) -> Tree",
+      "doc": "A tree from a table of distances that lets branches change at their own\nrates.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 655
+    },
+    {
+      "name": "newick",
+      "kind": "native fn",
+      "signature": "fn newick(tree: Tree) -> str",
+      "doc": "The tree in Newick format.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 658
+    },
+    {
+      "name": "leaves",
+      "kind": "native fn",
+      "signature": "fn leaves(tree: Tree) -> str[]",
+      "doc": "The names of the tips, from top to bottom as the tree is drawn.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 661
+    },
+    {
+      "name": "branch_distance",
+      "kind": "native fn",
+      "signature": "fn branch_distance(tree: Tree, a: str, b: str) -> num",
+      "doc": "The length of the path between two tips.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 664
+    },
+    {
+      "name": "Intervals",
+      "kind": "native type",
+      "signature": "native type Intervals",
+      "doc": "A set of ranges, ready for fast lookup.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 669
+    },
+    {
+      "name": "Region",
+      "kind": "type",
+      "signature": "type Region = {chrom: str, start: num, end: num, name: str}",
+      "doc": "A named range. The name is empty when there is none.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 672
+    },
+    {
+      "name": "intervals",
+      "kind": "native fn",
+      "signature": "fn intervals[R](ranges: R[]) -> Intervals",
+      "doc": "A set from any records that have a chrom, a start and an end, such as the\nlines of a BED or GFF file. Positions in what the set returns count along\nthe list it was made from.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 682
+    },
+    {
+      "name": "regions",
+      "kind": "native fn",
+      "signature": "fn regions(set: Intervals) -> Region[]",
+      "doc": "The ranges of the set, in the order they were given.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 685
+    },
+    {
+      "name": "overlaps",
+      "kind": "native fn",
+      "signature": "fn overlaps(set: Intervals, chrom: str, start: num, end: num) -> num[]",
+      "doc": "Where in the list the ranges are that share a base with this one.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 688
+    },
+    {
+      "name": "nearest",
+      "kind": "native fn",
+      "signature": "fn nearest(set: Intervals, chrom: str, start: num, end: num) -> {index: num, region: Region, distance: num}?",
+      "doc": "The closest range and the bases between, 0 when it overlaps or touches.\nMissing when the set has nothing on that chromosome.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 692
+    },
+    {
+      "name": "merge",
+      "kind": "native fn",
+      "signature": "fn merge(set: Intervals, gap: num = 0) -> Region[]",
+      "doc": "Overlapping and touching ranges run together, and those no more than [gap]\napart.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 696
+    },
+    {
+      "name": "subtract",
+      "kind": "native fn",
+      "signature": "fn subtract(a: Intervals, b: Intervals) -> Region[]",
+      "doc": "What is left of the first set where the second does not reach.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 699
+    },
+    {
+      "name": "intersect",
+      "kind": "native fn",
+      "signature": "fn intersect(a: Intervals, b: Intervals) -> Region[]",
+      "doc": "The shared part of every overlapping pair, under the first one's name.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 702
+    },
+    {
+      "name": "coverage",
+      "kind": "native fn",
+      "signature": "fn coverage(a: Intervals, b: Intervals) -> {region: Region, count: num, bases: num, share: num}[]",
+      "doc": "For each range of the first set, how many of the second overlap it, and how\nmany of its bases they cover.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 706
+    },
+    {
+      "name": "depth",
+      "kind": "native fn",
+      "signature": "fn depth(set: Intervals) -> {chrom: str, start: num, end: num, depth: num}[]",
+      "doc": "How many ranges cover each stretch, leaving out what none does.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 709
+    },
+    {
+      "name": "covered",
+      "kind": "native fn",
+      "signature": "fn covered(set: Intervals) -> num",
+      "doc": "Bases covered at least once.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 712
+    },
+    {
+      "name": "Genotype",
+      "kind": "type",
+      "signature": "type Genotype = \"ref\" or \"het\" or \"alt\"",
+      "doc": "No copy of the alternative allele, one, or only copies of it.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 720
+    },
+    {
+      "name": "Pile",
+      "kind": "type",
+      "signature": "type Pile = {chrom: str, start: num, a: num, c: num, g: num, t: num, insertions: num, deletions: num}",
+      "doc": "What the reads say about one position. [insertions] counts reads with extra\nbases just after it, and [deletions] reads that skip it.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 724
+    },
+    {
+      "name": "VariantCall",
+      "kind": "type",
+      "signature": "type VariantCall = {chrom: str, start: num, end: num, ref: str, alt: str, genotype: Dist[Genotype], chances: num[], quality: num, depth: num, alt_count: num, alt_reverse: num}",
+      "doc": "A site where the reads differ from the reference. [genotype] is a belief,\nso a decision about it names how sure it has to be. [chances] are the exact\nprobabilities of ref, het and alt behind it, and [quality] is the phred\nscore of the chance that there is no variant.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 739
+    },
+    {
+      "name": "pileup",
+      "kind": "fn",
+      "signature": "fn pileup(path: str, min_mapq: num = 0, min_quality: num = 13) -> Stream[Pile]",
+      "doc": "The bases at every covered position of a SAM or BAM file sorted by\nposition. Duplicates, secondary alignments and failed reads are left out,\nand the two reads of a pair count once where they overlap.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 761
+    },
+    {
+      "name": "call_variants",
+      "kind": "fn",
+      "signature": "fn call_variants(path: str, reference: str, min_mapq: num = 20, min_quality: num = 13, quality: num = 20, min_count: num = 2, heterozygosity: num = 0.001, ploidy: num = 2) -> Stream[VariantCall]",
+      "doc": "Single-base variants, from the model of GATK's first caller. Each read is an\nindependent draw from one of the chromosomes, wrong as often as its score\nsays. Insertions and deletions are not called, and reads are not realigned\naround them.\n\n[quality] is the least a site needs, [min_count] the fewest reads with the\nalternative, and [heterozygosity] how often two chromosomes differ at a\nbase. [ploidy] is 1 or 2.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 774
+    },
+    {
+      "name": "genotype",
+      "kind": "native fn",
+      "signature": "fn genotype(bases: Dna, scores: num[], ref: str, alt: str, heterozygosity: num = 0.001, ploidy: num = 2) -> Dist[Genotype]",
+      "doc": "The genotype behind some bases and their scores.\n\n    (bio.genotype(bio.dna(\"AAGGA\"), [30, 30, 30, 30, 30], \"A\", \"G\") == \"het\") @ 0.9",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 782
+    },
+    {
+      "name": "vcf_genotype",
+      "kind": "native fn",
+      "signature": "fn vcf_genotype(variant: Variant, sample: num = 0, heterozygosity: num = 0.001) -> Dist[Genotype]",
+      "doc": "The genotype of one sample of a VCF as a belief, from its GP, or from its GL\nor PL and how often two chromosomes differ.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 786
+    },
+    {
+      "name": "alt_copies",
+      "kind": "native fn",
+      "signature": "fn alt_copies(variant: Variant) -> num?[]",
+      "doc": "How many copies of an alternative allele each sample's GT has, missing where\nit was not called.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 790
+    },
+    {
+      "name": "as_variant",
+      "kind": "fn",
+      "signature": "fn as_variant(call: VariantCall) -> Variant",
+      "doc": "A line of a VCF from a call, with a GT field that holds the likeliest\ngenotype and a GP field that holds the chances.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 794
+    },
+    {
+      "name": "Change",
+      "kind": "type",
+      "signature": "type Change = {kind: str, residue: num, before: str, after: str, coding: str, protein: str}",
+      "doc": "What a change does to a protein. [kind] is synonymous, missense, nonsense,\nframeshift, inframe_insertion, inframe_deletion, inframe_change, start_lost,\nstop_lost or exon_boundary. [residue] counts from 1, as the HGVS names in\n[coding] and [protein] do.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 812
+    },
+    {
+      "name": "Transcript",
+      "kind": "type",
+      "signature": "type Transcript = {id: str, gene: str?, chrom: str, strand: str, coding: {start: num, end: num}[], skip: num}",
+      "doc": "A coding transcript. [coding] is in the order of the genome, and [skip] is\nhow many bases come before the first whole codon.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 823
+    },
+    {
+      "name": "coding_change",
+      "kind": "native fn",
+      "signature": "fn coding_change(cds: Dna, start: num, ref: Dna, alt: Dna, code: num = 1) -> Change",
+      "doc": "What replacing [ref] with [alt] at a position of a coding sequence does to\nthe protein. The alleles are on the coding strand.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 834
+    },
+    {
+      "name": "transcripts",
+      "kind": "native fn",
+      "signature": "fn transcripts(features: Feature[]) -> Transcript[]",
+      "doc": "The coding transcripts among the features of a GFF3 or GTF file.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 837
+    },
+    {
+      "name": "coding_sequence",
+      "kind": "native fn",
+      "signature": "fn coding_sequence(transcript: Transcript, genome: Genome) -> Dna",
+      "doc": "A transcript's coding bases, spliced and on its own strand.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 840
+    },
+    {
+      "name": "coding_position",
+      "kind": "native fn",
+      "signature": "fn coding_position(transcript: Transcript, at: num) -> num?",
+      "doc": "Where a position of the genome falls in the coding sequence, missing when it\nis outside.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 844
+    },
+    {
+      "name": "annotate",
+      "kind": "native fn",
+      "signature": "fn annotate(transcript: Transcript, cds: Dna, start: num, ref: str, alt: str, code: num = 1) -> Change?",
+      "doc": "What a change to the genome does to a transcript's protein, missing when it\ntouches no coding base. [cds] comes from [coding_sequence], and the alleles\nare as a VCF writes them, on the forward strand.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 849
+    },
+    {
+      "name": "is_transition",
+      "kind": "native fn",
+      "signature": "fn is_transition(ref: str, alt: str) -> bool",
+      "doc": "Whether a change is between A and G or between C and T.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 852
+    },
+    {
+      "name": "ti_tv",
+      "kind": "fn",
+      "signature": "fn ti_tv(variants: Variant[]) -> num?",
+      "doc": "Transitions over transversions among single-base variants, near 2 across a\nhuman genome and near 3 in its exons. Missing when there is no transversion.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 856
+    },
+    {
+      "name": "hardy_weinberg",
+      "kind": "native fn",
+      "signature": "fn hardy_weinberg(ref: num, het: num, alt: num) -> {expected: num[], chi2: num, chi2_p: num, p: num, inbreeding: num}",
+      "doc": "Whether counts of the three genotypes fit random mating. `p` is the exact\ntest of Wigginton 2005. `inbreeding` is the shortfall of heterozygotes, from\n-1 to 1.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 880
+    },
+    {
+      "name": "linkage",
+      "kind": "native fn",
+      "signature": "fn linkage(a: num[], b: num[]) -> {d: num, d_prime: num, r2: num}?",
+      "doc": "Linkage disequilibrium between two sites from each person's count of\nalternative alleles, 0 to 2, in one order. Haplotypes are estimated, since\ngenotypes do not say which alleles travel together. Missing when a site does\nnot vary.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 886
+    },
+    {
+      "name": "ReadIndex",
+      "kind": "native type",
+      "signature": "native type ReadIndex",
+      "doc": "A genome's minimisers and where they lie.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 891
+    },
+    {
+      "name": "index_reads",
+      "kind": "native fn",
+      "signature": "fn index_reads(genome: Genome, k: num = 15, w: num = 10) -> ReadIndex",
+      "doc": "Index a genome for mapping. Smaller [k] and [w] find more divergent reads\nand take more memory.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 895
+    },
+    {
+      "name": "map_read",
+      "kind": "native fn",
+      "signature": "fn map_read(index: ReadIndex, read: Read) -> Aligned",
+      "doc": "Place one read. A read with nowhere to go comes back without a place.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 898
+    },
+    {
+      "name": "map_reads",
+      "kind": "fn",
+      "signature": "fn map_reads(index: ReadIndex, path: str) -> Stream[Aligned]",
+      "doc": "Place every read of a FASTQ file, on all cores and in the file's order. Each\nread is placed alone, so the two ends of a pair do not inform each other.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 904
+    },
+    {
+      "name": "Counts",
+      "kind": "native type",
+      "signature": "native type Counts",
+      "doc": "A table of read counts, genes down and samples across.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 912
+    },
+    {
+      "name": "Expression",
+      "kind": "type",
+      "signature": "type Expression = {gene: str, base_mean: num, log2_fold: num, error: num, shrunk: num, dispersion: num, p: num?, adjusted: num?}",
+      "doc": "One gene of a comparison. Fold changes are base 2, treated over control.\n[shrunk] pulls the fold change towards 0 by as much as the gene's noise\nwarrants, and is the one to rank by. [adjusted] is the false discovery rate\nat this p. Both p-values are missing for a gene with no reads.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 918
+    },
+    {
+      "name": "read_counts",
+      "kind": "native fn",
+      "signature": "fn read_counts(path: str) -> Counts needs { Fs }",
+      "doc": "Read a table of counts, with tabs or commas, genes in the first column and\nsamples in the header. The output of featureCounts is understood too.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 931
+    },
+    {
+      "name": "counts",
+      "kind": "native fn",
+      "signature": "fn counts(genes: str[], samples: str[], values: num[][]) -> Counts",
+      "doc": "A table of counts from one row for each gene.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 934
+    },
+    {
+      "name": "genes",
+      "kind": "native fn",
+      "signature": "fn genes(counts: Counts) -> str[]",
+      "doc": "The gene names, in the order of the rows.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 937
+    },
+    {
+      "name": "samples",
+      "kind": "native fn",
+      "signature": "fn samples(counts: Counts) -> str[]",
+      "doc": "The sample names, in the order of the columns.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 940
+    },
+    {
+      "name": "values",
+      "kind": "native fn",
+      "signature": "fn values(counts: Counts) -> num[][]",
+      "doc": "The numbers, one row for each gene.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 943
+    },
+    {
+      "name": "gene_lengths",
+      "kind": "native fn",
+      "signature": "fn gene_lengths(counts: Counts) -> num[]?",
+      "doc": "Each gene's length, when the file gave them.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 946
+    },
+    {
+      "name": "cpm",
+      "kind": "native fn",
+      "signature": "fn cpm(counts: Counts) -> Counts",
+      "doc": "Counts per million reads.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 949
+    },
+    {
+      "name": "tpm",
+      "kind": "native fn",
+      "signature": "fn tpm(counts: Counts, lengths: num[]) -> Counts",
+      "doc": "Transcripts per million, which allows for a long gene catching more reads.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 952
+    },
+    {
+      "name": "size_factors",
+      "kind": "native fn",
+      "signature": "fn size_factors(counts: Counts) -> num[]",
+      "doc": "How deeply each sample was sequenced against a common reference, by the\nmedian of ratios.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 956
+    },
+    {
+      "name": "normalised",
+      "kind": "native fn",
+      "signature": "fn normalised(counts: Counts) -> Counts",
+      "doc": "Counts divided by their size factors.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 959
+    },
+    {
+      "name": "differential",
+      "kind": "native fn",
+      "signature": "fn differential(counts: Counts, control: str[], treated: str[]) -> Expression[]",
+      "doc": "Test every gene for a difference between two groups of samples, by the\nnegative binomial model of DESeq2. The counts have to be raw. Outlying\ncounts are not replaced and no gene is filtered out, so `adjusted` can be\nlarger than DESeq2 reports with its own filters on.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 965
+    },
+    {
+      "name": "benjamini_hochberg",
+      "kind": "native fn",
+      "signature": "fn benjamini_hochberg(p: num[]) -> num[]",
+      "doc": "P-values adjusted to the false discovery rate at each.",
+      "doctests": [],
+      "file": "bio.mt",
+      "line": 968
+    }
+  ],
+  "uses": [],
+  "native": true
+}

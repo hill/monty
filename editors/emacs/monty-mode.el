@@ -21,7 +21,7 @@
     table)
   "Syntax table for `monty-mode'.")
 
-;; The three regions below come from scripts/build_editor_words.py. Edit that,
+;; The three regions below come from `just editor-words`. Edit its lists,
 ;; not these forms.
 ;; >>> generated: keywords
 (defconst monty--keywords
@@ -47,9 +47,9 @@
 
 ;; >>> generated: types
 (defconst monty--types
-  '("Audio" "Clip" "Colour" "Column" "Dist" "Image" "Json" "Region" "Set"
-    "Socket" "Stream" "Table" "Transcript" "Video" "View" "bool" "cell"
-    "cstr" "dur" "f64" "i32" "i64" "list" "nil" "num" "ptr" "str")
+  '("Audio" "Clip" "Colour" "Column" "Dist" "Image" "Json" "Map" "Region"
+    "Seq" "Set" "Socket" "Stream" "Table" "Transcript" "Video" "View" "bool"
+    "cell" "cstr" "dur" "f64" "i32" "i64" "list" "nil" "num" "ptr" "str")
   "Types the language supplies.")
 ;; <<< generated
 
@@ -102,8 +102,6 @@ Before anything but a name on the same line, the word is itself a name."
     ("\\_<type[ \t]+\\([A-Za-z_][A-Za-z0-9_]*\\)" 1 font-lock-type-face)
     (,(concat "\\_<" (regexp-opt monty--builtins t) "\\_>[ \t]*(")
      1 font-lock-builtin-face)
-    ;; Core constructors the generated list does not carry.
-    ("\\_<\\(Column\\|Table\\)[ \t]*(" 1 font-lock-builtin-face)
     ("\\_<\\([A-Za-z_][A-Za-z0-9_]*\\)[ \t]*(" 1 font-lock-function-name-face)
     ("\\_<[A-Z][A-Za-z0-9_]*\\_>" . font-lock-type-face)
     ;; The duration pattern has to precede the number pattern, or the digits

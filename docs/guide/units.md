@@ -59,6 +59,7 @@ tilt(90)
 
 ```text
 error (line 4, col 6): argument wants num[rad], got num
+  try: 90 as num[rad]
 ```
 
 `as` puts a unit on, and takes it off for a function such as `math.sin` that

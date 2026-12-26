@@ -89,6 +89,7 @@ fn the_functions_of_math_have_the_slopes_they_should() {
     for (name, at) in [
         ("sinh", 0.7), ("cosh", 0.7), ("tanh", 0.7), ("asinh", 0.7), ("acosh", 1.7), ("atanh", 0.7), ("erfinv", 0.4),
         ("lgamma", 2.5), ("asin", 0.4), ("atan", 0.4), ("log1p", 0.4), ("tan", 0.4), ("cbrt", 0.4), ("hypot", 0.4),
+        ("log2", 0.4), ("log10", 0.4), ("radians", 0.4), ("degrees", 0.4),
     ] {
         let call = if name == "hypot" { "math.hypot(p.x, 2 * p.x)".into() } else { format!("math.{name}(p.x)") };
         let source = format!(

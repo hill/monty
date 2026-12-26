@@ -399,7 +399,7 @@ fn predict(a: &[Value]) -> Result<Value> {
         (0.0, hypothesis::critical(level), link)
     };
     let found = regression::predict(&rows, &offset, &beta, &covariance, noise, reach, link)?;
-    Ok(record(&["value", "low", "high"], vec![Value::nums(found.value), Value::nums(found.low), Value::nums(found.high)]))
+    Ok(record(&["value", "low", "high"], vec![column(found.value), column(found.low), column(found.high)]))
 }
 
 /// The log of the exposure of each row, or zeros when none was given.
@@ -468,7 +468,7 @@ fn linear(m: Linear, ps: &[Predictor]) -> Value {
     let (f, p) = m.f.unzip();
     record(
         &[
-            "terms", "n", "df", "sigma", "r_squared", "adjusted_r_squared", "f", "p", "log_likelihood", "aic", "fitted",
+            "terms", "n", "df", "sigma", "r_squared", "adjusted_r_squared", "autocorrelation", "f", "p", "log_likelihood", "aic", "fitted",
             "residuals", "predictors", "covariance",
         ],
         vec![
@@ -478,12 +478,13 @@ fn linear(m: Linear, ps: &[Predictor]) -> Value {
             num(m.sigma),
             num(m.r_squared),
             num(m.adjusted),
+            num(m.autocorrelation),
             opt(f),
             opt(p),
             num(m.log_likelihood),
             num(m.aic),
-            Value::nums(m.fitted),
-            Value::nums(m.residuals),
+            column(m.fitted),
+            column(m.residuals),
             predictors(ps),
             grid(m.covariance),
         ],
@@ -506,7 +507,7 @@ fn generalised(m: Glm, ps: &[Predictor]) -> Value {
             num(m.log_likelihood),
             num(m.aic),
             opt(m.dispersion),
-            Value::nums(m.fitted),
+            column(m.fitted),
             predictors(ps),
             grid(m.covariance),
         ],
@@ -656,36 +657,42 @@ impl Law {
     }
 }
 
-fn density(a: &[Value], read: Reader) -> Result<Value> {
-    let (law, x) = (read(&a[1..])?, a[0].as_num()?);
-    if x.is_nan() {
-        return fail("a density wants a number");
-    }
-    settled(if x.is_infinite() { 0.0 } else { law.density(x) })
+fn density(host: &mut dyn Host, a: &[Value], read: Reader) -> Result<Value> {
+    let law = read(&a[1..])?;
+    host.each(&a[..1], &mut |x, _| {
+        if x.is_nan() {
+            return fail("a density wants a number");
+        }
+        settled(if x.is_infinite() { 0.0 } else { law.density(x) })
+    })
 }
 
-fn settled(x: f64) -> Result<Value> {
-    if x.is_nan() { fail("the calculation did not settle for these parameters") } else { Ok(num(x)) }
+fn settled(x: f64) -> Result<f64> {
+    if x.is_nan() { fail("the calculation did not settle for these parameters") } else { Ok(x) }
 }
 
 /// The last argument asks for the upper tail.
-fn cumulative(a: &[Value], read: Reader) -> Result<Value> {
+fn cumulative(host: &mut dyn Host, a: &[Value], read: Reader) -> Result<Value> {
     let (last, rest) = a.split_last().expect("a cdf takes at least two arguments");
-    let x = rest[0].as_num()?;
-    if x.is_nan() {
-        return fail("a cdf wants a number");
-    }
-    let (lower, upper) = read(&rest[1..])?.tails(x);
-    settled(if last.as_bool()? { upper } else { lower })
+    let (law, upper_tail) = (read(&rest[1..])?, last.as_bool()?);
+    host.each(&rest[..1], &mut |x, _| {
+        if x.is_nan() {
+            return fail("a cdf wants a number");
+        }
+        let (lower, upper) = law.tails(x);
+        settled(if upper_tail { upper } else { lower })
+    })
 }
 
-fn quantile_of(a: &[Value], read: Reader) -> Result<Value> {
-    let (law, p) = (read(&a[1..])?, probability(a[0].as_num()?)?);
-    let found = law.quantile(p);
-    if found.is_infinite() && p > 0.0 && p < 1.0 {
-        return fail("the quantile is too large for a number to hold");
-    }
-    settled(found)
+fn quantile_of(host: &mut dyn Host, a: &[Value], read: Reader) -> Result<Value> {
+    let law = read(&a[1..])?;
+    host.each(&a[..1], &mut |p, _| {
+        let found = law.quantile(probability(p)?);
+        if found.is_infinite() && p > 0.0 && p < 1.0 {
+            return fail("the quantile is too large for a number to hold");
+        }
+        settled(found)
+    })
 }
 
 // ── posteriors ─────────────────────────────────────────────────────────
@@ -791,9 +798,13 @@ fn adjust(a: &[Value], f: fn(&[f64]) -> Vec<f64>) -> Result<Value> {
 /// a column.
 fn like(given: &Value, xs: Vec<f64>) -> Value {
     match given {
-        Value::Col(_) => Value::Col(Rc::new(Col::Num(Rc::new(xs)))),
+        Value::Col(_) => column(xs),
         _ => Value::nums(xs),
     }
+}
+
+fn column(xs: Vec<f64>) -> Value {
+    Value::Col(Rc::new(Col::Num(Rc::new(xs))))
 }
 
 fn tested(t: Result<Test>) -> Result<Value> {
@@ -858,36 +869,36 @@ pub static PACKAGE: Package = Package {
             tested(hypothesis::correlation_test(&x, &y, a[2].as_str()?, level(&a[3])?))
         }),
         // distributions
-        ("normal_pdf", |_, a| density(a, NORMAL)),
-        ("normal_cdf", |_, a| cumulative(a, NORMAL)),
-        ("normal_quantile", |_, a| quantile_of(a, NORMAL)),
-        ("t_pdf", |_, a| density(a, T)),
-        ("t_cdf", |_, a| cumulative(a, T)),
-        ("t_quantile", |_, a| quantile_of(a, T)),
-        ("chi_squared_pdf", |_, a| density(a, CHI_SQUARED)),
-        ("chi_squared_cdf", |_, a| cumulative(a, CHI_SQUARED)),
-        ("chi_squared_quantile", |_, a| quantile_of(a, CHI_SQUARED)),
-        ("f_pdf", |_, a| density(a, F)),
-        ("f_cdf", |_, a| cumulative(a, F)),
-        ("f_quantile", |_, a| quantile_of(a, F)),
-        ("beta_pdf", |_, a| density(a, BETA)),
-        ("beta_cdf", |_, a| cumulative(a, BETA)),
-        ("beta_quantile", |_, a| quantile_of(a, BETA)),
-        ("gamma_pdf", |_, a| density(a, GAMMA)),
-        ("gamma_cdf", |_, a| cumulative(a, GAMMA)),
-        ("gamma_quantile", |_, a| quantile_of(a, GAMMA)),
-        ("binomial_pmf", |_, a| density(a, BINOMIAL)),
-        ("binomial_cdf", |_, a| cumulative(a, BINOMIAL)),
-        ("binomial_quantile", |_, a| quantile_of(a, BINOMIAL)),
-        ("poisson_pmf", |_, a| density(a, POISSON)),
-        ("poisson_cdf", |_, a| cumulative(a, POISSON)),
-        ("poisson_quantile", |_, a| quantile_of(a, POISSON)),
-        ("negative_binomial_pmf", |_, a| density(a, NEGATIVE_BINOMIAL)),
-        ("negative_binomial_cdf", |_, a| cumulative(a, NEGATIVE_BINOMIAL)),
-        ("negative_binomial_quantile", |_, a| quantile_of(a, NEGATIVE_BINOMIAL)),
-        ("hypergeometric_pmf", |_, a| density(a, HYPERGEOMETRIC)),
-        ("hypergeometric_cdf", |_, a| cumulative(a, HYPERGEOMETRIC)),
-        ("hypergeometric_quantile", |_, a| quantile_of(a, HYPERGEOMETRIC)),
+        ("normal_pdf", |h, a| density(h, a, NORMAL)),
+        ("normal_cdf", |h, a| cumulative(h, a, NORMAL)),
+        ("normal_quantile", |h, a| quantile_of(h, a, NORMAL)),
+        ("t_pdf", |h, a| density(h, a, T)),
+        ("t_cdf", |h, a| cumulative(h, a, T)),
+        ("t_quantile", |h, a| quantile_of(h, a, T)),
+        ("chi_squared_pdf", |h, a| density(h, a, CHI_SQUARED)),
+        ("chi_squared_cdf", |h, a| cumulative(h, a, CHI_SQUARED)),
+        ("chi_squared_quantile", |h, a| quantile_of(h, a, CHI_SQUARED)),
+        ("f_pdf", |h, a| density(h, a, F)),
+        ("f_cdf", |h, a| cumulative(h, a, F)),
+        ("f_quantile", |h, a| quantile_of(h, a, F)),
+        ("beta_pdf", |h, a| density(h, a, BETA)),
+        ("beta_cdf", |h, a| cumulative(h, a, BETA)),
+        ("beta_quantile", |h, a| quantile_of(h, a, BETA)),
+        ("gamma_pdf", |h, a| density(h, a, GAMMA)),
+        ("gamma_cdf", |h, a| cumulative(h, a, GAMMA)),
+        ("gamma_quantile", |h, a| quantile_of(h, a, GAMMA)),
+        ("binomial_pmf", |h, a| density(h, a, BINOMIAL)),
+        ("binomial_cdf", |h, a| cumulative(h, a, BINOMIAL)),
+        ("binomial_quantile", |h, a| quantile_of(h, a, BINOMIAL)),
+        ("poisson_pmf", |h, a| density(h, a, POISSON)),
+        ("poisson_cdf", |h, a| cumulative(h, a, POISSON)),
+        ("poisson_quantile", |h, a| quantile_of(h, a, POISSON)),
+        ("negative_binomial_pmf", |h, a| density(h, a, NEGATIVE_BINOMIAL)),
+        ("negative_binomial_cdf", |h, a| cumulative(h, a, NEGATIVE_BINOMIAL)),
+        ("negative_binomial_quantile", |h, a| quantile_of(h, a, NEGATIVE_BINOMIAL)),
+        ("hypergeometric_pmf", |h, a| density(h, a, HYPERGEOMETRIC)),
+        ("hypergeometric_cdf", |h, a| cumulative(h, a, HYPERGEOMETRIC)),
+        ("hypergeometric_quantile", |h, a| quantile_of(h, a, HYPERGEOMETRIC)),
         // tests
         ("t_test", |_, a| tested(hypothesis::t_one_sample(&nums(&a[0])?, a[1].as_num()?, level(&a[2])?))),
         ("t_test_paired", |_, a| {
@@ -970,7 +981,17 @@ pub static PACKAGE: Package = Package {
             let s = setup(&a[..1], &a[1], &a[2])?;
             let y = sample(&s.outcomes[0], 1, "a model")?;
             let x = Design::new(s.columns, y.len(), a[3].as_bool()?)?;
-            Ok(linear(regression::ols(&y, &x, level(&a[4])?)?, &s.predictors))
+            let lags = a[4].as_count("lags")?;
+            Ok(linear(regression::ols(&y, &x, lags, level(&a[5])?)?, &s.predictors))
+        }),
+        ("autocorrelation", |_, a| {
+            let xs = sample(&a[0], 2, "an autocorrelation")?;
+            let lag = a[1].as_count("lag")?;
+            if lag >= xs.len() {
+                return fail(format!("a lag of {lag} needs more than {lag} values, and there are {}", xs.len()));
+            }
+            let found = regression::autocorrelation(&xs, lag);
+            if found.is_nan() { fail("a sample with no spread has no autocorrelation") } else { Ok(num(found)) }
         }),
         ("logistic", |_, a| {
             let s = setup(&a[..1], &a[1], &a[2])?;

@@ -219,7 +219,7 @@
       "match": "\\bneeds\\b(?=\\s*\\{)"
     },
     "bound": {
-      "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*:\\s*(ord|lit|nums)\\b(?=\\s*[,\\]])",
+      "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*:\\s*(ord|lit|nums|numeric)\\b(?=\\s*[,\\]])",
       "captures": {
         "1": {
           "name": "entity.name.type.parameter.monty"
@@ -325,7 +325,7 @@
     },
     "type": {
       "name": "support.type.monty",
-      "match": "\\b(Audio|Clip|Colour|Column|Dist|Image|Json|Region|Set|Socket|Stream|Table|Transcript|Video|View|bool|cell|cstr|dur|f64|i32|i64|list|nil|num|ptr|str)\\b"
+      "match": "\\b(Audio|Clip|Colour|Column|Dist|Image|Json|Map|Region|Seq|Set|Socket|Stream|Table|Transcript|Video|View|bool|cell|cstr|dur|f64|i32|i64|list|nil|num|ptr|str)\\b"
     }
   }
 }

@@ -1,0 +1,113 @@
+{
+  "name": "date",
+  "path": "crates/monty-std/packages/date.mt",
+  "summary": "Days on the calendar, for data that comes with dates.",
+  "description": "A date has no time of day and no time zone. The calendar is today's, carried back before 1582 as ISO 8601 does. Do arithmetic on [days], which is one number that sorts and subtracts.",
+  "example": "use \"date\"\nlet d = date.parse(\"1958-03-29\")\nprint(date.decimal(d), date.weekday(d))\ndate.days(date.parse(\"1958-04-05\")) - date.days(d)",
+  "files": [
+    "date.mt"
+  ],
+  "entries": [
+    {
+      "name": "Date",
+      "kind": "type",
+      "signature": "type Date = {year: num, month: num, day: num}",
+      "doc": "A day. [of] and [parse] check that it is on the calendar.",
+      "doctests": [],
+      "file": "date.mt",
+      "line": 13
+    },
+    {
+      "name": "leap",
+      "kind": "fn",
+      "signature": "fn leap(year: num) -> bool",
+      "doc": "Whether a year has a 29th of February.",
+      "doctests": [],
+      "file": "date.mt",
+      "line": 22
+    },
+    {
+      "name": "month_length",
+      "kind": "fn",
+      "signature": "fn month_length(year: num, month: num) -> num",
+      "doc": "How many days a month has.",
+      "doctests": [],
+      "file": "date.mt",
+      "line": 27
+    },
+    {
+      "name": "of",
+      "kind": "fn",
+      "signature": "fn of(year: num, month: num, day: num) -> Date",
+      "doc": "The date with this year, month and day. One that is not on the calendar\nstops the program.",
+      "doctests": [],
+      "file": "date.mt",
+      "line": 39
+    },
+    {
+      "name": "parse",
+      "kind": "fn",
+      "signature": "fn parse(text: str) -> Date",
+      "doc": "A date written as `1958-03-29` or `19580329`. Every other form is refused,\nsince `03/04/1958` is a day in March or in April depending on who wrote it.",
+      "doctests": [],
+      "file": "date.mt",
+      "line": 49
+    },
+    {
+      "name": "iso",
+      "kind": "fn",
+      "signature": "fn iso(d: Date) -> str",
+      "doc": "The date as `1958-03-29`.",
+      "doctests": [],
+      "file": "date.mt",
+      "line": 60
+    },
+    {
+      "name": "days",
+      "kind": "fn",
+      "signature": "fn days(d: Date) -> num",
+      "doc": "The days from the 1st of January 1970, which is below 0 for a date before\nit.",
+      "doctests": [],
+      "file": "date.mt",
+      "line": 67
+    },
+    {
+      "name": "from_days",
+      "kind": "fn",
+      "signature": "fn from_days(count: num) -> Date",
+      "doc": "The date a number of days from the 1st of January 1970, which undoes\n[days]. A part of a day is dropped.",
+      "doctests": [],
+      "file": "date.mt",
+      "line": 77
+    },
+    {
+      "name": "utc",
+      "kind": "fn",
+      "signature": "fn utc(seconds: num) -> Date",
+      "doc": "The date in UTC at a time in seconds since 1970, as `Clock.now()` gives it.",
+      "doctests": [],
+      "file": "date.mt",
+      "line": 94
+    },
+    {
+      "name": "decimal",
+      "kind": "fn",
+      "signature": "fn decimal(d: Date) -> num",
+      "doc": "The date as a year and a share of one, so the 1st of January is a whole\nnumber. This is the axis for a trend or a season.",
+      "doctests": [],
+      "file": "date.mt",
+      "line": 98
+    },
+    {
+      "name": "weekday",
+      "kind": "fn",
+      "signature": "fn weekday(d: Date) -> num",
+      "doc": "The day of the week, from 1 for Monday to 7 for Sunday.",
+      "doctests": [],
+      "file": "date.mt",
+      "line": 104
+    }
+  ],
+  "uses": [],
+  "native": false
+}

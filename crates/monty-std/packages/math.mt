@@ -5,89 +5,89 @@
 #     math.pow(2, 10)
 #     math.sqrt(2)
 #
-# The native half is what has no short definition in monty: pow, sqrt, exp,
-# log, the circular functions, and the gamma and error functions. Everything
-# else is written from those.
+# A parameter bounded `numeric` takes a number, a column of them or a
+# distribution, and the answer is the same kind of thing. `math.log(t.mass)`
+# is a column, and `math.log(20 to 40)` is a distribution.
 
 ## x raised to the power y. A negative x with a fractional y has no real
 ## answer and stops the program.
-native fn pow(x: num, y: num) -> num
+native fn pow[X: numeric](x: X, y: X) -> X
 
 ## The square root. A negative x stops the program.
-native fn sqrt(x: num) -> num
+native fn sqrt[X: numeric](x: X) -> X
 
 ## e raised to x.
-native fn exp(x: num) -> num
+native fn exp[X: numeric](x: X) -> X
 
 ## The natural logarithm. Zero and below stop the program.
-native fn log(x: num) -> num
+native fn log[X: numeric](x: X) -> X
 
 ## The natural logarithm of 1 + x, accurate for an x too small to survive the
 ## addition.
-native fn log1p(x: num) -> num
+native fn log1p[X: numeric](x: X) -> X
 
 ## e raised to x, less 1, accurate for a small x.
-native fn expm1(x: num) -> num
+native fn expm1[X: numeric](x: X) -> X
 
 ## The sine of an angle in radians.
-native fn sin(x: num) -> num
+native fn sin[X: numeric](x: X) -> X
 
 ## The cosine of an angle in radians.
-native fn cos(x: num) -> num
+native fn cos[X: numeric](x: X) -> X
 
 ## The angle whose sine is x, from -pi/2 to pi/2.
-native fn asin(x: num) -> num
+native fn asin[X: numeric](x: X) -> X
 
 ## The angle whose cosine is x, from 0 to pi.
-native fn acos(x: num) -> num
+native fn acos[X: numeric](x: X) -> X
 
 ## The angle whose tangent is x, from -pi/2 to pi/2.
-native fn atan(x: num) -> num
+native fn atan[X: numeric](x: X) -> X
 
 ## The angle of the point (x, y) from the positive x axis, from -pi to pi.
 ## Two arguments rather than a ratio, so the quadrant is known.
-native fn atan2(y: num, x: num) -> num
+native fn atan2[X: numeric](y: X, x: X) -> X
 
 ## The hyperbolic sine.
-native fn sinh(x: num) -> num
+native fn sinh[X: numeric](x: X) -> X
 
 ## The hyperbolic cosine.
-native fn cosh(x: num) -> num
+native fn cosh[X: numeric](x: X) -> X
 
 ## The hyperbolic tangent, between -1 and 1.
-native fn tanh(x: num) -> num
+native fn tanh[X: numeric](x: X) -> X
 
 ## The x whose [sinh] is this.
-native fn asinh(x: num) -> num
+native fn asinh[X: numeric](x: X) -> X
 
 ## The x of 0 or more whose [cosh] is this, for a value of 1 or more.
-native fn acosh(x: num) -> num
+native fn acosh[X: numeric](x: X) -> X
 
 ## The x whose [tanh] is this, for a value between -1 and 1.
-native fn atanh(x: num) -> num
+native fn atanh[X: numeric](x: X) -> X
 
 ## The gamma function, which is `factorial(x - 1)` at a whole x. Zero and the
 ## negative whole numbers stop the program.
-native fn gamma(x: num) -> num
+native fn gamma[X: numeric](x: X) -> X
 
 ## The natural logarithm of the absolute value of [gamma], for an x whose
 ## gamma is too large for a number.
-native fn lgamma(x: num) -> num
+native fn lgamma[X: numeric](x: X) -> X
 
 ## The slope of [lgamma] at an x above 0.
-native fn digamma(x: num) -> num
+native fn digamma[X: numeric](x: X) -> X
 
 ## The beta function of two values above 0.
-native fn beta(a: num, b: num) -> num
+native fn beta[X: numeric](a: X, b: X) -> X
 
 ## The error function.
-native fn erf(x: num) -> num
+native fn erf[X: numeric](x: X) -> X
 
 ## 1 less [erf], accurate where erf is close to 1.
-native fn erfc(x: num) -> num
+native fn erfc[X: numeric](x: X) -> X
 
 ## The x whose [erf] is this, for a value between -1 and 1.
-native fn erfinv(x: num) -> num
+native fn erfinv[X: numeric](x: X) -> X
 
 ## How many ways to choose k things from n, ignoring order. Exact up to 2^53.
 native fn comb(n: num, k: num) -> num
@@ -110,51 +110,28 @@ let inf = 1e999
 
 ## The cube root, defined for a negative x as well, since a real cube has
 ## a real root.
-fn cbrt(x: num) -> num {
-  if x < 0 {
-    return -pow(-x, 1 / 3)
-  }
-  return pow(x, 1 / 3)
-}
+native fn cbrt[X: numeric](x: X) -> X
 
 ## The base 2 logarithm.
-fn log2(x: num) -> num {
-  return log(x) / log(2)
-}
+native fn log2[X: numeric](x: X) -> X
 
 ## The base 10 logarithm.
-fn log10(x: num) -> num {
-  return log(x) / log(10)
-}
+native fn log10[X: numeric](x: X) -> X
 
 ## The tangent of an angle in radians.
-fn tan(x: num) -> num {
-  return sin(x) / cos(x)
-}
+native fn tan[X: numeric](x: X) -> X
 
 ## The distance from the origin to (x, y).
-fn hypot(x: num, y: num) -> num {
-  return sqrt(x * x + y * y)
-}
+native fn hypot[X: numeric](x: X, y: X) -> X
 
 ## Radians from degrees.
-fn radians(degrees: num) -> num {
-  return degrees * pi / 180
-}
+native fn radians[X: numeric](degrees: X) -> X
 
 ## Degrees from radians.
-fn degrees(radians: num) -> num {
-  return radians * 180 / pi
-}
+native fn degrees[X: numeric](radians: X) -> X
 
 ## The smallest whole number that is not below x.
-fn ceil(x: num) -> num {
-  let down = floor(x)
-  if down == x {
-    return down
-  }
-  return down + 1
-}
+native fn ceil[X: numeric](x: X) -> X
 
 test "roots and powers agree" {
   assert pow(2, 10) == 1024
@@ -211,6 +188,14 @@ test "a negative square root is refused" {
   assert fails {
     sqrt(-1)
   }
+}
+
+test "a column or a distribution goes through whole" {
+  let xs = Column([1, 4, 9])
+  assert sqrt(xs).list() == [1, 2, 3]
+  assert pow(xs, 2).list() == [1, 16, 81]
+  assert hypot(Column([3, 6]), Column([4, 8])).list() == [5, 10]
+  assert mean(log(exp(gauss(2, 0.1)))) near 2 within 0.02
 }
 
 test "gamma extends the factorial" {

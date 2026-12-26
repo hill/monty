@@ -217,6 +217,17 @@ impl Machine {
 
     fn rich(&mut self, v: &Value, depth: usize) -> Option<Rich> {
         match v {
+            Value::Dist(d) if depth < DEEP => match self.dist_parts(d) {
+                Some(parts) => {
+                    let named = parts.into_iter().take(ITEMS).enumerate();
+                    let shown = named.map(|(i, (name, part))| {
+                        let name = name.unwrap_or_else(|| i.to_string());
+                        (name, self.shown_at(&Value::Dist(Rc::new(part)), depth + 1))
+                    });
+                    Some(Rich::Fields(shown.collect()))
+                }
+                None => self.rich_dist(d, None).map(Rich::Dist),
+            },
             Value::Dist(d) => self.rich_dist(d, None).map(Rich::Dist),
             Value::Table(t) => {
                 let t = t.borrow();

@@ -1,5 +1,7 @@
 //! Values, and the machine that runs a checked program.
 
+// A browser build leaves the callers of some helpers out.
+#![cfg_attr(not(feature = "native"), allow(dead_code))]
 // `!(x > 0.0)` refuses NaN as well as what is too small, and `x <= 0.0` would
 // let it through.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
@@ -11,11 +13,14 @@ mod compile;
 mod convert;
 mod cycle;
 mod dist;
+#[cfg_attr(not(feature = "native"), path = "foreign_absent.rs")]
 mod foreign;
+#[cfg_attr(not(feature = "native"), path = "browser.rs")]
 mod host;
 mod json;
 mod machine;
 mod media;
+mod memfs;
 mod methods;
 mod module;
 pub mod native;
@@ -34,7 +39,14 @@ pub mod value;
 #[cfg(debug_assertions)]
 mod verify;
 
+/// The files a package opens for itself.
+#[cfg(feature = "native")]
+pub mod disk {
+    pub use std::fs::{create_dir_all, metadata, write, File};
+}
 pub use host::{Cut, Socket, Wire};
+#[cfg(not(feature = "native"))]
+pub use host::{disk, embed, random, Outside};
 pub use machine::{check_interrupt, interrupt, Machine};
 pub use media::{
     abandon, encoded, installed, media, picture, pixels, reachable, runtime, stills, Encoded, Event, Evidence, Kind, Media, Pixels, Status, Word, SCRIPT,
