@@ -8,6 +8,7 @@ mod families;
 pub mod fit;
 mod flags;
 pub mod http;
+mod cause;
 pub mod infer;
 mod kernel;
 mod likelihood;
@@ -29,6 +30,7 @@ pub static PACKAGES: &[&Package] = &[
     &stats::PACKAGE,
     &linalg::PACKAGE,
     &solve::PACKAGE,
+    &cause::PACKAGE,
     &fit::PACKAGE,
     &infer::PACKAGE,
     &plot::PACKAGE,

@@ -52,7 +52,7 @@ impl Design {
         self.x.nrows()
     }
 
-    fn predict(&self, beta: &[f64]) -> Vec<f64> {
+    pub fn predict(&self, beta: &[f64]) -> Vec<f64> {
         (0..self.n()).map(|i| beta.iter().enumerate().map(|(j, b)| self.x[(i, j)] * b).sum()).collect()
     }
 
@@ -195,7 +195,7 @@ pub enum Family {
 }
 
 impl Family {
-    fn mean(self, eta: f64) -> f64 {
+    pub fn mean(self, eta: f64) -> f64 {
         match self {
             Family::Binomial => 1.0 / (1.0 + (-eta).exp()),
             _ => eta.exp(),
