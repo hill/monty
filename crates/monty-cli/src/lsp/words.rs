@@ -3,7 +3,7 @@
 use super::members::{declarations, Kind, Member};
 use std::collections::HashMap;
 
-const BUILTINS: &str = include_str!("builtins.mt");
+pub const BUILTINS: &str = include_str!("builtins.mt");
 
 /// The builtins that take an argument by name.
 const NAMED: &[(&str, &[&str])] =

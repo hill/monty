@@ -41,7 +41,7 @@ robot.then(wrist, camera)
 ```
 
 ```text
-error (line 5, col 19): argument wants {from: "tool", into: "wrist", qw: num, qx: num, qy: num, qz: num}, got {from: "tool", into: "camera", qw: num, qx: num, qy: num, qz: num}
+error (line 5, col 19): argument wants {into: "wrist", from: ?, qw: num, qx: num, qy: num, qz: num}, got {into: "camera", from: "tool", qw: num, qx: num, qy: num, qz: num}
 ```
 
 ## Sensors that never tick together

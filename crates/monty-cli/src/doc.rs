@@ -1,9 +1,11 @@
 //! `monty doc`, and the doc examples that `monty test` runs.
 
 use crate::facts;
+use crate::lsp::words::BUILTINS;
 use crate::nearest::nearest;
 use crate::out::{complain, say};
 use crate::project;
+use monty_check::services::PRELUDE_SOURCE;
 use monty_syntax::ast::*;
 use monty_syntax::format::{signature, type_source};
 use serde_json::{json, Value};
@@ -28,7 +30,11 @@ struct Entry {
 
 pub fn run(target: &str, as_json: bool) -> i32 {
     let path = Path::new(target);
-    let result = if path.is_file() { file(path) } else { facts::package(target).and_then(package) };
+    let result = match target {
+        _ if path.is_file() => file(path),
+        "builtins" => builtins(),
+        _ => facts::package(target).and_then(package),
+    };
     match result {
         Err(message) => {
             complain!("{target}: {message}");
@@ -82,6 +88,25 @@ fn file(path: &Path) -> Result<Page, String> {
         "native": false,
     });
     Ok((page, entries))
+}
+
+/// The names a program has without a `use`. The source of the builtins puts
+/// them under headings, and the services come after.
+fn builtins() -> Result<Page, String> {
+    let mut all = entries(BUILTINS, "builtins.mt", &HashMap::new())?;
+    let heads = BUILTINS.lines().zip(1..).filter_map(|(l, at)| Some((l.strip_prefix("# ---- ")?.trim_end_matches(['-', ' ']), at)));
+    let heads: Vec<(&str, u32)> = heads.collect();
+    let mut groups = Vec::new();
+    for (i, (title, from)) in heads.iter().enumerate() {
+        let to = heads.get(i + 1).map_or(u32::MAX, |(_, at)| *at);
+        let names: Vec<&str> = all.iter().filter(|e| (*from..to).contains(&e.line)).map(|e| e.name.as_str()).collect();
+        groups.push(json!({"title": title, "names": names}));
+    }
+    let services = entries(PRELUDE_SOURCE, "prelude.mt", &HashMap::new())?;
+    groups.push(json!({"title": "services", "names": services.iter().map(|e| &e.name).collect::<Vec<_>>()}));
+    all.extend(services);
+    let page = json!({"groups": groups, "entries": all.iter().map(Entry::json).collect::<Vec<_>>()});
+    Ok((page, all))
 }
 
 fn package(found: facts::Package) -> Result<Page, String> {
