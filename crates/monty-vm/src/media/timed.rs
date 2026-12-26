@@ -2,8 +2,8 @@
 //! nothing is read until somebody asks what it holds.
 
 use super::temp::{self, Temp};
-use super::{stills, Seen, Word};
-use crate::host::{expand, reason};
+use super::{settled, stills, Seen, Word};
+use crate::host::reason;
 use crate::machine::{check_interrupt, Machine};
 use crate::text::general;
 use crate::value::Object;
@@ -81,15 +81,13 @@ fn open(m: &mut Machine, a: &[Value], what: What) -> Result<Value> {
         return err(format!("no such {kind} file: {path}"));
     }
     let name = path.rsplit('/').next().unwrap_or(path).to_string();
-    let at = expand(path);
     let (path, copy) = if m.provides("Fs") {
         let bytes: Vec<u8> = m.world("Fs", "read_bytes", a)?.to_nums()?.into_iter().map(|b| b as u8).collect();
-        let ending = at.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+        let ending = Path::new(path).extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
         let copy = Temp::holding(&bytes, &ending)?;
         (copy.path().to_path_buf(), Some(copy))
     } else {
-        // The program may move to another folder before it looks.
-        (std::path::absolute(&at).unwrap_or(at), None)
+        (settled(path), None)
     };
     let of = Rc::new(Track { name, path, copy, digest: OnceCell::new() });
     Ok(Value::object(Timed { what, of, start: 0.0, end: None, seen: None }))

@@ -11,6 +11,7 @@ use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 /// The worker that `monty setup` installs.
@@ -50,14 +51,27 @@ struct Worker {
     hello: Json,
 }
 
+/// The process group of the running worker, or 0.
+static GROUP: AtomicI32 = AtomicI32::new(0);
+
+/// Stops the worker of a process that is about to end where it stands. Left
+/// alone, the worker would finish what it was asked first, which can take
+/// minutes. Safe to call from a signal handler.
+pub fn abandon() {
+    let group = GROUP.swap(0, Ordering::Relaxed);
+    if group != 0 {
+        // Safety: kill is allowed in a handler, and the group is one this
+        // process made and has not waited for.
+        unsafe { libc::kill(-group, libc::SIGKILL) };
+    }
+}
+
 /// One for the whole process, because the models in it fill gigabytes.
 static WORKER: Mutex<Option<Worker>> = Mutex::new(None);
 
 impl Drop for Worker {
     fn drop(&mut self) {
-        // The group, because a command in MONTY_WORKER runs under a shell.
-        // Safety: a signal to a group this process made and has not waited for.
-        unsafe { libc::kill(-(self.child.id() as i32), libc::SIGKILL) };
+        abandon();
         let _ = self.child.wait();
     }
 }
@@ -92,6 +106,8 @@ impl Worker {
         // the worker itself.
         let started = command.process_group(0).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn();
         let mut child = started.map_err(|e| Error::new(format!("could not start the media worker: {}", reason(&e)), 0))?;
+        // The group, because a command in MONTY_WORKER runs under a shell.
+        GROUP.store(child.id() as i32, Ordering::Relaxed);
         let (Some(to), Some(from)) = (child.stdin.take(), child.stdout.take()) else {
             return Err(Error::new("could not start the media worker", 0));
         };

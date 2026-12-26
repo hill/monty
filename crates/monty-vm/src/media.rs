@@ -18,7 +18,7 @@ pub(crate) use perceive::{is_media, Wanted};
 pub use server::reachable;
 pub use show::{encoded, media, Encoded, Evidence, Kind, Media, Word};
 pub(crate) use timed::{audio, video};
-pub use worker::{installed, runtime, SCRIPT};
+pub use worker::{abandon, installed, runtime, SCRIPT};
 
 use crate::machine::Machine;
 use crate::methods::whole;
@@ -393,6 +393,12 @@ impl Object for Image {
     }
 }
 
+/// Where a file is, whatever folder the program moves to later.
+fn settled(path: &str) -> PathBuf {
+    let at = crate::host::expand(path);
+    std::path::absolute(&at).unwrap_or(at)
+}
+
 /// A picture from a file. The first bytes say which kind it is, whatever the
 /// file is called.
 pub fn image(m: &mut Machine, a: &[Value]) -> Result<Value> {
@@ -413,7 +419,7 @@ pub fn image(m: &mut Machine, a: &[Value]) -> Result<Value> {
     let common = matches!(bytes.as_slice(), [0x89, b'P', ..] | [0xff, 0xd8, ..]) && !turned;
     match read {
         Some(of) => {
-            let path = (!m.provides("Fs")).then(|| crate::host::expand(path));
+            let path = (!m.provides("Fs")).then(|| settled(path));
             Ok(Value::object(Image::whole(Picture { path, file: common.then_some(bytes), ..of })))
         }
         None => Err(Error::new(format!("cannot decode {path}"), 0).hint("an image is a PNG, a JPEG or an 8-bit PPM")),

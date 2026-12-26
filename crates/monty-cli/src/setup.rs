@@ -4,7 +4,7 @@
 use crate::out::{complain, reason, say};
 use monty_vm::{installed, reachable, runtime, SCRIPT};
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const PROJECT: &str = r#"[project]
@@ -31,9 +31,9 @@ fn fail(message: &str, hint: &str) -> i32 {
 }
 
 pub fn run() -> i32 {
-    if !on_path("uv") {
+    let Some(uv) = on_path("uv") else {
         return fail("monty setup needs uv, which builds the environment", "brew install uv");
-    }
+    };
     let folder = runtime();
     let written = std::fs::create_dir_all(&folder)
         .and_then(|()| std::fs::write(folder.join("pyproject.toml"), PROJECT))
@@ -43,7 +43,7 @@ pub fn run() -> i32 {
     }
     say!("installing the models' runtime in {}", folder.display());
     say!("the first run downloads several hundred megabytes");
-    match Command::new("uv").arg("sync").current_dir(&folder).status() {
+    match Command::new(uv).arg("sync").current_dir(&folder).status() {
         Ok(status) if status.success() => {}
         Ok(_) => return fail("uv sync failed, for the reason above", "monty setup, once that is put right"),
         Err(e) => return fail(&format!("could not start uv: {}", reason(&e)), "brew install uv"),
@@ -55,7 +55,7 @@ pub fn run() -> i32 {
     say!("\nstatus");
     let ready = installed();
     report("models", ready, "monty setup");
-    report("ffmpeg", on_path("ffmpeg"), "brew install ffmpeg");
+    report("ffmpeg", on_path("ffmpeg").is_some(), "brew install ffmpeg");
     report("model server", server, "start ollama or llama-server, or set MONTY_VLM_URL");
     say!("\neach model downloads its weights the first time it is used");
     i32::from(!ready)
@@ -69,9 +69,12 @@ fn report(what: &str, ok: bool, fix: &str) {
     }
 }
 
-fn on_path(program: &str) -> bool {
+/// Where a program is, spelled so that it still means the same in another
+/// folder.
+fn on_path(program: &str) -> Option<PathBuf> {
     let folders = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&folders).any(|f| runs(&f.join(program)))
+    let found = std::env::split_paths(&folders).map(|f| f.join(program)).find(|p| runs(p))?;
+    std::path::absolute(found).ok()
 }
 
 fn runs(file: &Path) -> bool {
