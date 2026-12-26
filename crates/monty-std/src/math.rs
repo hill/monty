@@ -2,7 +2,8 @@
 
 pub mod special;
 
-use monty_vm::native::{NativeFn, Package};
+use monty_vm::native::{Host, NativeFn, Package};
+use monty_vm::trace::{Func1, Func2, POW};
 use monty_vm::{Error, Result, Value};
 
 pub static PACKAGE: Package = Package {
@@ -10,36 +11,96 @@ pub static PACKAGE: Package = Package {
     source: include_str!("../packages/math.mt"),
     through: &[],
     natives: &[
-        ("pow", (|_, a| binary(a, pow)) as NativeFn),
-        ("sqrt", |_, a| unary(a, sqrt)),
-        ("exp", |_, a| unary(a, exp)),
-        ("log", |_, a| unary(a, log)),
-        ("log1p", |_, a| unary(a, log1p)),
-        ("expm1", |_, a| unary(a, |x| finite(x.exp_m1(), || format!("expm1({x})")))),
-        ("sin", |_, a| unary(a, |x| circular("sin", x, f64::sin))),
-        ("cos", |_, a| unary(a, |x| circular("cos", x, f64::cos))),
-        ("asin", |_, a| unary(a, |x| arc("asin", x, f64::asin))),
-        ("acos", |_, a| unary(a, |x| arc("acos", x, f64::acos))),
-        ("atan", |_, a| unary(a, |x| Ok(x.atan()))),
-        ("atan2", |_, a| binary(a, |y, x| Ok(y.atan2(x)))),
-        ("gamma", |_, a| unary(a, gamma)),
-        ("lgamma", |_, a| unary(a, lgamma)),
-        ("digamma", |_, a| unary(a, |x| positive("digamma", x).map(|_| special::digamma(x)))),
-        ("beta", |_, a| binary(a, beta)),
-        ("erf", |_, a| unary(a, |x| Ok(libm::erf(x)))),
-        ("erfc", |_, a| unary(a, |x| Ok(libm::erfc(x)))),
-        ("erfinv", |_, a| unary(a, erfinv)),
+        ("pow", (|h, a| binary(h, a, &POW, pow)) as NativeFn),
+        ("sqrt", |h, a| unary(h, a, &SQRT, sqrt)),
+        ("exp", |h, a| unary(h, a, &EXP, exp)),
+        ("log", |h, a| unary(h, a, &LOG, log)),
+        ("log1p", |h, a| unary(h, a, &LOG1P, log1p)),
+        ("expm1", |h, a| unary(h, a, &EXPM1, |x| finite(x.exp_m1(), || format!("expm1({x})")))),
+        ("sin", |h, a| unary(h, a, &SIN, |x| circular("sin", x, f64::sin))),
+        ("cos", |h, a| unary(h, a, &COS, |x| circular("cos", x, f64::cos))),
+        ("asin", |h, a| unary(h, a, &ASIN, |x| arc("asin", x, f64::asin))),
+        ("acos", |h, a| unary(h, a, &ACOS, |x| arc("acos", x, f64::acos))),
+        ("atan", |h, a| unary(h, a, &ATAN, |x| Ok(x.atan()))),
+        ("atan2", |h, a| binary(h, a, &ATAN2, |y, x| Ok(y.atan2(x)))),
+        ("gamma", |h, a| unary(h, a, &GAMMA, gamma)),
+        ("lgamma", |h, a| unary(h, a, &LGAMMA, lgamma)),
+        ("digamma", |h, a| unary(h, a, &DIGAMMA, |x| positive("digamma", x).map(|_| special::digamma(x)))),
+        ("beta", |h, a| binary(h, a, &BETA, beta)),
+        ("erf", |h, a| unary(h, a, &ERF, |x| Ok(libm::erf(x)))),
+        ("erfc", |h, a| unary(h, a, &ERFC, |x| Ok(libm::erfc(x)))),
+        ("erfinv", |h, a| unary(h, a, &ERFINV, erfinv)),
         ("comb", |_, a| comb(a)),
         ("factorial", |_, a| factorial(a)),
     ],
 };
 
-fn unary(args: &[Value], f: impl Fn(f64) -> Result<f64>) -> Result<Value> {
-    f(args[0].as_num()?).map(Value::Num)
+/// A function that is being recorded takes its slope from the table below,
+/// and what has no answer there has no tape either.
+fn unary(host: &mut dyn Host, args: &[Value], traced: &'static Func1, f: impl Fn(f64) -> Result<f64>) -> Result<Value> {
+    match &args[0] {
+        x @ Value::Sym(_) => host.apply1(traced, x),
+        x => f(x.as_num()?).map(Value::Num),
+    }
 }
 
-fn binary(args: &[Value], f: impl Fn(f64, f64) -> Result<f64>) -> Result<Value> {
-    f(args[0].as_num()?, args[1].as_num()?).map(Value::Num)
+fn binary(
+    host: &mut dyn Host,
+    args: &[Value],
+    traced: &'static Func2,
+    f: impl Fn(f64, f64) -> Result<f64>,
+) -> Result<Value> {
+    match (&args[0], &args[1]) {
+        (x, y) if matches!(x, Value::Sym(_)) || matches!(y, Value::Sym(_)) => host.apply2(traced, x, y),
+        (x, y) => f(x.as_num()?, y.as_num()?).map(Value::Num),
+    }
+}
+
+const fn of(name: &'static str, value: fn(f64) -> f64, slope: fn(f64, f64) -> f64) -> Func1 {
+    Func1 { name, value, slope }
+}
+
+pub static SQRT: Func1 = of("sqrt", f64::sqrt, |_, v| 0.5 / v);
+pub static EXP: Func1 = of("exp", f64::exp, |_, v| v);
+pub static LOG: Func1 = of("log", f64::ln, |x, _| 1.0 / x);
+static LOG1P: Func1 = of("log1p", f64::ln_1p, |x, _| 1.0 / (1.0 + x));
+static EXPM1: Func1 = of("expm1", f64::exp_m1, |_, v| v + 1.0);
+static SIN: Func1 = of("sin", f64::sin, |x, _| x.cos());
+static COS: Func1 = of("cos", f64::cos, |x, _| -x.sin());
+static ASIN: Func1 = of("asin", f64::asin, |x, _| 1.0 / (1.0 - x * x).sqrt());
+static ACOS: Func1 = of("acos", f64::acos, |x, _| -1.0 / (1.0 - x * x).sqrt());
+static ATAN: Func1 = of("atan", f64::atan, |x, _| 1.0 / (1.0 + x * x));
+static GAMMA: Func1 = of("gamma", libm::tgamma, |x, v| v * slope_of_lgamma(x));
+static LGAMMA: Func1 = of("lgamma", special::lgamma, |x, _| slope_of_lgamma(x));
+static DIGAMMA: Func1 =
+    of("digamma", |x| if x > 0.0 { special::digamma(x) } else { f64::NAN }, |x, _| special::trigamma(x));
+const ROOT_PI: f64 = std::f64::consts::FRAC_2_SQRT_PI;
+static ERF: Func1 = of("erf", libm::erf, |x, _| ROOT_PI * (-x * x).exp());
+static ERFC: Func1 = of("erfc", libm::erfc, |x, _| -ROOT_PI * (-x * x).exp());
+static ERFINV: Func1 = of("erfinv", special::erfinv, |_, v| (v * v).exp() / ROOT_PI);
+static ATAN2: Func2 = Func2 {
+    name: "atan2",
+    value: f64::atan2,
+    slopes: |y, x, _| {
+        let square = x * x + y * y;
+        (x / square, -y / square)
+    },
+};
+static BETA: Func2 = Func2 {
+    name: "beta",
+    value: |a, b| if a > 0.0 && b > 0.0 { special::lbeta(a, b).exp() } else { f64::NAN },
+    slopes: |a, b, v| {
+        let both = special::digamma(a + b);
+        (v * (special::digamma(a) - both), v * (special::digamma(b) - both))
+    },
+};
+
+/// Below zero by reflection, because the series wants a positive x.
+fn slope_of_lgamma(x: f64) -> f64 {
+    if x > 0.0 {
+        return special::digamma(x);
+    }
+    special::digamma(1.0 - x) - std::f64::consts::PI / (std::f64::consts::PI * x).tan()
 }
 
 fn fail<T>(message: String) -> Result<T> {
