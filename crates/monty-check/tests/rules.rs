@@ -165,3 +165,23 @@ fn a_type_written_almost_right_shows_the_right_one() {
         assert!(format!("{e:?}").contains(&format!("{hint:?}")), "{source}\n{e:?}");
     }
 }
+
+#[test]
+fn a_value_short_of_a_claim_is_told_how_to_make_it() {
+    let hint = |source: &str| check(source).0.diags.first().and_then(|d| d.hint.clone());
+    let to = |hint_text: &str| Some(hint_text.to_string());
+    let take = "type P = {x: num[m] where it > 0}\nfn f(p: P) -> num { return 1 }\nfn g(a: num[m]) -> num { return 1 }\n";
+    assert_eq!(hint(&format!("{take}g(3)")), to("3 as num[m]"));
+    assert_eq!(hint(&format!("{take}g(1 + 2)")), to("(1 + 2) as num[m]"));
+    assert_eq!(hint(&format!("{take}f({{x: 3}})")), to("{x: 3} as P"));
+    // The wrong unit, and a number that is plainly no good, are mistakes.
+    assert_eq!(hint(&format!("{take}let s: num[s] = 3\ng(s)")), None);
+    assert_eq!(hint(&format!("{take}f({{x: -3}})")), None);
+}
+
+#[test]
+fn a_hint_about_a_type_that_holds_itself_ends() {
+    let tree = "type Tree = {v: num, kids: Tree[]}\nfn f(t: Tree) -> num { return 1 }\n";
+    let said = errors(&format!("{tree}let t = {{v: \"a\", kids: []}}\nf(t)"));
+    assert_eq!(said.len(), 1, "{said:?}");
+}

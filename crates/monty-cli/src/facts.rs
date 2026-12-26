@@ -22,6 +22,11 @@ pub fn loader() -> Rc<Loader> {
     Loader::new(monty_std::PACKAGES.iter().map(|p| (p.name, p.source)))
 }
 
+/// The same, for source nobody has vouched for.
+pub fn loader_within(root: &Path) -> Rc<Loader> {
+    Loader::within(root, monty_std::PACKAGES.iter().map(|p| (p.name, p.source)))
+}
+
 /// Everything wrong with a program, in the order it was found.
 pub fn mistakes(checker: &Checker, checked: &Checked) -> Vec<Finding> {
     let diags = checked.diags.iter().map(|d| Finding {
@@ -153,8 +158,17 @@ pub fn needs(path: &Path, source: &str) -> Result<String, String> {
 
 /// A package by the name a `use` would give it.
 pub fn package(spec: &str) -> Result<Package, String> {
+    described(spec, "")
+}
+
+/// A package in the binary, whatever a folder nearby is called.
+pub fn shipped(name: &str) -> Result<Package, String> {
+    described(name, "std:")
+}
+
+fn described(spec: &str, from: &str) -> Result<Package, String> {
     let loader = loader();
-    let module = loader.load(spec, "", None).map_err(|e| e.error.to_string())?;
+    let module = loader.load(spec, from, None).map_err(|e| e.error.to_string())?;
     let (path, files) = match &module.target {
         Target::Path(p) if p.is_dir() => (p.display().to_string(), package_files(p)?),
         Target::Path(p) => {

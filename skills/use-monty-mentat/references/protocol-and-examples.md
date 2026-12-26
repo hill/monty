@@ -25,8 +25,7 @@ Use MCP when `monty_ask` exists.
   "request": {
     "ask": "surface",
     "path": "orders.mt"
-  },
-  "root": "/workspace/project"
+  }
 }
 ```
 
@@ -55,7 +54,7 @@ Every successful response contains these fields.
 
 ```json
 {
-  "protocol": "monty-mentat/1",
+  "protocol": "monty-mentat/2",
   "ok": true,
   "ask": "surface",
   "complete": true
@@ -231,8 +230,8 @@ The first path has this shape.
 }
 ```
 
-Inspect `decode` and `total` before applying the call chain. Mentat does not
-yet expose effect sets.
+Inspect `decode` and `total` before applying the call chain. `surface` lists the
+services each one `needs`.
 
 ## Check a public refactor
 
@@ -342,8 +341,11 @@ result rather than a command failure.
 
 Call `monty_ask` for static questions. It never evaluates Monty source.
 
-Call `monty_eval` only for intentional execution. Bindings persist inside its
-named session.
+Call `monty_eval` and `monty_test` only for intentional execution. They run with
+the user's own access. Bindings persist inside a named session.
+
+Call `monty_check` for every mistake and hole in a file or in unsaved text. Call
+`monty_docs` for the guide and the packages.
 
 Do not use `monty_eval` to discover a type, caller, or semantic change. Static
 queries give stable hashes and avoid effects.
@@ -354,7 +356,7 @@ An error response has this shape.
 
 ```json
 {
-  "protocol": "monty-mentat/1",
+  "protocol": "monty-mentat/2",
   "ok": false,
   "complete": true,
   "error": {

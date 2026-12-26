@@ -136,6 +136,7 @@ fn take(x: Positive) -> num { return x }
 take(n)
 %%
 error (line 4, col 6): argument wants Positive, got num
+  try: n as Positive
 %%%%
 gauss("a", 1)
 %%
@@ -6849,6 +6850,7 @@ fn at[F: lit](frame: F, x: num[m]) -> P[F] {
 at("base", 1)
 %%
 error (line 7, col 12): argument wants num[m], got num
+  try: 1 as num[m]
 %%%%
 let x: num[m] = 2
 let y: num[mm] = 5

@@ -464,6 +464,16 @@ type. A package's generic type applies as `robot.Pose["base", "tool"]`.
 `json as Map[str, T]` converts an object. An `as` inside a package resolves its
 types in that package.
 
+## Agents
+
+`monty mentat`, `monty ask` and `monty diff` answer questions about a program, and
+`monty mcp` serves them to an agent with tools that run code. [`mentat.md`](mentat.md)
+is the protocol. It is at version 2 here, because what a function `needs` is part of
+its interface.
+
+`Loader::within` checks source nobody has vouched for. It reads no module outside
+the root it is given, apart from installed packages.
+
 ## Working rules
 
 - Match the reference for existing behaviour. Improve on it only where this

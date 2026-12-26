@@ -64,8 +64,9 @@ normal patch tool.
 `monty run`, `monty test`, and `monty lint` refuse source which contains a
 typed hole.
 
-Use `monty_eval` only when execution belongs in the task. Use `monty_ask` for
-static inspection.
+Use `monty_eval` and `monty_test` only when execution belongs in the task. Both
+run code with the user's own access. Use `monty_ask` and `monty_check` for static
+inspection, and `monty_docs` for the guide and the packages.
 
 ## Semantic review
 
