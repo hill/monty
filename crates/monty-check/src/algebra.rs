@@ -176,8 +176,12 @@ pub fn widen(t: &Ty) -> Ty {
     }
 }
 
-/// A type with every literal, choice and constraint in it gone.
+/// A type with every literal, choice and constraint in it gone. One that
+/// holds itself stays closed, since opening it would never end.
 pub fn widen_all(t: &Ty) -> Ty {
+    if matches!(**t, Type::Rec(..)) {
+        return t.clone();
+    }
     map_inner(&widen(t), &mut |x| widen_all(x))
 }
 

@@ -5,6 +5,7 @@ use crate::engine::{Cases, Engine, Test, Value};
 use crate::out::{complain, print, say};
 use crate::project;
 use monty_syntax::ast::{Stmt, StmtKind};
+use serde_json::json;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -72,6 +73,8 @@ struct Report {
 /// Where tests come from.
 enum Subject {
     File(PathBuf),
+    /// A file whose text may not be saved.
+    Text(PathBuf, String),
     /// A package in the binary, as its name and source.
     Package(&'static str, &'static str),
 }
@@ -79,7 +82,7 @@ enum Subject {
 impl Subject {
     fn shown(&self) -> String {
         match self {
-            Subject::File(path) => path.display().to_string(),
+            Subject::File(path) | Subject::Text(path, _) => path.display().to_string(),
             Subject::Package(name, _) => name.to_string(),
         }
     }
@@ -87,13 +90,14 @@ impl Subject {
     fn source(&self) -> Result<String, String> {
         match self {
             Subject::File(path) => project::read(path),
+            Subject::Text(_, source) => Ok(source.clone()),
             Subject::Package(_, source) => Ok(source.to_string()),
         }
     }
 
     fn engine(&self) -> Engine {
         match self {
-            Subject::File(path) => Engine::file(path),
+            Subject::File(path) | Subject::Text(path, _) => Engine::file(path),
             Subject::Package(name, _) => Engine::shipped(name),
         }
     }
@@ -161,6 +165,20 @@ pub fn run(args: &[String], packages: bool, seed: Option<u64>, timeout: Option<D
         reports.push(report);
     }
     summarise_live(&reports)
+}
+
+/// How the tests of one file went, for a program to read. An error is why the
+/// file did not run.
+pub fn outcome(path: &str, source: Option<&str>, filter: Option<&str>, limit: Option<Duration>) -> Result<serde_json::Value, String> {
+    let path = PathBuf::from(path);
+    let subject = match source {
+        Some(source) => Subject::Text(path, source.to_string()),
+        None => Subject::File(path),
+    };
+    let draw = Draw { seed: None, limit: limit.or(Some(PATIENCE)) };
+    let (passed, failures) = test_file(&subject, filter, draw, &mut |_| {}).outcome?;
+    let one = |f: Failure| json!({"name": f.name, "message": f.message, "printed": f.output});
+    Ok(json!({"passed": passed, "failures": failures.into_iter().map(one).collect::<Vec<_>>()}))
 }
 
 /// Coloured output that grows as tests settle. A pipe gets plain text, so

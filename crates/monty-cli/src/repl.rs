@@ -25,7 +25,7 @@ const CURVE: &str = "▁▂▃▅▇█▇▅▃▂▁";
 const RAMP: [u8; 11] = [238, 241, 244, 247, 250, 253, 250, 247, 244, 241, 238];
 
 /// Words that open or extend a declaration, and are names anywhere else.
-const SOFT_KEYWORDS: &[&str] = &["service", "layer", "provide", "needs"];
+pub const SOFT_KEYWORDS: &[&str] = &["service", "layer", "provide", "needs"];
 
 const HISTORY_LIMIT: usize = 1000;
 
@@ -323,7 +323,7 @@ fn string_spans(text: &[char], start: usize, end: usize, found: &mut Vec<Span>) 
 }
 
 /// Names that could complete `word` at the end of `prefix`.
-fn candidates(word: &str, prefix: &str, engine: &Engine) -> Vec<String> {
+pub fn candidates(word: &str, prefix: &str, engine: &Engine) -> Vec<String> {
     let head = prefix.strip_suffix(word).unwrap_or(prefix);
     let names: BTreeSet<String> = match head.strip_suffix('.') {
         Some(owner) => {

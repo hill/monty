@@ -3,6 +3,7 @@
 use crate::code::{Closure, Globals, Proto};
 use crate::compile::{compile, TestCode};
 use crate::machine::{timed, Machine, LINELESS};
+use crate::media::Event;
 use crate::module::Namespace;
 use crate::native::Package;
 use crate::types::TypeEnv;
@@ -65,6 +66,12 @@ pub enum Cases {
     Each(Vec<Value>),
     /// Samples of a distribution, which are one test between them.
     Drawn(Vec<Value>),
+}
+
+/// See `Program::snapshot`.
+pub struct Snapshot {
+    values: Vec<(Rc<str>, Value)>,
+    types: crate::types::Declared,
 }
 
 /// How many samples a test over a distribution runs.
@@ -240,6 +247,36 @@ impl Program {
         }
     }
 
+    /// Takes back what these names were given.
+    pub fn forget(&mut self, names: &[String]) {
+        names.iter().for_each(|n| self.globals.clear(n));
+        self.types.forget(names);
+    }
+
+    /// The names a session has, to go back to after an entry that is not to
+    /// leave a trace. A value an entry changes in place stays changed.
+    pub fn snapshot(&self) -> Snapshot {
+        let values = self.globals.names.borrow().iter().map(|(n, slot)| (n.clone(), self.globals.get(*slot))).collect();
+        Snapshot { values, types: self.types.snapshot() }
+    }
+
+    pub fn go_back(&mut self, to: Snapshot) {
+        let names: Vec<Rc<str>> = self.globals.names.borrow().keys().cloned().collect();
+        names.iter().skip(to.values.len()).for_each(|n| self.globals.clear(n));
+        for (slot, (_, v)) in to.values.into_iter().enumerate() {
+            self.globals.set(slot as u32, v);
+        }
+        self.types.go_back(to.types);
+    }
+
+    /// Draws every distribution a name leads to, so that its samples come from
+    /// the seed it was made under whatever uses it first.
+    pub fn draw(&mut self, name: &str) {
+        if let Some(v) = self.get(name) {
+            self.machine.settle(&v);
+        }
+    }
+
     pub fn seed(&mut self, seed: u64) {
         self.machine.seed(seed);
     }
@@ -253,6 +290,11 @@ impl Program {
     /// A value as a prompt shows it, over as many lines as it needs.
     pub fn present(&mut self, v: &Value) -> String {
         self.machine.present(v)
+    }
+
+    /// What the host's models answered since the last call, in order.
+    pub fn take_events(&mut self) -> Vec<Event> {
+        self.machine.events.drain(..).collect()
     }
 
     /// Runs `f` with everything it prints collected.

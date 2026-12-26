@@ -108,13 +108,17 @@ Image.describe() -> str                             | a written description, by 
 Image.ask(question: str) -> str                     | an answer, or a record type to pull fields out
 Image.pixels() -> Colour[]                          | every pixel of the view, row major
 Audio.text() -> Transcript                          | the speech as a transcript
-Audio.find(query: str) -> dur[]                     | the times a description matches
+Audio.find(query: str) -> dur[]                     | the times a phrase is said
 Audio.describe() -> str                             | a written description, by the local model
 Audio.ask(question: str) -> str                     | an answer about the recording
-Transcript.find(query: str) -> dur[]                | the times a description matches
+Audio.duration() -> dur                             | how long it runs
+Transcript.find(query: str) -> dur[]                | the times a phrase is said
+Transcript.text() -> str                            | the words as one text
+Transcript.words() -> {word: str, start: dur, end: dur}[] | each word and when it was said
 Video.text() -> Transcript                          | the speech as a transcript
 Video.find(query: str, *, every?: dur) -> Clip[]    | clips matching a description, sampled every n
 Video.frames(*, every?: dur) -> Image[]             | one still per interval
+Video.duration() -> dur                             | how long it runs
 Video.describe() -> str                             | a written description, by the local model
 Video.ask(question: str) -> str                     | an answer about the video
 Socket.send(text: str) -> nil                       | sends exactly its text, framing is yours

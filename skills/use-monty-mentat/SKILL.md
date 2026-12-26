@@ -19,8 +19,8 @@ Prefer the first available transport.
 2. Run `monty ask '<json>' <root>` for one shell query.
 3. Run `monty mentat <root>` for several JSON-lines requests.
 
-Pass the repository root through `root` for MCP. Pass it as the final CLI
-argument for `monty ask`.
+The MCP server works in the folder it was started with. Pass the repository root
+as the final CLI argument for `monty ask`.
 
 Do not start `monty mentat` for one query. The one-shot command gives the same
 answer with less process management.
@@ -55,6 +55,7 @@ and report any command which reaches that limit.
 | Find direct or transitive callers | `dependents` |
 | Compare two source snapshots | `changed-since` |
 | Check a complete unsaved replacement | `impact` |
+| List every mistake, or try expressions in holes with `fill` | `check` |
 
 Read [references/protocol-and-examples.md](references/protocol-and-examples.md)
 when forming requests or interpreting responses.
@@ -95,8 +96,8 @@ Treat each returned `edit` as a proposal. Mentat does not write files.
 Check the current source hash before applying the proposal. Ask `holes` again
 after any structural edit because AST addresses can move.
 
-Inspect any suggested call before use. Monty function types do not yet expose
-effects.
+Inspect any suggested call before use. Each candidate checks in place, and that
+says nothing about whether it means what you want.
 
 ## Work with unsaved source
 
@@ -138,7 +139,8 @@ Interpret classifications precisely.
 
 - `spelling` changes text while checked structure stays equal.
 - `implementation` changes local checked structure.
-- `interface` changes a public name, kind, or checked type.
+- `interface` changes a public name, kind, checked type, parameter name or the
+  services a function `needs`.
 - `dependency` changes only a transitive dependency.
 - `renamed` links removed and added definitions with equal structure.
 - `added` and `removed` change the definition set.
@@ -197,7 +199,7 @@ Remember these current boundaries.
 
 - `path` composes functions with one required argument.
 - `path` searches three calls by default and accepts at most six.
-- `fits` and `path` do not prove purity.
+- `fits` and `path` do not prove that a value is the right one.
 - Fingerprints compare checked structure rather than all runtime behaviour.
 - Test blocks and hooks have no public definition fingerprint.
 - AST addresses belong to one source snapshot.

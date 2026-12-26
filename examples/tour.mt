@@ -1,9 +1,9 @@
 # Learn monty in ten minutes.
 #
 # Run it: just run examples/tour.mt
-# Part 1 needs nothing installed. Part 2 wants `uv sync --extra media`
+# The first three parts need nothing installed. Part 4 wants `monty setup`
 # and ffmpeg. The describe/ask section at the end also wants Ollama,
-# so it ships commented out.
+# so it ships commented out. MONTY_FAKE=1 answers for every model.
 #
 # The pitch. Languages give strings native search, slice and compare.
 # monty gives images, audio and video the same treatment, and because
@@ -152,17 +152,30 @@ print(people)
 # Evidence filters with the same @ as before.
 print(len(people @ 0.5), "confident hits")
 
-# Counting is a distribution, built from the detector's confidences.
-# Perception and gauss() are the same kind of value, so everything
-# from part 2 applies.
-let crowd = photo.count("person")
-hist(crowd)
-if (crowd >= 3) @ 0.8 {
-  print("busy scene")
+# A score ranks the hits. It is not the probability that a hit is right,
+# because this detector was never measured against that. Counting needs
+# probabilities, so a layer has to say how a score maps to one. The curve
+# here is MADE UP for the tour. You would fit yours to labelled pictures.
+layer Calibrated: Model {
+  fn detect(picture, query) {
+    let raw = Model.detect(picture, query)
+    let found = raw.found.map(fn(hit) => {...hit, score: hit.score * hit.score})
+    return {found: found, calibrated: true}
+  }
 }
 
-# `in` asks whether something appears, and answers with evidence.
-print("bus in photo:", "bus" in photo)
+# Now a count is a distribution. Perception and gauss() are the same kind
+# of value, so everything from part 3 applies.
+provide Calibrated {
+  let crowd = photo.count("person")
+  hist(crowd)
+  if (crowd >= 3) @ 0.8 {
+    print("busy scene")
+  }
+
+  # `in` asks whether something appears, and answers with evidence.
+  print("bus in photo:", "bus" in photo)
+}
 
 # A region is an image, so you can zoom in and keep going.
 let closest = photo[people[0]]

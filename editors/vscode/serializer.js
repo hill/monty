@@ -1,6 +1,6 @@
 // The notebook file format is plain Monty source split by `# %%` markers.
-// This mirrors monty/cells.py so the editor and the kernel agree on cell
-// boundaries without a round trip to Python.
+// The kernel splits the text the same way, in crates/monty-syntax/src/cells.rs,
+// and the two have to agree on where a cell ends.
 
 const CELL_MARKER = /^#\s*%%(?:\s+\[(markdown)\])?(?:\s+([A-Za-z0-9][A-Za-z0-9_.-]*))?\s*$/;
 
@@ -57,6 +57,18 @@ function cellValue(kind, source) {
   return kind === "markdown" ? markdownValue(text) : text;
 }
 
+// Blank lines a new cell leaves before the next marker.
+const standardGap = (kind) => (kind === "markdown" ? 1 : 0);
+
+// The blank lines the author left there, when not the usual number, so that
+// saving a file does not move its cells.
+function gapOf(kind, source) {
+  const value = source.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  if (!value.trim()) return {};
+  const gap = Math.max(0, value.length - value.replace(/\n+$/, "").length - 1);
+  return gap === standardGap(kind) ? {} : { gap };
+}
+
 function parseCells(text) {
   const newline = text.includes("\r\n") ? "\r\n" : "\n";
   const lines = splitLines(text);
@@ -67,12 +79,12 @@ function parseCells(text) {
   const cells = [];
   const preamble = lines.slice(0, markers[0].index).join("");
   if (preamble.trim()) {
-    cells.push({ kind: "code", name: null, preamble: true, value: cellValue("code", preamble) });
+    cells.push({ kind: "code", name: null, preamble: true, value: cellValue("code", preamble), ...gapOf("code", preamble) });
   }
   markers.forEach((marker, position) => {
     const next = position + 1 < markers.length ? markers[position + 1].index : lines.length;
     const source = lines.slice(marker.index + 1, next).join("");
-    cells.push({ kind: marker.kind, name: marker.name, preamble: false, value: cellValue(marker.kind, source) });
+    cells.push({ kind: marker.kind, name: marker.name, preamble: false, value: cellValue(marker.kind, source), ...(position + 1 < markers.length ? gapOf(marker.kind, source) : {}) });
   });
   return { newline, cells };
 }
@@ -87,10 +99,8 @@ function markerLine(cell, name) {
 function storedSource(cell, newline) {
   const lines = cell.value.replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/\n+$/, "").split("\n");
   if (lines.length === 1 && lines[0] === "") return "";
-  if (cell.kind === "markdown") {
-    return lines.map((line) => (line ? `# ${line}` : "#")).join(newline) + newline + newline;
-  }
-  return lines.join(newline) + newline;
+  const text = cell.kind === "markdown" ? lines.map((line) => (line ? `# ${line}` : "#")) : lines;
+  return text.join(newline) + newline.repeat(1 + (cell.gap ?? standardGap(cell.kind)));
 }
 
 // Cells come back in editor order. Every cell gets a marker except a leading

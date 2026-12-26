@@ -178,6 +178,10 @@ pub struct Machine {
     pub(crate) args: Vec<String>,
     /// The functions being recorded, from the outside in.
     pub(crate) tracing: Option<Box<Tracing>>,
+    /// The bound sliders made so far, and where a notebook has moved them.
+    pub(crate) sliders: Vec<crate::Slider>,
+    pub(crate) moved: HashMap<String, f64>,
+    pub(crate) events: std::collections::VecDeque<crate::media::Event>,
 }
 
 /// # Safety
@@ -250,6 +254,9 @@ impl Machine {
             nested: 0,
             args: vec![],
             tracing: None,
+            sliders: vec![],
+            moved: HashMap::new(),
+            events: Default::default(),
         }
     }
 
@@ -1448,6 +1455,9 @@ impl Machine {
                 }
             }
             v => {
+                if let Some(part) = self.crop(v, key)? {
+                    return Ok(part);
+                }
                 let shown = self.pretty(v);
                 err(format!("cannot index {shown}"))
             }
@@ -1467,6 +1477,9 @@ impl Machine {
 
     fn slice(&mut self, v: &Value, start: &Value, stop: &Value) -> Result<Value> {
         if !matches!(v, Value::List(_) | Value::Str(_) | Value::Table(_) | Value::Col(_)) {
+            if let Some(part) = self.stretch(v, start, stop)? {
+                return Ok(part);
+            }
             let shown = self.pretty(v);
             return err(format!("cannot slice {shown}"));
         }

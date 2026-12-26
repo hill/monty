@@ -242,6 +242,101 @@ test "a handler takes its layers with it" {
 }
 ```
 
+## Media
+
+`image`, `audio` and `video` give values with an extent. An image is a view of a
+picture, and a recording or a film is a file with a stretch of time. Size,
+pixels, crops and slices are worked out in Rust. Anything that needs judgement
+goes to a model, and every such question goes through the service `Model`.
+
+| Method | Operation |
+|---|---|
+| `img.text()` | `read` |
+| `img.find`, `img.count`, `"cat" in img`, and the same on a video's frames | `detect` |
+| `~` | `embed`, and `embed_image` |
+| `describe` | `describe`, or `ask` about a transcript |
+| `ask("...")` | `look`, or `ask` about a transcript |
+| `img.ask(T)` | `extract`, with `T` as a JSON schema |
+| `audio.text()`, `find`, `in` | `transcribe` |
+
+There is one service and not one for each model. A test then provides one layer
+and knows that nothing else answers, and a layer that defines only `detect`
+leaves the rest to whatever lies outside it.
+
+1. A detector's score ranks its hits. It becomes a probability only when the
+   answer says `calibrated: true`. A layer that leaves the field out has claimed
+   nothing, so `count` and `in` refuse its scores and the hits print as
+   `score(0.91)`. The host's detector is not calibrated.
+2. `via` names who answered, which is the layer or the host's model.
+3. ffmpeg takes a video apart in a process of its own, so anything that looks at
+   its frames needs `Proc` as well as `Model`. Under a provider of `Proc` it
+   stops, by rule 7 of [Services](#services).
+4. Files come through `Fs`. Under a provider the bytes go to a temporary file
+   that is deleted with the value, since ffmpeg and the models read only files.
+
+The host answers `Model` from two places. OCR, detection, transcription and
+embeddings go to a worker process that speaks JSON lines. `monty setup` installs
+one, from `crates/monty-vm/src/media/worker.py`, with `uv`. The rest goes to a
+model server on this machine, over HTTP.
+
+| Variable | Meaning |
+|---|---|
+| `MONTY_FAKE=1` | The same made-up answer every time, for a test. |
+| `MONTY_WORKER` | Another worker's command, run by `sh`. |
+| `MONTY_RUNTIME` | The folder that `monty setup` builds. |
+| `MONTY_VLM_URL` | A server that speaks the OpenAI API, as in `http://localhost:8080/v1`. |
+| `MONTY_VLM` | The name of the model on that server or on Ollama. |
+| `OLLAMA_HOST` | Where Ollama listens. |
+
+With no `MONTY_VLM_URL`, Ollama answers. When only a llama.cpp server on port
+8080 is up, that one does.
+
+A worker gets `{"id": 1, "op": "detect", "path": "...", "query": "cat"}` and
+replies with the same `id` and a `result` or an `error`. The first request is
+`hello`, and the reply names the model behind each op.
+
+```json
+{"id": 1, "result": {"models": {"detect": {"id": "mine-3", "name": "mine", "calibrated": true}}}}
+```
+
+An answer from the host is kept under `$XDG_CACHE_HOME/monty/results`, or
+`~/.cache` without that variable. Its name is a hash of the model's `id`, the
+operation, the request and the content that was read. So a crop is known by its
+pixels, a renamed file finds its old answer and an edited one does not. Change
+the `id` whenever the weights change. A layer's answers are never kept.
+
+A front end reads media through `monty_vm`. `media(&value)` gives the kind,
+path, box, time range, label, evidence and words of one value. `encoded(&value)`
+gives an image as a PNG or a JPEG. `Program::take_events()` says which model
+answered each question since the last call, and whether the answer was computed
+or cached.
+
+## Notebooks
+
+[Notebooks](notebook.md) has the file format and the rules. The code is in
+`crates/monty-cli/src/notebook`.
+
+| File | Holds |
+|---|---|
+| `analysis.rs` | What each cell defines and uses, the graph, and identities |
+| `book.rs` | One open notebook, with its edits, results and saves |
+| `run.rs` | The runner, which owns the engine |
+| `bundle.rs` | A value as MIME types and JSON, for an editor |
+| `html.rs` | A value as HTML, for the page and the export alike |
+| `server.rs`, `page.*` | The browser notebook |
+
+Values are not `Send`, so one thread owns the engine and takes jobs from a
+channel. Request threads share only the `Book`, which holds text and drawings.
+`Machine::show(&value)` makes the bridge. It returns a `Shown` with the value's
+text and an optional `Rich`, and neither refers to the machine.
+
+A new kind of value is shown by adding a `Rich` in
+`crates/monty-vm/src/rich.rs`, then a branch in `bundle.rs`, `html.rs` and
+`editors/vscode/renderer.js`.
+
+An interrupt ends the running cell between two instructions. A call that is
+waiting on a model or a process is told to give up.
+
 ## Types that follow the value
 
 1. A type may hold itself through `?`, a list, a map or a table, and two types
@@ -394,6 +489,16 @@ A type parameter bounded `[F: lit]` keeps a string argument as its literal
 type. A package's generic type applies as `robot.Pose["base", "tool"]`.
 `json as Map[str, T]` converts an object. An `as` inside a package resolves its
 types in that package.
+
+## Agents
+
+`monty mentat`, `monty ask` and `monty diff` answer questions about a program, and
+`monty mcp` serves them to an agent with tools that run code. [`mentat.md`](mentat.md)
+is the protocol. It is at version 2 here, because what a function `needs` is part of
+its interface.
+
+`Loader::within` checks source nobody has vouched for. It reads no module outside
+the root it is given, apart from installed packages.
 
 ## Working rules
 

@@ -1627,6 +1627,10 @@ impl Parser {
                 let mut items = Vec::new();
                 while !self.at_op("]") {
                     items.push(self.expression()?);
+                    if self.at_kw("for") {
+                        return Err(Error::new("a list holds values, and a loop is not one", self.line())
+                            .hint("xs.filter(fn(x) => x > 0).map(fn(x) => x * 2)"));
+                    }
                     self.separator("]")?;
                 }
                 self.pos += 1;

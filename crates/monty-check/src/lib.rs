@@ -21,7 +21,8 @@ pub mod signatures;
 pub mod types;
 mod writes;
 
-pub use checker::{Binding, Checker};
+pub use calls::changes;
+pub use checker::{Binding, Checker, Snapshot};
 pub use loader::{LoadError, Loader, Module, Target};
 pub use types::{Name, Ty, Type};
 
@@ -50,9 +51,16 @@ pub struct Checked {
     pub built: FxHashMap<NodeId, Built>,
     /// The key of the module each `use` path found. See `Loader::module`.
     pub uses: FxHashMap<String, Name>,
+    /// The host services the top level reaches with nothing provided for them,
+    /// sorted by name.
+    pub reached: Vec<Name>,
     pub diags: Vec<Diag>,
     pub holes: Vec<HoleFact>,
     pub occs: Vec<Occ>,
+    /// Every name at the top level, its type and the services it reaches,
+    /// sorted by name. They are here for a program with mistakes too, whose
+    /// names the checker itself forgets.
+    pub names: Vec<(Name, Ty, Vec<Name>)>,
 }
 
 /// What a record literal makes where the type it is wanted at says more.

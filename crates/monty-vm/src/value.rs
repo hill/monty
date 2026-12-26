@@ -438,6 +438,8 @@ pub enum Sampler {
     Uniform(f64, f64),
     LogNormal(f64, f64),
     Bernoulli(f64),
+    /// How many of some independent events happen, each with its own chance.
+    Count(Vec<f64>),
     Choice(Vec<Value>),
     /// One of a package's families, with its parameters.
     Family(&'static dyn Family, Vec<f64>),
@@ -477,6 +479,11 @@ pub trait Object: Any {
     /// The canonical presentation.
     fn present(&self) -> String {
         format!("<{}>", self.type_name())
+    }
+
+    /// More than text, for a frontend that can draw.
+    fn rich(&self) -> Option<crate::Rich> {
+        None
     }
 
     fn attr(&self, _name: &str) -> Option<Value> {
@@ -612,6 +619,10 @@ impl Sampler {
             }
             Sampler::Uniform(a, b) => DistSamples::Num(Rc::new((0..n).map(|_| a + (b - a) * random()).collect())),
             Sampler::Bernoulli(p) => DistSamples::Bool(Rc::new((0..n).map(|_| random() < p).collect())),
+            Sampler::Count(ref chances) => {
+                let once = |_| chances.iter().filter(|p| random() < **p).count() as f64;
+                DistSamples::Num(Rc::new((0..n).map(once).collect()))
+            }
             Sampler::Same(ref v) => DistSamples::from(vec![v.clone(); n]),
             Sampler::Family(f, ref p) => DistSamples::Num(Rc::new((0..n).map(|_| f.draw(p, random)).collect())),
             Sampler::Joint(ref shape, ref parts) => {

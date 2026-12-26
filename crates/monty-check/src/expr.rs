@@ -23,6 +23,9 @@ fn handle_attr(name: &str, attr: &str) -> Option<Ty> {
         ("Image" | "Region", "width" | "height" | "x" | "y") => Some(num()),
         ("Colour", "r" | "g" | "b" | "a" | "luma") => Some(num()),
         ("Colour", "hex") => Some(text()),
+        ("Region" | "Clip", "label") => Some(text()),
+        ("Region" | "Clip", "score") => Some(num()),
+        ("Audio" | "Video" | "Clip" | "Transcript", "start") => Some(dur()),
         _ => None,
     }
 }
@@ -522,11 +525,11 @@ impl Checker {
                     self.field_occurs(node, name, &t);
                     return t;
                 }
-                if &**n == "Region" && matches!(name, "box" | "label" | "conf" | "evidence") {
+                if &**n == "Region" && matches!(name, "box" | "conf" | "evidence") {
                     return self.error_try(
                         node,
-                        format!("a detection's {name} is not open yet, docs/proposals/spatial.md has the plan"),
-                        "r.x, r.y, r.width and r.height are open",
+                        format!("Region has no field '{name}'"),
+                        "r.x, r.y, r.width, r.height, r.label, r.score, or r @ 0.8",
                     );
                 }
                 self.no_field(node, &ot, name)
@@ -914,6 +917,14 @@ impl Checker {
         }
     }
 
+    /// A model looks at a video's frames, and a process of its own takes them
+    /// out.
+    fn films(&mut self, node: &Expr, t: &Ty) {
+        if is_handle(t, &["Video", "Clip"]) {
+            self.reach("Proc", node.into());
+        }
+    }
+
     fn binary(&mut self, node: &Expr, op: BinOp, lt: &Ty, rt: &Ty) -> Ty {
         use BinOp::*;
         if is_var(lt) || is_var(rt) {
@@ -948,6 +959,8 @@ impl Checker {
                 let is_text = |t: &Ty| **t == Type::Str;
                 if (is_text(lt) || media(lt)) && (is_text(rt) || media(rt)) && (is_text(lt) || is_text(rt)) {
                     self.reach("Model", node.into());
+                    self.films(node, lt);
+                    self.films(node, rt);
                     return num();
                 }
                 let (a, b) = (self.pretty(lt), self.pretty(rt));
@@ -1345,6 +1358,7 @@ impl Checker {
             Type::Str | Type::Record(_) => self.expect(&at, lt, &text(), "'in'"),
             Type::Opaque(n) if MEDIA.contains(&&**n) => {
                 self.reach("Model", node.into());
+                self.films(node, rt);
                 self.expect(&at, lt, &text(), "'in'");
                 // A word in a recording is an exact match, and a thing in a
                 // picture is a guess.

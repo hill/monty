@@ -3,11 +3,11 @@
 //! One thread reads and one answers. Diagnostics wait until nothing else is
 //! queued, so a burst of typing is checked once.
 
-mod analysis;
+pub(crate) mod analysis;
 mod features;
-mod members;
+pub(crate) mod members;
 mod rename;
-mod text;
+pub(crate) mod text;
 mod uri;
 mod wire;
 mod words;

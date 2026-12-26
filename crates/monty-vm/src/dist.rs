@@ -18,7 +18,7 @@ fn err<T>(message: impl Into<String>) -> Result<T> {
     Err(Error::new(message, 0))
 }
 
-fn buffer(s: DistSamples) -> Col {
+pub(crate) fn buffer(s: DistSamples) -> Col {
     match s {
         DistSamples::Num(v) => Col::Num(v),
         DistSamples::Bool(v) => Col::Bool(v),
@@ -28,7 +28,7 @@ fn buffer(s: DistSamples) -> Col {
 }
 
 /// The product of every factor, or None when nothing weights the samples.
-fn weights(d: &Dist) -> Option<Vec<f64>> {
+pub(crate) fn weights(d: &Dist) -> Option<Vec<f64>> {
     let (first, rest) = d.factors.split_first()?;
     let mut w = first.1.to_vec();
     for (_, factor) in rest {
@@ -113,6 +113,9 @@ impl Machine {
             Sampler::LogNormal(mu, sigma) => nums((0..n).map(|_| rng.normal(*mu, *sigma).exp()).collect()),
             Sampler::Uniform(a, b) => nums((0..n).map(|_| a + (b - a) * rng.random()).collect()),
             Sampler::Bernoulli(p) => DistSamples::Bool(Rc::new((0..n).map(|_| rng.random() < *p).collect())),
+            Sampler::Count(chances) => {
+                nums((0..n).map(|_| chances.iter().filter(|p| rng.random() < **p).count() as f64).collect())
+            }
             Sampler::Same(v) => DistSamples::from(vec![v.clone(); n]),
             Sampler::Family(f, p) => nums((0..n).map(|_| f.draw(p, &mut || rng.random())).collect()),
             Sampler::Joint(..) => unreachable!("its parts were drawn above"),
@@ -233,6 +236,18 @@ impl Machine {
             }
         }
         self.lift_with(v, None, &mut |m, x, _| m.item(x, key))
+    }
+
+    /// The probability a calibrated detector claims.
+    pub(crate) fn claimed(&mut self, p: f64, via: Rc<str>) -> Result<Value> {
+        let later = DistSamples::Later(Rc::new(Later { sampler: Sampler::Bernoulli(p), done: OnceCell::new() }));
+        Ok(self.dist(later, vec![], Some(format!("bernoulli({p:.2})")), Some(via)))
+    }
+
+    /// How many of some independent claims are right.
+    pub(crate) fn tallied(&mut self, chances: Vec<f64>, label: String, via: Rc<str>) -> Value {
+        let later = DistSamples::Later(Rc::new(Later { sampler: Sampler::Count(chances), done: OnceCell::new() }));
+        self.dist(later, vec![], Some(label), Some(via))
     }
 
     pub(crate) fn choice(&mut self, options: Vec<Value>) -> Result<Value> {

@@ -3,9 +3,6 @@
 use monty_vm::Program;
 use std::path::{Path, PathBuf};
 
-/// Models, sound and video, which this machine has none of.
-const OUT_OF_SCOPE: &[&str] = &["media"];
-
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
@@ -27,6 +24,12 @@ fn output(path: &Path) -> String {
 fn golden() {
     // The programs name their files from the top of the repository.
     std::env::set_current_dir(root()).expect("the repository");
+    let cache = std::env::temp_dir().join(format!("monty-golden-{}", std::process::id()));
+    // Safety: this test is alone in its process, and no thread of its own runs.
+    unsafe {
+        std::env::set_var("MONTY_FAKE", "1");
+        std::env::set_var("XDG_CACHE_HOME", &cache);
+    }
     let dir = root().join("tests/golden");
     let mut wrong = vec![];
     let mut paths: Vec<PathBuf> =
@@ -34,9 +37,6 @@ fn golden() {
     paths.sort();
     for path in paths.iter().filter(|p| p.extension().is_some_and(|e| e == "mt")) {
         let name = path.file_stem().unwrap_or_default().to_string_lossy();
-        if OUT_OF_SCOPE.contains(&&*name) {
-            continue;
-        }
         let want = std::fs::read_to_string(path.with_extension("out")).expect("what it prints");
         // A whole number written as JSON has no decimal point here, because a
         // server that wants an integer refuses 1.0.
@@ -46,5 +46,6 @@ fn golden() {
             wrong.push(format!("---- {name}\nwanted:\n{want}\ngot:\n{got}"));
         }
     }
+    let _ = std::fs::remove_dir_all(&cache);
     assert!(wrong.is_empty(), "{} programs differ\n{}", wrong.len(), wrong.join("\n"));
 }

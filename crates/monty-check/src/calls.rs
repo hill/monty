@@ -14,6 +14,11 @@ use std::rc::Rc;
 const CHANGES: [(&str, &str); 5] =
     [("T[]", "push"), ("Map[K, V]", "remove"), ("Set[T]", "add"), ("Set[T]", "remove"), ("Table[T]", "push")];
 
+/// Whether a method changes the contents of what it is called on.
+pub fn changes(receiver: &Ty, method: &str) -> bool {
+    receiver_key(&widen(receiver)).is_some_and(|key| CHANGES.contains(&(key, method)))
+}
+
 /// What a type variable of the table stands for in one call.
 type Bound = Vec<(&'static str, Ty)>;
 
@@ -316,7 +321,7 @@ impl Checker {
         }
         if let Some(sig) = self.core_method(&ot, name) {
             self.callee(node, Callee::Method(sig.name));
-            if let Some(service) = reaches(sig.key, sig.name) {
+            for service in reaches(sig.key, sig.name) {
                 self.reach(service, node.into());
             }
             if CHANGES.contains(&(sig.key, sig.name)) {
